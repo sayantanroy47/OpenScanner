@@ -8,6 +8,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.serialization.Serializable
+import java.io.File
+import java.util.UUID
 
 /** How often a scheduled backup runs (FR-SND-013). */
 enum class BackupSchedule(val days: Long) {
@@ -46,6 +48,12 @@ data class BackupSettings(
     val pendingFile: String? = null,
     val pendingHash: String? = null,
     val pendingResume: String? = null,
+    /**
+     * The id of the passphrase the pending file was encrypted with ([BackupStore.passphraseId]). A file made under another
+     * passphrase
+     * is never sent again: the newest backup in the cloud would open only with a passphrase the person may have forgotten.
+     */
+    val pendingPassphraseId: String? = null,
 ) {
     val scheduleValue: BackupSchedule get() = BackupSchedule.entries.firstOrNull { it.name == schedule } ?: BackupSchedule.OFF
 
@@ -80,9 +88,25 @@ class BackupStore(
     /** The scheduled backups' passphrase, or null when none is set (or the Keystore key is gone, which reads the same). */
     fun passphrase(): String? = vault.read(PASSPHRASE_KEY)
 
-    fun setPassphrase(passphrase: String) = vault.write(PASSPHRASE_KEY, passphrase)
+    /** An id that changes with every passphrase set, so a file made under an earlier one is told apart. Null when none. */
+    fun passphraseId(): String? = vault.read(PASSPHRASE_ID_KEY)
 
-    fun clearPassphrase() = vault.delete(PASSPHRASE_KEY)
+    /** Sets the passphrase, with a new id. */
+    fun setPassphrase(passphrase: String) {
+        vault.write(PASSPHRASE_KEY, passphrase)
+        vault.write(PASSPHRASE_ID_KEY, UUID.randomUUID().toString())
+    }
+
+    fun clearPassphrase() {
+        vault.delete(PASSPHRASE_KEY)
+        vault.delete(PASSPHRASE_ID_KEY)
+    }
+
+    /** Forgets the file a scheduled cloud backup was part way to sending, and the record of it. */
+    suspend fun clearPending() {
+        settings.get().pendingFile?.let { File(it).delete() }
+        settings.update { it.copy(pendingFile = null, pendingHash = null, pendingResume = null, pendingPassphraseId = null) }
+    }
 
     suspend fun recordSuccess(at: Long, bytes: Long, documents: Long) = settings.update {
         it.copy(lastAt = at, lastOk = true, lastReason = null, lastBytes = bytes, lastDocuments = documents)
@@ -93,5 +117,6 @@ class BackupStore(
     companion object {
         const val STORE = "backup"
         const val PASSPHRASE_KEY = "backup.passphrase"
+        const val PASSPHRASE_ID_KEY = "backup.passphrase.id"
     }
 }

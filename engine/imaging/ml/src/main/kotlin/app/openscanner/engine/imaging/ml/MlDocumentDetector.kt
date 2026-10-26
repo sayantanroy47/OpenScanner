@@ -8,8 +8,11 @@ import app.openscanner.engine.imaging.Detection
 import app.openscanner.engine.imaging.DetectionSource
 import app.openscanner.engine.imaging.DocumentDetector
 import app.openscanner.engine.imaging.LumaImage
+import app.openscanner.engine.ml.onnx.ModelIntegrityException
 import app.openscanner.engine.ml.onnx.ModelSpec
 import app.openscanner.engine.ml.onnx.OrtRuntime
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.abs
 import kotlin.math.exp
@@ -31,9 +34,11 @@ import kotlin.math.exp
  *
  * ## Availability
  *
- * The model is opened on first use. If the file fails its hash, or the runtime cannot create a session, the
- * detector marks itself unavailable and says why through [onUnavailable] once; the registry then uses the
- * classic detector (FR-CAP-002: a missing model degrades, it does not stop the camera).
+ * The model is opened on first use. If the file fails its hash, or the model fails [MAX_TRANSIENT_FAILURES] runs
+ * in a row, the detector marks itself unavailable and says why through [onUnavailable] once; the registry then uses
+ * the classic detector (FR-CAP-002: a missing model degrades, it does not stop the camera). A single failed run
+ * (an allocation refused under memory pressure, a session closed by a trim) only loses that frame: disabling the
+ * learned detector for the rest of the process over one bad moment would be a lasting quality loss.
  */
 class MlDocumentDetector(
     private val runtime: OrtRuntime,
@@ -47,7 +52,15 @@ class MlDocumentDetector(
     @Volatile
     private var failed = false
 
-    private val input = FloatBuffer.allocate(SIZE * SIZE)
+    /** Runs that failed since the last one that worked; guarded by the instance lock. */
+    private var consecutiveFailures = 0
+
+    /**
+     * A direct buffer in native order, which ONNX Runtime wraps as it is; a heap buffer would be copied into a fresh
+     * direct one on every frame.
+     */
+    private val input: FloatBuffer =
+        ByteBuffer.allocateDirect(SIZE * SIZE * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
     override val isAvailable: Boolean get() = !failed
 
@@ -59,26 +72,36 @@ class MlDocumentDetector(
         if (failed) return Detection.fullFrame(source = DetectionSource.ML)
         val started = clockNanos()
         return try {
-            val session = runtime.session(spec, modelBytes)
-            shrinkInto(frame, input)
-            input.rewind()
-            OnnxTensor.createTensor(runtime.env, input, longArrayOf(1, 1, SIZE.toLong(), SIZE.toLong())).use { tensor ->
-                session.run(mapOf(INPUT_NAME to tensor)).use { result ->
-                    val coords = FloatArray(COORD_COUNT)
-                    (result.get(COORDS_NAME).get() as OnnxTensor).floatBuffer.get(coords)
-                    val logit = (result.get(PRESENCE_NAME).get() as OnnxTensor).floatBuffer.get(0)
-                    interpret(coords, logit, (clockNanos() - started) / NANOS_PER_MILLI)
+            val detection = runtime.withSession(spec, modelBytes) { session ->
+                shrinkInto(frame, input)
+                input.rewind()
+                OnnxTensor.createTensor(runtime.env, input, longArrayOf(1, 1, SIZE.toLong(), SIZE.toLong())).use { tensor ->
+                    session.run(mapOf(INPUT_NAME to tensor)).use { result ->
+                        val coords = FloatArray(COORD_COUNT)
+                        (result.get(COORDS_NAME).get() as OnnxTensor).floatBuffer.get(coords)
+                        val logit = (result.get(PRESENCE_NAME).get() as OnnxTensor).floatBuffer.get(0)
+                        interpret(coords, logit, (clockNanos() - started) / NANOS_PER_MILLI)
+                    }
                 }
             }
+            consecutiveFailures = 0
+            detection
         } catch (t: Throwable) {
-            failed = true
-            onUnavailable("${t.javaClass.simpleName}: ${t.message}")
+            // A file that fails its hash will fail every time; anything else gets a few more frames before giving up.
+            consecutiveFailures++
+            if (t is ModelIntegrityException || consecutiveFailures >= MAX_TRANSIENT_FAILURES) {
+                failed = true
+                onUnavailable("${t.javaClass.simpleName}: ${t.message}")
+            }
             Detection.fullFrame(source = DetectionSource.ML)
         }
     }
 
     companion object {
         const val SIZE = 192
+
+        /** Failed runs in a row after which the model is treated as unusable for the rest of the process. */
+        const val MAX_TRANSIENT_FAILURES = 5
         private const val INPUT_NAME = "luma"
         private const val COORDS_NAME = "coords"
         private const val PRESENCE_NAME = "presence"

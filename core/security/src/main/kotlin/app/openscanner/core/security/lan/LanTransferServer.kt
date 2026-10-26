@@ -19,6 +19,7 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
@@ -111,6 +112,13 @@ class LanTransferServer internal constructor(
     private val state = AtomicReference(State.NEW)
     private val listeners = Collections.synchronizedList(mutableListOf<Listener>())
     private val active: MutableSet<Socket> = Collections.synchronizedSet(mutableSetOf<Socket>())
+
+    /**
+     * When each connection's current write began, while it is blocked in one. A socket has no write timeout, so a peer that
+     * stops reading a download would hold its connection, one of [MAX_CONNECTIONS], until the hour runs out, and keep the
+     * idle limit from ever firing; [checkExpiry] closes a write stalled for [WRITE_STALL_MILLIS].
+     */
+    private val writingSince = ConcurrentHashMap<Socket, Long>()
     private val sessions = Collections.synchronizedSet(LinkedHashSet<String>())
     private val blockedPeers = Collections.synchronizedSet(mutableSetOf<String>())
     private val loginLock = Any()
@@ -238,6 +246,10 @@ class LanTransferServer internal constructor(
     internal fun checkExpiry() {
         if (state.get() != State.RUNNING) return
         val now = clock()
+        // Closing the socket ends the blocked write with an exception, and the connection is let go as any failed one is.
+        writingSince.forEach { (socket, since) ->
+            if (now - since >= WRITE_STALL_MILLIS) runCatching { socket.close() }
+        }
         when {
             now - startedAt.get() >= HARD_LIMIT_MILLIS -> stop(LanStopReason.TIME_LIMIT)
             serving.get() == 0 && now - lastActivity.get() >= IDLE_LIMIT_MILLIS -> stop(LanStopReason.IDLE)
@@ -292,13 +304,16 @@ class LanTransferServer internal constructor(
         active += socket
         serving.incrementAndGet()
         var outcome = Outcome(stopAfter = null)
-        val counted = CountingOutputStream(NoCloseOutputStream(socket))
+        val counted = CountingOutputStream(StallWatch(socket, NoCloseOutputStream(socket)))
         var received = 0L
         var errorKey: String? = null
         try {
             socket.soTimeout = READ_TIMEOUT_MILLIS
             socket.tcpNoDelay = true
-            val input = BufferedInputStream(socket.getInputStream(), INPUT_BUFFER_BYTES)
+            val input = BufferedInputStream(
+                DeadlineInputStream(socket.getInputStream(), clock, clock() + REQUEST_DEADLINE_MILLIS),
+                INPUT_BUFFER_BYTES,
+            )
             val request = try {
                 LanHttp.read(input) { method, path -> method == "POST" && path == LOGIN_PATH }
             } catch (refused: LanHttpException) {
@@ -329,12 +344,58 @@ class LanTransferServer internal constructor(
             // finds the ledger and the server's state already as the reply left them.
             if (received > 0 || counted.count > 0) record(peer, counted.count, received, errorKey)
             outcome.stopAfter?.let { stop(it) }
+            writingSince.remove(socket)
             active -= socket
             runCatching { socket.close() }
         }
     }
 
     private class Outcome(val stopAfter: LanStopReason?)
+
+    /** Marks [socket] as writing for as long as each write to [delegate] blocks, for the stall check in [checkExpiry]. */
+    private inner class StallWatch(private val socket: Socket, private val delegate: OutputStream) : OutputStream() {
+        override fun write(b: Int) = watched { delegate.write(b) }
+
+        override fun write(b: ByteArray, off: Int, len: Int) = watched { delegate.write(b, off, len) }
+
+        override fun flush() = watched { delegate.flush() }
+
+        override fun close() = delegate.close()
+
+        private inline fun watched(block: () -> Unit) {
+            writingSince[socket] = clock()
+            try {
+                block()
+            } finally {
+                writingSince.remove(socket)
+            }
+        }
+    }
+
+    /**
+     * Fails a read once [deadline] has passed. Each read has its own timeout, so without this a peer could send one byte
+     * every few seconds and hold a connection for as long as it liked; with it, the request must arrive whole within
+     * [REQUEST_DEADLINE_MILLIS].
+     */
+    private class DeadlineInputStream(
+        private val delegate: InputStream,
+        private val clock: () -> Long,
+        private val deadline: Long,
+    ) : InputStream() {
+        override fun read(): Int {
+            checkDeadline()
+            return delegate.read()
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            checkDeadline()
+            return delegate.read(b, off, len)
+        }
+
+        private fun checkDeadline() {
+            if (clock() > deadline) throw IOException("The request took longer than the server allows")
+        }
+    }
 
     private fun discard(input: InputStream) {
         val buffer = ByteArray(INPUT_BUFFER_BYTES)
@@ -616,6 +677,9 @@ class LanTransferServer internal constructor(
         const val IDLE_LIMIT_MILLIS = 10L * 60 * 1000
         const val HARD_LIMIT_MILLIS = 60L * 60 * 1000
         const val READ_TIMEOUT_MILLIS = 15_000
+
+        /** How long one write may block before the connection is closed: a peer that has stopped reading. */
+        const val WRITE_STALL_MILLIS = 60_000L
         const val PIN_DIGITS = 6
 
         private const val TAG = "LanTransfer"
@@ -631,6 +695,7 @@ class LanTransferServer internal constructor(
         private const val DISCARD_TIMEOUT_MILLIS = 1_000
         private const val FILE_BUFFER_BYTES = 64 * 1024
         private const val BLOCKED_DIGEST_CHARS = 12
+        private const val REQUEST_DEADLINE_MILLIS = 30_000L
         private const val COOKIE = "os_session"
         private const val LOGIN_PATH = "/login"
         private const val LOGOUT_PATH = "/logout"

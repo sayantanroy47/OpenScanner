@@ -29,7 +29,6 @@ abstract class CaptureTool(
     override val subtitleRes: Int,
     override val icon: ImageVector,
     override val order: Int,
-    override val recommended: Boolean,
     private val modeId: String,
 ) : ToolDescriptor {
     override fun routeFor(documentId: String?): NavKey = CameraRoute(modeId = modeId)
@@ -45,7 +44,6 @@ class DocumentScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_document_subtitle,
     icon = OsIcons.Scan,
     order = 0,
-    recommended = true,
     modeId = "document",
 )
 
@@ -59,7 +57,6 @@ class ReceiptScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_receipt_subtitle,
     icon = OsIcons.Receipt,
     order = 10,
-    recommended = false,
     modeId = "receipt",
 )
 
@@ -73,7 +70,6 @@ class IdCardScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_idcard_subtitle,
     icon = OsIcons.IdCard,
     order = 20,
-    recommended = false,
     modeId = SourceMode.ID_CARD.id,
 )
 
@@ -87,7 +83,6 @@ class BookScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_book_subtitle,
     icon = OsIcons.Book,
     order = 30,
-    recommended = false,
     modeId = "book",
 )
 
@@ -101,7 +96,6 @@ class WhiteboardScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_whiteboard_subtitle,
     icon = OsIcons.Page,
     order = 40,
-    recommended = false,
     modeId = "whiteboard",
 )
 
@@ -115,7 +109,6 @@ class BusinessCardScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_businesscard_subtitle,
     icon = OsIcons.IdCard,
     order = 50,
-    recommended = false,
     modeId = "businesscard",
 )
 
@@ -129,7 +122,6 @@ class PassportScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_passport_subtitle,
     icon = OsIcons.IdCard,
     order = 60,
-    recommended = false,
     modeId = "passport",
 )
 
@@ -141,9 +133,8 @@ class TableScanTool : CaptureTool(
     group = ToolGroup.SCAN,
     titleRes = R.string.os_feature_tools_impl_tool_scan_table_title,
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_table_subtitle,
-    icon = OsIcons.Pages,
+    icon = OsIcons.Table,
     order = 70,
-    recommended = false,
     modeId = "table",
 )
 
@@ -157,7 +148,6 @@ class PhotoScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_photo_subtitle,
     icon = OsIcons.Camera,
     order = 80,
-    recommended = false,
     modeId = "photo",
 )
 
@@ -171,7 +161,6 @@ class IdPhotoScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_idphoto_subtitle,
     icon = OsIcons.Camera,
     order = 90,
-    recommended = false,
     modeId = "idphoto",
 )
 
@@ -185,7 +174,6 @@ class TextGrabScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_textgrab_subtitle,
     icon = OsIcons.Text,
     order = 100,
-    recommended = false,
     modeId = "textgrab",
 )
 
@@ -199,7 +187,6 @@ class BarcodeScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_barcode_subtitle,
     icon = OsIcons.Qr,
     order = 110,
-    recommended = false,
     modeId = SourceMode.BARCODE.id,
 )
 
@@ -213,7 +200,6 @@ class LongScanTool : CaptureTool(
     subtitleRes = R.string.os_feature_tools_impl_tool_scan_long_subtitle,
     icon = OsIcons.Pages,
     order = 120,
-    recommended = false,
     modeId = "long",
 )
 
@@ -223,12 +209,11 @@ class LongScanTool : CaptureTool(
 @Inject
 class EvidenceCaptureTool : CaptureTool(
     id = "secure.evidence",
-    group = ToolGroup.SECURE,
+    group = ToolGroup.PROTECT,
     titleRes = R.string.os_feature_tools_impl_tool_secure_evidence_title,
     subtitleRes = R.string.os_feature_tools_impl_tool_secure_evidence_subtitle,
     icon = OsIcons.Shield,
     order = 10,
-    recommended = false,
     modeId = "evidence",
 )
 
@@ -238,7 +223,7 @@ class EvidenceCaptureTool : CaptureTool(
 @Inject
 class ImportTool : ToolDescriptor {
     override val id: String = "scan.import"
-    override val group: ToolGroup = ToolGroup.SCAN
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_tools_impl_tool_import_title
     override val subtitleRes: Int = R.string.os_feature_tools_impl_tool_import_subtitle
     override val icon: ImageVector = OsIcons.Download
@@ -253,11 +238,12 @@ class ImportTool : ToolDescriptor {
 @Inject
 class BarcodeHistoryTool : ToolDescriptor {
     override val id: String = "scan.barcode-history"
-    override val group: ToolGroup = ToolGroup.SCAN
+    override val group: ToolGroup = ToolGroup.RECORDS
     override val titleRes: Int = R.string.os_feature_tools_impl_tool_barcode_history_title
     override val subtitleRes: Int = R.string.os_feature_tools_impl_tool_barcode_history_subtitle
     override val icon: ImageVector = OsIcons.Qr
     override val order: Int = 140
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = BarcodeHistoryRoute
 }

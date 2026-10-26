@@ -84,47 +84,47 @@ class EgressClient(
         }
 
         inFlight.value += 1
-        val meter = EgressMeter()
+        // The transfer re-reads consent as it moves, so turning downloads off stops one already running, not only the next.
+        val meter = EgressMeter { approvedNow || consent().allows(purpose) }
         try {
             val value = perform(meter)
-            note(
-                EgressEntry(
-                    purpose = purpose,
-                    destination = host,
-                    outcome = EgressOutcome.ALLOWED,
-                    bytesSent = meter.sent,
-                    bytesReceived = meter.received,
-                ),
-            )
+            noteEachHost(purpose, host, meter, EgressOutcome.ALLOWED, errorKey = null)
             EgressResult.Sent(value)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             // A download the user cancelled or the system stopped is not a failure to report, but the bytes it did move
             // left the device and belong in the ledger.
-            note(
-                EgressEntry(
-                    purpose = purpose,
-                    destination = host,
-                    outcome = EgressOutcome.FAILED,
-                    bytesSent = meter.sent,
-                    bytesReceived = meter.received,
-                    errorKey = "error_egress_cancelled",
-                ),
-            )
+            noteEachHost(purpose, host, meter, EgressOutcome.FAILED, errorKey = "error_egress_cancelled")
             throw cancelled
         } catch (throwable: Throwable) {
-            note(
-                EgressEntry(
-                    purpose = purpose,
-                    destination = host,
-                    outcome = EgressOutcome.FAILED,
-                    bytesSent = meter.sent,
-                    bytesReceived = meter.received,
-                    errorKey = "error_egress_failed",
-                ),
-            )
+            noteEachHost(purpose, host, meter, EgressOutcome.FAILED, errorKey = "error_egress_failed")
             EgressResult.Failed(throwable)
         } finally {
             inFlight.value -= 1
+        }
+    }
+
+    /**
+     * Writes one row per host the request reached, so the ledger names every host the bytes went to: a language pack's
+     * mirror or a redirect is a host of its own. The byte counts of each row are what that host moved.
+     */
+    private suspend fun noteEachHost(
+        purpose: EgressPurpose,
+        primary: String,
+        meter: EgressMeter,
+        outcome: EgressOutcome,
+        errorKey: String?,
+    ) {
+        for ((destination, moved) in meter.perHost(primary)) {
+            note(
+                EgressEntry(
+                    purpose = purpose,
+                    destination = destination,
+                    outcome = outcome,
+                    bytesSent = moved.first,
+                    bytesReceived = moved.second,
+                    errorKey = errorKey,
+                ),
+            )
         }
     }
 
@@ -147,20 +147,72 @@ class EgressClient(
  *
  * The only two writers are the HTTPS fetcher (bytes read and written on the socket) and a test. The numbers are plain
  * `Long`s behind atomics because a download reports from its own coroutine while the ledger reads when it finishes.
+ *
+ * A request can reach more than one host (a mirror, a redirect). The fetcher names each host with [connectingTo] before it
+ * opens it, and the bytes that follow are counted against that host, so the ledger can write a row per host with its own count.
+ *
+ * @param stillAllowed asked before every block moves; false stops the transfer, because the consent it started under is gone.
  */
-class EgressMeter {
+class EgressMeter(
+    private val stillAllowed: () -> Boolean = { true },
+) {
     private val sentBytes = java.util.concurrent.atomic.AtomicLong()
     private val receivedBytes = java.util.concurrent.atomic.AtomicLong()
+
+    /**
+     * Per host, the bytes sent and received, in the order the hosts were first reached. Bytes no host was named for
+     * are keyed by "".
+     */
+    private val byHost = LinkedHashMap<String, LongArray>()
+
+    @Volatile
+    private var currentHost: String = ""
 
     val sent: Long get() = sentBytes.get()
     val received: Long get() = receivedBytes.get()
 
+    /** Names the host the bytes that follow go to, whether or not it answers. */
+    fun connectingTo(host: String) {
+        synchronized(byHost) {
+            byHost.getOrPut(host) { LongArray(2) }
+            currentHost = host
+        }
+    }
+
+    /** Throws when the consent this transfer started under has been withdrawn, so the transfer stops at its next block. */
+    fun ensureAllowed() {
+        if (!stillAllowed()) throw java.io.IOException("The transfer stopped: its consent was withdrawn")
+    }
+
     fun addSent(bytes: Long) {
         sentBytes.addAndGet(bytes)
+        count(0, bytes)
     }
 
     fun addReceived(bytes: Long) {
         receivedBytes.addAndGet(bytes)
+        count(1, bytes)
+    }
+
+    /**
+     * What each host moved, as (sent, received). Bytes no host was named for are counted against [primary], and a
+     * request that named no host at all reports one row for [primary] with its whole total.
+     */
+    fun perHost(primary: String): Map<String, Pair<Long, Long>> = synchronized(byHost) {
+        val totals = LinkedHashMap<String, Pair<Long, Long>>()
+        for ((name, counts) in byHost) {
+            val key = name.ifEmpty { primary }
+            val (sentSoFar, receivedSoFar) = totals[key] ?: (0L to 0L)
+            totals[key] = (sentSoFar + counts[0]) to (receivedSoFar + counts[1])
+        }
+        if (totals.isEmpty()) totals[primary] = sent to received
+        totals
+    }
+
+    private fun count(index: Int, bytes: Long) {
+        synchronized(byHost) {
+            byHost.getOrPut(currentHost) { LongArray(2) }[index] += bytes
+        }
     }
 }
 
@@ -229,6 +281,12 @@ enum class EgressConsent {
      */
     Destinations,
 
+    /**
+     * The destinations the person set up, and no downloads. What is left when the person turns downloads off while a
+     * destination is connected: the downloads go, and the Drive upload does not.
+     */
+    DestinationsOnly,
+
     /** Downloads and an explicitly-sent diagnostic report. */
     DownloadsAndReports,
     ;
@@ -250,11 +308,35 @@ enum class EgressConsent {
                 purpose == EgressPurpose.DESTINATION_AUTH
         }
 
+        DestinationsOnly -> {
+            purpose == EgressPurpose.DESTINATION_UPLOAD ||
+                purpose == EgressPurpose.DESTINATION_AUTH
+        }
+
         DownloadsAndReports -> {
             // Every standing consent covers the purposes the person starts; a purpose that needs approval for each request does not
             // inherit it.
             !purpose.personApproved
         }
+    }
+
+    /**
+     * This consent with downloads allowed as well, and everything it already allowed kept. What turning "allow
+     * downloads" on leaves: a connected destination is not dropped to a downloads-only consent that would refuse its upload.
+     */
+    fun withDownloads(): EgressConsent = when (this) {
+        None -> DownloadsOnly
+        DestinationsOnly -> Destinations
+        DownloadsOnly, Destinations, DownloadsAndReports -> this
+    }
+
+    /**
+     * This consent with downloads refused, and the destinations the person set up kept. What turning "allow downloads"
+     * off leaves.
+     */
+    fun withoutDownloads(): EgressConsent = when (this) {
+        None, DownloadsOnly -> None
+        Destinations, DestinationsOnly, DownloadsAndReports -> DestinationsOnly
     }
 }
 
@@ -306,6 +388,12 @@ interface EgressAuditLog {
 
     /** Every entry, newest first. */
     suspend fun entries(limit: Int = DEFAULT_LIMIT): List<EgressEntry>
+
+    /**
+     * When the oldest kept entry was written, or null when the ledger is empty. It reads every kept entry, not the
+     * newest page, so the privacy screen's "since" date is the real start of the record.
+     */
+    suspend fun oldestAt(): Long? = entries(Int.MAX_VALUE).minOfOrNull { it.at }
 
     /** How many requests were blocked, which is the number the privacy screen leads with. */
     suspend fun blockedCount(): Int

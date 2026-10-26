@@ -38,8 +38,15 @@ data class SplitUiState(
     val targetMbText: String = "",
     /** How many parts the current choice makes, once known. Null for the size mode, which needs each page measured first. */
     val previewParts: Int? = null,
+    /** The pages of each part, in order, once the current choice makes them: the desk highlights each part in its own colour. */
+    val pageParts: List<List<Int>>? = null,
     val busy: Boolean = false,
+    /** Pages written so far in the split, out of [progressTotal] (both zero until the write has counted them). */
+    val progressDone: Int = 0,
+    val progressTotal: Int = 0,
     val errorKey: String? = null,
+    /** True when the split itself failed: the original is unchanged, and the screen offers Try again. */
+    val failedWrite: Boolean = false,
     val oversizedPages: List<Int> = emptyList(),
     val resultDocumentIds: List<String> = emptyList(),
 )
@@ -89,24 +96,29 @@ class SplitViewModel(
         when (action) {
             is SplitAction.Unlock -> open(action.password)
             is SplitAction.Choose -> {
-                screen.update { it.copy(choice = action.choice, errorKey = null, previewParts = null) }
+                edited { it.copy(choice = action.choice, errorKey = null, previewParts = null) }
                 refreshPreview()
             }
 
             is SplitAction.SetRanges -> {
-                screen.update { it.copy(rangesText = action.text) }
+                edited { it.copy(rangesText = action.text) }
                 refreshPreview()
             }
 
             is SplitAction.SetEvery -> {
-                screen.update { it.copy(everyText = action.text) }
+                edited { it.copy(everyText = action.text) }
                 refreshPreview()
             }
 
-            is SplitAction.SetTargetMb -> screen.update { it.copy(targetMbText = action.text) }
+            is SplitAction.SetTargetMb -> edited { it.copy(targetMbText = action.text) }
             SplitAction.Split -> split()
             SplitAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
         }
+    }
+
+    /** Changes the split's choice or text. An earlier split's documents are out of date once it changes, so their Done card goes. */
+    private fun edited(change: (SplitUiState) -> SplitUiState) {
+        screen.update { change(it).copy(resultDocumentIds = emptyList(), oversizedPages = emptyList()) }
     }
 
     private fun open(password: String?) {
@@ -137,7 +149,7 @@ class SplitViewModel(
         val document = opened ?: return
         val current = screen.value
         if (current.choice == SplitChoice.SIZE) {
-            screen.update { it.copy(previewParts = null) }
+            screen.update { it.copy(previewParts = null, pageParts = null) }
             return
         }
         viewModelScope.launch {
@@ -146,7 +158,8 @@ class SplitViewModel(
             // An empty field is not yet wrong: the preview says nothing until something is typed, rather than greeting the person
             // with "That page range does not fit" on a field they have not touched.
             val reason = (plan as? SplitPlan.Invalid)?.reasonKey?.takeUnless { it == PageRanges.REASON_EMPTY }
-            screen.update { it.copy(previewParts = parts, errorKey = reason) }
+            val pageParts = (plan as? SplitPlan.Parts)?.parts
+            screen.update { it.copy(previewParts = parts, pageParts = pageParts, errorKey = reason) }
         }
     }
 
@@ -155,9 +168,21 @@ class SplitViewModel(
         val current = screen.value
         if (current.status != OrganizeStatus.READY || current.busy) return
         val mode = modeOf(current)
-        screen.update { it.copy(busy = true, errorKey = null, resultDocumentIds = emptyList(), oversizedPages = emptyList()) }
+        screen.update {
+            it.copy(
+                busy = true,
+                errorKey = null,
+                failedWrite = false,
+                progressDone = 0,
+                progressTotal = 0,
+                resultDocumentIds = emptyList(),
+                oversizedPages = emptyList(),
+            )
+        }
         viewModelScope.launch {
-            val result = tools.split(documentId, document.password, document.info, mode)
+            val result = tools.split(documentId, document.password, document.info, mode) { done, total ->
+                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            }
             result.onSuccess { outcome ->
                 screen.update {
                     it.copy(
@@ -167,7 +192,7 @@ class SplitViewModel(
                     )
                 }
             }.onFailure { error ->
-                screen.update { it.copy(busy = false, errorKey = error.messageKey) }
+                screen.update { it.copy(busy = false, errorKey = error.messageKey, failedWrite = true) }
             }
         }
     }

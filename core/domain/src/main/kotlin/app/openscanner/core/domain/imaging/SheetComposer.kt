@@ -39,16 +39,16 @@ class SheetComposer(
     private val dispatchers: AppDispatchers,
 ) {
     /**
-     * The new page, or null when no placed page could be rendered (a sheet with nothing on it is not worth filing).
-     * The sheet is [paper]'s size in portrait.
+     * The new page, or null when any placed page could not be rendered: a card sheet with one side missing would be filed as
+     * if it were whole, while null leaves the pages as they are, both sides kept. The sheet is [paper]'s size in portrait.
      */
     suspend fun compose(documentId: DocumentId, paper: PaperPreset, placements: List<SheetPlacement>): Page? =
         withContext(dispatchers.io) {
             if (paper.widthMm <= 0f || paper.heightMm <= 0f) return@withContext null
-            val pieces = placements.mapNotNull { placement ->
-                val page = repository.page(placement.pageId) ?: return@mapNotNull null
-                val rendered = renderer.render(page).getOrNull() ?: return@mapNotNull null
-                val bytes = runCatching { File(rendered.path).readBytes() }.getOrNull() ?: return@mapNotNull null
+            val pieces = placements.map { placement ->
+                val page = repository.page(placement.pageId) ?: return@withContext null
+                val rendered = renderer.render(page).getOrNull() ?: return@withContext null
+                val bytes = runCatching { File(rendered.path).readBytes() }.getOrNull() ?: return@withContext null
                 SheetPiece(
                     jpeg = bytes,
                     left = placement.leftMm.toPx(),

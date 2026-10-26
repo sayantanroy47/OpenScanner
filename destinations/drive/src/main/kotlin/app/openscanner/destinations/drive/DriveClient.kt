@@ -13,6 +13,9 @@ import app.openscanner.destinations.drive.DriveJson.string
 import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -81,10 +84,12 @@ internal class DriveClient(
      */
     internal suspend fun store(upload: DriveUpload, resumeToken: String?): UploadResult {
         val total = upload.media.length
-        resumeToken?.takeIf(::isTrustedSession)?.let { session ->
+        // A session made for other bytes (a file re-exported after an earlier attempt, say) is not continued: its offset would splice
+        // two different files together. The token names the content it was made for, so only the same file resumes.
+        resumeToken?.let { sessionOf(it, upload.contentHash) }?.let { session ->
             when (val status = status(session, total)) {
                 is Status.Done -> return status.result
-                is Status.At -> return transfer(session, upload, total, status.offset)
+                is Status.At -> return transfer(session, upload, total, status.offset).withSession(upload.contentHash)
                 is Status.Stop -> return status.result
                 // A dropped status query leaves the session as it was; the queue keeps the token and asks again later.
                 Status.Lost -> return UploadResult.Retry(DriveReasons.NETWORK)
@@ -112,6 +117,25 @@ internal class DriveClient(
         }
     }
 
+    /** The session a [resumeToken] names, when the token was made for the file with [contentHash]; null for another file's or an older token. */
+    private fun sessionOf(resumeToken: String, contentHash: String): String? {
+        val prefix = contentHash + SESSION_SEPARATOR
+        if (!resumeToken.startsWith(prefix)) return null
+        return resumeToken.removePrefix(prefix).takeIf(::isTrustedSession)
+    }
+
+    /** The result with a session's token made to name the content it belongs to, so a later attempt can check it. */
+    private fun UploadResult.withSession(contentHash: String): UploadResult =
+        if (this is UploadResult.Partial) copy(resumeToken = contentHash + SESSION_SEPARATOR + resumeToken) else this
+
+    /**
+     * Waits before a transfer's next try inside the attempt: 1 s, 2 s, 4 s, capped. A busy service is given a moment, instead of the
+     * same request again straight away.
+     */
+    private suspend fun backoff(failures: Int) {
+        delay(minOf(RETRY_CAP_MILLIS, RETRY_BASE_MILLIS shl (failures - 1).coerceIn(0, MAX_BACKOFF_SHIFT)))
+    }
+
     // ------------------------------------------------------------------------------------------------------------
     // Folders and the duplicate check
     // ------------------------------------------------------------------------------------------------------------
@@ -123,9 +147,13 @@ internal class DriveClient(
         var path = ""
         for (name in listOf(ROOT_FOLDER) + segments) {
             path = if (path.isEmpty()) name else "$path/$name"
-            val id = folderIds[path] ?: when (val step = findOrCreateFolder(name, parent)) {
-                is Step.Ok -> step.value.also { folderIds[path] = it }
-                is Step.Stop -> return step
+            // Looked up and made under one lock: uploads that start together (a batch) would otherwise each find nothing and each make
+            // a folder of the same name. The second one finds the first's folder once the lock is free.
+            val id = folderIds[path] ?: folderLock.withLock {
+                folderIds[path] ?: when (val step = findOrCreateFolder(name, parent)) {
+                    is Step.Ok -> step.value.also { folderIds[path] = it }
+                    is Step.Stop -> return step
+                }
             }
             parent = id
         }
@@ -208,16 +236,65 @@ internal class DriveClient(
         }
     }
 
-    /** The first "name (n).ext" in [folder] that no file has, from 2. After [MAX_COPIES] Drive's own duplicate name is kept. */
+    /**
+     * The first "name (n).ext" in [folder] that no file has, from 2. After [MAX_COPIES] Drive's own duplicate name is kept.
+     *
+     * The copies that already exist are listed once, so the numbers are chosen from one listing. Each number the listing leaves free is
+     * still checked by its exact name, because the listing's "contains" match is a prefix search and can miss a copy.
+     */
     private suspend fun freeName(name: String, folder: String): Step<String> {
+        val stem = name.substringBeforeLast('.', name).ifEmpty { name }
+        val listed = when (val found = namesLike(stem, folder)) {
+            is Step.Stop -> return found
+            is Step.Ok -> found.value
+        }
         for (copy in 2..MAX_COPIES) {
             val candidate = numbered(name, copy)
+            if (candidate in listed) continue
             when (val found = namedFile(candidate, folder)) {
                 is Step.Stop -> return found
                 is Step.Ok -> if (found.value == null) return Step.Ok(candidate)
             }
         }
         return Step.Ok(name)
+    }
+
+    /** The names of the files in [folder] that contain [stem], read page by page (a folder's copies of one name are few). */
+    private suspend fun namesLike(stem: String, folder: String): Step<Set<String>> {
+        val query = "name contains '${quoted(stem)}' and '${quoted(folder)}' in parents and mimeType!='$FOLDER_MIME' and trashed=false"
+        val names = mutableSetOf<String>()
+        var pageToken: String? = null
+        var pages = 0
+        do {
+            val exchange = send { token ->
+                HttpCall(
+                    method = "GET",
+                    url = UrlCodec.url(
+                        "$apiBase/files",
+                        listOfNotNull(
+                            "q" to query,
+                            "spaces" to "drive",
+                            "fields" to "nextPageToken,files(name)",
+                            "pageSize" to PAGE_SIZE_NAMES.toString(),
+                            pageToken?.let { "pageToken" to it },
+                        ),
+                    ),
+                    headers = authorized(token),
+                )
+            }
+            when (exchange) {
+                is Exchange.Stop -> return Step.Stop(exchange.result)
+                is Exchange.Lost -> return Step.Stop(UploadResult.Retry(DriveReasons.NETWORK))
+                is Exchange.Reply -> {
+                    if (!exchange.reply.isSuccess) return Step.Stop(failureFor(exchange.reply))
+                    val json = DriveJson.objectOf(exchange.reply)
+                    json.array("files")?.forEach { file -> (file as? JsonObject)?.string("name")?.let(names::add) }
+                    pageToken = json.string("nextPageToken")
+                }
+            }
+            pages++
+        } while (pageToken != null && pages < MAX_LIST_PAGES)
+        return Step.Ok(names)
     }
 
     /** The oldest file called exactly [name] in [folder], folders excluded, or null. */
@@ -320,7 +397,7 @@ internal class DriveClient(
         val session = reply.header("Location") ?: return UploadResult.Retry(DriveReasons.BAD_REPLY)
         // The session address is where the document's bytes will go: only Drive's own upload host is accepted.
         if (!isTrustedSession(session)) return UploadResult.Failed(DriveReasons.BAD_REPLY)
-        return transfer(session, upload, total, startOffset = 0)
+        return transfer(session, upload, total, startOffset = 0).withSession(upload.contentHash)
     }
 
     /**
@@ -355,6 +432,7 @@ internal class DriveClient(
 
                     Status.Lost -> {
                         if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
+                        backoff(failures)
                         continue
                     }
                 }
@@ -363,6 +441,7 @@ internal class DriveClient(
                 // Drive holds every byte but has not said the file exists: only a status query can tell.
                 askStatus = true
                 if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
+                backoff(failures)
                 continue
             }
 
@@ -382,6 +461,7 @@ internal class DriveClient(
                 is Exchange.Lost -> {
                     askStatus = true
                     if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
+                    backoff(failures)
                 }
 
                 is Exchange.Reply -> {
@@ -391,8 +471,9 @@ internal class DriveClient(
 
                         reply.code == HTTP_RESUME_INCOMPLETE -> {
                             val held = heldBytes(reply)
-                            if (held <= offset && ++failures > maxTransferFailures) {
-                                return UploadResult.Partial(session, held)
+                            if (held <= offset) {
+                                if (++failures > maxTransferFailures) return UploadResult.Partial(session, held)
+                                backoff(failures)
                             }
                             offset = held
                             upload.onProgress(offset)
@@ -402,8 +483,11 @@ internal class DriveClient(
                             return UploadResult.Retry(DriveReasons.SESSION_EXPIRED)
 
                         reply.code >= HTTP_SERVER_ERROR -> {
+                            // A service that named a wait is not asked again now: the attempt ends and the queue waits for it.
+                            DriveJson.retryAfterMillis(reply)?.let { wait -> return UploadResult.Partial(session, offset, afterMillis = wait) }
                             askStatus = true
                             if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
+                            backoff(failures)
                         }
 
                         else -> return stopped(failureFor(reply), session, offset)
@@ -446,9 +530,12 @@ internal class DriveClient(
         return if (end == null || end < 0) 0 else end + 1
     }
 
-    /** A stop in the middle of a transfer keeps the session when trying again later can still finish it. */
+    /**
+     * A stop in the middle of a transfer keeps the session when trying again later can still finish it. The service's wait
+     * (`Retry-After` on a rate limit or outage) travels with it, so the next attempt does not start before the service asked.
+     */
     private fun stopped(result: UploadResult, session: String, offset: Long): UploadResult =
-        if (result is UploadResult.Retry) UploadResult.Partial(session, offset) else result
+        if (result is UploadResult.Retry) UploadResult.Partial(session, offset, afterMillis = result.afterMillis) else result
 
     // ------------------------------------------------------------------------------------------------------------
     // Requests and replies
@@ -460,8 +547,9 @@ internal class DriveClient(
      */
     private suspend fun send(build: (accessToken: String) -> HttpCall): Exchange {
         var forceRefresh = false
+        var rejected: String? = null
         for (attempt in 1..2) {
-            val token = when (val granted = tokens.accessToken(forceRefresh)) {
+            val token = when (val granted = tokens.accessToken(forceRefresh, rejected)) {
                 is AccessToken.Granted -> granted.value
                 is AccessToken.Refused -> return Exchange.Stop(granted.result)
             }
@@ -471,6 +559,7 @@ internal class DriveClient(
                 is EgressResult.Sent -> if (result.value.code != HTTP_UNAUTHORIZED) return Exchange.Reply(result.value)
             }
             forceRefresh = true
+            rejected = token
         }
         return Exchange.Stop(UploadResult.NeedsSignIn)
     }
@@ -593,6 +682,21 @@ internal class DriveClient(
 
         /** How many "(n)" copies a KEEP_BOTH upload tries before it keeps Drive's own duplicate name. */
         const val MAX_COPIES = 99
+
+        /** The first wait inside an attempt, doubled after each failure up to [RETRY_CAP_MILLIS]. */
+        const val RETRY_BASE_MILLIS = 1_000L
+        const val RETRY_CAP_MILLIS = 16_000L
+        private const val MAX_BACKOFF_SHIFT = 10
+
+        /** Separates a session token's content hash from the session's address. Neither can contain it. */
+        private const val SESSION_SEPARATOR = "|"
+
+        /** Pages of a copy listing read at most; a folder with more copies of one name than this keeps the exact checks. */
+        private const val MAX_LIST_PAGES = 20
+        private const val PAGE_SIZE_NAMES = 100
+
+        /** One lock for every folder lookup: the folders are few, and a lookup is one request. */
+        private val folderLock = Mutex()
 
         const val ROOT_FOLDER = "OpenScanner"
         const val HASH_PROPERTY = "os_hash"

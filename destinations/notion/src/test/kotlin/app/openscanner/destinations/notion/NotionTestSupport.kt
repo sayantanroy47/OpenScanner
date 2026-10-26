@@ -247,6 +247,8 @@ class FakeNotionServer : AutoCloseable {
                     },
                 )
             }
+            // A page's own content blocks, as Notion lists them under the page: the reference a retry looks for is one of them.
+            for (block in pages.firstOrNull { it.id == parent }?.children.orEmpty()) add(block)
         }
         return json(200, buildJsonObject {
             put("object", "list")

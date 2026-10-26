@@ -20,8 +20,12 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -74,10 +78,13 @@ class SlackDestination internal constructor(
     override suspend fun finishConnect(): Boolean {
         val token = vault.read(SlackVaultNames.PENDING_TOKEN) ?: return false
         val channel = vault.read(SlackVaultNames.PENDING_CHANNEL)
-        SlackVault.clearPending(vault)
-        if (channel == null) return false
+        if (channel == null) {
+            SlackVault.clearPending(vault)
+            return false
+        }
         return when (val checked = verify(token, channel)) {
             is Checked.Kept -> {
+                SlackVault.clearPending(vault)
                 vault.write(SlackVaultNames.TOKEN, token)
                 vault.write(SlackVaultNames.CHANNEL, channel)
                 if (checked.account != null) {
@@ -91,6 +98,8 @@ class SlackDestination internal constructor(
             }
 
             is Checked.Refused -> {
+                // A check that could not reach Slack keeps the token the person pasted, as Notion's does, so it need not be pasted again.
+                if (!checked.retryable) SlackVault.clearPending(vault)
                 vault.write(SlackVaultNames.LAST_ERROR, checked.reason)
                 false
             }
@@ -113,6 +122,29 @@ class SlackDestination internal constructor(
         val token = vault.read(SlackVaultNames.TOKEN) ?: return UploadResult.NeedsSignIn
         val channel = vault.read(SlackVaultNames.CHANNEL) ?: return UploadResult.Failed(SlackReasons.NOT_CHOSEN)
         val size = request.file.length()
+
+        // A final call whose reply was lost leaves the uploaded file in the record. This attempt does not upload it again: the file is
+        // taken as sent when Slack already shares it, and shared now when it does not yet.
+        val pendingKey = SlackVaultNames.PENDING_FILE + request.contentHash
+        vault.read(pendingKey)?.let { pendingFile ->
+            when (val info = client.query(EgressPurpose.DESTINATION_UPLOAD, token, "files.info", mapOf("file" to pendingFile))) {
+                is Answer.Ok -> {
+                    if (sharedTo(info.json, channel)) {
+                        vault.delete(pendingKey)
+                        return UploadResult.Stored(remoteId = pendingFile, remoteSize = size)
+                    }
+                    return share(token, channel, pendingFile, request, size, pendingKey)
+                }
+
+                is Answer.Refused -> {
+                    // A file Slack no longer has is uploaded afresh below; any other refusal ends the attempt as a send's refusal does.
+                    if (info.error != SLACK_FILE_NOT_FOUND) return SlackErrors.result(info.error, info.status, info.retryAfterMillis, log)
+                    vault.delete(pendingKey)
+                }
+
+                is Answer.Unreached -> return info.result
+            }
+        }
 
         // Step 1: Slack reserves a file and gives the address its bytes go to.
         val ticket = when (val answer = client.call(
@@ -149,7 +181,23 @@ class SlackDestination internal constructor(
             }
         }
 
-        // Step 3: the file is shared to the channel, with its title and the start of its text. Slack takes this call once.
+        // Recorded before the share, so a share whose reply is lost is found on the next attempt rather than uploaded again.
+        vault.write(pendingKey, fileId)
+        return share(token, channel, fileId, request, size, pendingKey)
+    }
+
+    /**
+     * Shares the uploaded file [fileId] to [channel], with its title and the start of its text. Slack takes this call once. Its record
+     * is removed once Slack has answered; a lost reply keeps it, for the next attempt to find.
+     */
+    private suspend fun share(
+        token: String,
+        channel: String,
+        fileId: String,
+        request: UploadRequest,
+        size: Long,
+        pendingKey: String,
+    ): UploadResult {
         val title = NameOf.titleOf(request.displayName)
         val comment = initialComment(title, documents.textOf(request.documentId))
         val files = buildJsonArray {
@@ -164,10 +212,26 @@ class SlackDestination internal constructor(
             "files.completeUploadExternal",
             mapOf("files" to files.toString(), "channel_id" to channel, "initial_comment" to comment),
         )) {
-            is Answer.Ok -> UploadResult.Stored(remoteId = fileId, remoteSize = size)
-            is Answer.Refused -> SlackErrors.result(done.error, done.status, done.retryAfterMillis, log)
+            is Answer.Ok -> {
+                vault.delete(pendingKey)
+                UploadResult.Stored(remoteId = fileId, remoteSize = size)
+            }
+
+            is Answer.Refused -> {
+                vault.delete(pendingKey)
+                SlackErrors.result(done.error, done.status, done.retryAfterMillis, log)
+            }
+
             is Answer.Unreached -> done.result
         }
+    }
+
+    /** Whether a `files.info` reply says the file is shared to [channel], in the channel list or among the public shares. */
+    private fun sharedTo(json: JsonObject, channel: String): Boolean {
+        val file = json.obj("file") ?: return false
+        val inChannels = (file["channels"] as? JsonArray)?.any { (it as? JsonPrimitive)?.contentOrNull == channel } == true
+        val inPublic = file.obj("shares")?.obj("public")?.containsKey(channel) == true
+        return inChannels || inPublic
     }
 
     /**
@@ -179,7 +243,7 @@ class SlackDestination internal constructor(
         val workspace = when (auth) {
             is Answer.Ok -> auth.json.string("team")
             is Answer.Refused -> return Checked.Refused(refusalReason(auth.error))
-            is Answer.Unreached -> return Checked.Refused(reasonOf(auth.result))
+            is Answer.Unreached -> return Checked.Refused(reasonOf(auth.result), retryable = auth.result is UploadResult.Retry)
         }
         val info = client.query(EgressPurpose.DESTINATION_AUTH, token, "conversations.info", mapOf("channel" to channel))
         val channelName = when (info) {
@@ -190,7 +254,7 @@ class SlackDestination internal constructor(
                 null
             }
 
-            is Answer.Unreached -> return Checked.Refused(reasonOf(info.result))
+            is Answer.Unreached -> return Checked.Refused(reasonOf(info.result), retryable = info.result is UploadResult.Retry)
         }
         val account = listOfNotNull(workspace, channelName?.let { "#$it" }).joinToString(" · ").ifEmpty { null }
         return Checked.Kept(account)
@@ -208,7 +272,8 @@ class SlackDestination internal constructor(
     private sealed interface Checked {
         class Kept(val account: String?) : Checked
 
-        class Refused(val reason: String) : Checked
+        /** [retryable] is true when the check could not reach Slack, so the answer is not a refusal of the token or channel. */
+        class Refused(val reason: String, val retryable: Boolean = false) : Checked
     }
 
     private companion object {
@@ -217,6 +282,9 @@ class SlackDestination internal constructor(
         const val TAG = "OpenScanner.Slack"
         const val HTTP_TOO_MANY_REQUESTS = 429
         const val HTTP_SERVER_ERROR = 500
+
+        /** The error Slack answers `files.info` with for a file it no longer has. */
+        const val SLACK_FILE_NOT_FOUND = "file_not_found"
 
         /** The message's text: the title, then the start of the document's text (300 characters, never a split surrogate pair). */
         fun initialComment(title: String, text: String): String {

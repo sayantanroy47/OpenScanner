@@ -101,14 +101,19 @@ object MoneyParser {
 
     private const val MAX_INTEGER_DIGITS: Int = 12
 
+    /** The ISO codes that may sit straight before an amount, `EUR12,50`, as alternatives in a lookbehind. */
+    private val CODE_BEFORE: String = Currencies.codes.joinToString("|")
+
     /**
      * Group 1: an optional minus sign. Group 2: the integer part, with thousands separators or without. Group 3: the decimal
      * separator, when there is a decimal part. Group 4: the decimal digits.
      *
      * The lookbehind keeps the match from starting inside a word, a code or a date (`12.10.2026` is not `12.10`), and the lookahead
-     * keeps it from ending in the middle of one.
+     * keeps it from ending in the middle of one. A known currency code or a colon right before the number is allowed as well,
+     * so `EUR12,50` and `Total:12.50` are read; a colon after a digit is still a time or a reference, not a mark.
      */
     private val AMOUNT = Regex(
-        """(?<![\p{L}\d./:#-])(-|−)?(\d{1,3}(?:[.,'   ]\d{3})+|\d+)(?:([.,])(\d+))?(?![\d]|[.,/:-]\d)""",
+        """(?:(?<![\p{L}\d./:#-])|(?<=\b(?:$CODE_BEFORE))|(?<=\p{L}:))""" +
+            """(-|−)?(\d{1,3}(?:[.,'   ]\d{3})+|\d+)(?:([.,])(\d+))?(?![\d]|[.,/:-]\d)""",
     )
 }

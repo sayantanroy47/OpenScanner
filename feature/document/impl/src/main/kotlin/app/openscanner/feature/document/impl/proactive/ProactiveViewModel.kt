@@ -36,13 +36,18 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -185,7 +190,15 @@ class ProactiveViewModel(
      * What the text says, worked out when the pages change or a link does. It is a `stateIn` flow, so it runs only while the section
      * is on screen and collecting [state]; a document that is never opened in its details costs nothing here.
      */
-    private val analysis: StateFlow<Analysis> = combine(repository.observePages(documentId), linkChanges) { _, _ ->
+    private val analysis: StateFlow<Analysis> = combine(
+        repository.observePages(documentId)
+            // The pages are emitted on every write to them, a recipe edit or a render included. Only a change of what the text is
+            // read from (the page's id and its render revision) is worth reading the text again, and a burst of writes is one read.
+            .map { pages -> pages.map { it.id to it.renderRevision } }
+            .distinctUntilChanged()
+            .debounce(ANALYSIS_SETTLE_MS),
+        linkChanges,
+    ) { _, _ ->
         analyse()
     }.stateIn(
         scope = viewModelScope,
@@ -341,11 +354,14 @@ class ProactiveViewModel(
         val locale = Locale.getDefault()
         val today = LocalDate.now()
         val texts = pages.map { page -> ocr.readRecorded(page)?.text.orEmpty() }
-        val entities = texts.flatMapIndexed { index, text ->
-            EntityFinder.find(text, pageIndex = index, locale = locale, today = today)
+        // The text work is CPU-bound and runs on the default pool, not on the main thread the analysis is started on.
+        val entities = withContext(Dispatchers.Default) {
+            texts.flatMapIndexed { index, text ->
+                EntityFinder.find(text, pageIndex = index, locale = locale, today = today)
+            }
         }
         val issuer = extracted.get(documentId).firstOrNull { it.field == MetadataField.ISSUER }?.value
-        val report = insights.report(documentId, texts, issuer)
+        val report = withContext(Dispatchers.Default) { insights.report(documentId, texts, issuer) }
         val chain = insights.chainOf(documentId)
         val named = buildSet {
             report.related.forEach { add(it.documentId) }
@@ -360,5 +376,6 @@ class ProactiveViewModel(
 
     private companion object {
         const val STOP_TIMEOUT_MS = 5_000L
+        const val ANALYSIS_SETTLE_MS = 500L
     }
 }

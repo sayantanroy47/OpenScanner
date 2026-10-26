@@ -4,6 +4,7 @@ package app.openscanner.feature.backup.impl
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.AppDispatchers
 import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.feature.sendto.api.UploadDestination
@@ -16,7 +17,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** An upload destination scheduled backups can go to. */
 data class BackupTarget(val id: String, val label: String)
@@ -47,8 +50,13 @@ class BackupSettingsViewModel(
     private val scheduler: BackupScheduler,
     private val destinations: Set<UploadDestination>,
     private val policy: DestinationPolicy,
+    private val dispatchers: AppDispatchers,
 ) : ViewModel() {
-    private val passphraseSet = MutableStateFlow(store.passphrase() != null)
+    /**
+     * Whether the passphrase is set. Read off the main thread: the read opens the Keystore and decrypts, which can take a
+     * noticeable time. The read can only raise it, so a passphrase set meanwhile is not taken back.
+     */
+    private val passphraseSet = MutableStateFlow(false)
     private val _state = MutableStateFlow(BackupSettingsState())
     val state: StateFlow<BackupSettingsState> = _state.asStateFlow()
 
@@ -61,6 +69,10 @@ class BackupSettingsViewModel(
         val lastRestore = PendingRestore.lastOutcome(context)
             ?.takeIf { (_, at) -> System.currentTimeMillis() - at < NOTICE_MILLIS }
         viewModelScope.launch {
+            val found = withContext(dispatchers.io) { store.passphrase() != null }
+            passphraseSet.update { it || found }
+        }
+        viewModelScope.launch {
             combine(store.settings.flow, passphraseSet) { settings, hasPassphrase ->
                 BackupSettingsState(settings, hasPassphrase, targets, lastRestore)
             }.collect { _state.value = it }
@@ -72,19 +84,25 @@ class BackupSettingsViewModel(
         if (schedule != BackupSchedule.OFF && !passphraseSet.value) return
         viewModelScope.launch {
             if (schedule == BackupSchedule.OFF) {
-                store.clearPassphrase()
+                withContext(dispatchers.io) { store.clearPassphrase() }
+                store.clearPending()
                 passphraseSet.value = false
             }
             update { it.copy(schedule = schedule.name) }
         }
     }
 
-    /** Sets the passphrase and, when [then] is given, the schedule it was asked for. */
+    /**
+     * Sets the passphrase and, when [then] is given, the schedule it was asked for. The write makes a Keystore key and commits
+     * to disk, so it runs on the IO dispatcher.
+     */
     fun setPassphrase(passphrase: String, then: BackupSchedule? = null) {
         if (PassphraseStrength.of(passphrase) == PassphraseStrength.TOO_SHORT) return
-        store.setPassphrase(passphrase)
-        passphraseSet.value = true
-        if (then != null) setSchedule(then)
+        viewModelScope.launch {
+            withContext(dispatchers.io) { store.setPassphrase(passphrase) }
+            passphraseSet.value = true
+            if (then != null) setSchedule(then)
+        }
     }
 
     /** Scheduled backups go to [folderUri], a tree whose grant the picker persisted. */

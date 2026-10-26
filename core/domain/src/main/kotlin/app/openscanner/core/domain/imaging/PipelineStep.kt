@@ -42,6 +42,11 @@ class StepOutput(
     val heightPx: Int,
     /** Engine versions this step contributed, which the render cache key records (ARD 7.4). */
     val engines: Map<String, String> = emptyMap(),
+    /**
+     * The ids of the steps [RenderPipeline.run] skipped because they failed. The render key names every active step, so a
+     * render missing one of them must not be cached under that key, or the step would never be tried again.
+     */
+    val failedSteps: List<String> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -92,20 +97,29 @@ class RenderPipeline(
      */
     suspend fun run(input: StepInput): StepOutput {
         var current = StepOutput(input.jpeg, 0, 0)
+        val failed = ArrayList<String>()
         activeSteps().forEach { step ->
             val result = step.process(
                 StepInput(current.jpeg, input.page, input.recipe, input.preview),
             )
+            if (!result.isSuccess) failed += step.id
             if (result.isSuccess) {
                 val output = result.getOrNull() ?: return@forEach
+                // A step that changed nothing reports 0 x 0; the picture is then still the size the step before made it.
+                // Taking its 0 x 0 lost the size of a crop or a turn, and the page was later drawn at the photo's shape.
+                val changed = output.widthPx > 0 && output.heightPx > 0
                 current = StepOutput(
                     jpeg = output.jpeg,
-                    widthPx = output.widthPx,
-                    heightPx = output.heightPx,
+                    widthPx = if (changed) output.widthPx else current.widthPx,
+                    heightPx = if (changed) output.heightPx else current.heightPx,
                     engines = current.engines + output.engines,
                 )
             }
         }
-        return current
+        return if (failed.isEmpty()) {
+            current
+        } else {
+            StepOutput(current.jpeg, current.widthPx, current.heightPx, current.engines, failed)
+        }
     }
 }

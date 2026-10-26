@@ -142,6 +142,35 @@ class SlackDestinationTest {
     }
 
     @Test
+    fun aFileSlackAlreadyShares_afterALostReply_isTakenAsSentAndNotUploadedAgain() = runTest {
+        val destination = connect()
+        val file = file("scan.pdf", ByteArray(3000) { 1 })
+        server.uploadedFiles += "F-SHARED"
+        server.sharedFiles += "F-SHARED"
+        vault.write(SlackVaultNames.PENDING_FILE + request(file).contentHash, "F-SHARED")
+
+        val result = destination.upload(request(file))
+
+        assertThat(result).isEqualTo(UploadResult.Stored(remoteId = "F-SHARED", remoteSize = 3000L))
+        assertThat(server.requestsTo("/api/files.getUploadURLExternal")).isEmpty()
+        assertThat(server.shares).isEmpty()
+    }
+
+    @Test
+    fun aFileUploadedButNotShared_afterALostReply_isSharedWithoutAnotherUpload() = runTest {
+        val destination = connect()
+        val file = file("scan.pdf", ByteArray(3000) { 2 })
+        server.uploadedFiles += "F-PENDING"
+        vault.write(SlackVaultNames.PENDING_FILE + request(file).contentHash, "F-PENDING")
+
+        val result = destination.upload(request(file))
+
+        assertThat(result).isEqualTo(UploadResult.Stored(remoteId = "F-PENDING", remoteSize = 3000L))
+        assertThat(server.requestsTo("/api/files.getUploadURLExternal")).isEmpty()
+        assertThat(server.shares.single()["files"]).contains("F-PENDING")
+    }
+
+    @Test
     fun aCommentWithNoTextIsJustTheTitle() = runTest {
         val destination = connect()
         text = ""

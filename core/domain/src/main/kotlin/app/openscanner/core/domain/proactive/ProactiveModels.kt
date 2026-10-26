@@ -9,9 +9,10 @@ enum class DueKind { DUE, EXPIRY, APPOINTMENT, RENEWAL }
 
 /**
  * Where a due date stands. `SUGGESTED`: read from the text, nothing done. `REMINDER_SET`: the person asked for a reminder.
- * `DISMISSED`: the person waved it away, and a later reading of the same text does not suggest it again.
+ * `DISMISSED`: the person waved it away, and a later reading of the same text does not suggest it again. `FIRED`: the reminder went
+ * off and was shown, so it is no longer waiting; the list must not read it as "reminder set".
  */
-enum class DueState { SUGGESTED, REMINDER_SET, DISMISSED }
+enum class DueState { SUGGESTED, REMINDER_SET, DISMISSED, FIRED }
 
 /** A due date kept for a document, with its state (FR-AI-011). */
 data class DueRecord(

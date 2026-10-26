@@ -4,6 +4,8 @@ package app.openscanner.core.domain.pipeline
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.model.Page
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * What the pipeline does for a page's text once its render exists (M1 1.8-05).
@@ -27,6 +29,8 @@ class OcrPageTextStage(private val job: OcrJob) : PageTextStage {
     override suspend fun run(page: Page): OsResult<Unit> {
         if (!job.isAvailable) return OsResult.success(Unit)
         val error = job.recognize(page).errorOrNull() ?: return OsResult.success(Unit)
+        // A recogniser stopped by a cancellation reports a failure; the run was cancelled, and that is what must reach the pipeline.
+        currentCoroutineContext().ensureActive()
         return if (error.messageKey in UNAVAILABLE) OsResult.success(Unit) else OsResult.failure(error)
     }
 

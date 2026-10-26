@@ -36,19 +36,31 @@ internal class MicrosoftBrowser(private val graph: MicrosoftGraph) {
         url = UrlCodec.url("${graph.base}/me/onenote/sections", listOf("\$select" to "id,displayName")),
     ) { obj -> pick(obj, nameKey = "displayName") }
 
+    /**
+     * Every page of a listing, following `@odata.nextLink` so a long list is not cut at its first page, and the site or library or section
+     * the person wants is in it. The pages are bounded, so a listing that never ends cannot hold the picker forever.
+     */
     private suspend fun <T> listing(url: String, read: (JsonObject) -> T?): Browse<T> {
-        val exchange = graph.send(EgressPurpose.DESTINATION_UPLOAD) { token ->
-            HttpCall(method = "GET", url = url, headers = graph.authorized(token))
-        }
-        return when (exchange) {
-            is GraphExchange.Stop -> Browse.Stopped(exchange.result)
-            is GraphExchange.Lost -> Browse.Stopped(UploadResult.Retry(MicrosoftReasons.NETWORK))
-            is GraphExchange.Reply -> if (exchange.reply.isSuccess) {
-                Browse.Items(MicrosoftJson.collectionOf(exchange.reply).mapNotNull(read))
-            } else {
-                Browse.Stopped(graph.failureFor(exchange.reply))
+        val items = mutableListOf<T>()
+        var next: String? = url
+        var pages = 0
+        while (next != null && pages < MAX_PAGES) {
+            val target = next
+            pages++
+            val exchange = graph.send(EgressPurpose.DESTINATION_UPLOAD) { token ->
+                HttpCall(method = "GET", url = target, headers = graph.authorized(token))
+            }
+            when (exchange) {
+                is GraphExchange.Stop -> return Browse.Stopped(exchange.result)
+                is GraphExchange.Lost -> return Browse.Stopped(UploadResult.Retry(MicrosoftReasons.NETWORK))
+                is GraphExchange.Reply -> {
+                    if (!exchange.reply.isSuccess) return Browse.Stopped(graph.failureFor(exchange.reply))
+                    items += MicrosoftJson.collectionOf(exchange.reply).mapNotNull(read)
+                    next = MicrosoftJson.objectOf(exchange.reply).string("@odata.nextLink")
+                }
             }
         }
+        return Browse.Items(items)
     }
 
     private fun pick(obj: JsonObject, nameKey: String): MicrosoftPick? {
@@ -57,3 +69,6 @@ internal class MicrosoftBrowser(private val graph: MicrosoftGraph) {
         return MicrosoftPick(id, name)
     }
 }
+
+/** The most pages one picker listing reads: far more than a person scrolls through, and a bound on a listing that never ends. */
+private const val MAX_PAGES = 10

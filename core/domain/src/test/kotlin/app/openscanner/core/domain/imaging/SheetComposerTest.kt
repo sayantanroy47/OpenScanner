@@ -107,6 +107,15 @@ class SheetComposerTest {
     }
 
     @Test
+    fun a_sheet_with_one_side_that_cannot_be_rendered_is_not_made_and_both_pages_stay() = runTest {
+        val (doc, ids) = documentWithPages(2)
+        File(repository.page(ids[1])!!.originalPath).delete()
+
+        assertThat(composer.compose(doc, PaperPreset.A4, placements(ids))).isNull()
+        assertThat(repository.pages(doc)).hasSize(2)
+    }
+
+    @Test
     fun a_paper_with_no_size_is_refused() = runTest {
         val (doc, ids) = documentWithPages(1)
 

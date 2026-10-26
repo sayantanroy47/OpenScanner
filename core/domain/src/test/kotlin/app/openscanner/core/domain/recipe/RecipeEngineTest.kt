@@ -285,6 +285,36 @@ class RecipeEngineTest {
     }
 
     @Test
+    fun `a run killed after its publish made the document, and before the id was recorded, does not publish it again`() = runTest {
+        // The publish removes the working file, so the resumed run cannot publish again from it: it finds the document already made.
+        val documents = sourceDocuments(sources, 1)
+        val single = PdfRecipe("made", listOf(RecipeStep("a")))
+        var killed = false
+        val killingStore = object : RecipeRunStore by store {
+            override suspend fun markPublished(runId: String, documentId: String, publishedId: String) {
+                if (!killed) {
+                    killed = true
+                    throw ProcessKilled()
+                }
+                store.markPublished(runId, documentId, publishedId)
+            }
+        }
+        var thrown = false
+        try {
+            RecipeEngine(RecipeStepRegistry(listOf(ScriptedStep("a", log))), killingStore, files).start("run-made", single, documents)
+        } catch (error: ProcessKilled) {
+            thrown = true
+        }
+        assertThat(thrown).isTrue()
+        assertThat(files.published.map { it.first }).containsExactly("doc0")
+
+        val resumed = engine(ScriptedStep("a", log)).resume("run-made")
+
+        assertThat(resumed!!.succeeded).isEqualTo(1)
+        assertThat(files.published.map { it.first }).containsExactly("doc0")
+    }
+
+    @Test
     fun `the password a run starts with reaches its steps, and is not kept for a resumed run`() = runTest {
         val documents = sourceDocuments(sources, 1)
         val seen = mutableListOf<String?>()

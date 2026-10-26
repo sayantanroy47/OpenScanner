@@ -37,7 +37,7 @@
     <string name="os_feature_viewer_impl_pro_read_unavailable">Read aloud is not available: the device\'s speech engine did not start.</string>
     <string name="os_feature_viewer_impl_pro_read_starting">Starting the speech engine…</string>
 
-    <string name="os_feature_viewer_impl_pro_tables_hint">Drag a rectangle over a table on a page. Its rows and columns are read from the text on the page.</string>
+    <string name="os_feature_viewer_impl_pro_tables_hint">Press and hold on a table, then drag a rectangle over it. A plain drag still scrolls the pages. Its rows and columns are read from the text on the page.</string>
     <string name="os_feature_viewer_impl_pro_tables_reading">Reading the table…</string>
     <string name="os_feature_viewer_impl_pro_tables_empty">No text was found in the selection.</string>
     <string name="os_feature_viewer_impl_pro_tables_size">%1$d rows, %2$d columns</string>
@@ -102,6 +102,7 @@
     <string name="os_feature_viewer_impl_pro_search_error">This pattern does not compile: %1$s</string>
     <string name="os_feature_viewer_impl_pro_search_none">No matches.</string>
     <string name="os_feature_viewer_impl_pro_search_running">Searching…</string>
+    <string name="os_feature_viewer_impl_pro_search_stopped">The search stopped early. The matches above are the ones found.</string>
     <string name="os_feature_viewer_impl_pro_search_hit">Page %1$d</string>
 
     <string name="os_feature_viewer_impl_pro_trim_hint">Shows each page cropped to its content. The file itself is not changed.</string>

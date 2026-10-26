@@ -18,6 +18,13 @@ interface AppNavigator {
 
     fun attach(backStack: NavBackStack<NavKey>)
 
+    /**
+     * Stops routing to [backStack], but only while it is the one attached. A host that finishes while another host is showing
+     * must not take the navigator away from that host, so a stack that was replaced since it attached is left alone. A navigator
+     * that keeps no stack has nothing to detach.
+     */
+    fun detach(backStack: NavBackStack<NavKey>) {}
+
     fun goTo(key: NavKey)
 
     /**
@@ -51,6 +58,10 @@ class AppNavigatorImpl : AppNavigator {
 
     override fun attach(backStack: NavBackStack<NavKey>) {
         this.backStack = backStack
+    }
+
+    override fun detach(backStack: NavBackStack<NavKey>) {
+        if (this.backStack === backStack) this.backStack = null
     }
 
     override fun goTo(key: NavKey) {

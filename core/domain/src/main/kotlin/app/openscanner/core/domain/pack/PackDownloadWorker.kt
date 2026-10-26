@@ -10,9 +10,13 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import app.openscanner.core.common.OsLog
+import app.openscanner.core.domain.work.WorkKind
+import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.PackDownloadResult
+import kotlinx.coroutines.CancellationException
 
 /**
  * Downloads one language pack in the background (M1 1.9-05).
@@ -35,16 +39,26 @@ class PackDownloadWorker(
         val packId = inputData.getString(KEY_PACK_ID) ?: return Result.failure()
         // A foreground download, with its progress in the shade: the person can see it and the system does not stop it when the
         // app leaves the screen. A phone that refuses (no notification permission, a background start) still downloads.
-        notifier?.let { runCatching { setForeground(it.progress(id, packId, null)) } }
+        notifier?.let {
+            try {
+                setForeground(it.progress(id, packId, null))
+            } catch (cancelled: CancellationException) {
+                // A cancellation is a stop request, not a refusal: it must reach WorkManager. It is an IllegalStateException too, so it comes first.
+                throw cancelled
+            } catch (refused: IllegalStateException) {
+                OsLog.w("Packs", "foreground notice refused: ${refused::class.simpleName}")
+            }
+        }
         var shown = -1
         val result = manager.install(packId) { fraction ->
             // Progress is also in the manager's own state, which the screen reads; this is for anything watching the work.
-            setProgressAsync(workDataOf(KEY_PROGRESS to fraction))
+            // The work chip's real number is the percentage, out of 100 (Milestone R, P2). A report is written only when that
+            // percentage changes: the progress goes to WorkManager's database, so one per 64 KB block would be a write each time.
             val percent = (fraction * PERCENT).toInt()
-            val notice = notifier
-            if (notice != null && percent != shown) {
+            if (percent != shown) {
                 shown = percent
-                runCatching { setForegroundAsync(notice.progress(id, packId, fraction)) }
+                setProgressAsync(workDataOf(KEY_PROGRESS to fraction, *WorkTags.progress(percent, PERCENT)))
+                notifier?.let { runCatching { setForegroundAsync(it.progress(id, packId, fraction)) } }
             }
         }
         return when (result) {
@@ -121,6 +135,8 @@ class PackDownloadScheduler(private val context: Context) {
         val request = OneTimeWorkRequestBuilder<PackDownloadWorker>()
             .setConstraints(constraints)
             .setInputData(Data.Builder().putString(PackDownloadWorker.KEY_PACK_ID, packId).build())
+            // The work chip's job for a language pack (Milestone R, P2).
+            .apply { WorkTags.tags(WorkKind.LANGUAGE_PACK).forEach { addTag(it) } }
             .build()
         // KEEP: asking again for a pack already queued or running must not start a second download of the same files.
         manager.enqueueUniqueWork(PackDownloadWorker.uniqueName(packId), ExistingWorkPolicy.KEEP, request)

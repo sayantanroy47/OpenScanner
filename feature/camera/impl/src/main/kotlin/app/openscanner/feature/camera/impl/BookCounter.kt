@@ -74,9 +74,13 @@ internal fun BookStartSheet(
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Set is offered only for a page number the counter can use: an empty field, 0 or a number past MAX_PAGE
+            // would otherwise press with no effect and no message.
+            val page = BookCounter.parse(field.text.toString())
             OsTextButton(
                 text = stringResource(R.string.os_feature_camera_impl_book_start_set),
-                onClick = { BookCounter.parse(field.text.toString())?.let(onSet) },
+                onClick = { page?.let(onSet) },
+                enabled = page != null,
                 color = CameraChrome.ink,
             )
             OsTextButton(

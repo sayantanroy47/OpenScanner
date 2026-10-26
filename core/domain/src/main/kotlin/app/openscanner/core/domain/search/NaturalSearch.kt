@@ -120,14 +120,15 @@ class NaturalSearch(
 
     /** A question that is only filters: every live document that meets them, newest first, each with its first page. */
     private suspend fun filterOnly(parsed: ParsedQuery, live: Map<String, DocumentEntity>, limit: Int): List<SearchHit> {
-        val amounts = amountsFor(parsed, live.keys.toList())
-        val accepted = live.values
-            .filter { parsed.accepts(subjectOf(it, amounts)) }
-            .take(limit)
-        val hits = ArrayList<SearchHit>(accepted.size)
-        for (document in accepted) {
-            val first = pages.firstPage(document.id) ?: continue
-            hits += SearchHit(
+        val accepted = acceptedDocuments(parsed, live.values.toList(), limit)
+        if (accepted.isEmpty()) return emptyList()
+        // One query for the first pages of every accepted document, rather than one per document (library-organise #23).
+        val firstPages = accepted.map { it.id }.chunked(IN_CLAUSE_LIMIT)
+            .flatMap { pages.firstPages(it) }
+            .associateBy { it.documentId }
+        return accepted.mapNotNull { document ->
+            val first = firstPages[document.id] ?: return@mapNotNull null
+            SearchHit(
                 pageId = first.id,
                 documentId = document.id,
                 title = document.title,
@@ -138,7 +139,27 @@ class NaturalSearch(
                 updatedAt = document.updatedAt,
             )
         }
-        return hits
+    }
+
+    /**
+     * The documents of [candidates] that meet every filter, in the order given, up to [limit]. The text of a document is read only for
+     * the ones that pass the filters that need no text, a chunk at a time, and only as far as [limit] needs (library-organise #12).
+     */
+    private suspend fun acceptedDocuments(parsed: ParsedQuery, candidates: List<DocumentEntity>, limit: Int): List<DocumentEntity> {
+        if (!parsed.needsAmounts) return candidates.filter { parsed.accepts(subjectOf(it, emptyMap())) }.take(limit)
+        val accepted = ArrayList<DocumentEntity>()
+        for (chunk in textFreeMatches(parsed, candidates).chunked(IN_CLAUSE_LIMIT)) {
+            val amounts = amountsOf(chunk)
+            chunk.filterTo(accepted) { parsed.accepts(subjectOf(it, amounts)) }
+            if (accepted.size >= limit) break
+        }
+        return accepted.take(limit)
+    }
+
+    /** The documents that pass every filter which reads no text. The amount filter, the only one that does, is left to the text read. */
+    private fun textFreeMatches(parsed: ParsedQuery, candidates: List<DocumentEntity>): List<DocumentEntity> {
+        val textFree = parsed.filters.filterNot { it is SearchFilter.AmountBetween }
+        return candidates.filter { document -> textFree.all { it.matches(subjectOf(document, emptyMap())) } }
     }
 
     /** A question with words: the word and vector candidates, fused by rank, then filtered to the live documents. */
@@ -181,7 +202,11 @@ class NaturalSearch(
         val candidates = fused.mapNotNull { pageId -> wordByPage[pageId] ?: vectorByPage[pageId] }
             .filter { live.containsKey(it.documentId) }
 
-        val amounts = amountsFor(parsed, candidates.map { it.documentId }.distinct())
+        val amounts = if (parsed.needsAmounts) {
+            amountsOf(textFreeMatches(parsed, candidates.mapNotNull { live[it.documentId] }.distinctBy { it.id }))
+        } else {
+            emptyMap()
+        }
         return candidates
             .filter { hit -> live[hit.documentId]?.let { parsed.accepts(subjectOf(it, amounts)) } == true }
             .take(limit)
@@ -211,11 +236,12 @@ class NaturalSearch(
     }
 
     /**
-     * The amounts printed in each document's text, when the query has an amount filter. Empty otherwise, so a query without
-     * one never reads any text.
+     * The amounts printed in the text of [documents]. Callers pass only the documents that pass the filters with no text, so the
+     * text of a document that cannot match is never read.
      */
-    private suspend fun amountsFor(parsed: ParsedQuery, documentIds: List<String>): Map<String, List<Double>> {
-        if (!parsed.needsAmounts || documentIds.isEmpty()) return emptyMap()
+    private suspend fun amountsOf(documents: List<DocumentEntity>): Map<String, List<Double>> {
+        val documentIds = documents.map { it.id }
+        if (documentIds.isEmpty()) return emptyMap()
         return documentIds.chunked(IN_CLAUSE_LIMIT)
             .flatMap { semanticDao.textOfDocuments(it) }
             .groupBy({ it.documentId }, { it.text })

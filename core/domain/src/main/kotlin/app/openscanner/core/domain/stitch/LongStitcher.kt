@@ -35,12 +35,18 @@ object LongStitcher {
 
     /** The outcome: a picture, or the reason there is none and the join (0-based, between piece n and n + 1) that failed. */
     sealed interface Result {
-        class Joined(val image: PixelImage, val overlaps: List<Int>) : Result
+        /** What every join's search saw, for tests and the log; it belongs to this stitch, unlike [LongStitcher.diagnostics]. */
+        val diagnostics: String
 
-        class Refused(val reason: Failure, val join: Int) : Result
+        class Joined(val image: PixelImage, val overlaps: List<Int>, override val diagnostics: String = "") : Result
+
+        class Refused(val reason: Failure, val join: Int, override val diagnostics: String = "") : Result
     }
 
-    /** For tests and the log: what the last search saw. */
+    /**
+     * For the log: what the last search saw, in whichever stitch ran last. Two stitches at once overwrite each other here, so
+     * anything that must describe one stitch reads [Result.diagnostics] instead.
+     */
     @Volatile
     var diagnostics: String = ""
         private set
@@ -55,17 +61,35 @@ object LongStitcher {
         val width = pieces.first().width
         val same = pieces.map { if (it.width == width) it else resizeToWidth(it, width) }
         val joins = ArrayList<Join>()
+        val notes = ArrayList<String>()
+        // Each inner piece is the lower half of one join and the upper half of the next: its grey plane is made once for both.
+        val greys = Greys()
         for (i in 0 until same.size - 1) {
             // The text's overlap is in rows of the piece as it came; the piece may have been brought to the first's width.
             val scale = same[i + 1].height.toFloat() / pieces[i + 1].height
             val hint = hints.getOrNull(i)?.let { (it * scale).roundToInt() }
-            when (val found = findJoin(same[i], same[i + 1], hint)) {
+            when (val found = findJoin(same[i], same[i + 1], hint, notes, greys)) {
                 is Found.Join -> joins += found.join
-                is Found.Nothing -> return Result.Refused(Failure.NO_OVERLAP_FOUND, i)
-                is Found.Unsure -> return Result.Refused(Failure.AMBIGUOUS_OVERLAP, i)
+                is Found.Nothing -> return Result.Refused(Failure.NO_OVERLAP_FOUND, i, notes.joinToString(" | "))
+                is Found.Unsure -> return Result.Refused(Failure.AMBIGUOUS_OVERLAP, i, notes.joinToString(" | "))
             }
         }
-        return Result.Joined(compose(same, joins), joins.map { it.overlap })
+        return Result.Joined(compose(same, joins), joins.map { it.overlap }, notes.joinToString(" | "))
+    }
+
+    /** The grey plane of the last piece asked for, kept so the next join can reuse it as its upper piece's. */
+    private class Greys {
+        private var image: PixelImage? = null
+        private var plane: ByteArray? = null
+
+        fun of(target: PixelImage): ByteArray {
+            val kept = plane
+            if (kept != null && image === target) return kept
+            return LongStitcher.grey(target).also {
+                image = target
+                plane = it
+            }
+        }
     }
 
     /** Where piece B sits against piece A: [overlap] rows of A's bottom are B's top, and B is [dx] columns to the right. */
@@ -84,7 +108,13 @@ object LongStitcher {
     /** One candidate overlap, measured at full size. */
     private class Candidate(val overlap: Int, val dx: Int, val cost: Double, val signal: Double)
 
-    private fun findJoin(a: PixelImage, b: PixelImage, hint: Int? = null): Found {
+    private fun findJoin(
+        a: PixelImage,
+        b: PixelImage,
+        hint: Int?,
+        notes: MutableList<String>,
+        greys: Greys,
+    ): Found {
         val scale = max(1, a.width / SEARCH_WIDTH)
         val small = SearchPlane.of(a, scale)
         val other = SearchPlane.of(b, scale)
@@ -124,8 +154,8 @@ object LongStitcher {
         if (picks.isEmpty()) return Found.Nothing
 
         // Fine: each candidate, at full size, over the few pixels the small picture could not tell apart.
-        val grayA = grey(a)
-        val grayB = grey(b)
+        val grayA = greys.of(a)
+        val grayB = greys.of(b)
         val background = backgroundOf(grayA)
         val reach = scale + 2
         val measured = picks.mapNotNull { pick ->
@@ -142,8 +172,10 @@ object LongStitcher {
             best
         }.filter { it.signal >= MIN_SIGNAL }.sortedBy { it.cost }
         val winner = measured.firstOrNull() ?: return Found.Nothing
-        diagnostics = "best=${winner.cost} at=${winner.overlap} signal=${winner.signal} " +
+        val note = "best=${winner.cost} at=${winner.overlap} signal=${winner.signal} " +
             "rivals=${measured.drop(1).map { "${it.overlap}:${"%.2f".format(it.cost)}" }} scale=$scale"
+        notes += note
+        diagnostics = note
         // A real match is nearly exact; a coincidence on a mostly blank strip costs about as much as the signal itself.
         if (winner.cost > MAX_FINE_COST || winner.cost > winner.signal * MAX_COST_SHARE) return Found.Nothing
         // The runner-up, somewhere else, must be clearly worse: several times the cost of the winner and by a margin that is
@@ -411,17 +443,27 @@ object LongStitcher {
             val y0 = sy.toInt()
             val y1 = min(image.height - 1, y0 + 1)
             val fy = sy - y0
+            val rgb = image.rgb
+            val row0 = y0 * image.width
+            val row1 = y1 * image.width
+            val target = out.rgb
             for (x in 0 until width) {
                 val sx = min(image.width - 1f, x * (image.width - 1f) / max(1, width - 1))
                 val x0 = sx.toInt()
                 val x1 = min(image.width - 1, x0 + 1)
                 val fx = sx - x0
-                fun mix(channel: (Int, Int) -> Int): Int {
-                    val upper = channel(x0, y0) * (1 - fx) + channel(x1, y0) * fx
-                    val lower = channel(x0, y1) * (1 - fx) + channel(x1, y1) * fx
-                    return (upper * (1 - fy) + lower * fy + 0.5f).toInt().coerceIn(0, 255)
+                // Each channel read straight from the array: a local function over function references cost closures and boxed
+                // arguments for every pixel.
+                val p00 = (row0 + x0) * PixelImage.CHANNELS
+                val p10 = (row0 + x1) * PixelImage.CHANNELS
+                val p01 = (row1 + x0) * PixelImage.CHANNELS
+                val p11 = (row1 + x1) * PixelImage.CHANNELS
+                val at = (y * width + x) * PixelImage.CHANNELS
+                for (c in 0 until PixelImage.CHANNELS) {
+                    val upper = (rgb[p00 + c].toInt() and 0xFF) * (1 - fx) + (rgb[p10 + c].toInt() and 0xFF) * fx
+                    val lower = (rgb[p01 + c].toInt() and 0xFF) * (1 - fx) + (rgb[p11 + c].toInt() and 0xFF) * fx
+                    target[at + c] = (upper * (1 - fy) + lower * fy + 0.5f).toInt().coerceIn(0, 255).toByte()
                 }
-                out.set(x, y, mix(image::red), mix(image::green), mix(image::blue))
             }
         }
         return out

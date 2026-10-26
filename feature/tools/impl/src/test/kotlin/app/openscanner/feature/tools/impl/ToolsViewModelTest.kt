@@ -6,6 +6,8 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
+import app.openscanner.core.navigation.PdfCopyRoute
 import app.openscanner.core.navigation.ToolDescriptor
 import app.openscanner.core.navigation.ToolGroup
 import com.google.common.truth.Truth.assertThat
@@ -47,8 +49,10 @@ class ToolsViewModelTest {
         override val id: String,
         override val group: ToolGroup,
         override val order: Int = 0,
-        override val recommended: Boolean = false,
+        override val folded: Boolean = false,
         override val needsDocument: Boolean = false,
+        override val needsPdf: Boolean = false,
+        override val pdfOnly: Boolean = false,
         private val routeName: String? = id,
     ) : ToolDescriptor {
         override val titleRes: Int = 1
@@ -102,17 +106,17 @@ class ToolsViewModelTest {
     ) = ToolsViewModel(tools, recent, documents)
 
     @Test
-    fun `the hub starts with every group, the recommended tools and no query`() {
+    fun `the Tools stop starts with the jobs, every listed group and no query`() {
         val vm = viewModel(
             setOf(
-                FakeTool("scan.a", ToolGroup.SCAN, recommended = true),
-                FakeTool("convert.b", ToolGroup.CONVERT),
+                FakeTool("convert.images-to-pdf", ToolGroup.START),
+                FakeTool("share.b", ToolGroup.SHARE),
             ),
         )
 
         val state = vm.uiState.value
-        assertThat(state.sections.map { it.group }).containsExactly(ToolGroup.SCAN, ToolGroup.CONVERT).inOrder()
-        assertThat(state.recommended.map { it.id }).containsExactly("scan.a")
+        assertThat(state.sections.map { it.group }).containsExactly(ToolGroup.START, ToolGroup.SHARE).inOrder()
+        assertThat(state.jobs.map { it.id }).containsExactly("convert.images-to-pdf")
         assertThat(state.query).isEmpty()
         assertThat(state.route).isNull()
     }
@@ -143,7 +147,7 @@ class ToolsViewModelTest {
     @Test
     fun `a document tool asks for a document first, from the library's documents`() {
         val documents = FakeDocuments(listOf(document("d1", "Receipt")))
-        val tool = FakeTool("convert.export", ToolGroup.CONVERT, needsDocument = true)
+        val tool = FakeTool("convert.export", ToolGroup.SHARE, needsDocument = true)
         val vm = viewModel(setOf(tool), documents = documents)
 
         vm.onAction(ToolsAction.Open(tool))
@@ -158,7 +162,7 @@ class ToolsViewModelTest {
     @Test
     fun `choosing a document opens the tool on that document and records the use`() {
         val recent = FakeRecent()
-        val tool = FakeTool("convert.export", ToolGroup.CONVERT, needsDocument = true)
+        val tool = FakeTool("convert.export", ToolGroup.SHARE, needsDocument = true)
         val vm = viewModel(setOf(tool), recent, FakeDocuments(listOf(document("d7", "Letter"))))
         vm.onAction(ToolsAction.Open(tool))
 
@@ -173,7 +177,7 @@ class ToolsViewModelTest {
     @Test
     fun `dismissing the document choice opens nothing and records nothing`() {
         val recent = FakeRecent()
-        val tool = FakeTool("secure.verify", ToolGroup.SECURE, needsDocument = true)
+        val tool = FakeTool("secure.verify", ToolGroup.PROTECT, needsDocument = true)
         val vm = viewModel(setOf(tool), recent, FakeDocuments(listOf(document("d1", "A"))))
         vm.onAction(ToolsAction.Open(tool))
 
@@ -208,7 +212,7 @@ class ToolsViewModelTest {
     @Test
     fun `the recent row follows the store, and drops a tool that no longer exists`() {
         val recent = FakeRecent(initial = listOf("gone.x", "convert.b"))
-        val vm = viewModel(setOf(FakeTool("convert.b", ToolGroup.CONVERT)), recent)
+        val vm = viewModel(setOf(FakeTool("convert.b", ToolGroup.SHARE)), recent)
 
         assertThat(vm.uiState.value.recent.map { it.id }).containsExactly("convert.b")
     }
@@ -217,7 +221,7 @@ class ToolsViewModelTest {
     fun `opening a tool moves it to the front of the recent row`() {
         val recent = FakeRecent(initial = listOf("convert.b"))
         val scan = FakeTool("scan.a", ToolGroup.SCAN)
-        val convert = FakeTool("convert.b", ToolGroup.CONVERT)
+        val convert = FakeTool("convert.b", ToolGroup.SHARE)
         val vm = viewModel(setOf(scan, convert), recent)
 
         vm.onAction(ToolsAction.Open(scan))
@@ -226,11 +230,58 @@ class ToolsViewModelTest {
     }
 
     @Test
-    fun `an empty hub is valid, with no sections, no recommended tools and no recent row`() {
+    fun `an empty hub is valid, with no sections, no jobs and no recent row`() {
         val vm = viewModel(emptySet())
 
         assertThat(vm.uiState.value.sections).isEmpty()
-        assertThat(vm.uiState.value.recommended).isEmpty()
         assertThat(vm.uiState.value.recent).isEmpty()
+    }
+
+    @Test
+    fun `a document tool opened from a document opens on that document, without the chooser`() {
+        val tool = FakeTool("convert.export", ToolGroup.SHARE, needsDocument = true)
+        val vm = viewModel(setOf(tool))
+
+        vm.onAction(ToolsAction.Open(tool, documentId = "doc-4"))
+
+        assertThat(vm.uiState.value.route).isEqualTo(TestRoute("convert.export:doc-4"))
+        assertThat(vm.uiState.value.choosing).isNull()
+    }
+
+    @Test
+    fun `a PDF tool chosen for a scan goes through the PDF copy step`() {
+        val tool = FakeTool("sign.pdf-fill-sign", ToolGroup.PROTECT, needsDocument = true, needsPdf = true)
+        val scan = document("doc-5", "Letter")
+        val vm = viewModel(setOf(tool), documents = FakeDocuments(listOf(scan)))
+
+        vm.onAction(ToolsAction.Open(tool, documentId = "doc-5"))
+
+        assertThat(vm.uiState.value.route).isEqualTo(PdfCopyRoute(documentId = "doc-5", toolId = "sign.pdf-fill-sign"))
+    }
+
+    @Test
+    fun `a PDF tool chosen for a PDF opens on it directly`() {
+        val tool = FakeTool("sign.pdf-fill-sign", ToolGroup.PROTECT, needsDocument = true, needsPdf = true)
+        val pdf = document("doc-6", "Form").copy(kind = DocumentKind.PDF)
+        val vm = viewModel(setOf(tool), documents = FakeDocuments(listOf(pdf)))
+
+        vm.onAction(ToolsAction.Open(tool))
+        vm.onAction(ToolsAction.ChooseDocument(pdf))
+
+        assertThat(vm.uiState.value.route).isEqualTo(TestRoute("sign.pdf-fill-sign:doc-6"))
+    }
+
+    @Test
+    fun `a PDF-only tool offers only PDFs, even when a scan names it`() {
+        val tool = FakeTool("secure.pdf-unlock", ToolGroup.PROTECT, needsDocument = true, pdfOnly = true)
+        val scan = document("doc-7", "Scan")
+        val pdf = document("doc-8", "Locked").copy(kind = DocumentKind.PDF)
+        val vm = viewModel(setOf(tool), documents = FakeDocuments(listOf(scan, pdf)))
+
+        vm.onAction(ToolsAction.Open(tool, documentId = "doc-7"))
+
+        assertThat(vm.uiState.value.route).isNull()
+        assertThat(vm.uiState.value.choosing).isEqualTo(tool)
+        assertThat(vm.uiState.value.documents.map { it.id.value }).containsExactly("doc-8")
     }
 }

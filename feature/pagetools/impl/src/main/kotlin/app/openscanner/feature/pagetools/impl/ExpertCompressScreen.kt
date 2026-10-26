@@ -50,6 +50,15 @@ fun ExpertCompressScreen(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val closeLabel = stringResource(R.string.os_feature_pagetools_impl_cd_close)
+    // An overwrite offers Undo, backed by the version it kept (Y1, D4): "Versions" keeps the original either way.
+    val undoHost = app.openscanner.core.ui.LocalUndoHost.current
+    val appliedMessage = stringResource(R.string.os_feature_pagetools_impl_expert_undo_message)
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    androidx.compose.runtime.LaunchedEffect(state.undoToken) {
+        val kept = state.undoVersionId ?: return@LaunchedEffect
+        undoHost?.showUndo(appliedMessage, undoLabel) { viewModel.undoApply(kept) }
+        viewModel.undoOffered()
+    }
 
     OsScreen(
         title = stringResource(R.string.os_feature_pagetools_impl_expert_title),
@@ -59,7 +68,7 @@ fun ExpertCompressScreen(
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
             when (state.status) {
-                OrganizeStatus.LOADING -> PdfIntro(stringResource(R.string.os_feature_pagetools_impl_busy))
+                OrganizeStatus.LOADING -> PdfIntro(stringResource(R.string.os_feature_pagetools_impl_opening))
 
                 OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> PasswordGate(
                     status = state.status,
@@ -160,14 +169,18 @@ private fun ExpertForm(
             OsPrimaryButton(
                 text = stringResource(R.string.os_feature_pagetools_impl_expert_apply),
                 onClick = { onAction(ExpertCompressAction.Apply) },
-                enabled = !settingsLocked,
+                enabled = !settingsLocked && !state.encrypted,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth(),
             )
+        }
+        if (state.encrypted) {
+            item(key = "encrypted") { PdfIntro(stringResource(R.string.os_feature_pagetools_impl_expert_encrypted)) }
         }
         if (state.applied) {
             item(key = "applied") {
                 Column(Modifier.fillMaxWidth()) {
                     PdfIntro(stringResource(R.string.os_feature_pagetools_impl_expert_applied))
+                    state.appliedBytes?.let { PdfIntro(stringResource(R.string.os_feature_pagetools_impl_expert_now_size, byteText(it))) }
                     OsPrimaryButton(
                         text = stringResource(R.string.os_feature_pagetools_impl_done),
                         onClick = onDone,

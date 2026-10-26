@@ -48,13 +48,15 @@ object BarcodeEncoder {
     }
 
     /**
-     * The grid for [text] in [format], or null when the writer refuses it. The text is drawn as given, without trimming, because a code
-     * is what was read.
+     * The grid for [text] in [format], or null when the writer refuses it. The text is drawn as given, without trimming, because a
+     * code is what was read. The one exception is a retail number: its digits are the whole code, so the spaces around a typed
+     * one are not drawn, which is also how [formatFor] reads it.
      */
     fun encode(text: String, format: EncodableFormat): BarcodeGrid? {
         if (text.isEmpty()) return null
+        val drawn = if (format in RETAIL_FORMATS) text.trim() else text
         return try {
-            val matrix = MultiFormatWriter().encode(text, format.zxing, 0, 0)
+            val matrix = MultiFormatWriter().encode(drawn, format.zxing, 0, 0)
             val dark = BooleanArray(matrix.width * matrix.height)
             for (y in 0 until matrix.height) {
                 for (x in 0 until matrix.width) {
@@ -102,6 +104,8 @@ object BarcodeEncoder {
     private const val EAN_13_LENGTH = 13
     private const val UPC_A_LENGTH = 12
     private const val EAN_8_LENGTH = 8
+
+    private val RETAIL_FORMATS = setOf(EncodableFormat.EAN_13, EncodableFormat.EAN_8, EncodableFormat.UPC_A)
 }
 
 /** The check digits of the retail codes, so a number with a wrong last digit is drawn as text rather than as a code a till rejects. */

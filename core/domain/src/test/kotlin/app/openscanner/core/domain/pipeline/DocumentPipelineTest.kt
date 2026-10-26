@@ -112,6 +112,34 @@ class DocumentPipelineTest {
     }
 
     @Test
+    fun a_stage_that_throws_leaves_the_document_failed_and_never_processing() = runTest {
+        val (id, _) = documentWithPages(2)
+        textStage = PageTextStage { throw IllegalStateException("the text engine broke") }
+
+        val result = pipeline().process(id)
+
+        assertThat(result.isSuccess).isFalse()
+        assertThat(repository.document(id)!!.processingState).isEqualTo(ProcessingState.FAILED)
+    }
+
+    @Test
+    fun a_page_that_throws_does_not_stop_the_pages_after_it() = runTest {
+        val (id, pages) = documentWithPages(3)
+        textStage = PageTextStage { page ->
+            textRead += page.id
+            if (page.id == pages[0]) throw IllegalStateException("the text engine broke on one page")
+            OsResult.success(Unit)
+        }
+
+        val result = pipeline().process(id)
+
+        assertThat(result.isSuccess).isFalse()
+        assertThat(textRead).containsExactlyElementsIn(pages).inOrder()
+        repository.pages(id).forEach { assertThat(it.renderPath).isNotNull() }
+        assertThat(repository.document(id)!!.processingState).isEqualTo(ProcessingState.FAILED)
+    }
+
+    @Test
     fun pages_worked_two_at_a_time_all_get_their_render_thumbnail_and_text() = runTest {
         val (id, pages) = documentWithPages(5)
         textStage = PageTextStage { page ->

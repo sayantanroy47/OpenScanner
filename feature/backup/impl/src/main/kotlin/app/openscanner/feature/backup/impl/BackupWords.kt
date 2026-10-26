@@ -17,6 +17,7 @@ internal object BackupWords {
         BackupError.NEWER_SCHEMA -> R.string.os_feature_backup_impl_error_newer_schema
         BackupError.VERIFY_FAILED -> R.string.os_feature_backup_impl_error_verify
         BackupError.NO_SPACE -> R.string.os_feature_backup_impl_error_no_space
+        BackupError.TOO_MANY_FILES -> R.string.os_feature_backup_impl_error_too_many_files
         null -> R.string.os_feature_backup_impl_error_generic
     }
 

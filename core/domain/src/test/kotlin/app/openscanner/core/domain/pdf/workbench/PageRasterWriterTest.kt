@@ -13,6 +13,7 @@ import app.openscanner.engine.ocr.TextRecognizer
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfAttachment
+import app.openscanner.engine.pdf.PdfPageInfo
 import app.openscanner.engine.pdf.PdfPageImage
 import app.openscanner.engine.pdf.PdfWord
 import app.openscanner.engine.pdf.PdfWriteResult
@@ -104,6 +105,9 @@ class PageRasterWriterTest {
 
     private val file = File("/source.pdf")
 
+    /** Three US Letter pages, the sizes a scan of letter paper has. */
+    private val sourcePages = List(3) { PdfPageInfo(widthPt = 612f, heightPt = 792f, rotation = 0) }
+
     private fun writer(
         rasterizer: DocumentRasterizer = FakeRasterizer(pageCount = 3),
         exporter: PdfExporter = FakeExporter(),
@@ -189,7 +193,7 @@ class PageRasterWriterTest {
     fun `every page is written, in order, from its own picture`() = runTest {
         val exporter = FakeExporter()
 
-        val result = writer(exporter = exporter).write(file, listOf(2, 0), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t")
+        val result = writer(exporter = exporter).write(file, listOf(2, 0), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
 
         assertThat(result).isInstanceOf(PdfWriteResult.Written::class.java)
         assertThat(exporter.written.map { (it as PdfPageImage.Jpeg).bytes.single() }).containsExactly(2.toByte(), 0.toByte()).inOrder()
@@ -199,12 +203,26 @@ class PageRasterWriterTest {
     fun `the page size follows the picture and the resolution, in points`() = runTest {
         val exporter = FakeExporter()
 
-        writer(exporter = exporter).write(file, listOf(1), RasterOptions(dpi = 144, deskew = false, ocr = false), "out.pdf", "t")
+        writer(exporter = exporter).write(file, listOf(1), RasterOptions(dpi = 144, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
 
         val page = exporter.written.single() as PdfPageImage.Jpeg
         // The rasteriser gives 11 by 20 pixels for page 1; at 144 dpi that is 11 * 72 / 144 = 5.5 points wide.
         assertThat(page.widthPt).isWithin(1e-3f).of(5.5f)
         assertThat(page.heightPt).isWithin(1e-3f).of(10f)
+    }
+
+    @Test
+    fun `a page asked for above the resolution cap keeps its size in points, not the size of the capped picture`() = runTest {
+        val exporter = FakeExporter()
+        // A page 100 by 10000 points: its longest edge is capped at 4000 pixels, so 600 dpi comes out as 28.8 dpi.
+        val tall = listOf(PdfPageInfo(widthPt = 100f, heightPt = 10_000f, rotation = 0))
+
+        writer(exporter = exporter).write(file, listOf(0), RasterOptions(dpi = 600, deskew = false, ocr = false), "out.pdf", "t", tall)
+
+        // The rasteriser gives 10 by 20 pixels here; at 28.8 dpi that is 10 * 72 / 28.8 = 25 points wide and 50 points high.
+        val page = exporter.written.single() as PdfPageImage.Jpeg
+        assertThat(page.widthPt).isWithin(1e-3f).of(25f)
+        assertThat(page.heightPt).isWithin(1e-3f).of(50f)
     }
 
     @Test
@@ -214,7 +232,7 @@ class PageRasterWriterTest {
         val result = writer(
             rasterizer = FakeRasterizer(pageCount = 3, failing = setOf(1)),
             exporter = exporter,
-        ).write(file, listOf(0, 1, 2), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t")
+        ).write(file, listOf(0, 1, 2), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
 
         assertThat(result).isInstanceOf(PdfWriteResult.Failed::class.java)
         assertThat((result as PdfWriteResult.Failed).reasonKey).isEqualTo(PageRasterWriter.REASON_RENDER)
@@ -231,7 +249,7 @@ class PageRasterWriterTest {
         }
 
         writer(exporter = exporter, straighten = straighten)
-            .write(file, listOf(0, 1), RasterOptions(dpi = 200, deskew = true, ocr = false), "out.pdf", "t")
+            .write(file, listOf(0, 1), RasterOptions(dpi = 200, deskew = true, ocr = false), "out.pdf", "t", sourcePages)
 
         assertThat(straightened).isEqualTo(2)
         assertThat(exporter.written.map { (it as PdfPageImage.Jpeg).bytes.single() }).containsExactly(9.toByte(), 9.toByte())
@@ -242,7 +260,7 @@ class PageRasterWriterTest {
         var straightened = 0
 
         writer(straighten = { straightened++; it })
-            .write(file, listOf(0), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t")
+            .write(file, listOf(0), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
 
         assertThat(straightened).isEqualTo(0)
     }
@@ -251,7 +269,7 @@ class PageRasterWriterTest {
     fun `without OCR the exporter is given no text layer`() = runTest {
         val exporter = FakeExporter()
 
-        writer(exporter = exporter).write(file, listOf(0), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t")
+        writer(exporter = exporter).write(file, listOf(0), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
 
         assertThat(exporter.textAsked).isFalse()
     }
@@ -262,7 +280,7 @@ class PageRasterWriterTest {
         val recognizer = FakeRecognizer(OcrOutcome.NoText)
 
         val result = writer(exporter = exporter, recognizer = recognizer)
-            .write(file, listOf(0, 2), RasterOptions(dpi = 200, deskew = false, ocr = true), "out.pdf", "t")
+            .write(file, listOf(0, 2), RasterOptions(dpi = 200, deskew = false, ocr = true), "out.pdf", "t", sourcePages)
 
         assertThat(result).isInstanceOf(PdfWriteResult.Written::class.java)
         assertThat(recognizer.requests).hasSize(2)
@@ -276,7 +294,7 @@ class PageRasterWriterTest {
         val exporter = FakeExporter()
 
         val result = writer(exporter = exporter, recognizer = FakeRecognizer(OcrOutcome.Failed("ocr_failed")))
-            .write(file, listOf(0, 1), RasterOptions(dpi = 200, deskew = false, ocr = true), "out.pdf", "t")
+            .write(file, listOf(0, 1), RasterOptions(dpi = 200, deskew = false, ocr = true), "out.pdf", "t", sourcePages)
 
         assertThat(result).isInstanceOf(PdfWriteResult.Written::class.java)
         assertThat(exporter.written).hasSize(2)
@@ -287,7 +305,7 @@ class PageRasterWriterTest {
         val rasterizer = FakeRasterizer(pageCount = 1)
 
         val result = writer(rasterizer = rasterizer, recognizer = null)
-            .write(file, listOf(0), RasterOptions(dpi = 200, deskew = false, ocr = true), "out.pdf", "t")
+            .write(file, listOf(0), RasterOptions(dpi = 200, deskew = false, ocr = true), "out.pdf", "t", sourcePages)
 
         assertThat(result).isInstanceOf(PdfWriteResult.Failed::class.java)
         assertThat((result as PdfWriteResult.Failed).reasonKey).isEqualTo(PageRasterWriter.REASON_OCR_UNAVAILABLE)
@@ -309,7 +327,7 @@ class PageRasterWriterTest {
             scratch = scratch,
         )
 
-        writer.write(file, listOf(0, 1), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t")
+        writer.write(file, listOf(0, 1), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
 
         assertThat(scratch.listFiles()?.toList().orEmpty()).isEmpty()
     }

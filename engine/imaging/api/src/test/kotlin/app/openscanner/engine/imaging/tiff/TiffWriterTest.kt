@@ -84,7 +84,8 @@ class TiffWriterTest {
         val file = writeWith { addPage(TiffBilevelPage(173, 61, 300, bits), TiffCompression.CCITT_G4) }
         val page = MinimalTiffReader.read(file).single()
         assertThat(page.compression).isEqualTo(4)
-        assertThat(page.photometric).isEqualTo(1)
+        // WhiteIsZero: fax decoders write black runs as 1 bits.
+        assertThat(page.photometric).isEqualTo(0)
         assertThat(page.samplesPerPixel).isEqualTo(1)
         assertThat(page.bitsPerSample.toList()).containsExactly(1).inOrder()
         assertThat(page.stripCount).isEqualTo(1)

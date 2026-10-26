@@ -5,8 +5,9 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.ArchivalImagesRoute
-import app.openscanner.core.navigation.FlowToPdfRoute
+import app.openscanner.core.navigation.ConvertFileRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.FlowToPdfRoute
 import app.openscanner.core.navigation.ImagesToPdfRoute
 import app.openscanner.core.navigation.PdfToImagesRoute
 import app.openscanner.core.navigation.PdfToOfficeRoute
@@ -18,7 +19,8 @@ import dev.zacsweers.metro.SingleIn
 /**
  * The conversion tools' navigation entries (ADR-0014).
  *
- * Both tools return to the Tools hub when they finish or are backed out of, because the hub is where they were opened from.
+ * The converters return to where they were opened from when they finish or are backed out of: the Tools hub, or the "Convert a file"
+ * picker that picked their file (R.14b).
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
@@ -29,23 +31,45 @@ class ConvertEntries(
     override val order: Int = 210
 
     override fun EntryProviderScope<NavKey>.install() {
-        entry<ImagesToPdfRoute> {
+        entry<ConvertFileRoute> {
+            ConvertFileScreen(
+                onBack = { navigator.back() },
+                onOpen = { navigator.goTo(it) },
+            )
+        }
+        entry<ImagesToPdfRoute> { route ->
             ImagesToPdfScreen(
                 onBack = { navigator.back() },
                 onDone = { navigator.back() },
+                pickedUri = route.pickedUri,
             )
         }
-        entry<PdfToImagesRoute> {
-            PdfToImagesScreen(onBack = { navigator.back() })
+        entry<PdfToImagesRoute> { route ->
+            PdfToImagesScreen(
+                onBack = { navigator.back() },
+                documentId = route.documentId,
+                pickedUri = route.pickedUri,
+            )
         }
-        entry<PdfToOfficeRoute> {
-            PdfToOfficeScreen(onBack = { navigator.back() })
+        entry<PdfToOfficeRoute> { route ->
+            PdfToOfficeScreen(
+                onBack = { navigator.back() },
+                documentId = route.documentId,
+                pickedUri = route.pickedUri,
+            )
         }
-        entry<ArchivalImagesRoute> {
-            ArchivalImagesScreen(onBack = { navigator.back() })
+        entry<ArchivalImagesRoute> { route ->
+            ArchivalImagesScreen(
+                onBack = { navigator.back() },
+                pickedUri = route.pickedUri,
+            )
         }
         entry<FlowToPdfRoute> { route ->
-            FlowToPdfScreen(kind = route.kind, onBack = { navigator.back() })
+            FlowToPdfScreen(
+                kind = route.kind,
+                onBack = { navigator.back() },
+                pickedUri = route.pickedUri,
+            )
         }
     }
 }

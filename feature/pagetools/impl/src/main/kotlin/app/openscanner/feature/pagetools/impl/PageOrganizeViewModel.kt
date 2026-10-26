@@ -26,6 +26,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/**
+ * A stable key for each tile of the page strip: the page's own identity (its document and its source page) and which copy of it
+ * this is, so two copies of one page (a duplicate) have different keys. A turn does not change a key, and a move keeps it.
+ */
+internal fun tileKeysOf(pages: List<OutputPage>): List<String> {
+    val copies = HashMap<String, Int>()
+    return pages.map { page ->
+        val identity = "${page.document?.value.orEmpty()}#${page.sourceIndex}"
+        val copy = (copies[identity] ?: 0) + 1
+        copies[identity] = copy
+        "$identity/$copy"
+    }
+}
+
 /** Where the page organizer is. */
 enum class OrganizeStatus { LOADING, PASSWORD_REQUIRED, WRONG_PASSWORD, READY, SAVING, FAILED }
 
@@ -53,6 +67,15 @@ data class PageOrganizeUiState(
     val selected: Set<Int> = emptySet(),
     /** The new document an extraction made, which the screen confirms. */
     val extractedDocumentId: String? = null,
+    /** The cover picture of the document, for the desk. */
+    val thumbPath: String? = null,
+    /** Pages written so far by a save, out of [progressTotal] (both zero until the save has counted them). */
+    val progressDone: Int = 0,
+    val progressTotal: Int = 0,
+    /** True when a save failed: nothing was written, and the screen offers Try again. */
+    val failedSave: Boolean = false,
+    /** The position of the page picked up to be moved, or null. The next tile tapped is where it goes. */
+    val picked: Int? = null,
 ) {
     /** Whether the working order differs from the file's. */
     val dirty: Boolean get() = pages != saved
@@ -101,6 +124,14 @@ sealed interface PageOrganizeAction {
 
     /** Writes the selected pages, in their order, as a new document (FR-PDF-001: extract). */
     data object ExtractSelected : PageOrganizeAction
+
+    /** Picks up the page at [position] to move it; the next tile tapped is where it goes. */
+    data class PickUp(val position: Int) : PageOrganizeAction
+
+    /** Puts the picked page at [position]. Tapping the picked page again puts it back where it was. */
+    data class DropAt(val position: Int) : PageOrganizeAction
+
+    data object CancelPick : PageOrganizeAction
 }
 
 /**
@@ -130,6 +161,12 @@ class PageOrganizeViewModel(
 
     private var opened: OpenedPdf? = null
     private val history = ArrayDeque<List<OutputPage>>()
+
+    /** The documents whose pages are being read for an insertion, so a second tap inserts them once. */
+    private val inserting = HashSet<DocumentId>()
+
+    /** True while an extraction is writing its document, so a second tap does not write a second one. */
+    private var extracting = false
 
     init {
         open(password = null)
@@ -166,6 +203,9 @@ class PageOrganizeViewModel(
             }
 
             PageOrganizeAction.ExtractSelected -> extractSelected()
+            is PageOrganizeAction.PickUp -> pickUp(action.position)
+            is PageOrganizeAction.DropAt -> dropAt(action.position)
+            PageOrganizeAction.CancelPick -> screen.update { it.copy(picked = null) }
         }
     }
 
@@ -185,6 +225,7 @@ class PageOrganizeViewModel(
                             pages = pages,
                             saved = pages,
                             library = it.library,
+                            thumbPath = result.opened.thumbPath,
                         )
                     }
                 }
@@ -198,30 +239,56 @@ class PageOrganizeViewModel(
 
     private fun edit(change: (List<OutputPage>) -> List<OutputPage>) {
         val current = screen.value
-        if (current.status != OrganizeStatus.READY) return
+        // A page read for an insertion is placed at a position that the pages must still have when it lands, so no edit waits in between.
+        if (current.status != OrganizeStatus.READY || inserting.isNotEmpty()) return
         val next = change(current.pages)
         if (next == current.pages) return
+        if (history.size == MAX_UNDO_STEPS) history.removeFirst()
         history.addLast(current.pages)
         // A position names a page only until the list changes, so a change clears the selection.
-        screen.update { it.copy(pages = next, undoSteps = history.size, justSaved = false, selected = emptySet()) }
+        screen.update { it.copy(pages = next, undoSteps = history.size, justSaved = false, selected = emptySet(), picked = null) }
+    }
+
+    /** Picks up the page at [position]; the page is only picked when the document is open and the position names a page. */
+    private fun pickUp(position: Int) {
+        val current = screen.value
+        if (current.status != OrganizeStatus.READY || position !in current.pages.indices) return
+        screen.update { it.copy(picked = position) }
+    }
+
+    /** Puts the picked page at [position]. Dropping it on its own tile puts it back, which changes nothing. */
+    private fun dropAt(position: Int) {
+        val from = screen.value.picked ?: return
+        if (position == from) {
+            screen.update { it.copy(picked = null) }
+            return
+        }
+        edit { pages -> moved(pages, from, position - from) }
     }
 
     private fun insertFrom(documentId: DocumentId) {
+        if (screen.value.status != OrganizeStatus.READY) return
         val after = screen.value.pickerAfter ?: screen.value.pages.lastIndex
+        // Marked before the read starts, so a second tap on the document does not insert its pages twice.
+        if (!inserting.add(documentId)) return
         viewModelScope.launch {
-            when (val result = tools.inspect(documentId, password = null)) {
-                is PdfOpenResult.Opened -> {
-                    val inserted = (0 until result.info.pageCount).map { index ->
-                        OutputPage(sourceIndex = index, rotation = result.info.pages[index].rotation, document = documentId)
+            try {
+                when (val result = tools.inspect(documentId, password = null)) {
+                    is PdfOpenResult.Opened -> {
+                        val inserted = (0 until result.info.pageCount).map { index ->
+                            OutputPage(sourceIndex = index, rotation = result.info.pages[index].rotation, document = documentId)
+                        }
+                        screen.update { it.copy(pickerAfter = null) }
+                        edit { pages -> insertAt(pages, after + 1, inserted) }
                     }
-                    screen.update { it.copy(pickerAfter = null) }
-                    edit { pages -> insertAt(pages, after + 1, inserted) }
+
+                    PdfOpenResult.PasswordRequired, PdfOpenResult.WrongPassword ->
+                        screen.update { it.copy(errorKey = REASON_LOCKED_INSERT) }
+
+                    is PdfOpenResult.Unreadable -> screen.update { it.copy(errorKey = result.reasonKey) }
                 }
-
-                PdfOpenResult.PasswordRequired, PdfOpenResult.WrongPassword ->
-                    screen.update { it.copy(errorKey = REASON_LOCKED_INSERT) }
-
-                is PdfOpenResult.Unreadable -> screen.update { it.copy(errorKey = result.reasonKey) }
+            } finally {
+                inserting.remove(documentId)
             }
         }
     }
@@ -229,14 +296,19 @@ class PageOrganizeViewModel(
     private fun extractSelected() {
         val current = screen.value
         val document = opened ?: return
-        if (current.status != OrganizeStatus.READY || current.selected.isEmpty()) return
+        if (current.status != OrganizeStatus.READY || current.selected.isEmpty() || extracting) return
         val pages = current.selected.sorted().mapNotNull { current.pages.getOrNull(it) }
+        extracting = true
         viewModelScope.launch {
-            tools.extract(documentId, document.password, document.info, pages)
-                .onSuccess { created ->
-                    screen.update { it.copy(extractedDocumentId = created.id.value, selected = emptySet()) }
-                }
-                .onFailure { error -> screen.update { it.copy(errorKey = error.messageKey) } }
+            try {
+                tools.extract(documentId, document.password, document.info, pages)
+                    .onSuccess { created ->
+                        screen.update { it.copy(extractedDocumentId = created.id.value, selected = emptySet()) }
+                    }
+                    .onFailure { error -> screen.update { it.copy(errorKey = error.messageKey) } }
+            } finally {
+                extracting = false
+            }
         }
     }
 
@@ -249,25 +321,31 @@ class PageOrganizeViewModel(
     }
 
     private fun undo() {
+        if (inserting.isNotEmpty()) return
         val previous = history.removeLastOrNull() ?: return
-        screen.update { it.copy(pages = previous, undoSteps = history.size, justSaved = false) }
+        // The positions of the selection and a pick name pages of the state before the undo, so both go with it.
+        screen.update { it.copy(pages = previous, undoSteps = history.size, justSaved = false, selected = emptySet(), picked = null) }
     }
 
     private fun discard() {
         history.clear()
-        screen.update { it.copy(pages = it.saved, undoSteps = 0, errorKey = null, justSaved = false) }
+        screen.update {
+            it.copy(pages = it.saved, undoSteps = 0, errorKey = null, justSaved = false, selected = emptySet(), picked = null)
+        }
     }
 
     private fun save() {
         val current = screen.value
         val document = opened ?: return
         if (current.status != OrganizeStatus.READY || !current.dirty) return
-        screen.update { it.copy(status = OrganizeStatus.SAVING, errorKey = null) }
+        screen.update { it.copy(status = OrganizeStatus.SAVING, errorKey = null, failedSave = false, progressDone = 0, progressTotal = 0) }
         viewModelScope.launch {
-            val result = tools.editPages(documentId, document.password, document.info, current.pages)
+            val result = tools.editPages(documentId, document.password, document.info, current.pages) { done, total ->
+                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            }
             val failure = result.errorOrNull()
             if (failure != null) {
-                screen.update { it.copy(status = OrganizeStatus.READY, errorKey = failure.messageKey) }
+                screen.update { it.copy(status = OrganizeStatus.READY, errorKey = failure.messageKey, failedSave = true) }
                 return@launch
             }
             // The file changed, so what was read before is stale: read it again, and show what the file now holds.
@@ -293,6 +371,12 @@ class PageOrganizeViewModel(
 
         /** The message for inserting from a document that is locked, which cannot be read without its password. */
         const val REASON_LOCKED_INSERT = "pdf_insert_locked"
+
+        /**
+         * How many changes can be undone. Each step keeps a whole page list, so an unbounded history grows with every move of a long
+         * document; the oldest step is the one let go.
+         */
+        private const val MAX_UNDO_STEPS = 50
 
         /** [pages] with [added] put in at [index], clamped to the list. */
         fun insertAt(pages: List<OutputPage>, index: Int, added: List<OutputPage>): List<OutputPage> =

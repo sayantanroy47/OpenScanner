@@ -54,12 +54,40 @@ class FileStoreTest {
         store.writeAtomically(target, byteArrayOf(9))
         val leftover = File(target.parentFile, "original.jpg.tmp")
         leftover.writeBytes(byteArrayOf(0))
+        // Left by a run that died a while ago: the sweep spares only a scratch file a live write may still be using.
+        leftover.setLastModified(System.currentTimeMillis() - 60L * 60 * 1000)
 
         val swept = store.sweepTempFiles()
 
         assertThat(swept).isEqualTo(1)
         assertThat(leftover.exists()).isFalse()
         assertThat(target.readBytes()).isEqualTo(byteArrayOf(9))
+    }
+
+    @Test
+    fun `a fresh temp file is a write in flight and is not swept`() = runTest {
+        val store = store()
+        val target = store.originalFile(DocumentId("d2b"), PageId("p2b"))
+        store.writeAtomically(target, byteArrayOf(9))
+        val inFlight = File(target.parentFile, "original.jpg.abcd1234.tmp")
+        inFlight.writeBytes(byteArrayOf(0))
+
+        assertThat(store.sweepTempFiles()).isEqualTo(0)
+        assertThat(inFlight.exists()).isTrue()
+    }
+
+    @Test
+    fun `clearing exports removes export folders too`() = runTest {
+        val store = store()
+        val folder = store.exportFile("doc_key", "d")
+        File(folder, "page-1.jpg").apply { parentFile?.mkdirs() }.writeBytes(byteArrayOf(1))
+        val pdf = store.exportFile("doc_other", "pdf").apply { parentFile?.mkdirs() }
+        pdf.writeBytes(byteArrayOf(2))
+
+        store.clearExportCache()
+
+        assertThat(folder.exists()).isFalse()
+        assertThat(pdf.exists()).isFalse()
     }
 
     @Test

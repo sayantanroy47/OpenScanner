@@ -20,6 +20,19 @@ interface DocumentRasterizer {
      * The cap wins over the resolution: a poster-sized page at 300 dpi would be a bitmap no phone can hold.
      */
     suspend fun render(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage?
+
+    /**
+     * Runs [block] with a [PageRenderer] over [file] that an implementation may keep open between pages, so a loop over many pages
+     * parses the file once instead of once a page (the isolated worker would otherwise reopen it for every page). The renderer is
+     * only valid inside [block], and draws one page at a time. The default opens the file for every page, as [render] does.
+     */
+    suspend fun <T> withPages(file: File, block: suspend (PageRenderer) -> T): T =
+        block(PageRenderer { index, dpi, maxLongEdgePx -> render(file, index, dpi, maxLongEdgePx) })
+}
+
+/** Draws pages of one file that [DocumentRasterizer.withPages] holds; the same contract as [DocumentRasterizer.render]. */
+fun interface PageRenderer {
+    suspend fun render(index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage?
 }
 
 /** A page drawn to a picture. */

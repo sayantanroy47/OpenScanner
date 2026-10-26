@@ -36,6 +36,14 @@ class PageNumbersTest {
     }
 
     @Test
+    fun a_label_in_the_body_is_a_reference_to_another_page_and_the_footer_number_is_read() {
+        val text = "Lines of the letter one\nlines of the letter two\nlines of the letter three\nas set out on page 5\n" +
+            "more text\nmore text\nmore text\nPage 2"
+
+        assertThat(PageNumbers.readFrom(text)).isEqualTo(numbered(2, null))
+    }
+
+    @Test
     fun a_label_with_no_total_gives_the_number_without_a_total() {
         assertThat(PageNumbers.readFrom("Page 4")).isEqualTo(numbered(4, null))
     }

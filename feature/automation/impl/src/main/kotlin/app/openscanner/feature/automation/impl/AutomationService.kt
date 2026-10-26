@@ -8,6 +8,7 @@ import android.net.Uri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
@@ -16,6 +17,8 @@ import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.TrashItem
+import app.openscanner.core.model.TrashItemId
 import app.openscanner.core.security.SecretVault
 import app.openscanner.feature.applock.api.AppLock
 import app.openscanner.feature.applock.api.AppLockState
@@ -26,8 +29,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /**
@@ -52,9 +57,16 @@ class AutomationService(
     private val uploads: Lazy<AutomationUploads>,
     private val appLock: AppLock,
     private val dispatchers: AppDispatchers,
+    // Lazy: Trash's handlers include the key's, which works through this service, so Trash is read only when a key moves.
+    private val trash: Lazy<TrashRepository>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val delivery = AutomationDelivery(context)
+    private val keyTrash = AutomationKeyTrash(
+        vault = vault,
+        trash = { trash.value },
+        titleOfOldKey = { context.getString(R.string.os_feature_automation_impl_trash_old_key) },
+    )
 
     /** The settings as they change, for the Settings section. */
     val settingsFlow: Flow<AutomationSettings> get() = settings.flow
@@ -74,8 +86,20 @@ class AutomationService(
     /** The key to copy: the stored one, or a new one when none has been made yet. */
     suspend fun keyForCopy(): String = withContext(dispatchers.io) { storedKey() ?: makeKey() }
 
-    /** Replaces the key. The old one stops working at once. */
-    suspend fun regenerateKey(): String = withContext(dispatchers.io) { makeKey() }
+    /**
+     * Replaces the key (Y2): the old one stops working at once and goes to Trash, where Put back makes it the key again.
+     * Returns its Trash item for the snackbar's Undo, or null when there was no key yet.
+     */
+    suspend fun regenerateKey(): TrashItemId? = withContext(dispatchers.io) { keyTrash.replace() }
+
+    /** The Undo after [regenerateKey]: the old key is the key again, and the one just made goes to Trash. */
+    suspend fun undoRegenerate(item: TrashItemId): Boolean = trash.value.putBack(item)
+
+    /** Put back from Trash: the trashed key becomes the key, and the current one takes its place in Trash. */
+    suspend fun putBackKey(item: TrashItem): Boolean = withContext(dispatchers.io) { keyTrash.putBack(item) }
+
+    /** Delete forever: the trashed key leaves the vault. */
+    suspend fun deleteKeyForever(item: TrashItem) = withContext(dispatchers.io) { keyTrash.deleteForever(item) }
 
     /** The known automation apps that are installed, in the order the Settings list shows them. */
     suspend fun installedKnownApps(): List<String> = withContext(dispatchers.io) {
@@ -177,16 +201,54 @@ class AutomationService(
             startScan(command.mode)
             return
         }
-        if (appLock.state.value != AppLockState.Open) {
+        if (isLocked()) {
             answer(request.replyPackage, failed(command, request, ERROR_LOCKED), current)
             return
         }
         when (command) {
-            is AutomationCommand.Export -> runExport(command, request, current)
+            is AutomationCommand.Export -> queueExport(command, request, current)
             is AutomationCommand.Upload -> runUpload(command, request, current)
             is AutomationCommand.Query -> runQuery(command, request, current)
             is AutomationCommand.Scan -> Unit
         }
+    }
+
+    /**
+     * Hands an export to [AutomationExportWorker], so the receiver returns at once and the export is not bound to its time limit.
+     * A request that cannot be queued is answered here as a failure, because nothing else would answer it.
+     */
+    private fun queueExport(command: AutomationCommand.Export, request: ParsedRequest, current: AutomationSettings) {
+        val queued = runCatching { AutomationExportWorker.enqueue(context, command, request) }.isSuccess
+        if (!queued) answer(request.replyPackage, failed(command, request, ERROR_FAILED), current)
+    }
+
+    /**
+     * Runs an export that [AutomationExportWorker] was queued for, on the IO dispatcher as the requests on the receiver path are.
+     * The app lock is checked again, because the export runs after the request that asked for it and the lock may have come up
+     * in between.
+     */
+    suspend fun runQueuedExport(request: ParsedRequest) {
+        val command = request.command as? AutomationCommand.Export ?: return
+        withContext(dispatchers.io) {
+            val current = settings.get()
+            if (isLocked()) {
+                answer(request.replyPackage, failed(command, request, ERROR_LOCKED), current)
+                return@withContext
+            }
+            runExport(command, request, current)
+        }
+    }
+
+    /**
+     * Whether the lock keeps data commands out now.
+     *
+     * A request that starts the process arrives before the lock has read its settings, while the state is still Unknown; read
+     * at once, that would answer `locked` to a person who has no lock. So this waits briefly for the lock's first decision.
+     * A decision that does not come in that time still counts as locked: the safe side.
+     */
+    private suspend fun isLocked(): Boolean {
+        val decided = withTimeoutOrNull(LOCK_DECISION_MILLIS) { appLock.state.first { it != AppLockState.Unknown } }
+        return decided != AppLockState.Open
     }
 
     /** Opens the camera through the app's own scan intent, in [mode] when one was named. Nothing is returned to the caller. */
@@ -233,6 +295,11 @@ class AutomationService(
     }
 
     private suspend fun runUpload(command: AutomationCommand.Upload, request: ParsedRequest, current: AutomationSettings) {
+        // The upload queue takes any document in the library, so the visibility rule is applied here, as for export and query.
+        if (visibleDocument(DocumentId(command.documentId)) == null) {
+            answer(request.replyPackage, failed(command, request, ERROR_NOT_FOUND), current)
+            return
+        }
         val outcome = when (val start = uploads.value.request(DocumentId(command.documentId), command.destination)) {
             is AutomationUploadStart.Queued -> AutomationOutcome(
                 command = commandName(command),
@@ -371,6 +438,9 @@ class AutomationService(
         const val EVENT_OCR_DONE = "OCR_DONE"
         const val MAX_RESULTS = 20
         const val ERROR_LOCKED = "locked"
+
+        /** How long a request waits for the lock to read its settings at a cold start. A DataStore read takes far less. */
+        const val LOCK_DECISION_MILLIS = 3_000L
         const val ERROR_NOT_FOUND = "not_found"
         const val ERROR_FAILED = "failed"
         const val ERROR_FOLDER_WRITE_FAILED = "folder_write_failed"

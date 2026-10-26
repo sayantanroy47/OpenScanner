@@ -70,6 +70,11 @@ data class GuidanceScores(
     val steadiness: Float = 0f,
     /** How much of the frame's area the detected page covers. */
     val coverage: Float = 0f,
+    /**
+     * The unclamped focus measure, the variance of the Laplacian. [sharpness] saturates at 1 from the ceiling upwards, so a
+     * page that is sharper than the ceiling looks the same at every frame; a ranking of frames by sharpness needs this.
+     */
+    val sharpnessVariance: Float = 0f,
 ) {
     /** The weakest term, which is what the guidance is about. */
     val weakest: Float get() = minOf(detection, sharpness, exposure, steadiness)
@@ -101,12 +106,16 @@ class GuidanceEngine(
     private val config: Config = Config(),
 ) {
     private var previousFrame: LumaImage? = null
+
+    /** The bytes behind [previousFrame]: the engine's own, never the pooled buffer the frame arrived in. */
+    private var previousBytes: ByteArray = ByteArray(0)
     private var previousQuad: Quad? = null
     private var consecutiveGoodFrames: Int = 0
 
     /** True after a capture fires, until the page has visibly been taken away or the scene has changed. */
     private var awaitingMoveAway: Boolean = false
     private var framesWithoutPage: Int = 0
+    private var framesSceneMoved: Int = 0
 
     /** The tuning, exposed so a test can pin behaviour without reaching into the algorithm. */
     data class Config(
@@ -143,7 +152,10 @@ class GuidanceEngine(
          * not settled when a frame difference would already call it still.
          */
         val jitterCeiling: Float = 0.02f,
-        /** Consecutive frames without a usable page that count as the page having been taken away. */
+        /**
+         * Consecutive frames without a usable page, or with the scene changed, that count as the page having been taken
+         * away. One frame is not enough: a detector that drops a page for a single frame has not moved the page.
+         */
         val moveAwayFrames: Int = 3,
     )
 
@@ -154,6 +166,7 @@ class GuidanceEngine(
         consecutiveGoodFrames = 0
         awaitingMoveAway = false
         framesWithoutPage = 0
+        framesSceneMoved = 0
     }
 
     /**
@@ -168,6 +181,7 @@ class GuidanceEngine(
         consecutiveGoodFrames = 0
         awaitingMoveAway = true
         framesWithoutPage = 0
+        framesSceneMoved = 0
     }
 
     /**
@@ -196,7 +210,8 @@ class GuidanceEngine(
         }
         val sharpness = sharpnessScore(frame)
         val exposure = exposureScore(frame)
-        val steadiness = min(steadinessScore(frame), jitterScore(detection))
+        val frameChange = steadinessScore(frame)
+        val steadiness = min(frameChange, jitterScore(detection))
         val centring = if (detection.isUsable) centringScore(detection.quad) else 0f
         previousQuad = detection.quad.takeIf { detection.isUsable }
 
@@ -204,16 +219,22 @@ class GuidanceEngine(
             detection = detectionScore,
             sharpness = sharpness,
             exposure = exposure,
-            exposureIsDark = lastMeanLuminance < config.darkMean,
+            exposureIsDark = lastExposureIsDark,
             steadiness = steadiness,
             coverage = coverage,
+            sharpnessVariance = lastSharpnessVariance,
         )
 
-        previousFrame = frame
+        previousFrame = keepCopy(frame)
 
         if (awaitingMoveAway) {
+            // The outline term is left out on purpose: a dropped detection scores 0 there, and one dropout must not count
+            // as the page being moved away. The page is still under the phone, so its pixels barely change either.
             framesWithoutPage = if (detection.isUsable) 0 else framesWithoutPage + 1
-            if (framesWithoutPage >= config.moveAwayFrames || steadiness < MOVED_SCENE) awaitingMoveAway = false
+            framesSceneMoved = if (frameChange < MOVED_SCENE) framesSceneMoved + 1 else 0
+            if (framesWithoutPage >= config.moveAwayFrames || framesSceneMoved >= config.moveAwayFrames) {
+                awaitingMoveAway = false
+            }
         }
 
         val good = detection.isUsable &&
@@ -253,7 +274,7 @@ class GuidanceEngine(
     ): Guidance.Hint = when {
         !detection.isUsable || coverage < 1f -> Guidance.Hint.NO_PAGE
         centring < config.centringFloor -> Guidance.Hint.CENTER_PAGE
-        exposure < config.readyThreshold && lastMeanLuminance < config.darkMean -> Guidance.Hint.TOO_DARK
+        exposure < config.readyThreshold && lastExposureIsDark -> Guidance.Hint.TOO_DARK
         exposure < config.readyThreshold -> Guidance.Hint.TOO_BRIGHT
         sharpness < config.readyThreshold -> Guidance.Hint.BLURRY
         steadiness < config.readyThreshold -> Guidance.Hint.MOVING
@@ -261,13 +282,14 @@ class GuidanceEngine(
         else -> Guidance.Hint.NONE
     }
 
+    /** The unclamped focus measure of the most recent frame, exposed through [GuidanceScores.sharpnessVariance]. */
+    private var lastSharpnessVariance: Float = 0f
+
     /**
-     * The mean luminance of the most recent frame.
-     *
-     * Read from the last measurement rather than recomputed: the two are the same number, and a second
-     * histogram pass per frame is exactly the kind of cost that turns a 15 Hz loop into a 10 Hz one.
+     * True when the most recent exposure failure is darkness, which is decided by the side that fails: a frame with dark
+     * clipping (a black table) is too dark even when its mean is well above [Config.darkMean].
      */
-    private var lastMeanLuminance: Float = 128f
+    private var lastExposureIsDark: Boolean = false
 
     /**
      * Focus, as the variance of the Laplacian.
@@ -302,6 +324,7 @@ class GuidanceEngine(
         if (count == 0) return 0f
         val mean = sum / count
         val variance = (sumSquares / count - mean * mean).coerceAtLeast(0.0).toFloat()
+        lastSharpnessVariance = variance
         return ((variance - config.sharpnessFloor) / (config.sharpnessCeiling - config.sharpnessFloor))
             .coerceIn(0f, 1f)
     }
@@ -337,7 +360,6 @@ class GuidanceEngine(
         }
         if (count == 0) return 0f
         val mean = (sum / count).toFloat()
-        lastMeanLuminance = mean
         val darkFraction = dark.toFloat() / count
         val brightFraction = bright.toFloat() / count
 
@@ -369,6 +391,12 @@ class GuidanceEngine(
             }
         }
 
+        // The side that is failing decides the hint: clipping at the dark end is darkness even when the mean sits high.
+        lastExposureIsDark = when {
+            clippingScore >= 1f && meanScore >= 1f -> false
+            clippingScore <= meanScore -> darkFraction >= brightFraction
+            else -> mean < config.darkMean
+        }
         return min(clippingScore, meanScore)
     }
 
@@ -379,6 +407,24 @@ class GuidanceEngine(
      * per-pixel difference answers it for a fraction of the cost. The first frame of a session scores 0,
      * so a capture can never fire before the engine has seen two frames.
      */
+    /**
+     * The engine's own copy of [frame], for the next frame's steadiness. The frame's bytes belong to a pooled buffer the lane
+     * hands back as soon as this frame is scored, and the camera may refill that same array with a newer frame before the next
+     * call; comparing against it could then compare a frame with itself and call a moving phone still. One array, sized to the
+     * frame, is reused.
+     */
+    private fun keepCopy(frame: LumaImage): LumaImage {
+        val size = frame.width * frame.height
+        val kept = previousFrame
+        if (kept != null && kept.width == frame.width && kept.height == frame.height && kept.luminance === previousBytes) {
+            frame.luminance.copyInto(previousBytes, 0, 0, size)
+            return kept
+        }
+        if (previousBytes.size != size) previousBytes = ByteArray(size)
+        frame.luminance.copyInto(previousBytes, 0, 0, size)
+        return LumaImage(frame.width, frame.height, previousBytes)
+    }
+
     private fun steadinessScore(frame: LumaImage): Float {
         val previous = previousFrame ?: return 0f
         if (previous.width != frame.width || previous.height != frame.height) return 0f
@@ -409,7 +455,12 @@ class GuidanceEngine(
     private fun jitterScore(detection: Detection): Float {
         if (!detection.isUsable) return 0f
         val before = previousQuad ?: return 0f
-        val moved = before.points.zip(detection.quad.points).maxOf { (a, b) -> hypot(a.x - b.x, a.y - b.y) }
+        // Corner by corner, without the lists `Quad.points` builds: this runs on every analysed frame.
+        val now = detection.quad
+        val moved = maxOf(
+            maxOf(distance(before.topLeft, now.topLeft), distance(before.topRight, now.topRight)),
+            maxOf(distance(before.bottomRight, now.bottomRight), distance(before.bottomLeft, now.bottomLeft)),
+        )
         return (1f - moved / config.jitterCeiling).coerceIn(0f, 1f)
     }
 
@@ -421,13 +472,13 @@ class GuidanceEngine(
      * hint surfaces as [Guidance.Hint.NO_PAGE] while the coverage term is still low.
      */
     fun centringScore(quad: Quad): Float {
-        val centre = Point(
-            x = quad.points.map { it.x }.average().toFloat(),
-            y = quad.points.map { it.y }.average().toFloat(),
-        )
-        val offset = hypot(centre.x - 0.5f, centre.y - 0.5f)
+        val centreX = (quad.topLeft.x + quad.topRight.x + quad.bottomRight.x + quad.bottomLeft.x) / CORNERS
+        val centreY = (quad.topLeft.y + quad.topRight.y + quad.bottomRight.y + quad.bottomLeft.y) / CORNERS
+        val offset = hypot(centreX - 0.5f, centreY - 0.5f)
         return (1f - offset / MAX_CENTRE_OFFSET).coerceIn(0f, 1f)
     }
+
+    private fun distance(a: Point, b: Point): Float = hypot(a.x - b.x, a.y - b.y)
 
     private val Config.readyThreshold: Float get() = READY_THRESHOLD
 
@@ -455,6 +506,8 @@ class GuidanceEngine(
 
         /** A steadiness below this after a capture means the scene changed: the next page is coming in. */
         const val MOVED_SCENE = 0.3f
+
+        const val CORNERS = 4f
     }
 }
 /**
@@ -464,12 +517,11 @@ class GuidanceEngine(
  * helper would mean `core:domain` depending on a detector module for four lines of arithmetic.
  */
 internal fun quadArea(quad: Quad): Float {
-    val points = quad.points
-    var sum = 0f
-    for (index in points.indices) {
-        val current = points[index]
-        val next = points[(index + 1) % points.size]
-        sum += current.x * next.y - next.x * current.y
-    }
+    // Written out corner by corner rather than over `Quad.points`, which builds a list on every read: this runs per frame.
+    val a = quad.topLeft
+    val b = quad.topRight
+    val c = quad.bottomRight
+    val d = quad.bottomLeft
+    val sum = (a.x * b.y - b.x * a.y) + (b.x * c.y - c.x * b.y) + (c.x * d.y - d.x * c.y) + (d.x * a.y - a.x * d.y)
     return abs(sum) / 2f
 }

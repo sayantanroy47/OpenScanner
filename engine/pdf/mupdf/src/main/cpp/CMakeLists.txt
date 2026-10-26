@@ -61,6 +61,10 @@ target_compile_definitions(os_mupdf PRIVATE
     FZ_ENABLE_ODT_OUTPUT=0 FZ_ENABLE_DOCX_OUTPUT=0 FZ_ENABLE_JPX=0 FZ_ENABLE_BROTLI=0 FZ_ENABLE_JS=0 FZ_ENABLE_ICC=0
     FZ_ENABLE_BARCODE=0 FZ_ENABLE_HYPHEN=0 FZ_ENABLE_HYPHEN_ALL=0
     TOFU TOFU_CJK TOFU_CJK_EXT TOFU_CJK_LANG TOFU_EMOJI TOFU_HISTORIC TOFU_SYMBOL TOFU_SIL TOFU_NOTO
+    # MuPDF's own builds define NDEBUG outside its debug configuration. Its asserts are developer checks whose code returns
+    # safely right after them (pdf-image-rewriter.c's "This should never happen" on an image it did not list), so in an app
+    # build they must not abort the process: a debug APK died on Make smaller with one such PDF (Milestone R, round C).
+    NDEBUG
    )
 # MuPDF's code is warning-clean under its own flags; ours are not the point here.
 target_compile_options(os_mupdf PRIVATE -w -O2 -fvisibility=hidden)

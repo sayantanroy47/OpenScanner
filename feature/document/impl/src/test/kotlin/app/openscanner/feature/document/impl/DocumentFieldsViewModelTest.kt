@@ -10,6 +10,7 @@ import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.extract.MrzParser
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
@@ -58,7 +59,7 @@ class DocumentFieldsViewModelTest {
         val viewModel =
             DocumentViewModel(
                 document.id, repository, actions, noOcr(), stage, noExtracted(), PageMoves(repository), noSeparators(),
-                noCustomFields(), suggestionActionsOver(repository),
+                noCustomFields(), suggestionActionsOver(repository), trashOver(repository),
             )
         backgroundScope.launch { viewModel.state.collect { } }
         yield()

@@ -55,6 +55,14 @@ class BudgetCache<K : Any, V : Any>(
         trimTo(budget)
     }
 
+    /**
+     * Marks each of [keys] that is held as the most recently used, in the order given, so an owner that draws from [snapshot]
+     * (which marks nothing) can still say which entries are on screen and keep them over the ones it no longer shows.
+     */
+    fun touch(keys: Iterable<K>) {
+        keys.forEach { key -> entries[key] }
+    }
+
     /** The keys held, without marking any of them as used. */
     fun keys(): Set<K> = entries.keys.toSet()
 

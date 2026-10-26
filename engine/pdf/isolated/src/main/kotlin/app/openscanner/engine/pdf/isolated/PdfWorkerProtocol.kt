@@ -80,6 +80,9 @@ enum class PdfWorkerFailure {
     TOO_MANY_DOCUMENTS,
     CANCELLED,
     BAD_REQUEST,
+
+    /** The answer was too large for one message (a very long outline). The app is told at once, not left to time out. */
+    REPLY_TOO_LARGE,
 }
 
 /** The worker process died (or never started) while a call was in flight. The app reports the file as unsafe to open. */

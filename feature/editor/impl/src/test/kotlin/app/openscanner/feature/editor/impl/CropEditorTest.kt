@@ -220,6 +220,19 @@ class CropEditorTest {
     }
 
     @Test
+    fun `a drift along an edge does not slide it sideways`() {
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+
+        val top = CropEditor.moveEdge(quad, CropHandle.TOP, deltaX = 0.05f, deltaY = -0.1f)
+        assertThat(top.topLeft).isEqualTo(Point(0.2f, 0.1f))
+        assertThat(top.topRight).isEqualTo(Point(0.8f, 0.1f))
+
+        val left = CropEditor.moveEdge(quad, CropHandle.LEFT, deltaX = -0.1f, deltaY = 0.05f)
+        assertThat(left.topLeft).isEqualTo(Point(0.1f, 0.2f))
+        assertThat(left.bottomLeft).isEqualTo(Point(0.1f, 0.8f))
+    }
+
+    @Test
     fun `an edge dragged through the opposite edge is refused rather than turning the quad inside out`() {
         val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
         assertThat(CropEditor.moveEdge(quad, CropHandle.TOP, 0f, 0.9f)).isEqualTo(quad)

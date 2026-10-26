@@ -17,6 +17,8 @@ internal data class ObsidianFile(
     val id: String,
     val name: String,
     val size: Long,
+    /** True for a folder. A folder and a file can share a name, so a lookup for a folder must check this. */
+    val directory: Boolean = false,
 )
 
 /**
@@ -34,6 +36,12 @@ internal interface ObsidianStore {
 
     /** The files called [name] directly under [parent]. */
     fun filesNamed(parent: String, name: String): List<ObsidianFile>
+
+    /** Every file directly under [parent], for finding a copy the vault renamed to avoid a clash. */
+    fun listAll(parent: String): List<ObsidianFile>
+
+    /** Gives the file [id] the name [name]. Returns false when the vault refuses. */
+    fun rename(id: String, name: String): Boolean
 
     /** Creates a file called [name] under [parent] and fills it through [write]. Null when the provider would not create it. */
     fun create(parent: String, name: String, mimeType: String, write: (OutputStream) -> Unit): ObsidianFile?
@@ -60,33 +68,42 @@ internal class SafObsidianStore(
     override val root: String = DocumentsContract.getTreeDocumentId(treeUri)
 
     override fun folder(parent: String, name: String): String {
-        filesNamed(parent, name).firstOrNull()?.let { return it.id }
+        // Only a directory is the folder: a file the person kept under the same name is not a parent to write into.
+        listAll(parent).firstOrNull { it.directory && it.name == name }?.let { return it.id }
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parent)
         val created = DocumentsContract.createDocument(resolver, parentUri, DocumentsContract.Document.MIME_TYPE_DIR, name)
             ?: throw IOException("The provider would not make the folder $name")
         return DocumentsContract.getDocumentId(created)
     }
 
-    override fun filesNamed(parent: String, name: String): List<ObsidianFile> {
+    override fun filesNamed(parent: String, name: String): List<ObsidianFile> = listAll(parent).filter { it.name == name }
+
+    override fun listAll(parent: String): List<ObsidianFile> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parent)
         val columns = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
         )
         val found = mutableListOf<ObsidianFile>()
         query(children, columns)?.use { cursor ->
             while (cursor.moveToNext()) {
                 val childName = cursor.getString(1) ?: continue
-                if (childName != name) continue
                 found += ObsidianFile(
                     id = cursor.getString(0),
                     name = childName,
                     size = if (cursor.isNull(2)) -1L else cursor.getLong(2),
+                    directory = cursor.getString(3) == DocumentsContract.Document.MIME_TYPE_DIR,
                 )
             }
         }
         return found
+    }
+
+    override fun rename(id: String, name: String): Boolean {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+        return runCatching { DocumentsContract.renameDocument(resolver, uri, name) }.getOrNull() != null
     }
 
     override fun create(parent: String, name: String, mimeType: String, write: (OutputStream) -> Unit): ObsidianFile? {

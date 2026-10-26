@@ -2,9 +2,13 @@
 package app.openscanner.core.domain.rules
 
 import app.openscanner.core.data.rules.RuleStore
+import app.openscanner.core.model.Automation
+import app.openscanner.core.model.AutomationConversion
+import app.openscanner.core.model.AutomationId
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.ExpenseCategoryId
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Rule
 import app.openscanner.core.model.RuleId
@@ -14,41 +18,51 @@ import app.openscanner.core.model.TagId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** An in-memory [RuleStore] with the same rules a Room store keeps: order by position, one entry per rule, document and event. */
+/**
+ * An in-memory [RuleStore] with the same rules a Room store keeps: order by position, one entry per automation, document and
+ * event. The rule-shaped helpers ([save] of a [Rule], [rule]) convert as the R.7 migration does, so the engine tests written for
+ * rules still say what they test.
+ */
 class FakeRuleStore : RuleStore {
-    private val rulesFlow = MutableStateFlow<List<Rule>>(emptyList())
+    private val automationsFlow = MutableStateFlow<List<Automation>>(emptyList())
     private val log = mutableListOf<RuleLogEntry>()
     private var nextId = 1L
 
     val entriesSnapshot: List<RuleLogEntry> get() = log.toList()
 
-    override fun observeRules(): Flow<List<Rule>> = rulesFlow
+    override fun observeAutomations(): Flow<List<Automation>> = automationsFlow
 
-    override suspend fun rules(): List<Rule> = rulesFlow.value
+    override suspend fun automations(): List<Automation> = automationsFlow.value
 
-    override suspend fun rule(id: RuleId): Rule? = rulesFlow.value.firstOrNull { it.id == id }
+    override suspend fun automation(id: AutomationId): Automation? = automationsFlow.value.firstOrNull { it.id == id }
 
-    override suspend fun save(rule: Rule) {
-        val current = rulesFlow.value
-        rulesFlow.value = if (current.any { it.id == rule.id }) {
-            current.map { if (it.id == rule.id) rule else it }
+    override suspend fun save(automation: Automation) {
+        val current = automationsFlow.value
+        automationsFlow.value = if (current.any { it.id == automation.id }) {
+            current.map { if (it.id == automation.id) automation else it }
         } else {
-            current + rule
+            current + automation
         }
     }
 
-    override suspend fun delete(id: RuleId) {
-        rulesFlow.value = rulesFlow.value.filterNot { it.id == id }
+    /** Saves [rule] as the automation it converts to. */
+    suspend fun save(rule: Rule) = save(AutomationConversion.fromRule(rule))
+
+    /** The automation a rule with [id] became. */
+    suspend fun rule(id: RuleId): Automation? = automation(AutomationId(id.value))
+
+    override suspend fun delete(id: AutomationId) {
+        automationsFlow.value = automationsFlow.value.filterNot { it.id == id }
     }
 
-    override suspend fun reorder(ids: List<RuleId>) {
-        val byId = rulesFlow.value.associateBy { it.id }
+    override suspend fun reorder(ids: List<AutomationId>) {
+        val byId = automationsFlow.value.associateBy { it.id }
         val listed = ids.mapNotNull { byId[it] }
-        rulesFlow.value = listed + rulesFlow.value.filterNot { rule -> listed.any { it.id == rule.id } }
+        automationsFlow.value = listed + automationsFlow.value.filterNot { automation -> listed.any { it.id == automation.id } }
     }
 
-    override suspend fun markRun(id: RuleId, at: Long) {
-        rulesFlow.value = rulesFlow.value.map { if (it.id == id) it.copy(lastRunAt = at) else it }
+    override suspend fun markRun(id: AutomationId, at: Long) {
+        automationsFlow.value = automationsFlow.value.map { if (it.id == id) it.copy(lastRunAt = at) else it }
     }
 
     override suspend fun append(entry: RuleLogEntry): Long {
@@ -189,4 +203,43 @@ object Facts {
         firstLine = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim(),
         fields = fields,
     )
+}
+
+/** The dry run of a rule, as the automation it converts to (R.7). */
+suspend fun RuleEngine.dryRun(rule: Rule, documentIds: List<DocumentId>): DryRunReport =
+    dryRun(AutomationConversion.fromRule(rule), documentIds)
+
+/** The money steps in memory: [totals] are the documents a total is read from; filing records the entry, and Undo removes it. */
+class FakeAutomationMoney(var totals: Set<DocumentId> = emptySet()) : AutomationMoney {
+    val read: MutableList<DocumentId> = mutableListOf()
+    val filed: MutableMap<String, Pair<DocumentId, ExpenseCategoryId?>> = mutableMapOf()
+    private var next = 1
+
+    override suspend fun readTotals(documentId: DocumentId): Boolean {
+        read += documentId
+        return documentId in totals
+    }
+
+    override suspend fun addToExpenses(documentId: DocumentId, category: ExpenseCategoryId?): ExpenseOutcome {
+        if (filed.values.any { it.first == documentId }) return ExpenseOutcome.AlreadyFiled
+        if (documentId !in totals) return ExpenseOutcome.NoTotal
+        val id = "e${next++}"
+        filed[id] = documentId to category
+        return ExpenseOutcome.Added(id)
+    }
+
+    override suspend fun removeExpense(expenseId: String): Boolean = filed.remove(expenseId) != null
+}
+
+/** Copies in memory: [pdfs] are the documents that have a PDF file; each queued copy is recorded with its run id. */
+class FakeAutomationCopies(var pdfs: Set<DocumentId> = emptySet()) : AutomationCopies {
+    val queued: MutableList<Pair<AutomationId, DocumentId>> = mutableListOf()
+
+    override suspend fun canCopy(documentId: DocumentId): Boolean = documentId in pdfs
+
+    override suspend fun queueCopy(automation: Automation, documentId: DocumentId): String? {
+        if (documentId !in pdfs) return null
+        queued += automation.id to documentId
+        return "run-${queued.size}"
+    }
 }

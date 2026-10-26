@@ -10,6 +10,7 @@ import app.openscanner.destinations.microsoft.MicrosoftJson.string
 import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -63,10 +64,12 @@ internal class MicrosoftFiles(
         if (!file.isFile) return UploadResult.Failed(MicrosoftReasons.FILE_MISSING)
         val total = file.length()
 
-        request.resumeToken?.takeIf(::isTrustedSession)?.takeIf { total > smallMaxBytes }?.let { session ->
+        // A session made for other bytes (a file re-exported after an earlier attempt, say) is not continued: its offset would splice two
+        // different files together. The token names the content hash it was made for, so only the same file resumes.
+        sessionOf(request.resumeToken, request.contentHash)?.takeIf(::isTrustedSession)?.takeIf { total > smallMaxBytes }?.let { session ->
             when (val status = status(session)) {
                 is Status.Done -> return status.result
-                is Status.At -> return transfer(session, request, total, status.offset)
+                is Status.At -> return transfer(session, request, total, status.offset).withSession(request.contentHash)
                 is Status.Stop -> return status.result
                 Status.Lost -> return UploadResult.Retry(MicrosoftReasons.NETWORK)
                 // Microsoft forgot the session. Start again; the existence check below still applies.
@@ -193,7 +196,7 @@ internal class MicrosoftFiles(
         // The session address is where the bytes will go, and it needs no bearer token: only Microsoft's own hosts are
         // trusted.
         if (!isTrustedSession(session)) return UploadResult.Failed(MicrosoftReasons.BAD_REPLY)
-        return transfer(session, request, total, startOffset = 0)
+        return transfer(session, request, total, startOffset = 0).withSession(request.contentHash)
     }
 
     /**
@@ -205,9 +208,8 @@ internal class MicrosoftFiles(
      * Microsoft reports.
      * After [maxTransferFailures] such failures, or a rate limit, the attempt ends with [UploadResult.Partial] so the
      * queue keeps the
-     * session and the next attempt resumes rather than starting again. A rate limit's `Retry-After` is therefore
-     * honoured by the queue's
-     * backoff when it hits a session mid-transfer, and by [UploadResult.Retry] when it hits the first request.
+     * session and the next attempt resumes rather than starting again. A rate limit's or an outage's `Retry-After` travels with
+     * that [UploadResult.Partial], and the queue waits for it before the next attempt.
      */
     private suspend fun transfer(
         session: String,
@@ -231,6 +233,7 @@ internal class MicrosoftFiles(
                     is Status.Stop -> return stopped(status.result, session, offset)
                     Status.Lost -> {
                         if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
+                        backoff(failures)
                         continue
                     }
                 }
@@ -239,6 +242,7 @@ internal class MicrosoftFiles(
                 // Microsoft holds every byte but has not said the file exists: only a status query can tell.
                 askStatus = true
                 if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
+                backoff(failures)
                 continue
             }
 
@@ -259,6 +263,7 @@ internal class MicrosoftFiles(
                 is GraphExchange.Lost -> {
                     askStatus = true
                     if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
+                    backoff(failures)
                 }
 
                 is GraphExchange.Reply -> {
@@ -277,8 +282,15 @@ internal class MicrosoftFiles(
                             return UploadResult.Retry(MicrosoftReasons.SESSION_EXPIRED)
 
                         reply.code >= HTTP_SERVER_ERROR || reply.code == HTTP_RANGE_NOT_SATISFIABLE -> {
+                            // An outage that named a wait ends the attempt with it: the next attempt does not start before then.
+                            if (reply.code >= HTTP_SERVER_ERROR) {
+                                MicrosoftJson.retryAfterMillis(reply)?.let { wait ->
+                                    return UploadResult.Partial(session, offset, afterMillis = wait)
+                                }
+                            }
                             askStatus = true
                             if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
+                            backoff(failures)
                         }
 
                         else -> return stopped(graph.failureFor(reply), session, offset)
@@ -319,14 +331,36 @@ internal class MicrosoftFiles(
         }
     }
 
-    /** A stop in the middle of a transfer keeps the session when trying again later can still finish it. */
+    /**
+     * A stop in the middle of a transfer keeps the session when trying again later can still finish it. The service's wait travels
+     * with it, so the next attempt does not start before the service asked.
+     */
     private fun stopped(result: UploadResult, session: String, offset: Long): UploadResult =
-        if (result is UploadResult.Retry) UploadResult.Partial(session, offset) else result
+        if (result is UploadResult.Retry) UploadResult.Partial(session, offset, afterMillis = result.afterMillis) else result
 
     private fun stored(reply: HttpReply, total: Long?): UploadResult {
         val item = MicrosoftJson.objectOf(reply)
         val id = item.string("id") ?: return UploadResult.Retry(MicrosoftReasons.BAD_REPLY)
         return UploadResult.Stored(remoteId = id, remoteSize = item.long("size") ?: total)
+    }
+
+    /** The session a [resumeToken] names, when the token was made for the file with [contentHash]; null for another file's or an older token. */
+    private fun sessionOf(resumeToken: String?, contentHash: String): String? {
+        val prefix = contentHash + SESSION_SEPARATOR
+        if (resumeToken == null || !resumeToken.startsWith(prefix)) return null
+        return resumeToken.removePrefix(prefix)
+    }
+
+    /** The result with a session's address made to name the content it belongs to, so a later attempt can check it. */
+    private fun UploadResult.withSession(contentHash: String): UploadResult =
+        if (this is UploadResult.Partial) copy(resumeToken = contentHash + SESSION_SEPARATOR + resumeToken) else this
+
+    /**
+     * Waits before a transfer's next try inside the attempt: 1 s, 2 s, 4 s, capped, so a busy service is given a moment instead of the
+     * same request again straight away.
+     */
+    private suspend fun backoff(failures: Int) {
+        delay(minOf(RETRY_CAP_MILLIS, RETRY_BASE_MILLIS shl (failures - 1).coerceIn(0, MAX_BACKOFF_SHIFT)))
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -345,10 +379,7 @@ internal class MicrosoftFiles(
     /** A session address Microsoft issued: its own hosts over TLS, or one of [trustedSessionPrefixes]. */
     private fun isTrustedSession(url: String): Boolean {
         if (trustedSessionPrefixes.any { url.startsWith(it) }) return true
-        if (!url.startsWith("https://", ignoreCase = true)) return false
-        val host = url.substring(HTTPS_PREFIX_LENGTH).substringBefore('/')
-            .substringBefore('?').substringBefore(':').lowercase()
-        return TRUSTED_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }
+        return isMicrosoftSessionUrl(url)
     }
 
     private fun conflictBehavior(policy: ConflictPolicy): String = when (policy) {
@@ -390,6 +421,14 @@ internal class MicrosoftFiles(
         /** Dropped chunks or status queries one attempt survives before handing the session back to the queue. */
         const val MAX_TRANSFER_FAILURES = 3
 
+        /** The first wait inside an attempt, doubled after each failure up to [RETRY_CAP_MILLIS]. */
+        const val RETRY_BASE_MILLIS = 1_000L
+        const val RETRY_CAP_MILLIS = 16_000L
+        private const val MAX_BACKOFF_SHIFT = 10
+
+        /** Separates a resume token's content hash from the session address. A hex hash never contains it. */
+        private const val SESSION_SEPARATOR = "|"
+
         private const val JSON_TYPE = "application/json; charset=UTF-8"
         private const val HTTP_ACCEPTED = 202
         private const val HTTP_CONFLICT = 409
@@ -399,7 +438,18 @@ internal class MicrosoftFiles(
         private const val HTTP_SERVER_ERROR = 500
         private const val HTTPS_PREFIX_LENGTH = 8
 
-        /** The hosts Microsoft issues upload sessions on, and their subdomains. */
-        private val TRUSTED_HOST_SUFFIXES = listOf("sharepoint.com", "onedrive.com", "live.com", "microsoft.com")
+        /**
+         * The hosts Microsoft issues upload sessions on, and their subdomains. `1drv.com` is where a personal OneDrive account's session
+         * lives (`https://<n>.up.1drv.com/up/...` in Microsoft's own createUploadSession example), so it is trusted with the others.
+         */
+        private val TRUSTED_HOST_SUFFIXES = listOf("sharepoint.com", "onedrive.com", "live.com", "microsoft.com", "1drv.com")
+
+        /** True when [url] is an https address on one of the hosts Microsoft issues upload sessions on, or a subdomain of one. */
+        internal fun isMicrosoftSessionUrl(url: String): Boolean {
+            if (!url.startsWith("https://", ignoreCase = true)) return false
+            val host = url.substring(HTTPS_PREFIX_LENGTH).substringBefore('/')
+                .substringBefore('?').substringBefore(':').lowercase()
+            return TRUSTED_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }
+        }
     }
 }

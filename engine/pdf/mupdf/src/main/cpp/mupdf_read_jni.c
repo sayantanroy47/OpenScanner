@@ -266,13 +266,21 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
                     if (boundary) {
                         if (open && length > 0) {
                             if (count == capacity) {
-                                capacity *= 2;
-                                words = (char **)realloc(words, sizeof(char *) * capacity);
-                                boxes = (float *)realloc(boxes, sizeof(float) * 4 * capacity);
-                                if (words == NULL || boxes == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                                // Grown through temporaries: a failed realloc keeps the old block, which the words found so
+                                // far still live in, rather than losing it and leaving a NULL the loop below would read.
+                                int grown = capacity * 2;
+                                char **moreWords = (char **)realloc(words, sizeof(char *) * grown);
+                                if (moreWords == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                                words = moreWords;
+                                float *moreBoxes = (float *)realloc(boxes, sizeof(float) * 4 * grown);
+                                if (moreBoxes == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                                boxes = moreBoxes;
+                                capacity = grown;
                             }
                             buffer[length] = '\0';
-                            words[count] = strdup(buffer);
+                            char *copy = strdup(buffer);
+                            if (copy == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                            words[count] = copy;
                             boxes[4 * count + 0] = x0;
                             boxes[4 * count + 1] = y0;
                             boxes[4 * count + 2] = x1;
@@ -310,6 +318,13 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         remember_error(r);
     }
     result = (*env)->NewObjectArray(env, 2 * count, object_class, NULL);
+    if (result == NULL) {
+        // Out of Java memory: the exception is pending, and the native copies are still released.
+        for (int i = 0; i < count; i++) free(words[i]);
+        free(words);
+        free(boxes);
+        return NULL;
+    }
     for (int i = 0; i < count; i++) {
         jstring word = (*env)->NewStringUTF(env, words[i]);
         jfloatArray box = (*env)->NewFloatArray(env, 4);
@@ -370,7 +385,16 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         free(jpeg);
         return (*env)->NewObjectArray(env, 0, object_class, NULL);
     }
+    if (length > (size_t)INT32_MAX) {
+        free(jpeg);
+        return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    }
     jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
+    if (bytes == NULL) {
+        // Out of Java memory: the exception is pending for the caller.
+        free(jpeg);
+        return NULL;
+    }
     (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)jpeg);
     free(jpeg);
     jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
@@ -512,7 +536,17 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         free(rgb);
         return (*env)->NewObjectArray(env, 0, object_class, NULL);
     }
+    if (length > (size_t)INT32_MAX) {
+        // A picture too large for one Java array is refused, rather than cast to a negative size.
+        free(rgb);
+        return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    }
     jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
+    if (bytes == NULL) {
+        // Out of Java memory: the exception is pending for the caller.
+        free(rgb);
+        return NULL;
+    }
     (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)rgb);
     free(rgb);
     jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");

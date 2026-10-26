@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.recipe
 
+import app.openscanner.core.domain.naming.NamingFacts
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
@@ -69,12 +70,18 @@ data class RecipeParameter(
  *
  * [secret] is the password the person typed when the batch started, when the run has one. It is held in memory for that run only:
  * it is never stored, so a run resumed by a new process has none and a step that needs it fails with its reason instead.
+ *
+ * [naming] is what a Rename step reads from the document beyond its title (its date, issuer, type and first line), read from the
+ * library when the run reaches the document; null when the engine has no library to read. [takenTitles] are the titles of the other
+ * live documents, so a `{counter}` steps past them.
  */
 data class StepContext(
     val documentId: String,
     val title: String,
     val workFile: File,
     val secret: String? = null,
+    val naming: NamingFacts? = null,
+    val takenTitles: List<String> = emptyList(),
 )
 
 /** The outcome of one step. A [Succeeded] step may rename the document; a [Failed] one names why, as a reason key. */

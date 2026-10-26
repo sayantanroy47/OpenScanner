@@ -26,6 +26,13 @@ class OfficeWritersTest {
     }
 
     @Test
+    fun a_value_a_spreadsheet_would_run_as_a_formula_is_written_as_text_and_a_signed_number_is_not() {
+        val text = CsvWriter.text(listOf(listOf("=HYPERLINK(\"http://x\")", "+49 30 1234", "-12.50", "@cmd")))
+
+        assertThat(text).isEqualTo("\"'=HYPERLINK(\"\"http://x\"\")\",'+49 30 1234,-12.50,'@cmd\r\n")
+    }
+
+    @Test
     fun the_byte_order_mark_is_there_only_when_asked_for() {
         val rows = listOf(listOf("é"))
 

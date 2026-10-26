@@ -134,5 +134,10 @@ internal fun notionErrorText(reason: String?): Int? = when (reason) {
     NotionReasons.TOKEN_REJECTED -> R.string.os_destinations_notion_error_rejected
     NotionReasons.PAGE_NOT_SHARED -> R.string.os_destinations_notion_error_page
     ReasonKeys.EGRESS_BLOCKED -> R.string.os_destinations_notion_error_egress
-    else -> R.string.os_destinations_notion_error_network
+    NotionReasons.NETWORK -> R.string.os_destinations_notion_error_network
+    // Notion answered, but is busy or throttling: the check can simply be made again later.
+    NotionReasons.RATE_LIMITED, NotionReasons.UNAVAILABLE -> R.string.os_destinations_notion_error_busy
+    // Notion answered and refused the check, or answered in a form the app could not read.
+    NotionReasons.REFUSED, NotionReasons.BAD_REPLY, NotionReasons.REJECTED -> R.string.os_destinations_notion_error_other
+    else -> R.string.os_destinations_notion_error_other
 }

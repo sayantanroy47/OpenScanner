@@ -313,4 +313,11 @@ class EpubBookTest {
         assertThat(resolveEntry("OEBPS/text/", "/root/x.png")).isEqualTo("root/x.png")
         assertThat(resolveEntry("", "./x/../y.png")).isEqualTo("y.png")
     }
+
+    @Test
+    fun a_percent_encoded_utf8_name_resolves_to_the_archive_name_it_stands_for() {
+        // The escapes are the two UTF-8 bytes of a letter, so the entry is named with that letter, not two Latin-1 characters.
+        assertThat(resolveEntry("OEBPS/text/", "ch-%C3%B6.xhtml")).isEqualTo("OEBPS/text/ch-ö.xhtml")
+        assertThat(resolveEntry("", "%D0%BA%D0%BD%D0%B8%D0%B3%D0%B0.xhtml")).isEqualTo("книга.xhtml")
+    }
 }

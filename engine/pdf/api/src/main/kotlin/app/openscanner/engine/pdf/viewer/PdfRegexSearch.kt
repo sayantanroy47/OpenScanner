@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.viewer
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -41,16 +43,19 @@ data class RegexQuery(
  * Searches the document page by page and streams each hit as its page is read, like [search]. A pattern that does not compile
  * yields no hits; the caller checks [RegexQuery.compile] first to say why.
  *
- * A match may not be empty: a pattern that matches nothing (`a*`) would otherwise report a hit on every character.
+ * A match may not be empty: a pattern that matches nothing (`a*`) would otherwise report a hit on every character. The matching
+ * runs in the collector's context, so a collector on the main thread applies `flowOn` with a background dispatcher: a pattern
+ * that backtracks badly must not stall the screen.
  */
 fun PdfDocument.searchRegex(query: RegexQuery): Flow<SearchHit> = flow {
     val pattern = query.compile().getOrNull() ?: return@flow
+    val job = currentCoroutineContext()[Job]
     for (page in 0 until pageCount) {
         currentCoroutineContext().ensureActive()
         val text = pageText(page)
         if (text.size == 0) continue
         val folded = Folded.of(text, ignoreCase = !query.caseSensitive, ignoreDiacritics = query.ignoreDiacritics)
-        val matcher = pattern.matcher(folded.text)
+        val matcher = pattern.matcher(CancellableText(folded.text, job))
         while (matcher.find()) {
             if (matcher.end() == matcher.start()) continue
             val first = folded.origin[matcher.start()]
@@ -85,6 +90,29 @@ private class Folded(val text: String, val origin: IntArray) {
         }
     }
 }
+
+/**
+ * [text] as the matcher reads it, checking [job] every few thousand characters. Matcher.find does not come back to the coroutine
+ * while a pattern backtracks, so without this a cancelled or timed-out search would keep its thread busy until the pattern gave up.
+ */
+private class CancellableText(private val text: String, private val job: Job?) : CharSequence {
+    private var reads = 0
+
+    override val length: Int get() = text.length
+
+    override fun get(index: Int): Char {
+        reads++
+        if ((reads and CANCEL_CHECK_MASK) == 0 && job?.isActive == false) throw CancellationException("regex search cancelled")
+        return text[index]
+    }
+
+    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = text.subSequence(startIndex, endIndex)
+
+    override fun toString(): String = text
+}
+
+/** The matcher checks for cancellation once every this-plus-one characters read. */
+private const val CANCEL_CHECK_MASK = 0xFFF
 
 /** The boxes of characters [first]..[last], one rectangle per line, as the plain search draws them. */
 private fun rectsOf(text: PdfPageText, first: Int, last: Int): List<PdfRect> {

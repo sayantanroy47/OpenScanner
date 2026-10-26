@@ -4,7 +4,9 @@
     <string name="os_feature_sendto_impl_title">Share</string>
     <string name="os_feature_sendto_impl_format_title">Format</string>
     <string name="os_feature_sendto_impl_format_pdf">PDF</string>
-    <string name="os_feature_sendto_impl_format_jpg">Images</string>
+    <!-- The line under the share sheet's title: the format in words and the size of the file (Milestone R, R.9 fix). -->
+    <string name="os_feature_sendto_impl_format_and_size">%1$s, %2$s</string>
+    <string name="os_feature_sendto_impl_format_jpg">Pictures</string>
     <string name="os_feature_sendto_impl_format_zip">ZIP</string>
     <string name="os_feature_sendto_impl_format_txt">Text</string>
     <string name="os_feature_sendto_impl_format_xlsx">Spreadsheet</string>
@@ -26,10 +28,10 @@
     <string name="os_feature_sendto_impl_pages_range_hint">e.g. 2&#8211;5</string>
     <string name="os_feature_sendto_impl_size_title">Size</string>
     <string name="os_feature_sendto_impl_size_estimating">Measuring</string>
-    <string name="os_feature_sendto_impl_save">Save to device</string>
+    <string name="os_feature_sendto_impl_save">Save to phone</string>
     <string name="os_feature_sendto_impl_print">Print</string>
     <string name="os_feature_sendto_impl_save_failed">The file could not be saved.</string>
-    <string name="os_feature_sendto_impl_export_failed">The export failed. Check that there is free space and try again.</string>
+    <string name="os_feature_sendto_impl_export_failed">The copy could not be made. Check that there is free space and try again.</string>
     <string name="os_feature_sendto_impl_no_apps">No app on this device can receive a file.</string>
     <string name="os_feature_sendto_impl_cd_close">Close</string>
     <string name="os_feature_sendto_impl_searchable">Searchable text</string>
@@ -51,12 +53,11 @@
     <string name="os_feature_sendto_impl_preset_name_hint">Name</string>
     <string name="os_feature_sendto_impl_preset_save_confirm">Save</string>
     <string name="os_feature_sendto_impl_saved">Saved to your folder.</string>
-    <string name="os_feature_sendto_impl_change_folder">Change save folder</string>
-    <string name="os_feature_sendto_impl_run_recipe">Run a recipe</string>
+    <string name="os_feature_sendto_impl_change_folder">Change folder</string>
+    <string name="os_feature_sendto_impl_run_recipe">Run an automation</string>
     <string name="os_feature_sendto_impl_too_many_pages">A long image holds up to 25 pages. Choose a page range, or another format.</string>
     <string name="os_feature_sendto_impl_too_large">These pages would make a picture too large to build. Choose fewer pages, or another format.</string>
     <string name="os_feature_sendto_impl_no_text">None of these pages has recognised text yet.</string>
-    <string name="os_feature_sendto_impl_share_to_app">Share to an app</string>
     <string name="os_feature_sendto_impl_privacy_note">Nothing leaves your phone except through the app you pick.</string>
     <string name="os_feature_sendto_impl_estimate_note">Estimated size of the file</string>
     <string name="os_feature_sendto_impl_pages_choose">Choose pages</string>
@@ -70,7 +71,7 @@
     <string name="os_feature_sendto_impl_paper_a5">A5</string>
     <string name="os_feature_sendto_impl_quality_label">Image quality</string>
     <string name="os_feature_sendto_impl_name_label">File name</string>
-    <string name="os_feature_sendto_impl_name_hint">Used for every file you share or save. Leave empty for the title.</string>
+    <string name="os_feature_sendto_impl_name_hint">Used for every file you share. Leave empty for the title.</string>
     <plurals name="os_feature_sendto_impl_parts_note">
         <item quantity="one">%1$d file under %2$s</item>
         <item quantity="other">In %1$d files, each under %2$s</item>
@@ -79,7 +80,7 @@
     <!-- Phase 2.4: the Sending list (FR-SND-007). -->
     <string name="os_feature_sendto_impl_sending_title">Sending</string>
     <string name="os_feature_sendto_impl_sending_empty_title">Nothing is being sent</string>
-    <string name="os_feature_sendto_impl_sending_empty_message">Files you send to a folder, a cloud account or by email show here while they go, and if they did not go.</string>
+    <string name="os_feature_sendto_impl_sending_empty_message">Files going to a folder, a cloud account or by email show here while they go, and if they did not go.</string>
     <string name="os_feature_sendto_impl_sending_destination">%1$s · %2$s</string>
     <string name="os_feature_sendto_impl_sending_retry">Try again</string>
     <string name="os_feature_sendto_impl_sending_cancel">Cancel</string>
@@ -103,7 +104,7 @@
     <string name="os_feature_sendto_impl_reason_generic">The file could not be sent.</string>
 
     <!-- The share sheet's destination row (FR-SND-003, FR-SND-005, FR-SND-006). -->
-    <string name="os_feature_sendto_impl_send_to">Send to</string>
+    <string name="os_feature_sendto_impl_send_to">Where to?</string>
     <string name="os_feature_sendto_impl_send_queued">Queued. It will show in Sending until it has gone.</string>
     <string name="os_feature_sendto_impl_send_already_sent">This version is already there. Nothing was sent again.</string>
     <string name="os_feature_sendto_impl_send_no_destination">That destination is not available in this app.</string>
@@ -111,14 +112,18 @@
     <!-- Settings → Destinations (FR-SND-003, FR-SND-005, FR-SND-006, FR-SND-007). -->
     <string name="os_feature_sendto_impl_settings_title">Destinations</string>
     <string name="os_feature_sendto_impl_settings_subtitle">Where finished documents go, and when</string>
-    <string name="os_feature_sendto_impl_auto_title">Auto-export</string>
-    <string name="os_feature_sendto_impl_auto_export_title">Export finished documents</string>
+    <string name="os_feature_sendto_impl_auto_title">Share automatically</string>
+    <string name="os_feature_sendto_impl_auto_export_title">Share finished documents</string>
     <string name="os_feature_sendto_impl_auto_export_subtitle">Each document is copied to the folder when it is finished. Documents already in your library are not sent.</string>
     <string name="os_feature_sendto_impl_folder_title">Folder</string>
-    <string name="os_feature_sendto_impl_folder_none">Not chosen. Auto-export and Save to a folder both need one.</string>
-    <string name="os_feature_sendto_impl_folder_chosen">Chosen. Auto-export and Save to a folder use it. Tap to change it.</string>
-    <string name="os_feature_sendto_impl_inbox_title">Inbox mode</string>
-    <string name="os_feature_sendto_impl_inbox_subtitle">Once a copy is in the folder and checked, the document goes to the trash. It stays there for 30 days.</string>
+    <string name="os_feature_sendto_impl_folder_none">Not chosen. Share automatically and Save to phone both need one.</string>
+    <string name="os_feature_sendto_impl_folder_chosen">Chosen. Share automatically and Save to phone use it. Tap to change it.</string>
+    <string name="os_feature_sendto_impl_inbox_title">Move to a folder after sending</string>
+    <string name="os_feature_sendto_impl_inbox_subtitle">Once the copy is in the device folder and checked, the document moves to a library folder you choose. Nothing goes to Trash.</string>
+    <string name="os_feature_sendto_impl_inbox_folder_title">Folder for sent documents</string>
+    <string name="os_feature_sendto_impl_inbox_folder_default">Sent</string>
+    <!-- The library folder made the first time a sent document moves, when the person chose none. -->
+    <string name="os_feature_sendto_impl_sent_folder">Sent</string>
     <string name="os_feature_sendto_impl_format_label">Format</string>
     <string name="os_feature_sendto_impl_accounts_title">Accounts and the network</string>
     <string name="os_feature_sendto_impl_wifi_title">Wi-Fi only</string>
@@ -135,20 +140,20 @@
     <string name="os_feature_sendto_impl_email_self">My own address</string>
     <string name="os_feature_sendto_impl_email_subject">Subject</string>
     <string name="os_feature_sendto_impl_email_body">Body</string>
-    <string name="os_feature_sendto_impl_email_tokens">Use {title}, {date}, {pages}, {type} or {counter} in the subject or body. Leave them empty for the defaults.</string>
     <string name="os_feature_sendto_impl_sending_open">Open the Sending list</string>
     <string name="os_feature_sendto_impl_sending_count">%1$d waiting, sending or needing you</string>
+    <string name="os_feature_sendto_impl_summary_nothing_waiting">Nothing waiting to be sent</string>
 
     <!-- Notifications for sends (phase 2.4, FR-SND-007). Calm wording, and the progress channel makes no sound. -->
     <string name="os_feature_sendto_impl_notify_channel_progress">Sending documents</string>
     <string name="os_feature_sendto_impl_notify_channel_progress_desc">Shows a document while it is being sent. Quiet, with no sound.</string>
-    <string name="os_feature_sendto_impl_notify_channel_results">Send results</string>
+    <string name="os_feature_sendto_impl_notify_channel_results">Share results</string>
     <string name="os_feature_sendto_impl_notify_channel_results_desc">Says when a document has arrived, or needs you.</string>
     <string name="os_feature_sendto_impl_notify_sending">Sending %1$s</string>
     <string name="os_feature_sendto_impl_notify_sending_text">To %1$s</string>
     <string name="os_feature_sendto_impl_notify_sending_percent">To %1$s, %2$d%%</string>
     <string name="os_feature_sendto_impl_notify_sent">Sent to %1$s</string>
-    <string name="os_feature_sendto_impl_notify_failed">Could not send %1$s</string>
+    <string name="os_feature_sendto_impl_notify_failed">Could not share %1$s</string>
     <string name="os_feature_sendto_impl_notify_failed_text">To %1$s. Open Sending to see why, and to try again.</string>
     <string name="os_feature_sendto_impl_notify_sign_in">Sign in to %1$s</string>
     <string name="os_feature_sendto_impl_notify_sign_in_text">Open Sending to finish sending %1$s.</string>
@@ -163,6 +168,16 @@
     <string name="os_feature_sendto_impl_share_safe_ending">ending %1$s</string>
     <string name="os_feature_sendto_impl_share_safe_check_title">Check for personal numbers before sharing</string>
     <string name="os_feature_sendto_impl_share_safe_none_selected">Tick at least one item to hide, or share as it is.</string>
+    <string name="os_feature_sendto_impl_pages_outside">That page is not in this document. Use page numbers from 1 to the last page.</string>
+    <string name="os_feature_sendto_impl_connect_not_finished">The sign-in did not finish. Connect again to start it over.</string>
+    <string name="os_feature_sendto_impl_connect_no_browser">No web browser is available to finish the sign-in. Install or enable one, then try again.</string>
+    <string name="os_feature_sendto_impl_profile_discard_title">Discard your changes?</string>
+    <string name="os_feature_sendto_impl_profile_discard_body">This profile has changes that are not saved. They are lost if you leave now.</string>
+    <string name="os_feature_sendto_impl_profile_discard_confirm">Discard</string>
+    <string name="os_feature_sendto_impl_profile_discard_keep">Keep editing</string>
+    <string name="os_feature_sendto_impl_profile_unavailable_destination">This destination is not available on this phone.</string>
+    <string name="os_feature_sendto_impl_document_missing">That document no longer exists, so it was not sent.</string>    <!-- Ends the name of a masked copy, so the file is never taken for the original. The leading space is kept by the quotes. -->
+    <string name="os_feature_sendto_impl_masked_suffix">" (masked)"</string>
     <string name="os_feature_sendto_impl_share_safe_kind_passport">Passport</string>
     <string name="os_feature_sendto_impl_share_safe_kind_card">Card number</string>
     <string name="os_feature_sendto_impl_share_safe_kind_iban">Bank account (IBAN)</string>
@@ -176,7 +191,6 @@
     <!-- Destination profiles (M7 phase 7.1, FR-SND-008) -->
     <string name="os_feature_sendto_impl_profiles_title">Profiles</string>
     <string name="os_feature_sendto_impl_profiles_empty">A profile is a named way to send: its own destination, folder, format, file name, compression, password and conflict rule. Add one to send a document there in one tap.</string>
-    <string name="os_feature_sendto_impl_profiles_label">Profiles</string>
     <string name="os_feature_sendto_impl_profile_add">Add a profile</string>
     <string name="os_feature_sendto_impl_profile_summary">%1$s, %2$s</string>
     <string name="os_feature_sendto_impl_profile_new">New profile</string>
@@ -185,11 +199,11 @@
     <string name="os_feature_sendto_impl_profile_destination">Destination</string>
     <string name="os_feature_sendto_impl_profile_no_destinations">No destination is on yet. Turn one on in Settings, Destinations first.</string>
     <string name="os_feature_sendto_impl_profile_subfolder">Folder inside the destination (optional)</string>
-    <string name="os_feature_sendto_impl_profile_folder_hint">Save to a folder writes into the folder chosen in Settings, Destinations, Folder. The folder below is made inside it.</string>
-    <string name="os_feature_sendto_impl_profile_subfolder_hint">Such as Invoices/2026. Leave it empty to send to the top level.</string>
+    <string name="os_feature_sendto_impl_profile_folder_hint">Save to phone writes into the folder chosen in Settings, Destinations, Folder. The folder below is made inside it.</string>
+    <string name="os_feature_sendto_impl_profile_subfolder_hint">Such as Invoices/2026. Leave it empty to keep it at the top level.</string>
     <string name="os_feature_sendto_impl_profile_format">Format</string>
     <string name="os_feature_sendto_impl_profile_naming">File name (optional)</string>
-    <string name="os_feature_sendto_impl_profile_naming_hint">Use {title}, {date}, {time}, {type}, {pages} or {counter}. Leave it empty to use the file name from the send settings.</string>
+    <string name="os_feature_sendto_impl_profile_naming_hint">Use Title, Date, Time, Type, Pages or Counter. Leave it empty to use the file name from the send settings.</string>
     <string name="os_feature_sendto_impl_profile_compression">Compression</string>
     <string name="os_feature_sendto_impl_profile_compression_none">None</string>
     <string name="os_feature_sendto_impl_profile_password">Password for the PDF (optional)</string>
@@ -202,14 +216,13 @@
     <string name="os_feature_sendto_impl_profile_conflict_skip">Skip it</string>
     <string name="os_feature_sendto_impl_profile_save">Save profile</string>
     <string name="os_feature_sendto_impl_profile_delete">Delete profile</string>
-    <string name="os_feature_sendto_impl_profile_delete_title">Delete this profile?</string>
-    <string name="os_feature_sendto_impl_profile_delete_message">Sends already queued through it are kept, and fail when they run. Its password is removed.</string>
-    <string name="os_feature_sendto_impl_profile_delete_confirm">Delete</string>
-    <string name="os_feature_sendto_impl_profile_cancel">Cancel</string>
+    <!-- A deleted profile goes to Trash with Undo (Milestone R, R.2); its password stays until Trash lets it go. -->
+    <string name="os_feature_sendto_impl_profile_in_trash">\"%1$s\" is in Trash</string>
+    <string name="os_feature_sendto_impl_trash_kind_profile">Destination</string>
     <string name="os_feature_sendto_impl_profile_error_name">Give the profile a name.</string>
-    <string name="os_feature_sendto_impl_profile_error_destination">Choose a destination this app can send to.</string>
+    <string name="os_feature_sendto_impl_profile_error_destination">Choose a destination this app can share with.</string>
     <string name="os_feature_sendto_impl_profile_error_subfolder">Use plain folder names separated by slashes. A name cannot be dots only, or contain colons, stars, question marks, quotes, angle brackets, bars or backslashes.</string>
-    <string name="os_feature_sendto_impl_profile_error_template">Every opening brace needs a closing one.</string>
+    <string name="os_feature_sendto_impl_profile_error_template">A name part was not closed. Check the file name pattern.</string>
     <string name="os_feature_sendto_impl_profile_error_password">The password is too long for a PDF.</string>
     <string name="os_feature_sendto_impl_profile_missing">Profile removed</string>
     <string name="os_feature_sendto_impl_reason_profile_gone">The profile this send was made with has been deleted.</string>
@@ -229,11 +242,57 @@
     <string name="os_feature_sendto_impl_reason_cloud_not_chosen">Finish setting up this destination in Settings, Destinations.</string>
     <string name="os_feature_sendto_impl_reason_client_refused">The service refused the sign-in of this build. Nothing is wrong with your account.</string>
     <string name="os_feature_sendto_impl_reason_no_library">Choose a SharePoint library in Settings, Destinations.</string>
-    <string name="os_feature_sendto_impl_reason_onenote_too_large">OneNote takes pages up to 25 MB. Send this file somewhere else.</string>
+    <string name="os_feature_sendto_impl_reason_onenote_too_large">OneNote takes pages up to 25 MB. Share this file somewhere else.</string>
     <string name="os_feature_sendto_impl_reason_notion_page_not_shared">Notion cannot see the parent page. Share it with the integration in Notion.</string>
     <string name="os_feature_sendto_impl_reason_slack_missing_scope">The Slack app lacks a permission it needs (files:write, chat:write).</string>
     <string name="os_feature_sendto_impl_reason_slack_channel">Slack cannot post to that channel. Invite the app to it, or choose another.</string>
     <string name="os_feature_sendto_impl_reason_slack_upload_refused">Slack asked for the file to go somewhere other than Slack. Nothing was sent.</string>
     <string name="os_feature_sendto_impl_choose">Choose</string>
-    <string name="os_feature_sendto_impl_action_share">Share or send</string>
+    <string name="os_feature_sendto_impl_action_share">Share</string>
+    <!-- Milestone R, R.9 (Where to first): the share sheet opens on Where to?, and a place's adjust step says what it sends. -->
+    <string name="os_feature_sendto_impl_recent">Recent</string>
+    <string name="os_feature_sendto_impl_all_apps">All apps</string>
+    <string name="os_feature_sendto_impl_saved_places">Saved places</string>
+    <string name="os_feature_sendto_impl_waits_in_sending">Waits in Sending if the phone is offline</string>
+    <!-- The snackbar after a tap on a saved place (R.fix1): sent at once, or held in Sending for Wi-Fi or charging. -->
+    <string name="os_feature_sendto_impl_queued_for">Queued for %1$s</string>
+    <string name="os_feature_sendto_impl_waits_in_sending_for">Waits in Sending for %1$s</string>
+    <string name="os_feature_sendto_impl_undo">Undo</string>
+    <string name="os_feature_sendto_impl_undo_started">It has started sending, so it will finish.</string>
+    <string name="os_feature_sendto_impl_cd_change_place">Change how %1$s is sent</string>
+    <string name="os_feature_sendto_impl_goes_as">Goes as %1$s, %2$s</string>
+    <string name="os_feature_sendto_impl_goes_as_pdf">a PDF</string>
+    <string name="os_feature_sendto_impl_goes_as_pictures">pictures</string>
+    <string name="os_feature_sendto_impl_goes_as_text">text</string>
+    <string name="os_feature_sendto_impl_goes_as_other">a %1$s</string>
+    <string name="os_feature_sendto_impl_change">Change</string>
+    <string name="os_feature_sendto_impl_place_format">Format</string>
+    <string name="os_feature_sendto_impl_share_pdf">Share PDF</string>
+    <string name="os_feature_sendto_impl_share_pictures">Share pictures</string>
+    <string name="os_feature_sendto_impl_share_text">Share text</string>
+    <string name="os_feature_sendto_impl_share_format">Share %1$s</string>
+    <string name="os_feature_sendto_impl_share_to_place">Share to %1$s</string>
+    <string name="os_feature_sendto_impl_share_safe_none">None found, checked on this phone</string>
+    <string name="os_feature_sendto_impl_share_safe_queue_note">Personal numbers were found. A saved place gets the pages as they are. To hide the numbers first, go back and share to an app.</string>
+    <string name="os_feature_sendto_impl_size_fits_email">Fits email</string>
+    <string name="os_feature_sendto_impl_size_under_bytes">Under %1$s</string>
+    <string name="os_feature_sendto_impl_more_formats">More formats and options</string>
+
+    <!-- Settings → Destinations (R.13b): the network moves to its own page, the email tokens become chips, and two rows join the room. -->
+    <string name="os_feature_sendto_impl_network_row">Network</string>
+    <string name="os_feature_sendto_impl_network_both">Wi-Fi only, and only while charging</string>
+    <string name="os_feature_sendto_impl_network_wifi">Wi-Fi only</string>
+    <string name="os_feature_sendto_impl_network_charging">Wi-Fi or mobile data, and only while charging</string>
+    <string name="os_feature_sendto_impl_network_any">Wi-Fi or mobile data</string>
+    <string name="os_feature_sendto_impl_network_slice_title">Cloud sends</string>
+    <string name="os_feature_sendto_impl_token_title">Title</string>
+    <string name="os_feature_sendto_impl_token_date">Date</string>
+    <string name="os_feature_sendto_impl_token_time">Time</string>
+    <string name="os_feature_sendto_impl_token_pages">Pages</string>
+    <string name="os_feature_sendto_impl_token_type">Type</string>
+    <string name="os_feature_sendto_impl_token_counter">Counter</string>
+    <string name="os_feature_sendto_impl_clear_recent_title">Clear recent apps</string>
+    <string name="os_feature_sendto_impl_clear_recent_subtitle">Forget the apps you shared to most recently.</string>
+    <string name="os_feature_sendto_impl_automation_apps_title">Automation apps</string>
+    <string name="os_feature_sendto_impl_automation_apps_subtitle">Let Tasker, MacroDroid or Automate scan and share your documents</string>
 </resources>

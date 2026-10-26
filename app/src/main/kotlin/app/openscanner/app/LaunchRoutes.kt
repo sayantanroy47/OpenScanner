@@ -2,7 +2,9 @@
 package app.openscanner.app
 
 import android.content.ComponentName
+import android.content.ContentResolver
 import android.content.Intent
+import android.net.Uri
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
@@ -10,6 +12,8 @@ import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
 import app.openscanner.core.navigation.SendingLaunch
 import app.openscanner.core.navigation.SendingRoute
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * What an intent from outside the app asks to open (M1 1.12-05, 1.13-01, 1.13-03).
@@ -29,6 +33,12 @@ object LaunchRoutes {
 
     /** The type a PDF is sent with, which the `VIEW` intent filter claims (M3 3.2, FR-VWR-008). */
     const val PDF_MIME = "application/pdf"
+
+    /** The types a sender uses when it does not know what a file is. A PDF sent with one of these is still a PDF. */
+    private val GENERIC_TYPES = setOf("application/octet-stream", "*/*")
+
+    /** The bytes every PDF file starts with. */
+    private const val PDF_SIGNATURE = "%PDF-"
 
     const val EXTRA_MODE = "app.openscanner.extra.MODE"
     const val EXTRA_DOCUMENT = "app.openscanner.extra.DOCUMENT"
@@ -61,9 +71,46 @@ object LaunchRoutes {
         }
     }
 
-    /** True for a request to view a PDF, which carries its address in the data (Gmail, WhatsApp, Files and Chrome send these). */
-    fun isPdfView(intent: Intent): Boolean =
-        intent.action == Intent.ACTION_VIEW && intent.type == PDF_MIME && intent.data != null
+    /**
+     * True for a request to view a PDF, which carries its address in the data (Gmail, WhatsApp, Files and Chrome send these). A
+     * sender that does not know the type sends a generic one, and a PDF still counts when its name says so.
+     */
+    fun isPdfView(intent: Intent): Boolean {
+        if (intent.action != Intent.ACTION_VIEW) return false
+        val data = intent.data ?: return false
+        return intent.type == PDF_MIME || (isGenericType(intent.type) && nameIsPdf(data))
+    }
+
+    /**
+     * True for a view with a generic type whose name does not settle whether it is a PDF (a content address often has no
+     * extension). Such a request is confirmed by its first bytes with [hasPdfSignature] before it is opened.
+     */
+    fun needsContentCheck(intent: Intent): Boolean {
+        if (intent.action != Intent.ACTION_VIEW || !isGenericType(intent.type)) return false
+        val data = intent.data ?: return false
+        return !nameIsPdf(data)
+    }
+
+    /** True when the content at [uri] starts with the PDF signature. Reads only the first bytes, and runs off the main thread. */
+    suspend fun hasPdfSignature(resolver: ContentResolver, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            resolver.openInputStream(uri)?.use { stream ->
+                val head = ByteArray(PDF_SIGNATURE.length)
+                var filled = 0
+                while (filled < head.size) {
+                    val count = stream.read(head, filled, head.size - filled)
+                    if (count < 0) break
+                    filled += count
+                }
+                filled == head.size && String(head, Charsets.US_ASCII) == PDF_SIGNATURE
+            } == true
+        }.getOrDefault(false)
+    }
+
+    private fun isGenericType(type: String?): Boolean = type != null && type in GENERIC_TYPES
+
+    private fun nameIsPdf(uri: Uri): Boolean =
+        uri.lastPathSegment?.substringAfterLast('.', "")?.equals("pdf", ignoreCase = true) == true
 
     /** An intent that opens the document [documentId], for a widget to hold. */
     fun openIntent(packageName: String, documentId: String): Intent =

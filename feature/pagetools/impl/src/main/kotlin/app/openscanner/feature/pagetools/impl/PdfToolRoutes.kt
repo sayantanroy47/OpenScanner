@@ -21,8 +21,11 @@ internal val PDF_DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : Creation
 internal fun DocumentId.asPdfExtras(): CreationExtras =
     MutableCreationExtras().apply { set(PDF_DOCUMENT_ID, this@asPdfExtras) }
 
-/** A PDF document opened for a tool: its title, what its file holds, and the password that opened it, kept only in memory. */
-internal data class OpenedPdf(val title: String, val info: PdfInfo, val password: String?)
+/**
+ * A PDF document opened for a tool: its title, what its file holds, the password that opened it (kept only in memory), and the cover
+ * picture the desk shows ([thumbPath], null until the library has made one).
+ */
+internal data class OpenedPdf(val title: String, val info: PdfInfo, val password: String?, val thumbPath: String? = null)
 
 /** How opening a document for a tool went. */
 internal sealed interface OpenState {
@@ -42,9 +45,9 @@ internal sealed interface OpenState {
  * Nothing here stores it: the caller holds it for as long as the screen needs it.
  */
 internal suspend fun PdfToolApi.openForTool(documentId: DocumentId, password: String?): OpenState {
-    val title = document(documentId)?.title ?: return OpenState.Failed(PdfToolActions.REASON_MISSING)
+    val document = document(documentId) ?: return OpenState.Failed(PdfToolActions.REASON_MISSING)
     return when (val result = inspect(documentId, password)) {
-        is PdfOpenResult.Opened -> OpenState.Ready(OpenedPdf(title, result.info, password))
+        is PdfOpenResult.Opened -> OpenState.Ready(OpenedPdf(document.title, result.info, password, document.coverThumbPath))
         PdfOpenResult.PasswordRequired -> OpenState.PasswordRequired
         PdfOpenResult.WrongPassword -> OpenState.WrongPassword
         is PdfOpenResult.Unreadable -> OpenState.Failed(result.reasonKey)

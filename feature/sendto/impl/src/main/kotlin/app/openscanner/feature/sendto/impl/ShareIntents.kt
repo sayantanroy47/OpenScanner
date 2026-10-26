@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -25,6 +27,9 @@ import java.io.File
 object ShareIntents {
     /** The authority the app's `FileProvider` is declared with in the manifest. */
     private const val AUTHORITY_SUFFIX = ".fileprovider"
+
+    /** The request code of the chooser's report, which only this one PendingIntent uses. */
+    private const val REQUEST_CHOSEN = 0x5c9
 
     /**
      * Builds the share intent for [artifact].
@@ -61,11 +66,25 @@ object ShareIntents {
     }
 
     /**
-     * The chooser, with no `FLAG_ACTIVITY_NEW_TASK`: a share always starts from the screen that
-     * offers it, and adding the flag would break the back stack.
+     * The system chooser, which reports the app the person picked to [ShareChoiceReceiver] (Milestone R, R.9, D8), so the app can list it
+     * under "Recent". It has no `FLAG_ACTIVITY_NEW_TASK`: a share always starts from the screen that offers it, and adding the flag would
+     * break the back stack.
      */
-    fun chooser(context: Context, artifact: ExportArtifact, filePaths: List<String>): Intent =
-        Intent.createChooser(forArtifact(context, artifact, filePaths), null)
+    fun chooserRecording(context: Context, artifact: ExportArtifact, filePaths: List<String>): Intent {
+        // The system fills the chosen component into the broadcast it sends, which needs a mutable PendingIntent. The receiver is named
+        // explicitly, so nothing but this app's own chooser can reach it.
+        val report = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CHOSEN,
+            Intent(context, ShareChoiceReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        return Intent.createChooser(forArtifact(context, artifact, filePaths), null, report.intentSender)
+    }
+
+    /** The share aimed at one app the person has shared to before, as "Recent" lists it: the same file, with no chooser in between. */
+    fun forComponent(context: Context, artifact: ExportArtifact, filePaths: List<String>, component: ComponentName): Intent =
+        forArtifact(context, artifact, filePaths).setComponent(component)
 
     /** A content URI the receiver may read for as long as the grant lasts. */
     fun uriFor(context: Context, file: File): Uri =
@@ -81,16 +100,32 @@ object ShareIntents {
     fun filesOf(artifact: ExportArtifact): List<String> {
         val root = File(artifact.path)
         return if (root.isDirectory) {
-            root.listFiles().orEmpty().sortedBy { it.name }.map { it.absolutePath }
+            partFilesOf(root).map { it.absolutePath }
         } else {
             listOf(namedCopy(root, artifact.displayName)?.absolutePath ?: artifact.path)
         }
     }
 
+    /**
+     * The files a folder export holds, in the order they were written. The names differ only in their numbers ("(2 of 10)" and
+     * "(10 of 10)", or "_002" and "_010"), so the shorter name is the earlier one: name length, then name, is page order.
+     */
+    fun partFilesOf(folder: File): List<File> = folder.listFiles().orEmpty()
+        .filter { it.isFile }
+        .sortedWith(compareBy<File> { it.name.length }.thenBy { it.name })
+
     private fun namedCopy(file: File, displayName: String): File? = runCatching {
         if (displayName.isBlank() || file.name == displayName) return@runCatching file
-        val folder = File(file.parentFile, "named").apply { mkdirs() }
-        File(folder, displayName.replace('/', '-')).also { copy -> file.copyTo(copy, overwrite = true) }
+        // One folder per export, named by its cache key: two documents with the same title must not overwrite each other's copy while
+        // the receiving app may still be reading the first one.
+        val folder = File(File(file.parentFile, "named"), file.nameWithoutExtension).apply { mkdirs() }
+        File(folder, displayName.replace('/', '-')).also { copy ->
+            // A copy of the same export is reused, not copied again on every share: it is the same bytes while the export keeps its size
+            // and time. The copy's own time is when it was made, so it is never older than the export it came from.
+            if (!copy.isFile || copy.length() != file.length() || copy.lastModified() < file.lastModified()) {
+                file.copyTo(copy, overwrite = true)
+            }
+        }
     }.getOrNull()
 
     /** True when at least one app can receive this format (FR-SND-001). */

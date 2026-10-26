@@ -20,6 +20,7 @@ import app.openscanner.engine.pdf.PdfOpenResult
 import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfWriteResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -103,7 +104,7 @@ class KitExporter(
             val format = if (mode == KitExportMode.ZIP) ExportFormat.ZIP else ExportFormat.PDF
             val displayName = FilenameTemplate.withExtension(base, format)
             val target = fileStore.exportFile("kit_${kit.value}", format.extension)
-            val written: OsResult<Long> = runCatching {
+            val written: OsResult<Long> = try {
                 when (mode) {
                     KitExportMode.ZIP -> {
                         writeZip(target, lines.flatMap(BuiltLine::entries))
@@ -112,7 +113,12 @@ class KitExporter(
 
                     KitExportMode.MERGED_PDF -> mergePdf(target, base, lines)
                 }
-            }.getOrElse { OsResult.failure(OsError.Failed("error_kit_export", it)) }
+            } catch (cancelled: CancellationException) {
+                // A cancelled export (the person left the screen) must reach the coroutine that cancelled it, not become a result.
+                throw cancelled
+            } catch (failure: Throwable) {
+                OsResult.failure(OsError.Failed("error_kit_export", failure))
+            }
 
             written.map { size ->
                 KitExport(
@@ -135,7 +141,7 @@ class KitExporter(
             ?: return LineResult.Missing
         val produced = File(artifact.path)
         val files = if (produced.isDirectory) {
-            produced.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }
+            produced.listFiles().orEmpty().filter { it.isFile }.sortedWith(PART_ORDER)
         } else {
             listOf(produced)
         }
@@ -223,5 +229,17 @@ class KitExporter(
     companion object {
         /** `03 Passport photo.pdf`: the checklist position keeps the archive in the order the application asks for. */
         fun entryName(index: Int, label: String): String = "%02d %s.%s".format(index + 1, label, ExportFormat.PDF.extension)
+
+        /** The "(k of N)" part number, read from the last such group so a title that contains one does not win. */
+        private val PART_NUMBER = Regex("""\((\d+) of \d+\)""")
+
+        /**
+         * Orders the parts of a split document by their part number, so part 10 follows part 9. Sorting by name would put "(10 of 10)"
+         * before "(2 of 10)". A file without a part number goes last, by name.
+         */
+        private val PART_ORDER: Comparator<File> = compareBy<File>(
+            { PART_NUMBER.findAll(it.name).lastOrNull()?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE },
+            { it.name },
+        )
     }
 }

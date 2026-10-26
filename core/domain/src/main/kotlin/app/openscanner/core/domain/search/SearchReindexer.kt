@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.search
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -57,9 +58,18 @@ class SearchReindexer(
                     ?.let { OcrText.of(it) }
                     .orEmpty()
                 if (text.isNotBlank()) {
-                    dao.addPage(row.pageId, row.documentId, text, row.title, now())
-                    onIndexed(row.pageId, row.documentId, text)
-                    indexed++
+                    // The pipeline can index this page between the read of the batch and this insert. The page is then indexed already, so the
+                    // clash is skipped for that row; without that, one clash stops the whole run and the worker retries it (library-organise #27).
+                    val added = try {
+                        dao.addPage(row.pageId, row.documentId, text, row.title, now())
+                        true
+                    } catch (clash: SQLiteConstraintException) {
+                        false
+                    }
+                    if (added) {
+                        onIndexed(row.pageId, row.documentId, text)
+                        indexed++
+                    }
                 }
             }
             cursor = batch.last().pageId

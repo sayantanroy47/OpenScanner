@@ -6,11 +6,11 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DocumentAction
+import app.openscanner.core.navigation.DocumentApplicability
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.PdfCompressRoute
 import app.openscanner.core.navigation.PdfExpertCompressRoute
 import app.openscanner.core.navigation.PdfMergeRoute
-import app.openscanner.core.navigation.PdfOrganizeRoute
 import app.openscanner.core.navigation.PdfProtectRoute
 import app.openscanner.core.navigation.PdfSplitRoute
 import app.openscanner.core.navigation.PdfUnlockRoute
@@ -19,24 +19,11 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.SingleIn
 
 /*
- * The six PDF tools, each one a `DocumentAction` contribution (ADR-0014). The document screen, the tools hub and any other entry
- * point collect them through `Set<DocumentAction>`, so none of them names a tool; a seventh tool is one more object here or in
- * its own module. Every tool applies to PDF documents only, so a scan document never offers one.
+ * The PDF tools as `DocumentAction` contributions (ADR-0014, R.6). The document screen's "Do more" sheet collects them through
+ * `Set<DocumentAction>`, so none of them names a tool. They apply to a PDF document, the only kind these tools can read: a
+ * scan the app made has no PDF file, so the sheet leaves them out for it. Organize pages is not here: it folded into the Page
+ * workbench (R.6), which is the one action for the page grid.
  */
-
-/** Whether a document is a PDF, which is the only kind the tools act on. */
-private fun Document.isPdf(): Boolean = kind == DocumentKind.PDF
-
-@ContributesIntoSet(AppScope::class)
-@SingleIn(AppScope::class)
-object OrganizePdfAction : DocumentAction {
-    override val id: String = "pdf.organize"
-    override val order: Int = 10
-    override val labelRes: Int = R.string.os_feature_pagetools_impl_action_organize
-    override val icon: ImageVector get() = OsIcons.Pages
-    override fun isAvailable(document: Document): Boolean = document.isPdf()
-    override fun destination(document: Document): NavKey = PdfOrganizeRoute(document.id.value)
-}
 
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
@@ -44,8 +31,8 @@ object MergePdfAction : DocumentAction {
     override val id: String = "pdf.merge"
     override val order: Int = 20
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_merge
-    override val icon: ImageVector get() = OsIcons.Add
-    override fun isAvailable(document: Document): Boolean = document.isPdf()
+    override val icon: ImageVector get() = OsIcons.Merge
+    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
     override fun destination(document: Document): NavKey = PdfMergeRoute(initialDocumentId = document.id.value)
 }
 
@@ -56,7 +43,7 @@ object SplitPdfAction : DocumentAction {
     override val order: Int = 30
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_split
     override val icon: ImageVector get() = OsIcons.Crop
-    override fun isAvailable(document: Document): Boolean = document.isPdf()
+    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
     override fun destination(document: Document): NavKey = PdfSplitRoute(document.id.value)
 }
 
@@ -67,10 +54,11 @@ object CompressPdfAction : DocumentAction {
     override val order: Int = 40
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_compress
     override val icon: ImageVector get() = OsIcons.Download
-    override fun isAvailable(document: Document): Boolean = document.isPdf()
+    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
     override fun destination(document: Document): NavKey = PdfCompressRoute(document.id.value)
 }
 
+/** Expert compression. It is never a row of its own: the ranking folds it under the sheet's Advanced row (D12). */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
 object ExpertCompressPdfAction : DocumentAction {
@@ -78,7 +66,7 @@ object ExpertCompressPdfAction : DocumentAction {
     override val order: Int = 45
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_expert
     override val icon: ImageVector get() = OsIcons.Sliders
-    override fun isAvailable(document: Document): Boolean = document.isPdf()
+    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
     override fun destination(document: Document): NavKey = PdfExpertCompressRoute(document.id.value)
 }
 
@@ -89,7 +77,9 @@ object ProtectPdfAction : DocumentAction {
     override val order: Int = 50
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_protect
     override val icon: ImageVector get() = OsIcons.Shield
-    override fun isAvailable(document: Document): Boolean = document.isPdf()
+    // A scan is offered it too: it goes through the PDF copy step first (needsPdf).
+    override val needsPdf: Boolean = true
+    override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey = PdfProtectRoute(document.id.value)
 }
 
@@ -100,6 +90,7 @@ object UnlockPdfAction : DocumentAction {
     override val order: Int = 60
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_unlock
     override val icon: ImageVector get() = OsIcons.Undo
-    override fun isAvailable(document: Document): Boolean = document.isPdf()
+    // Only an imported PDF can carry a password; a scan the app made is never locked (R.6 fix).
+    override fun isAvailable(document: Document): Boolean = DocumentApplicability.canRemovePassword(document)
     override fun destination(document: Document): NavKey = PdfUnlockRoute(document.id.value)
 }

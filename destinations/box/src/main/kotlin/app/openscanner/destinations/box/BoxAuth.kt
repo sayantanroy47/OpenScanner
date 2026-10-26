@@ -26,8 +26,12 @@ internal sealed interface AccessToken {
 }
 
 /** Where [BoxClient] gets its access token. [forceRefresh] is set after a 401, when the cached token was rejected. */
-internal fun interface AccessTokenSource {
-    suspend fun accessToken(forceRefresh: Boolean): AccessToken
+internal interface AccessTokenSource {
+    /**
+     * [forceRefresh] is set after a 401, and [rejected] is the token that was refused. A forced refresh is for that token only: when another
+     * request has already replaced it, the new token is returned, so two requests refused together cost one refresh.
+     */
+    suspend fun accessToken(forceRefresh: Boolean, rejected: String? = null): AccessToken
 }
 
 /**
@@ -160,9 +164,10 @@ internal class BoxAuth(
         }
     }
 
-    override suspend fun accessToken(forceRefresh: Boolean): AccessToken = mutex.withLock {
+    override suspend fun accessToken(forceRefresh: Boolean, rejected: String?): AccessToken = mutex.withLock {
         val current = cached
-        if (!forceRefresh && current != null && current.expiresAtMillis > now()) {
+        val rejectedIsCurrent = rejected == null || current?.value == rejected
+        if (current != null && current.expiresAtMillis > now() && (!forceRefresh || !rejectedIsCurrent)) {
             return@withLock AccessToken.Granted(current.value)
         }
         cached = null

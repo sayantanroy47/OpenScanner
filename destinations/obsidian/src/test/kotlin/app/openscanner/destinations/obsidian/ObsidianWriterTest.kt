@@ -18,12 +18,24 @@ import kotlin.time.Instant
 internal class MemoryObsidianStore : ObsidianStore {
     override val root: String = "root"
 
-    private class Node(val parent: String, val name: String, val folder: Boolean, val bytes: ByteArray?)
+    private class Node(val parent: String, var name: String, val folder: Boolean, val bytes: ByteArray?)
 
     private val nodes = linkedMapOf<String, Node>()
     private var next = 0
 
     var refuseCreate = false
+    var refuseRename = false
+
+    override fun listAll(parent: String): List<ObsidianFile> = nodes
+        .filter { (_, node) -> !node.folder && node.parent == parent }
+        .map { (id, node) -> ObsidianFile(id, node.name, (node.bytes?.size ?: 0).toLong()) }
+
+    override fun rename(id: String, name: String): Boolean {
+        val node = nodes[id] ?: return false
+        if (refuseRename) return false
+        node.name = name
+        return true
+    }
 
     /** When set, the size the store reports back for every file it has written. */
     var reportedSize: Long? = null
@@ -48,7 +60,10 @@ internal class MemoryObsidianStore : ObsidianStore {
         return ObsidianFile(id, name, buffer.size().toLong())
     }
 
-    override fun sizeOf(id: String): Long? = reportedSize ?: nodes[id]?.bytes?.size?.toLong()
+    /** When set, the vault reports no size for any file (its SIZE column is empty). */
+    var sizeUnknown = false
+
+    override fun sizeOf(id: String): Long? = if (sizeUnknown) null else reportedSize ?: nodes[id]?.bytes?.size?.toLong()
 
     override fun hashOf(id: String): String? = nodes[id]?.bytes?.let { sha256Hex(it) }
 
@@ -172,6 +187,32 @@ class ObsidianWriterTest {
         assertThat(result).isEqualTo(UploadResult.Stored(remoteId = "OpenScanner/Invoice.md", remoteSize = 3L))
         assertThat(store.read("OpenScanner/attachments/Invoice.pdf")!!.contentEquals(byteArrayOf(1, 2, 3))).isTrue()
         assertThat(store.paths()).hasSize(2)
+    }
+
+    @Test
+    fun aVaultThatReportsNoSizeIsCheckedByTheBytesReadBackAndTheFileIsKept() {
+        store.sizeUnknown = true
+
+        val result = ObsidianWriter.write(store, request(file("scan.pdf", ByteArray(40))), document())
+
+        assertThat(result).isInstanceOf(UploadResult.Stored::class.java)
+        assertThat(store.paths()).containsExactly("OpenScanner/Invoice.md", "OpenScanner/attachments/Invoice.pdf").inOrder()
+    }
+
+    @Test
+    fun aReplaceThatCannotWriteTheNewFileLeavesTheExistingOneAndRetries() {
+        val first = byteArrayOf(1, 2, 3)
+        ObsidianWriter.write(store, request(file("a.pdf", first)), document())
+        store.refuseCreate = true
+
+        val result = ObsidianWriter.write(
+            store,
+            request(file("b.pdf", byteArrayOf(9, 9)), conflict = ConflictPolicy.REPLACE),
+            document(),
+        )
+
+        assertThat(result).isEqualTo(UploadResult.Retry(ReasonKeys.FOLDER_WRITE_FAILED))
+        assertThat(store.read("OpenScanner/attachments/Invoice.pdf")!!.contentEquals(first)).isTrue()
     }
 
     @Test

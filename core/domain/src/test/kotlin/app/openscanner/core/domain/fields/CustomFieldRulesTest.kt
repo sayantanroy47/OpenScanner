@@ -49,6 +49,14 @@ class CustomFieldRulesTest {
     }
 
     @Test
+    fun `a comma followed by three digits is a thousands separator and a space between two digits is not a join`() {
+        assertThat(norm(FieldKind.NUMBER, "1,000")).isEqualTo("1000")
+        assertThat(norm(FieldKind.NUMBER, "12 50")).isNull()
+        assertThat(norm(FieldKind.MONEY, "12 50")).isNull()
+        assertThat(norm(FieldKind.MONEY, "1 250.50")).isEqualTo("1250.50")
+    }
+
+    @Test
     fun `a number with a letter in it is refused`() {
         assertThat(norm(FieldKind.NUMBER, "12a")).isNull()
         assertThat(norm(FieldKind.NUMBER, "1.2.3")).isNull()

@@ -134,8 +134,9 @@ class OrganizeActions(
             OsResult.success(
                 BulkExport(
                     artifacts = artifacts.toList(),
-                    // The cache is cleared as a whole by `invalidate`, so one call does what a call per document would.
-                    undo = OrganizeUndo(artifacts.size) { ids.firstOrNull()?.let { exports.invalidate(it) } },
+                    // Each document's copies are removed by its own id; a call for the first document alone left the others behind
+                    // (sendto-destinations #20).
+                    undo = OrganizeUndo(artifacts.size) { ids.forEach { exports.invalidate(it) } },
                 ),
             )
         }

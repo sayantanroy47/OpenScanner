@@ -72,8 +72,12 @@ object AcrobatRunner {
             "AFNumber_Keystroke" -> AcrobatNumber.parse(value, numberStyle(call)) != null
             "AFPercent_Keystroke" -> AcrobatNumber.parse(value) != null
             "AFDate_KeystrokeEx" -> AcrobatDateTime.isComplete(value, call.text(0))
-            "AFDate_Keystroke" -> AcrobatDateTime.dateFormat(call.int(0, -1))?.let { AcrobatDateTime.isComplete(value, it) } ?: false
-            "AFTime_Keystroke" -> AcrobatDateTime.timeFormat(call.int(0, -1))?.let { AcrobatDateTime.isComplete(value, it) } ?: false
+            // An index with no pattern cannot be checked, so it is allowed, as the keystroke rule allows it: refusing a value
+            // nobody can complete would leave the field unable to take one.
+            "AFDate_Keystroke" ->
+                AcrobatDateTime.dateFormat(call.int(0, -1))?.let { AcrobatDateTime.isComplete(value, it) } ?: true
+            "AFTime_Keystroke" ->
+                AcrobatDateTime.timeFormat(call.int(0, -1))?.let { AcrobatDateTime.isComplete(value, it) } ?: true
             "AFSpecial_Keystroke" -> AcrobatSpecial.isComplete(value, call.int(0, -1))
             else -> false
         }

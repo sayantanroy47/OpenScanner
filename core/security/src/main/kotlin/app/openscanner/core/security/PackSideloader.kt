@@ -66,7 +66,12 @@ class PackSideloader(
                     verified[file.name] = PackStore.PackManifest.Entry(file.bytes, file.sha256)
                 }
             }.isSuccess
-            if (copied && installer.finish(pack, staging, verified) is PackDownloadResult.Installed) {
+            // The finish writes the dictionary and the manifest and moves the pack into place, so a full disk can fail it.
+            // That is reported as an incomplete pack, the same as a copy that failed, rather than crashing the sideload.
+            val finished = copied && runCatching {
+                installer.finish(pack, staging, verified) is PackDownloadResult.Installed
+            }.getOrDefault(false)
+            if (finished) {
                 installed += pack.id
             } else {
                 staging.deleteRecursively()

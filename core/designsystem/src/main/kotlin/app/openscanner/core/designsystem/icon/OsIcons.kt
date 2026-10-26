@@ -168,6 +168,14 @@ object OsIcons {
         }
     }
 
+    /** The Tools stop on the dock (Milestone R, N2): a toolbox, so it never reads as Settings' sliders. */
+    val Tools: ImageVector by lazy {
+        fold("Tools") {
+            ink("M4 9.5h16V19H4zM9 9.5V6.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3")
+            spark("M4 13.5h16M10.5 13.5v1.8h3v-1.8")
+        }
+    }
+
     /** Sort and filter: the library's sliders (M2 2.1). */
     val Sliders: ImageVector by lazy {
         fold("Sliders") {
@@ -335,12 +343,83 @@ object OsIcons {
         }
     }
 
+    // ---- One drawing per meaning (critique 2026-10-26): the paper plane, the pages and the pen each stood for four unrelated
+    // things. These give the order, the post, the computer, the join, the signature, the picture, the table and the report their own.
+
+    /** Up and down: the order a list is in, not a filter. */
+    val Sort: ImageVector by lazy {
+        fold("Sort") {
+            ink("M8 19.5V4.5M4.5 8 8 4.5 11.5 8")
+            spark("M16 4.5v15M12.5 16 16 19.5 19.5 16")
+        }
+    }
+
+    /** An envelope: email. */
+    val Mail: ImageVector by lazy {
+        fold("Mail") {
+            ink("M3.5 7a1.5 1.5 0 0 1 1.5-1.5h14A1.5 1.5 0 0 1 20.5 7v10a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z")
+            spark("m4.5 7 7.5 6 7.5-6")
+        }
+    }
+
+    /** A laptop: the computer a document is fetched from over Wi-Fi. */
+    val Computer: ImageVector by lazy {
+        fold("Computer") {
+            ink("M5 6.5a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 19 6.5V15H5z")
+            ink("M2.5 18.5h19")
+            spark("M10 18.5h4")
+        }
+    }
+
+    /** Two lines becoming one: documents joined. */
+    val Merge: ImageVector by lazy {
+        fold("Merge") {
+            ink("M6.5 4v3.5a3 3 0 0 0 .9 2.1L12 14.2M17.5 4v3.5a3 3 0 0 1-.9 2.1L12 14.2V20")
+            spark("m9 17 3 3 3-3")
+        }
+    }
+
+    /** A signature on its line: fill and sign. */
+    val Signature: ImageVector by lazy {
+        fold("Signature") {
+            ink("M3.5 16c1.8-2.8 3.4-7.5 5.2-7.5 1.9 0-.6 6.8 1.3 6.8 1.6 0 2.4-3.8 3.9-3.8 1.3 0 .8 2.8 2.3 2.8 1.2 0 2.3-1.2 4.3-1.3")
+            spark("M3.5 19.5h17")
+        }
+    }
+
+    /** A picture: a photo, a JPG, an image file. */
+    val Image: ImageVector by lazy {
+        fold("Image") {
+            ink("M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z")
+            ink("m4.5 16.5 4.2-4.2 3.3 3.3 2.3-2.3 5.2 5.2")
+            spark("M15.5 8.5h.01")
+        }
+    }
+
+    /** Rows and columns: a table read from a page. */
+    val Table: ImageVector by lazy {
+        fold("Table") {
+            ink("M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5z")
+            ink("M4 14.5h16M10 9.5v10.5")
+            spark("M4 9.5h16")
+        }
+    }
+
+    /** Bars on a base line: a report of totals. */
+    val Report: ImageVector by lazy {
+        fold("Report") {
+            ink("M4 20h16M7.5 16.5v-5M16.5 16.5v-3")
+            spark("M12 16.5v-9")
+        }
+    }
+
     /** All of the family, for the design gallery and the icon test. */
     val all: List<ImageVector>
         get() = listOf(
             Page, Pages, Library, Scan, Search, Camera, Crop, Rotate, Share, Delete, Flash, Text, Receipt, IdCard, Book,
             Qr, Settings, Copy, Download, Print, Edit, Shield, Language, Undo, Add, Remove, Check, Close, Back,
-            ChevronRight, ChevronUp, ChevronDown, Warning, Info, Outline,
+            ChevronRight, ChevronUp, ChevronDown, Warning, Info, Outline, Sort, Mail, Computer, Merge, Signature, Image, Table,
+            Report,
         )
 }
 

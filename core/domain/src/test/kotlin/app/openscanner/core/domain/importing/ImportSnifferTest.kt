@@ -51,4 +51,9 @@ class ImportSnifferTest {
         assertThat(ImportSniffer.detect(ascii("RIFF"))).isEqualTo(ImportFormat.UNKNOWN)
         assertThat(ImportSniffer.detect(ascii("BM"))).isEqualTo(ImportFormat.UNKNOWN)
     }
+
+    @Test
+    fun a_pdf_header_after_a_few_bytes_of_junk_is_still_a_pdf() {
+        assertThat(detect(ascii("\r\nX-Junk: 1\r\n"), ascii("%PDF-1.7"))).isEqualTo(ImportFormat.PDF)
+    }
 }

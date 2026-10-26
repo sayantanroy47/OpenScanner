@@ -4,7 +4,6 @@ package app.openscanner.feature.pagetools.impl
 import app.openscanner.core.navigation.PdfCompressRoute
 import app.openscanner.core.navigation.PdfExpertCompressRoute
 import app.openscanner.core.navigation.PdfMergeRoute
-import app.openscanner.core.navigation.PdfOrganizeRoute
 import app.openscanner.core.navigation.PdfProtectRoute
 import app.openscanner.core.navigation.PdfSplitRoute
 import app.openscanner.core.navigation.PdfUnlockRoute
@@ -35,20 +34,19 @@ class PdfToolDescriptorsTest {
     fun `the tools are filed under the groups the hub shows them in`() {
         val groups = tools.associate { it.id to it.group }
 
-        assertThat(groups["organize.pdf-pages"]).isEqualTo(ToolGroup.ORGANIZE)
-        assertThat(groups["organize.pdf-merge"]).isEqualTo(ToolGroup.ORGANIZE)
-        assertThat(groups["organize.pdf-split"]).isEqualTo(ToolGroup.ORGANIZE)
-        assertThat(groups["optimize.pdf-compress"]).isEqualTo(ToolGroup.OPTIMIZE)
-        assertThat(groups["optimize.pdf-expert"]).isEqualTo(ToolGroup.OPTIMIZE)
-        assertThat(groups["secure.pdf-protect"]).isEqualTo(ToolGroup.SECURE)
-        assertThat(groups["secure.pdf-unlock"]).isEqualTo(ToolGroup.SECURE)
+        assertThat(groups["organize.pdf-merge"]).isEqualTo(ToolGroup.START)
+        assertThat(groups["organize.pdf-split"]).isEqualTo(ToolGroup.PAGES)
+        assertThat(groups["optimize.pdf-compress"]).isEqualTo(ToolGroup.SHARE)
+        assertThat(groups["optimize.pdf-expert"]).isEqualTo(ToolGroup.SHARE)
+        assertThat(groups["secure.pdf-protect"]).isEqualTo(ToolGroup.PROTECT)
+        assertThat(groups["secure.pdf-unlock"]).isEqualTo(ToolGroup.PROTECT)
     }
 
     @Test
     fun `a document tool opens nothing until the hub gives it a document`() {
         val documentTools = tools.filter { it.needsDocument }
 
-        assertThat(documentTools).hasSize(6)
+        assertThat(documentTools).hasSize(5)
         documentTools.forEach { assertThat(it.routeFor(documentId = null)).isNull() }
     }
 
@@ -56,7 +54,6 @@ class PdfToolDescriptorsTest {
     fun `each document tool opens its own screen for the chosen document`() {
         val routes = tools.filter { it.needsDocument }.associate { it.id to it.routeFor(documentId = "doc-7") }
 
-        assertThat(routes["organize.pdf-pages"]).isEqualTo(PdfOrganizeRoute(documentId = "doc-7"))
         assertThat(routes["organize.pdf-split"]).isEqualTo(PdfSplitRoute(documentId = "doc-7"))
         assertThat(routes["optimize.pdf-compress"]).isEqualTo(PdfCompressRoute(documentId = "doc-7"))
         assertThat(routes["optimize.pdf-expert"]).isEqualTo(PdfExpertCompressRoute(documentId = "doc-7"))
@@ -74,7 +71,8 @@ class PdfToolDescriptorsTest {
     }
 
     @Test
-    fun `the module contributes seven page tools`() {
-        assertThat(tools).hasSize(7)
+    fun `the module contributes six page tools, Organize pages having folded into the Page workbench`() {
+        assertThat(tools).hasSize(6)
+        assertThat(tools.map { it.id }).doesNotContain("organize.pdf-pages")
     }
 }

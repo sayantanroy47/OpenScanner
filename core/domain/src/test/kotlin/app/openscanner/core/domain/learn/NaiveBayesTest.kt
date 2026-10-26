@@ -84,11 +84,27 @@ class NaiveBayesTest {
             listOf(
                 example("Learned", "word"),
                 example("Learned", "word"),
+                example("Other", "other"),
+                example("Other", "other"),
                 example("Single", "word"),
             ),
         )
-        assertThat(model.labels).containsExactly("Learned")
+        assertThat(model.labels).containsExactly("Learned", "Other")
         assertThat(model.predict(listOf("word"))?.label).isEqualTo("Learned")
+    }
+
+    @Test
+    fun `one learned label is not offered as a certainty, because there is nothing to compare it with`() {
+        val model = NaiveBayes.train(
+            listOf(
+                example("Folder", "invoice", "vat"),
+                example("Folder", "invoice", "total"),
+                example("Folder", "invoice", "tax"),
+            ),
+        )
+        assertThat(model.labels).containsExactly("Folder")
+        assertThat(model.predict(listOf("invoice"))).isNull()
+        assertThat(model.rank(listOf("invoice"), limit = 3)).isEmpty()
     }
 
     @Test

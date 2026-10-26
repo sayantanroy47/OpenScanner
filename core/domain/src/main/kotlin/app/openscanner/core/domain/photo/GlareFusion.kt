@@ -101,12 +101,17 @@ object GlareFusion {
         val images = shots.map { if (it.width == w && it.height == h) it else resize(it, w, h) }
         val hard = images.map(::glareMask)
         val reach = max(1, min(w, h) / GROW_DIVISOR)
+        // Every shot's soft mask is kept for the whole fusion, so each is held as one byte a pixel: a float plane per shot was four
+        // times that, and four shots at the cap added up to the heap a phone does not have.
         val soft = hard.map { feather(it, w, h, reach) }
 
         val shifts = ArrayList<Pair<Int, Int>>()
         shifts += 0 to 0
+        // The reference's full-size plane is the same for every shot it is matched with: made once, when first needed.
+        val referenceFull = lazy(LazyThreadSafetyMode.NONE) { fullSize(images[0], hard[0]) }
         for (i in 1 until images.size) {
-            shifts += register(images[0], hard[0], images[i], hard[i]) ?: return Result.Refused(Failure.DO_NOT_MATCH)
+            shifts += register(images[0], hard[0], referenceFull, images[i], hard[i])
+                ?: return Result.Refused(Failure.DO_NOT_MATCH)
         }
         val gains = (1 until images.size).map { i -> gain(images[0], hard[0], images[i], hard[i], shifts[i]) }
 
@@ -115,7 +120,7 @@ object GlareFusion {
         for (y in 0 until h) {
             for (x in 0 until w) {
                 val at = y * w + x
-                val m0 = soft[0][at]
+                val m0 = soft[0].weight(at)
                 val mine = images[0].rgb
                 val lumaMine = (
                     (mine[at * 3].toInt() and 0xFF) * LUMA_R +
@@ -136,7 +141,7 @@ object GlareFusion {
                     val sy = y + shifts[i].second
                     if (sx !in 0 until w || sy !in 0 until h) continue
                     val other = sy * w + sx
-                    val clean = 1f - soft[i][other]
+                    val clean = 1f - soft[i].weight(other)
                     if (clean <= 0f) continue
                     val g = gains[i - 1]
                     for (c in 0..2) sum[c] += clean * g[c] * (images[i].rgb[other * 3 + c].toInt() and 0xFF)
@@ -175,8 +180,11 @@ object GlareFusion {
         return out
     }
 
-    /** The hard mask grown by [reach] pixels and feathered over the same distance, as a weight 0 to 1. */
-    private fun feather(hard: BooleanArray, w: Int, h: Int, reach: Int): FloatArray {
+    /** A soft mask's value at [index], 0 to 1. */
+    private fun ByteArray.weight(index: Int): Float = (this[index].toInt() and 0xFF) / 255f
+
+    /** The hard mask grown by [reach] pixels and feathered over the same distance, as a weight 0 to 1, one byte a pixel. */
+    private fun feather(hard: BooleanArray, w: Int, h: Int, reach: Int): ByteArray {
         // Grow: a pixel is in when any pixel within `reach` is glare (two separable passes of a running count).
         val across = IntArray(w * h)
         for (y in 0 until h) {
@@ -225,7 +233,7 @@ object GlareFusion {
         }
         // The feathered edge never gives back what the hard mask already covers.
         for (i in soft.indices) if (hard[i]) soft[i] = 1f
-        return soft
+        return ByteArray(w * h) { (soft[it] * 255f).roundToInt().toByte() }
     }
 
     // ---- registration -------------------------------------------------------------------------------------------------
@@ -295,6 +303,8 @@ object GlareFusion {
     private fun register(
         reference: PixelImage,
         referenceHard: BooleanArray,
+        /** [reference]'s full-size plane, shared between the shots so it is built once per fusion rather than once per shot. */
+        referenceFull: Lazy<Small>,
         other: PixelImage,
         otherHard: BooleanArray,
     ): Pair<Int, Int>? {
@@ -323,7 +333,7 @@ object GlareFusion {
         costs.sort()
         if (best > costs[costs.size / 2] * VALLEY) return null
         // Refine at full size around the coarse answer, on a grid of every few pixels.
-        val full = fullSize(reference, referenceHard)
+        val full = referenceFull.value
         val fullOther = fullSize(other, otherHard)
         var fx = bx * scale
         var fy = by * scale
@@ -420,15 +430,22 @@ object GlareFusion {
             val y0 = fy.toInt()
             val y1 = min(source.height - 1, y0 + 1)
             val ty = fy - y0
+            val rgb = source.rgb
+            val row0 = y0 * source.width
+            val row1 = y1 * source.width
             for (x in 0 until w) {
                 val fx = ((x + 0.5f) * source.width / w - 0.5f).coerceIn(0f, source.width - 1f)
                 val x0 = fx.toInt()
                 val x1 = min(source.width - 1, x0 + 1)
                 val tx = fx - x0
+                // Indexed directly rather than through a local function per channel: this runs for every pixel of every shot.
+                val a = (row0 + x0) * 3
+                val b = (row0 + x1) * 3
+                val d = (row1 + x0) * 3
+                val e = (row1 + x1) * 3
                 for (c in 0..2) {
-                    fun v(px: Int, py: Int) = (source.rgb[(py * source.width + px) * 3 + c].toInt() and 0xFF).toFloat()
-                    val top = v(x0, y0) * (1 - tx) + v(x1, y0) * tx
-                    val bottom = v(x0, y1) * (1 - tx) + v(x1, y1) * tx
+                    val top = (rgb[a + c].toInt() and 0xFF) * (1 - tx) + (rgb[b + c].toInt() and 0xFF) * tx
+                    val bottom = (rgb[d + c].toInt() and 0xFF) * (1 - tx) + (rgb[e + c].toInt() and 0xFF) * tx
                     out[(y * w + x) * 3 + c] = (top * (1 - ty) + bottom * ty).roundToInt().toByte()
                 }
             }

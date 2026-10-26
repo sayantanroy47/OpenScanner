@@ -5,10 +5,14 @@
     <string name="os_feature_backup_impl_section_title">Backup</string>
     <string name="os_feature_backup_impl_section_subtitle">An encrypted copy of your whole library, for this phone or a new one</string>
     <string name="os_feature_backup_impl_back_up_now">Back up now</string>
+    <string name="os_feature_backup_impl_mode_back_up">Back up</string>
+    <string name="os_feature_backup_impl_mode_restore">Restore</string>
     <string name="os_feature_backup_impl_back_up_now_subtitle">Save an encrypted backup file where you choose</string>
     <string name="os_feature_backup_impl_restore">Restore from a backup</string>
     <string name="os_feature_backup_impl_restore_subtitle">Replace this library with the one in a backup file</string>
     <string name="os_feature_backup_impl_schedule_title">Scheduled backups</string>
+    <string name="os_feature_backup_impl_summary_no_schedule">No scheduled backups</string>
+    <string name="os_feature_backup_impl_summary_scheduled">Scheduled backups: %1$s</string>
     <string name="os_feature_backup_impl_schedule_off">Off</string>
     <string name="os_feature_backup_impl_schedule_daily">Daily</string>
     <string name="os_feature_backup_impl_schedule_weekly">Weekly</string>
@@ -43,9 +47,9 @@
     <string name="os_feature_backup_impl_cancel">Cancel</string>
 
     <!-- Back up now -->
-    <string name="os_feature_backup_impl_backup_title">Back up now</string>
+    <string name="os_feature_backup_impl_backup_title">Backup</string>
     <string name="os_feature_backup_impl_backup_subtitle">Encrypted with a passphrase you choose</string>
-    <string name="os_feature_backup_impl_backup_intro">The backup holds every document, page, folder, tag and note. It does not hold sign-ins, the app lock or your settings.</string>
+    <string name="os_feature_backup_impl_backup_intro">The backup holds every document, page, folder, tag and note. It does not hold signatures, sign-ins, the app lock, saved PDF passwords, fill profiles or your settings.</string>
     <string name="os_feature_backup_impl_backup_keep_passphrase">Without the passphrase nobody can open the backup, including you. Keep a copy somewhere safe.</string>
     <string name="os_feature_backup_impl_backup_choose">Choose where to save</string>
     <string name="os_feature_backup_impl_backup_working_start">Preparing the backup…</string>
@@ -76,14 +80,14 @@
     <string name="os_feature_backup_impl_preview_counts">%1$s and %2$s</string>
     <string name="os_feature_backup_impl_preview_made">Made %1$s by OpenScanner %2$s</string>
     <string name="os_feature_backup_impl_preview_warning">Restoring replaces the library on this phone with the one in the backup. The documents here now will be gone.</string>
-    <string name="os_feature_backup_impl_preview_secrets">Sign-ins to destinations, the app lock and the text of the barcode history are not in a backup. After the restore, reconnect your destinations and set the app lock again.</string>
+    <string name="os_feature_backup_impl_preview_secrets">Signatures, sign-ins to destinations, the app lock, saved PDF passwords, fill profiles and the barcode history are not in a backup. After the restore, draw your signatures again, reconnect your destinations, set the app lock again, and save any PDF passwords and fill profiles again.</string>
     <string name="os_feature_backup_impl_preview_confirm">Replace my library</string>
-    <string name="os_feature_backup_impl_confirm_title">Replace this library?</string>
-    <string name="os_feature_backup_impl_confirm_text">OpenScanner restarts with the library from the backup. The library it replaces is kept until the restored one has started.</string>
+    <string name="os_feature_backup_impl_confirm_title">Replace this library with the backup from %1$s?</string>
+    <string name="os_feature_backup_impl_confirm_text">The documents on this phone now are replaced by its %1$s. OpenScanner restarts with the restored library; the one it replaces is kept until that has started.</string>
+    <string name="os_feature_backup_impl_confirm_keep">Keep my library</string>
     <string name="os_feature_backup_impl_restore_restarting">Restarting…</string>
     <string name="os_feature_backup_impl_restore_failed">The backup was not restored</string>
     <string name="os_feature_backup_impl_try_again">Try again</string>
-    <string name="os_feature_backup_impl_back">Back</string>
 
     <!-- Why a backup could not be read or written -->
     <string name="os_feature_backup_impl_error_not_a_backup">This file is not an OpenScanner backup.</string>
@@ -95,6 +99,7 @@
     <string name="os_feature_backup_impl_error_verify">The files in this backup do not match its own list, so nothing was restored.</string>
     <string name="os_feature_backup_impl_error_no_space">There is not enough free space. A restore needs twice the backup\'s size.</string>
     <string name="os_feature_backup_impl_error_generic">The file could not be read or written.</string>
+    <string name="os_feature_backup_impl_error_too_many_files">This library has too many files to fit in one backup, so nothing was written.</string>
 
     <!-- Why a scheduled backup failed -->
     <string name="os_feature_backup_impl_reason_no_passphrase">No passphrase is set for scheduled backups.</string>

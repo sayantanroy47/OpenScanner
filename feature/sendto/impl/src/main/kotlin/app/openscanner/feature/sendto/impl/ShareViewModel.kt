@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.sendto.RecentShareRules
+import app.openscanner.core.datastore.sendto.RecentShareTarget
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportDocument
@@ -37,14 +39,20 @@ import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -102,6 +110,10 @@ data class ShareUiState(
     val shareSafeOffered: Boolean = false,
     /** The share-safe check's setting; the person can turn it off, and the choice is kept (FR-SND-018). */
     val shareSafeCheck: Boolean = true,
+    /** The apps the person has shared to from this app, as "Recent" lists them, newest first (R.9, D8). */
+    val recentApps: List<RecentShareTarget> = emptyList(),
+    /** The words a masked copy's name ends with, from the screen's string resource, so the name is in the reader's language. */
+    val maskedSuffix: String = "",
 ) {
     /** The shared file's name without its extension, as the template makes it for this document. */
     val fileBaseName: String?
@@ -128,9 +140,12 @@ data class ShareUiState(
     /** The pages the current range selects, which the header shows. */
     val selectedCount: Int get() = range.indices(pageCount).size
 
+    /** True when the typed range names a page the document does not have. Such a range is refused, not clamped to the last page. */
+    val rangeOutside: Boolean get() = rangeIsOutside(rangeText, pageCount)
+
     val sizeLabelBytes: Long? get() = artifact?.sizeBytes
 
-    val canExport: Boolean get() = selectedCount > 0 && !busy
+    val canExport: Boolean get() = selectedCount > 0 && !busy && !rangeOutside
 
     /** A PDF document is shared as its own file, whole: no page range applies to it. */
     val isPdfDocument: Boolean get() = document?.kind == DocumentKind.PDF
@@ -193,10 +208,27 @@ sealed interface ShareAction {
 
     /** Turns the share-safe check on or off; the choice is kept for next time. */
     data class SetShareSafeCheck(val on: Boolean) : ShareAction
+
+    /** The person shared to the app [packageName]/[className] from its own row under "Recent" (R.9, D8): it is listed first from now on. */
+    data class RecordRecent(val packageName: String, val className: String) : ShareAction
+
+    /** The words a masked copy's name ends with, as the screen's string resource gives them; the sheet sends them once it opens. */
+    data class SetMaskedSuffix(val suffix: String) : ShareAction
 }
 
 /** The formats a masked copy can be: each is a picture or carries one, so a blacked-out region cannot leave its text behind. */
 private val MASKABLE_FORMATS = setOf(ExportFormat.PDF, ExportFormat.JPG, ExportFormat.ZIP, ExportFormat.LONG_IMAGE)
+
+/**
+ * True when a typed page range names a page the document does not have: "50" of a 12-page document, or "0". A range still being typed
+ * ("2-", or "-") is not refused, because it is not finished yet; the range it will be is checked when it is.
+ */
+internal fun rangeIsOutside(text: String, pageCount: Int): Boolean {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty() || trimmed.equals("all", ignoreCase = true)) return false
+    val numbers = trimmed.split('-', limit = 2).map { it.trim().toIntOrNull() ?: return false }
+    return numbers.any { it <= 0 || it > pageCount }
+}
 
 @OptIn(FlowPreview::class)
 @AssistedInject
@@ -247,6 +279,19 @@ class ShareViewModel(
     /** Rebuild requests, debounced so a slider sweep produces one export (FR-PDF-005). */
     private val rebuildRequests = MutableStateFlow(0)
 
+    /**
+     * The debounced rebuild that is running, if any. A change to the share's settings cancels it at once, rather than letting an export for
+     * settings that are no longer on screen run to its end first. The share button's own build is not this job, so it is never cancelled here.
+     */
+    @Volatile
+    private var rebuilding: Job? = null
+
+    /**
+     * One build at a time. The debounced rebuild and the share button's own build both write the export's fixed staging names, so two
+     * at once could finish with one of them truncated; queued, the second finds the first's file in the cache and does no work.
+     */
+    private val buildLock = Mutex()
+
     init {
         viewModelScope.launch { load() }
         viewModelScope.launch {
@@ -258,6 +303,7 @@ class ShareViewModel(
                         defaultFolderUri = stored.defaultFolderUri,
                         filenameTemplate = stored.filenameTemplate,
                         shareSafeCheck = stored.shareSafeCheck,
+                        recentApps = RecentShareRules.shown(stored.recentShareTargets),
                     )
                 }
             }
@@ -270,7 +316,12 @@ class ShareViewModel(
                 .debounce(ESTIMATE_DEBOUNCE_MS)
                 .map { it }
                 .distinctUntilChanged()
-                .collect { build() }
+                // collectLatest: a newer request cancels a build that is still running for settings that are no longer on screen, so the
+                // superseded export does not run to its end first.
+                .collectLatest {
+                    rebuilding = currentCoroutineContext()[Job]
+                    build()
+                }
         }
     }
 
@@ -479,6 +530,10 @@ class ShareViewModel(
                 requestRebuild()
             }
 
+            is ShareAction.SetMaskedSuffix -> {
+                state.value = state.value.copy(maskedSuffix = action.suffix)
+            }
+
             is ShareAction.ExportFailed -> {
                 state.value = state.value.copy(messageKey = action.reasonKey, busy = false)
             }
@@ -490,11 +545,20 @@ class ShareViewModel(
             ShareAction.MarkBusy -> {
                 state.value = state.value.copy(busy = true)
             }
+
+            is ShareAction.RecordRecent -> {
+                val target = RecentShareTarget(action.packageName, action.className, System.currentTimeMillis())
+                viewModelScope.launch {
+                    sendTo.update { it.copy(recentShareTargets = RecentShareRules.recorded(it.recentShareTargets, target)) }
+                }
+            }
         }
     }
 
     private fun requestRebuild() {
         state.value = state.value.copy(estimating = true)
+        // The export in flight is for the previous settings: it is cancelled now, and the debounced request builds the current ones.
+        rebuilding?.cancel()
         rebuildRequests.value = rebuildRequests.value + 1
     }
 
@@ -505,34 +569,47 @@ class ShareViewModel(
      * instant, and the size the sheet shows is the size of the file that will actually be shared.
      */
     private suspend fun build() {
-        val current = state.value
-        val document = current.document ?: return
-        if (current.selectedCount == 0) {
-            state.value = current.copy(estimating = false, artifact = null)
-            return
-        }
-        // A masked copy with nothing selected to hide would be the original under a masked name. It is not built.
-        if (current.maskedCopy && !current.masking) {
-            state.value = current.copy(estimating = false, artifact = null, messageKey = "share_safe_none_selected")
-            return
-        }
-        val spec = current.toSpec()
-        val exported = exportDocument.export(document, spec)
-        state.value = if (exported.isSuccess) {
-            val artifact = exported.getOrNull()
-            // Measured once, the current file says how big this document is; each preset's size follows from it.
-            val estimates = if (artifact == null || artifact.parts > 1) {
-                emptyMap()
-            } else {
-                state.value.presetsForFormat.associate { it.id to SizeModel.predict(spec, artifact.sizeBytes, it) }
+        buildLock.withLock {
+            val current = state.value
+            val document = current.document ?: return
+            if (current.selectedCount == 0) {
+                state.value = current.copy(estimating = false, artifact = null)
+                return
             }
-            state.value.copy(estimating = false, artifact = artifact, messageKey = null, presetEstimates = estimates)
-        } else {
-            state.value.copy(
-                estimating = false,
-                artifact = null,
-                messageKey = exported.failureKey(),
-            )
+            // A range naming pages the document does not have is said, not exported as the last page.
+            if (current.rangeOutside) {
+                state.value = current.copy(estimating = false, artifact = null, messageKey = "pages_outside")
+                return
+            }
+            // A masked copy with nothing selected to hide would be the original under a masked name. It is not built.
+            if (current.maskedCopy && !current.masking) {
+                state.value = current.copy(estimating = false, artifact = null, messageKey = "share_safe_none_selected")
+                return
+            }
+            val spec = current.toSpec()
+            // Checked again just before the export starts: a change since the snapshot above means this build is for settings no longer shown.
+            currentCoroutineContext().ensureActive()
+            if (state.value.toSpec() != spec) return
+            val exported = exportDocument.export(document, spec)
+            // The person may have changed the format, the range or the size while this file was built. The file is then for settings
+            // that are no longer on screen, and the change has queued a newer build, so this one is dropped rather than shown as the file.
+            if (state.value.toSpec() != spec) return
+            state.value = if (exported.isSuccess) {
+                val artifact = exported.getOrNull()
+                // Measured once, the current file says how big this document is; each preset's size follows from it.
+                val estimates = if (artifact == null || artifact.parts > 1) {
+                    emptyMap()
+                } else {
+                    state.value.presetsForFormat.associate { it.id to SizeModel.predict(spec, artifact.sizeBytes, it) }
+                }
+                state.value.copy(estimating = false, artifact = artifact, messageKey = null, presetEstimates = estimates)
+            } else {
+                state.value.copy(
+                    estimating = false,
+                    artifact = null,
+                    messageKey = exported.failureKey(),
+                )
+            }
         }
     }
     /** The build the user actually asked for, after the debounce. */
@@ -545,7 +622,7 @@ class ShareViewModel(
         format = format,
         pageRange = range,
         // A masked copy says so in its name, so it is never taken for the original.
-        filename = if (masking && fileBaseName != null) "$fileBaseName (masked)" else fileBaseName,
+        filename = if (masking && fileBaseName != null) "$fileBaseName$maskedSuffix" else fileBaseName,
         pageSize = pageSize,
         // The text layer is the recognised text, which is exactly what a masked copy must not carry under the blacked-out words.
         includeTextLayer = includeTextLayer && !masking,

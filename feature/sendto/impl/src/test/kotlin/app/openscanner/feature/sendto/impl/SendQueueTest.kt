@@ -177,6 +177,36 @@ class SendQueueTest {
     }
 
     @Test
+    fun `a wait the service named is honoured, the next attempt is scheduled after it, not on WorkManager's own backoff`() = runBlocking {
+        folder = ScriptedDestination(id = DestinationIds.FOLDER, results = mutableListOf(UploadResult.Retry("rate", afterMillis = 60_000)))
+        val queue = queue()
+        queue.request(docId, DestinationIds.FOLDER)
+
+        val step = queue.run(dao.all().single().id)
+
+        assertEquals(SendStep.DONE, step)
+        assertEquals(60_000L, scheduler.delayed.single().second)
+    }
+
+    @Test
+    fun `a chunked send that is cut short again and again is stopped after the attempt limit, like a retry`() = runBlocking {
+        folder = ScriptedDestination(
+            id = DestinationIds.FOLDER,
+            results = mutableListOf(UploadResult.Partial("https://upload.example/session/1", sentBytes = 1L)),
+        )
+        val queue = queue()
+        queue.request(docId, DestinationIds.FOLDER)
+        val id = dao.all().single().id
+
+        var last: SendStep? = null
+        repeat(SendQueue.MAX_ATTEMPTS) { last = queue.run(id) }
+
+        assertEquals(SendStep.DONE, last)
+        assertEquals(UploadJobState.FAILED.name, dao.all().single().state)
+        assertEquals(SendQueue.REASON_GAVE_UP, dao.all().single().reasonKey)
+    }
+
+    @Test
     fun `a send that keeps failing is stopped after the attempt limit, not retried for ever`() = runBlocking {
         folder = ScriptedDestination(id = DestinationIds.FOLDER, results = mutableListOf(UploadResult.Retry("folder_write_failed")))
         val queue = queue()
@@ -284,15 +314,25 @@ class SendQueueTest {
     }
 
     @Test
-    fun `inbox mode removes the local copy only after the folder holds the same number of bytes`() = runBlocking {
+    fun `move after sending moves the document only after the folder holds the same number of bytes`() = runBlocking {
         val queue = queue()
         queue.request(docId, DestinationIds.FOLDER, inboxRemove = true)
         queue.run(dao.all().single().id)
-        assertEquals(listOf(docId), source.trashed)
+        assertEquals(listOf(docId to null), source.moved)
     }
 
     @Test
-    fun `inbox mode does not remove a local copy the folder did not confirm in full`() = runBlocking {
+    fun `move after sending goes to the folder the person chose, and nothing goes to Trash`() = runBlocking {
+        settings.update { it.copy(inboxMode = true, inboxFolderId = "f-sent") }
+        val queue = queue()
+        queue.request(docId, DestinationIds.FOLDER, inboxRemove = true)
+        queue.run(dao.all().single().id)
+        assertEquals(listOf(docId to "f-sent"), source.moved)
+        assertEquals("the document is still in the library", false, source.documents.getValue(docId).isTrashed)
+    }
+
+    @Test
+    fun `move after sending does not move a document the folder did not confirm in full`() = runBlocking {
         val mismatched = ScriptedDestination(id = DestinationIds.FOLDER, results = mutableListOf(UploadResult.Stored("r", remoteSize = 1)))
         val queue = sendQueueOf(
             queue = UploadQueueRepository(dao, TestDispatchers(eager = true)),
@@ -303,25 +343,25 @@ class SendQueueTest {
         )
         queue.request(docId, DestinationIds.FOLDER, inboxRemove = true)
         queue.run(dao.all().single().id)
-        assertTrue(source.trashed.isEmpty())
+        assertTrue(source.moved.isEmpty())
         assertEquals(UploadJobState.SENT.name, dao.all().single().state)
     }
 
     @Test
-    fun `without inbox mode the local copy is kept`() = runBlocking {
+    fun `without move after sending the document stays where it is`() = runBlocking {
         val queue = queue()
         queue.request(docId, DestinationIds.FOLDER, inboxRemove = false)
         queue.run(dao.all().single().id)
-        assertTrue(source.trashed.isEmpty())
+        assertTrue(source.moved.isEmpty())
     }
 
     @Test
-    fun `inbox mode is for the folder only, so a cloud send never trashes a document`() = runBlocking {
+    fun `move after sending is for the folder only, so a cloud send never moves a document`() = runBlocking {
         val cloud = ScriptedDestination(id = "drive", results = mutableListOf(UploadResult.Stored("r", remoteSize = 18)))
         val queue = queue(cloud)
         queue.request(docId, "drive", inboxRemove = true)
         queue.run(dao.all().single().id)
-        assertTrue(source.trashed.isEmpty())
+        assertTrue(source.moved.isEmpty())
     }
 
     // --- cancelling and resuming ----------------------------------------------------------
@@ -383,11 +423,93 @@ class SendQueueTest {
         assertFalse(first == SendQueue.revisionOf(base, 3, ExportFormat.PDF, null))
         assertFalse(first == SendQueue.revisionOf(base, 2, ExportFormat.ZIP, null))
         assertFalse(first == SendQueue.revisionOf(base, 2, ExportFormat.PDF, "{date}"))
+        // A send to the same place after its folder changed is a new copy, not "already sent" (the revision holds where it goes).
+        assertFalse(first == SendQueue.revisionOf(base, 2, ExportFormat.PDF, null, location = "folder|content://new"))
     }
 
     @Test
     fun `the file name is the template resolved and made safe`() {
         val named = SendQueue.displayNameOf(document(title = "A/B: report"), 1, ExportFormat.PDF, null)
         assertEquals("A B report.pdf", named)
+    }
+
+    // --- what a place sends (Milestone R, R.9) -------------------------------------------------------------
+
+    @Test
+    fun `a place that is not a profile is built in the format it was saved with`() = runBlocking {
+        settings.update { it.copy(placeFormats = mapOf(DestinationIds.FOLDER to ExportFormat.JPG.id)) }
+        val queue = queue()
+        val job = (queue.request(docId, DestinationIds.FOLDER) as SendRequest.Queued).job
+
+        queue.run(job.id)
+
+        assertEquals(ExportFormat.JPG, source.exports.last().format)
+    }
+
+    @Test
+    fun `a place keeps the size preset it was saved with, in the format it sends`() = runBlocking {
+        settings.update { it.copy(placePresets = mapOf(DestinationIds.FOLDER to "smallest")) }
+        val queue = queue()
+        val job = (queue.request(docId, DestinationIds.FOLDER) as SendRequest.Queued).job
+
+        queue.run(job.id)
+
+        assertEquals(ExportFormat.PDF, source.exports.last().format)
+        assertEquals(1_000_000L, source.exports.last().maxBytes)
+    }
+
+    @Test
+    fun `send now starts a waiting send without its constraints, and refuses one that has been sent`() = runBlocking {
+        val queue = queue()
+        val job = (queue.request(docId, DestinationIds.FOLDER) as SendRequest.Queued).job
+        val rows = UploadQueueRepository(dao, TestDispatchers(eager = true))
+        rows.update(job.id, job.contentHash) { it.copy(state = UploadJobState.WAITING) }
+        scheduler.scheduled.clear()
+
+        assertTrue(queue.sendNow(job.id))
+        assertEquals(listOf(job.id), scheduler.scheduled.map { it.first.id })
+
+        rows.update(job.id, job.contentHash) { it.copy(state = UploadJobState.SENT) }
+        assertFalse(queue.sendNow(job.id))
+    }
+
+    // --- undo a send from a saved place (Milestone R, R.fix1) ----------------------------------------------
+
+    @Test
+    fun `undo cancels a send that no worker has started`() = runBlocking {
+        val queue = queue()
+        val job = (queue.request(docId, DestinationIds.FOLDER) as SendRequest.Queued).job
+        scheduler.cancelled.clear()
+
+        assertTrue(queue.undoQueued(job.id))
+
+        assertEquals(listOf(job.id), scheduler.cancelled)
+        assertEquals(UploadJobState.CANCELLED.name, dao.byId(job.id)?.state)
+    }
+
+    @Test
+    fun `undo leaves a send a worker is already running alone, and reports that it was not cancelled`() = runBlocking {
+        val queue = queue()
+        val job = (queue.request(docId, DestinationIds.FOLDER) as SendRequest.Queued).job
+        UploadQueueRepository(dao, TestDispatchers(eager = true)).update(job.id, job.contentHash) {
+            it.copy(state = UploadJobState.RUNNING)
+        }
+        scheduler.cancelled.clear()
+
+        assertFalse(queue.undoQueued(job.id))
+
+        assertTrue(scheduler.cancelled.isEmpty())
+        assertEquals(UploadJobState.RUNNING.name, dao.byId(job.id)?.state)
+    }
+
+    @Test
+    fun `undo does nothing to a send that has been sent, or to one that does not exist`() = runBlocking {
+        val queue = queue()
+        val job = (queue.request(docId, DestinationIds.FOLDER) as SendRequest.Queued).job
+        queue.run(job.id)
+
+        assertFalse(queue.undoQueued(job.id))
+        assertFalse(queue.undoQueued(999L))
+        assertEquals(UploadJobState.SENT.name, dao.byId(job.id)?.state)
     }
 }

@@ -113,6 +113,53 @@ interface UploadJobDao {
     @Update
     suspend fun update(job: UploadJobEntity)
 
+    /**
+     * Marks a job running and counts the attempt, in one statement: only while it is still about [contentHash] and is not sent or
+     * cancelled. Returns the rows changed, so two runners that claim at once cannot both read a claimable row and both write it.
+     */
+    @Query(
+        "UPDATE upload_job SET state = 'RUNNING', attempts = attempts + 1, nextAttemptAt = NULL, updatedAt = :now " +
+            "WHERE id = :id AND contentHash = :contentHash AND state NOT IN ('SENT', 'CANCELLED')",
+    )
+    suspend fun claim(id: Long, contentHash: String, now: Long): Int
+
+    /**
+     * A worker's result, written only while the job is still about [contentHash] and was not cancelled meanwhile; a send that
+     * reached the destination ([state] SENT) is recorded even then, since the file is there. Returns the rows changed.
+     */
+    @Query(
+        """
+        UPDATE upload_job SET
+            displayName = :displayName, state = :state, inboxRemove = :inboxRemove, attempts = :attempts,
+            remoteId = :remoteId, remoteSize = :remoteSize, resumeToken = :resumeToken, bytesDone = :bytesDone,
+            bytesTotal = :bytesTotal, reasonKey = :reasonKey, nextAttemptAt = :nextAttemptAt, updatedAt = :updatedAt
+        WHERE id = :id AND contentHash = :contentHash AND (state != 'CANCELLED' OR :state = 'SENT')
+        """,
+    )
+    suspend fun updateUnlessCancelled(
+        id: Long,
+        contentHash: String,
+        displayName: String,
+        state: String,
+        inboxRemove: Boolean,
+        attempts: Int,
+        remoteId: String?,
+        remoteSize: Long?,
+        resumeToken: String?,
+        bytesDone: Long,
+        bytesTotal: Long,
+        reasonKey: String?,
+        nextAttemptAt: Long?,
+        updatedAt: Long,
+    ): Int
+
+    /** Cancels a job that is not finished, in one statement, so a worker's write cannot fall between a read and this write. */
+    @Query(
+        "UPDATE upload_job SET state = 'CANCELLED', nextAttemptAt = NULL, updatedAt = :now " +
+            "WHERE id = :id AND state NOT IN ('SENT', 'FAILED', 'CANCELLED')",
+    )
+    suspend fun cancel(id: Long, now: Long): Int
+
     @Query("DELETE FROM upload_job WHERE state IN ('SENT', 'FAILED', 'CANCELLED') AND updatedAt < :before")
     suspend fun pruneFinished(before: Long): Int
 }

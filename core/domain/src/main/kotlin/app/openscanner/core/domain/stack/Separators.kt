@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.stack
 
 import app.openscanner.engine.imaging.LumaImage
+import java.util.Locale
 
 /**
  * What a captured page says about where documents begin and end (M1 1.16-03).
@@ -50,7 +51,7 @@ object SeparatorReader {
     }
 
     /** The text an ASN label for [number] carries. */
-    fun asnLabel(number: Long): String = "ASN%05d".format(number)
+    fun asnLabel(number: Long): String = String.format(Locale.ROOT, "ASN%05d", number)
 }
 
 /**
@@ -76,16 +77,23 @@ object PatchT {
     private const val DARK_ROW_SHARE = 0.9f
     private const val RATIO_TOLERANCE = 0.45f
 
+    /** The share of a row that may be dark and still be blank paper: a speck, not print. */
+    private const val CLEAR_ROW_SHARE = 0.02f
+
+    /** The rows either side of a bar that may be part of its edge, where a photograph is a little soft. */
+    private const val EDGE_ROWS = 2
+
     fun detect(frame: LumaImage): Boolean {
         if (frame.width < MIN_EDGE || frame.height < MIN_EDGE) return false
         val rows = (frame.height * TOP_SHARE).toInt().coerceAtLeast(1)
         val left = (frame.width * BAND_FROM).toInt()
         val right = (frame.width * BAND_TO).toInt().coerceAtLeast(left + 1)
-        val dark = BooleanArray(rows) { y ->
+        val share = FloatArray(rows) { y ->
             var count = 0
             for (x in left until right) if (frame[x, y] < DARK_LEVEL) count++
-            count >= (right - left) * DARK_ROW_SHARE
+            count.toFloat() / (right - left)
         }
+        val dark = BooleanArray(rows) { share[it] >= DARK_ROW_SHARE }
         val runs = runsOf(dark)
         // Three dark runs, and nothing dark anywhere else in the top of the page.
         if (runs.size != BARS) return false
@@ -93,7 +101,14 @@ object PatchT {
         val gaps = listOf(runs[1].first - runs[0].last - 1, runs[2].first - runs[1].last - 1)
         val unit = thickness.average()
         if (thickness.any { kotlin.math.abs(it - unit) > unit * RATIO_TOLERANCE }) return false
-        return gaps.all { kotlin.math.abs(it - unit) <= unit * RATIO_TOLERANCE * 2 }
+        if (gaps.any { kotlin.math.abs(it - unit) > unit * RATIO_TOLERANCE * 2 }) return false
+        // The paper around the bars is blank: a row that is not part of a bar, or its edge, must be nearly white across the band. A
+        // form's section headers look alike in every other respect, but there are lines of print above, between and below them.
+        val beside = BooleanArray(rows)
+        for (run in runs) {
+            for (y in (run.first - EDGE_ROWS)..(run.last + EDGE_ROWS)) if (y in 0 until rows) beside[y] = true
+        }
+        return (0 until rows).all { beside[it] || share[it] <= CLEAR_ROW_SHARE }
     }
 
     private fun runsOf(flags: BooleanArray): List<IntRange> {
@@ -145,11 +160,21 @@ object SessionSplit {
 
         for ((page, reading) in pages) {
             if (reading.separator) {
+                // Two separators in a row: the first one's label still waits for the next document, unless the second has its own.
+                val waiting = current.isEmpty()
+                val earlierAsn = if (waiting) asn else null
+                val earlierBarcode = if (waiting) barcode else null
+                val earlierFormat = if (waiting) barcodeFormat else null
                 close()
                 // What the separator carries is for the document after it.
-                asn = reading.asn
-                barcode = reading.barcode
-                barcodeFormat = reading.barcodeFormat
+                asn = reading.asn ?: earlierAsn
+                if (reading.barcode != null) {
+                    barcode = reading.barcode
+                    barcodeFormat = reading.barcodeFormat
+                } else {
+                    barcode = earlierBarcode
+                    barcodeFormat = earlierFormat
+                }
             } else {
                 current += page
                 if (asn == null) asn = reading.asn

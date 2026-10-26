@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import java.io.File
+import java.util.UUID
 
 /**
  * How an automation's answers leave the app (M7 7.5, decision D10).
@@ -64,19 +65,36 @@ internal class AutomationDelivery(private val context: Context) {
     }
 
     /**
-     * Copies [source] into the app's `automation/` cache folder and returns its content URI, for the reply app to read once.
+     * Copies [source] into a folder of its own under the app's `automation/` cache folder and returns its content URI, for the
+     * reply app to read. The grant is given to [replyPackage] alone.
      *
-     * The folder is emptied first, so only the last export stays in the cache. The grant is given to [replyPackage] alone.
+     * Each export has its own folder, because exports can run side by side: emptying one shared folder deleted the file an
+     * earlier reply app had just been told to read, and two exports of the same name overwrote each other. Folders older than
+     * [KEEP_MILLIS] are removed, and their grants revoked, so the cache holds only recent exports.
      */
     fun shareWithReply(source: File, displayName: String, replyPackage: String): Uri? = runCatching {
-        val folder = File(context.cacheDir, AUTOMATION_FOLDER).apply { mkdirs() }
-        folder.listFiles()?.forEach { it.delete() }
+        val root = File(context.cacheDir, AUTOMATION_FOLDER).apply { mkdirs() }
+        removeOld(root)
+        val folder = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
         val target = File(folder, safeName(displayName))
         source.copyTo(target, overwrite = true)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.automation.files", target)
+        val uri = uriOf(target)
         context.grantUriPermission(replyPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         uri
     }.getOrNull()
+
+    /** Removes the exports in [root] older than [KEEP_MILLIS], revoking the reads granted on them first. */
+    private fun removeOld(root: File) {
+        val cutoff = System.currentTimeMillis() - KEEP_MILLIS
+        root.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { old ->
+            old.walkTopDown().filter { it.isFile }.forEach { file ->
+                runCatching { context.revokeUriPermission(uriOf(file), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
+            old.deleteRecursively()
+        }
+    }
+
+    private fun uriOf(file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.automation.files", file)
 
     private fun safeName(displayName: String): String =
         displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(MAX_NAME_CHARS).ifBlank { "export" }
@@ -84,5 +102,8 @@ internal class AutomationDelivery(private val context: Context) {
     private companion object {
         const val AUTOMATION_FOLDER = "automation"
         const val MAX_NAME_CHARS = 120
+
+        /** How long an export stays readable for its reply app: long enough to open it, short enough not to pile up. */
+        const val KEEP_MILLIS = 30 * 60_000L
     }
 }

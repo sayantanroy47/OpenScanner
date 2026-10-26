@@ -21,7 +21,8 @@ import dev.zacsweers.metro.binding
 @Inject
 class MakeSearchableTool : ToolDescriptor {
     override val id: String = "scan.searchable"
-    override val group: ToolGroup = ToolGroup.SCAN
+    override val pdfOnly: Boolean = true
+    override val group: ToolGroup = ToolGroup.SHARE
     override val titleRes: Int = R.string.os_feature_pdfstructure_impl_tool_searchable_title
     override val subtitleRes: Int = R.string.os_feature_pdfstructure_impl_tool_searchable_subtitle
     override val icon: ImageVector = OsIcons.Scan
@@ -40,7 +41,8 @@ class MakeSearchableTool : ToolDescriptor {
 @Inject
 class BookmarksTool : ToolDescriptor {
     override val id: String = "edit.bookmarks"
-    override val group: ToolGroup = ToolGroup.EDIT
+    override val needsPdf: Boolean = true
+    override val group: ToolGroup = ToolGroup.PAGES
     override val titleRes: Int = R.string.os_feature_pdfstructure_impl_tool_bookmarks_title
     override val subtitleRes: Int = R.string.os_feature_pdfstructure_impl_tool_bookmarks_subtitle
     override val icon: ImageVector = OsIcons.Outline
@@ -59,7 +61,8 @@ class BookmarksTool : ToolDescriptor {
 @Inject
 class PageLabelsTool : ToolDescriptor {
     override val id: String = "edit.page-labels"
-    override val group: ToolGroup = ToolGroup.EDIT
+    override val needsPdf: Boolean = true
+    override val group: ToolGroup = ToolGroup.PAGES
     override val titleRes: Int = R.string.os_feature_pdfstructure_impl_tool_labels_title
     override val subtitleRes: Int = R.string.os_feature_pdfstructure_impl_tool_labels_subtitle
     override val icon: ImageVector = OsIcons.Pages

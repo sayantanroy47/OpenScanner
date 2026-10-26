@@ -28,17 +28,22 @@ class FolderUploaderTest {
         var nextId = 1
         var createCalls = 0
         var deleteCalls = 0
-        var overwriteCalls = 0
         var refuseCreate = false
-        var refuseOverwrite = false
+        var refuseRename = false
         var failWrite: Throwable? = null
         var reportedSizeOverride: Long? = null
+        var sizeUnknown = false
         var throwOnList: Throwable? = null
 
         override fun childrenNamed(name: String): List<FolderChild> {
             throwOnList?.let { throw it }
             return files.filter { it.value.first == name }
                 .map { FolderChild(it.key, it.value.first, it.value.second.size.toLong()) }
+        }
+
+        override fun children(): List<FolderChild> {
+            throwOnList?.let { throw it }
+            return files.map { FolderChild(it.key, it.value.first, it.value.second.size.toLong()) }
         }
 
         override fun create(name: String, mimeType: String, write: (OutputStream) -> Unit): FolderChild? {
@@ -52,18 +57,16 @@ class FolderUploaderTest {
             return FolderChild(id, name, buffer.size().toLong())
         }
 
-        override fun overwrite(id: String, write: (OutputStream) -> Unit): Boolean {
-            overwriteCalls++
-            if (refuseOverwrite || !files.containsKey(id)) return false
-            val buffer = java.io.ByteArrayOutputStream()
-            write(buffer)
-            files[id] = files.getValue(id).first to buffer.toByteArray()
+        override fun rename(id: String, name: String): Boolean {
+            if (refuseRename || !files.containsKey(id)) return false
+            files[id] = name to files.getValue(id).second
             return true
         }
 
         override fun directory(name: String): FolderStore? = directories.getOrPut(name) { MemoryStore() }
 
-        override fun sizeOf(id: String): Long? = reportedSizeOverride ?: files[id]?.second?.size?.toLong()
+        override fun sizeOf(id: String): Long? =
+            if (sizeUnknown) null else reportedSizeOverride ?: files[id]?.second?.size?.toLong()
 
         override fun hashOf(id: String): String? = files[id]?.second?.inputStream()?.sha256Hex()
 
@@ -207,22 +210,21 @@ class FolderUploaderTest {
         val second = uploader(store).upload(request("second!".toByteArray(), conflict = ConflictPolicy.KEEP_BOTH)) as UploadResult.Stored
         assertEquals(2, store.files.size)
         assertEquals("second!", String(store.files.getValue(second.remoteId).second))
-        assertEquals(0, store.overwriteCalls)
     }
 
     @Test
-    fun `replace overwrites the file of the same name and keeps no second copy`() = runTest {
+    fun `replace writes the new copy, removes the old file, and gives the copy its name, with no second copy left`() = runTest {
         val store = MemoryStore()
-        val first = uploader(store).upload(request("old contents".toByteArray())) as UploadResult.Stored
+        uploader(store).upload(request("old contents".toByteArray()))
         val replaced = uploader(store).upload(
             request("new".toByteArray(), conflict = ConflictPolicy.REPLACE),
         ) as UploadResult.Stored
 
-        assertEquals("the file keeps its id", first.remoteId, replaced.remoteId)
         assertEquals(3L, replaced.remoteSize)
-        assertEquals("new", String(store.files.getValue(first.remoteId).second))
         assertEquals(1, store.files.size)
-        assertEquals(1, store.overwriteCalls)
+        assertEquals("Invoice.pdf", store.files.getValue(replaced.remoteId).first)
+        assertEquals("new", String(store.files.getValue(replaced.remoteId).second))
+        assertEquals(1, store.deleteCalls)
     }
 
     @Test
@@ -231,25 +233,60 @@ class FolderUploaderTest {
         val result = uploader(store).upload(request("fresh".toByteArray(), conflict = ConflictPolicy.REPLACE))
         assertTrue(result is UploadResult.Stored)
         assertEquals(1, store.createCalls)
-        assertEquals(0, store.overwriteCalls)
+        assertEquals(0, store.deleteCalls)
     }
 
     @Test
-    fun `replace that the provider cannot open for writing is retried`() = runTest {
+    fun `replace that the provider cannot write the new copy is retried, and the existing file is left as it was`() = runTest {
         val store = MemoryStore()
         uploader(store).upload(request("old".toByteArray()))
-        store.refuseOverwrite = true
+        store.refuseCreate = true
         val result = uploader(store).upload(request("new!".toByteArray(), conflict = ConflictPolicy.REPLACE))
         assertEquals(UploadResult.Retry(FolderUploader.REASON_WRITE_FAILED), result)
+        assertEquals("old", String(store.files.values.single().second))
     }
 
     @Test
-    fun `replace that the provider does not confirm is retried`() = runTest {
+    fun `a replace cut short while the new copy is written leaves the existing file untouched`() = runTest {
+        val store = MemoryStore()
+        uploader(store).upload(request("old contents".toByteArray()))
+        store.failWrite = java.io.IOException("disk full")
+        val result = uploader(store).upload(request("new".toByteArray(), conflict = ConflictPolicy.REPLACE))
+        assertEquals(UploadResult.Retry(FolderUploader.REASON_WRITE_FAILED), result)
+        assertEquals("old contents", String(store.files.values.single().second))
+        assertEquals("Invoice.pdf", store.files.values.single().first)
+    }
+
+    @Test
+    fun `replace whose new copy the provider does not confirm is retried, and the existing file is kept`() = runTest {
         val store = MemoryStore()
         uploader(store).upload(request("old".toByteArray()))
         store.reportedSizeOverride = 1L
         val result = uploader(store).upload(request("new!".toByteArray(), conflict = ConflictPolicy.REPLACE))
         assertEquals(UploadResult.Retry(FolderUploader.REASON_VERIFY_FAILED), result)
+        assertEquals("old", String(store.files.values.single().second))
+    }
+
+    @Test
+    fun `a provider that reports no size is verified by the bytes read back, and the file is kept`() = runTest {
+        val store = MemoryStore().apply { sizeUnknown = true }
+        val result = uploader(store).upload(request("no size here".toByteArray()))
+        assertTrue(result is UploadResult.Stored)
+        assertEquals(1, store.files.size)
+        assertEquals(0, store.deleteCalls)
+    }
+
+    @Test
+    fun `a retry after a copy the provider renamed to avoid a clash is recognised, and no second copy is written`() = runTest {
+        val store = MemoryStore()
+        val first = uploader(store).upload(request("receipt".toByteArray())) as UploadResult.Stored
+        store.files[first.remoteId] = "Invoice (1).pdf" to store.files.getValue(first.remoteId).second
+
+        val retry = uploader(store).upload(request("receipt".toByteArray())) as UploadResult.Stored
+
+        assertEquals(first.remoteId, retry.remoteId)
+        assertEquals(1, store.files.size)
+        assertEquals(1, store.createCalls)
     }
 
     @Test
@@ -264,7 +301,6 @@ class FolderUploaderTest {
         assertEquals(4L, skipped.remoteSize)
         assertEquals("kept", String(store.files.getValue(first.remoteId).second))
         assertEquals(1, store.files.size)
-        assertEquals(0, store.overwriteCalls)
     }
 
     @Test
@@ -284,7 +320,7 @@ class FolderUploaderTest {
             assertEquals(first.remoteId, retry.remoteId)
         }
         assertEquals(1, store.files.size)
-        assertEquals("a same-content retry must never overwrite", 0, store.overwriteCalls)
+        assertEquals("a same-content retry must never replace the file", 0, store.deleteCalls)
         assertEquals(1, store.createCalls)
     }
 

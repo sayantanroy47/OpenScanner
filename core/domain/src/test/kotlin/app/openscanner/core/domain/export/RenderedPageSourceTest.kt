@@ -116,6 +116,40 @@ class RenderedPageSourceTest {
     }
 
     @Test
+    fun a_renamed_document_is_exported_again_under_its_new_title() = runTest {
+        val (doc, _) = document()
+        exportDocument().export(doc, ExportSpec(format = ExportFormat.PDF))
+        repository.rename(doc.id, "Renamed")
+
+        exportDocument().export(repository.document(doc.id)!!, ExportSpec(format = ExportFormat.PDF))
+
+        assertThat(exported).isEqualTo(2)
+    }
+
+    @Test
+    fun a_change_to_the_text_of_a_page_is_a_change_to_its_content_key() = runTest {
+        val (doc, _) = document()
+        var text = ""
+        val withText = RenderedPageSource(renderer, { repository.pages(it.id) }, dispatchers, textStateOf = { text })
+        val spec = ExportSpec(format = ExportFormat.PDF)
+        val before = withText.contentKey(doc, spec)
+
+        text = "ocr-engine-1|the words"
+
+        assertThat(withText.contentKey(doc, spec)).isNotEqualTo(before)
+    }
+
+    @Test
+    fun a_text_read_gets_the_pages_without_rendering_them() = runTest {
+        val (doc, _) = document()
+
+        val pages = source.pages(doc, ExportSpec(format = ExportFormat.TXT), rendered = false)
+
+        assertThat(pages).hasSize(1)
+        assertThat(pages.single().jpeg.toList()).isEqualTo(listOf<Byte>(5, 5, 5))
+    }
+
+    @Test
     fun a_page_that_cannot_be_rendered_is_left_out_not_exported_blank() = runTest {
         val (doc, pageId) = document()
         java.io.File(repository.page(pageId)!!.originalPath).delete()

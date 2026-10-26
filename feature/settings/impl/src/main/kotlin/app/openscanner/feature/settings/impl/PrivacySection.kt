@@ -3,11 +3,10 @@ package app.openscanner.feature.settings.impl
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,23 +22,30 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.tabular
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.EgressEntry
 import app.openscanner.core.security.EgressOutcome
 import app.openscanner.core.security.EgressPermissions
-import app.openscanner.core.security.LanguagePackManager
-import app.openscanner.core.security.LanguagePackStatus
-import app.openscanner.core.security.PackState
+import app.openscanner.core.security.EgressPurpose
 import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.SettingEntry
+import app.openscanner.core.ui.SettingKind
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.settingsRowHighlight
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -75,13 +81,21 @@ import kotlinx.coroutines.launch
  * section without a pack manager, and a graph binding has no such case — the app either has one or the
  * build does not compile.
  */
-class PrivacySection : SettingsSection {
+class PrivacySection(
+    /** Opens the Network page (R.13b), where every consent is kept. */
+    private val onOpenNetwork: () -> Unit = {},
+    /** Opens the crash report (R.13b), read, shared or deleted there. */
+    private val onOpenCrashReports: () -> Unit = {},
+) : SettingsSection {
     override val id: String = "privacy"
 
     /** After Appearance, which is what a user looks for first. */
     override val order: Int = 210
 
     override val searchKeywords: List<String> = listOf("privacy", "network", "egress", "offline", "language")
+
+    /** The Privacy and security room (R.13): the network choices, the activity log and the crash-report switch. */
+    override val group: SettingsGroup = SettingsGroup.PRIVACY
 
     @Composable
     override fun title(): String = stringResource(R.string.os_feature_settings_impl_privacy_title)
@@ -90,10 +104,83 @@ class PrivacySection : SettingsSection {
     override fun subtitle(): String = stringResource(R.string.os_feature_settings_impl_privacy_subtitle)
 
     @Composable
-    override fun Content(modifier: Modifier) {
+    override fun entries(): List<SettingEntry> = listOf(
+        // The consent itself is a row of the Network page (see PrivacyNetworkSlice); this row opens that page.
+        SettingEntry(
+            id = "privacy.network",
+            title = stringResource(R.string.os_feature_settings_impl_network_title),
+            kind = SettingKind.LINK,
+            keywords = listOf("network", "internet", "wifi", "mobile data", "download", "offline", "cloud", "consent", "permission"),
+        ),
+        SettingEntry(
+            id = "privacy.crash_reports",
+            title = stringResource(R.string.os_feature_settings_impl_crash_allow_title),
+            keywords = listOf("crash", "report", "closes", "unexpectedly"),
+        ),
+        SettingEntry(
+            id = "privacy.crash_report",
+            title = stringResource(R.string.os_feature_settings_impl_crash_row),
+            kind = SettingKind.LINK,
+            keywords = listOf("crash", "report", "share", "delete", "read", "closes", "unexpectedly"),
+        ),
+        SettingEntry(
+            id = "privacy.activity",
+            title = stringResource(R.string.os_feature_settings_impl_privacy_ledger_title),
+            kind = SettingKind.LINK,
+            keywords = listOf("activity", "log", "network log", "sent", "ledger", "blocked"),
+        ),
+        SettingEntry(
+            id = "privacy.clear_activity",
+            title = stringResource(R.string.os_feature_settings_impl_privacy_clear_log),
+            kind = SettingKind.LINK,
+            keywords = listOf("clear", "delete", "log", "activity"),
+        ),
+    )
+
+    /** The one sentence the room leads with: what has left this phone, from the ledger (never a cached count). */
+    @Composable
+    override fun summary(): String? {
         val viewModel = osViewModel<PrivacyViewModel>(key = "privacy")
         val state by viewModel.state.collectAsStateWithLifecycle()
-        PrivacyContent(state = state, onAction = viewModel::onAction, modifier = modifier)
+        return privacyStatusLine(state)
+    }
+
+    @Composable
+    override fun Content(modifier: Modifier, highlightEntryId: String?) {
+        val viewModel = osViewModel<PrivacyViewModel>(key = "privacy")
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        PrivacyContent(
+            state = state,
+            onAction = viewModel::onAction,
+            modifier = modifier,
+            highlightEntryId = highlightEntryId,
+            onOpenNetwork = onOpenNetwork,
+            onOpenCrashReports = onOpenCrashReports,
+        )
+    }
+}
+
+/**
+ * The status sentence for the Privacy room, from the activity ledger: nothing has left the phone (since the oldest entry the ledger
+ * shows), or a count of what has.
+ */
+@Composable
+private fun privacyStatusLine(state: PrivacyUiState): String {
+    val since = state.since
+    return when {
+        !state.canReachNetwork || (state.allowedCount == 0 && since == null) ->
+            stringResource(R.string.os_feature_settings_impl_privacy_status_quiet)
+
+        state.allowedCount == 0 -> stringResource(
+            R.string.os_feature_settings_impl_privacy_status_since,
+            java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date(since ?: 0L)),
+        )
+
+        else -> pluralStringResource(
+            R.plurals.os_feature_settings_impl_privacy_status_sent,
+            state.allowedCount,
+            state.allowedCount,
+        )
     }
 }
 
@@ -102,11 +189,11 @@ data class PrivacyUiState(
     val entries: List<EgressEntry> = emptyList(),
     val blockedCount: Int = 0,
     val allowedCount: Int = 0,
+    /** When the oldest kept entry was written, or null when the ledger is empty. The status line dates from it. */
+    val since: Long? = null,
     /** True when this build holds the INTERNET permission (every flavour does, for consented pack downloads). */
     val canReachNetwork: Boolean = false,
     val consent: EgressConsent = EgressConsent.None,
-    val packs: List<LanguagePackStatus> = emptyList(),
-    val installedBytes: Long = 0,
 ) {
     /** The sentence the section leads with, which is the whole point of the screen. */
     val summaryIsStrong: Boolean get() = !canReachNetwork || allowedCount == 0
@@ -116,7 +203,6 @@ sealed interface PrivacyAction {
     data object Refresh : PrivacyAction
     data object ClearLog : PrivacyAction
     data class SetConsent(val consent: EgressConsent) : PrivacyAction
-    data class RemovePack(val packId: String) : PrivacyAction
 }
 
 @ViewModelKey
@@ -124,22 +210,19 @@ sealed interface PrivacyAction {
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
 class PrivacyViewModel(
     private val auditLog: EgressAuditLog,
-    private val languagePacks: LanguagePackManager,
     @Named("egressConsentSink") private val onConsentChange: (EgressConsent) -> Unit,
+    /** The stored consent. The switches show this, so a restart shows what was chosen rather than the refusing default. */
+    private val privacySettings: TypedSettingsStore<PrivacySettings>,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PrivacyUiState())
     val state: StateFlow<PrivacyUiState> = mutableState.asStateFlow()
 
     init {
         viewModelScope.launch { refresh() }
-        languagePacks.let { manager ->
-            viewModelScope.launch {
-                manager.registry.collect { registry ->
-                    mutableState.value = mutableState.value.copy(
-                        packs = registry.statuses(),
-                        installedBytes = registry.installedBytes(),
-                    )
-                }
+        viewModelScope.launch {
+            privacySettings.flow.collect { stored ->
+                val consent = EgressConsent.entries.firstOrNull { it.name == stored.consent } ?: EgressConsent.None
+                mutableState.value = mutableState.value.copy(consent = consent)
             }
         }
     }
@@ -164,11 +247,6 @@ class PrivacyViewModel(
                 mutableState.value = mutableState.value.copy(consent = action.consent)
             }
 
-            is PrivacyAction.RemovePack -> {
-                viewModelScope.launch {
-                    languagePacks.remove(action.packId)
-                }
-            }
         }
     }
 
@@ -177,6 +255,7 @@ class PrivacyViewModel(
             entries = auditLog.entries(limit = LEDGER_LIMIT),
             blockedCount = auditLog.blockedCount(),
             allowedCount = auditLog.allowedCount(),
+            since = auditLog.oldestAt(),
             canReachNetwork = EgressPermissions.isDeclared,
         )
     }
@@ -191,49 +270,45 @@ private fun PrivacyContent(
     state: PrivacyUiState,
     onAction: (PrivacyAction) -> Unit,
     modifier: Modifier,
+    highlightEntryId: String?,
+    onOpenNetwork: () -> Unit,
+    onOpenCrashReports: () -> Unit,
 ) {
-    // The headline, and the only sentence most users will read. The two counted sentences are plurals rather than strings,
-    // because "1 requests have left this device" is not a sentence.
-    val headline = when {
-        !state.canReachNetwork -> stringResource(R.string.os_feature_settings_impl_privacy_status_no_network)
-
-        state.allowedCount == 0 -> pluralStringResource(
-            R.plurals.os_feature_settings_impl_privacy_status_nothing_sent,
-            state.allowedCount,
-            state.allowedCount,
-        )
-
-        else -> pluralStringResource(
-            R.plurals.os_feature_settings_impl_privacy_status_sent,
-            state.allowedCount,
-            state.allowedCount,
-        )
-    }
+    // The activity log is the proof of what the app sent, so deleting it asks first, and says what goes (D5).
+    var confirmingDeleteLog by remember { mutableStateOf(false) }
+    // The headline, and the only sentence most users will read: the same sentence the room's status line shows.
+    val headline = privacyStatusLine(state)
     OsSettingsSectionFrame(
         title = stringResource(R.string.os_feature_settings_impl_privacy_title),
         art = PaperCutArt.PRIVACY,
         subtitle = headline,
         modifier = modifier,
     ) {
-        // The consent switches. Downloading is the only purpose a user can have a reason to allow in v1.0, because the only
-        // thing the app ever fetches is a model.
-        OsSwitchRow(
-            title = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads),
-            subtitle = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads_subtitle),
-            checked = state.consent != EgressConsent.None,
-            // The switch is meaningless in a build that cannot reach the network, and offering it would suggest it could do
-            // something.
-            enabled = state.canReachNetwork,
-            onCheckedChange = { allowed ->
-                onAction(
-                    PrivacyAction.SetConsent(
-                        if (allowed) EgressConsent.DownloadsOnly else EgressConsent.None,
-                    ),
-                )
-            },
+        // Every consent is kept on the Network page (R.13b, composed from the modules' slices); this room shows one read-only line
+        // with a link to it, so the consent has one home.
+        OsListRow(
+            title = stringResource(R.string.os_feature_settings_impl_network_title),
+            subtitle = stringResource(
+                if (state.consent.allows(EgressPurpose.LANGUAGE_PACK_DOWNLOAD)) {
+                    R.string.os_feature_settings_impl_network_row_on
+                } else {
+                    R.string.os_feature_settings_impl_network_row_off
+                },
+            ),
+            trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = onOpenNetwork,
+            modifier = Modifier.fillMaxWidth().settingsRowHighlight("privacy.network", highlightEntryId),
         )
         OsDivider()
-        CrashReportsSwitch()
+        // The crash report: the switch that keeps one, and the way into the saved report (Read, Share and Delete live there).
+        CrashReportsSwitch(highlightEntryId = highlightEntryId)
+        OsListRow(
+            title = stringResource(R.string.os_feature_settings_impl_crash_row),
+            subtitle = stringResource(R.string.os_feature_settings_impl_crash_row_subtitle),
+            trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = onOpenCrashReports,
+            modifier = Modifier.fillMaxWidth().settingsRowHighlight("privacy.crash_report", highlightEntryId),
+        )
         OsDivider()
 
         // What the app has tried to send, newest first; empty is the normal case and says so.
@@ -250,7 +325,7 @@ private fun PrivacyContent(
             if (state.entries.isNotEmpty()) {
                 OsTextButton(
                     text = stringResource(R.string.os_feature_settings_impl_privacy_clear_log),
-                    onClick = { onAction(PrivacyAction.ClearLog) },
+                    onClick = { confirmingDeleteLog = true },
                 )
             }
             OsTextButton(
@@ -272,25 +347,28 @@ private fun PrivacyContent(
             }
         }
 
-        val installed = state.packs.filter { it.state == PackState.INSTALLED }
-        if (installed.isNotEmpty()) {
-            OsDivider()
-            Text(
-                text = stringResource(R.string.os_feature_settings_impl_privacy_packs_title),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-            )
-            installed.forEach { status ->
-                PackRow(status) { onAction(PrivacyAction.RemovePack(status.pack.id)) }
-            }
-        }
+        // The installed language packs are listed once, under Scanning and text (R.13): this room links to them rather than
+        // repeating the list with its own Remove.
+    }
+
+    if (confirmingDeleteLog) {
+        val count = maxOf(state.entries.size, state.blockedCount + state.allowedCount)
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_settings_impl_privacy_delete_log_title),
+            consequence = pluralStringResource(R.plurals.os_feature_settings_impl_privacy_delete_log_body, count, count),
+            confirmLabel = stringResource(R.string.os_feature_settings_impl_privacy_clear_log),
+            onConfirm = {
+                confirmingDeleteLog = false
+                onAction(PrivacyAction.ClearLog)
+            },
+            onDismiss = { confirmingDeleteLog = false },
+        )
     }
 }
 
 /** Whether a crash leaves a scrubbed report on this phone (M1 1.25-03). Off until turned on; there is no sending anywhere. */
 @Composable
-private fun CrashReportsSwitch() {
+private fun CrashReportsSwitch(highlightEntryId: String?) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var on by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf(app.openscanner.core.common.CrashConsent.isOn(context))
@@ -303,6 +381,7 @@ private fun CrashReportsSwitch() {
             on = it
             app.openscanner.core.common.CrashConsent.set(context, it)
         },
+        modifier = Modifier.settingsRowHighlight("privacy.crash_reports", highlightEntryId),
     )
 }
 
@@ -327,48 +406,36 @@ private fun LedgerRow(entry: EgressEntry) {
                 OsTheme.colors.inkFaint
         }
     }
-    OsListRow(
-        title = entry.purpose.name.replace('_', ' ').lowercase()
-            .replaceFirstChar { it.uppercase() },
-        subtitle = "${entry.destination} · $label",
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
-
-/** One installed language pack, with its size and a way to remove it. */
-@Composable
-private fun PackRow(status: LanguagePackStatus, onRemove: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
+    // The row says what it was for and where it went, in plain words; the address is one tap away in its details (R.13 fix).
+    var details by remember { mutableStateOf(false) }
+    val place = LedgerLabels.placeOf(entry.destination)
+    Column(Modifier.fillMaxWidth()) {
+        OsListRow(
+            title = stringResource(LedgerLabels.purposeLabelRes(entry.purpose)),
+            subtitle = stringResource(
+                R.string.os_feature_settings_impl_ledger_line,
+                stringResource(LedgerLabels.placeLabelRes(place)),
+                label,
+            ),
+            onClick = { details = !details },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (details) {
             Text(
-                text = status.pack.id,
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                text = formatBytes(status.pack.downloadBytes),
+                text = stringResource(
+                    if (LedgerLabels.isBlocked(entry.destination)) {
+                        R.string.os_feature_settings_impl_ledger_digest
+                    } else {
+                        R.string.os_feature_settings_impl_ledger_address
+                    },
+                    LedgerLabels.addressOf(entry.destination),
+                ),
                 color = OsTheme.colors.inkFaint,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
             )
         }
-        OsTextButton(
-            text = stringResource(R.string.os_feature_settings_impl_privacy_pack_remove),
-            onClick = onRemove,
-        )
     }
-}
-
-/** Sizes in the units a person reads, which the design system does not provide. */
-private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f GB", bytes / 1073741824.0)
-    bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)
-    bytes >= 1024L -> String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
-    else -> "$bytes B"
 }
 
 /** How many ledger rows the section shows before the list would push the switches off screen. */

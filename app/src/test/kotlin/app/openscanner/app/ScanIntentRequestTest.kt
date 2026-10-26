@@ -97,4 +97,15 @@ class ScanIntentRequestTest {
         assertThat(ScanIntentRequest.from(Intent())).isNull()
         assertThat(ScanIntentRequest.from(null)).isNull()
     }
+
+    @Test
+    fun a_file_output_or_one_on_the_apps_own_provider_is_not_kept() {
+        val file = Intent(ScanIntents.ACTION_SCAN).putExtra(MediaStore.EXTRA_OUTPUT, "file:///data/x.pdf".toUri())
+        assertThat(ScanIntentRequest.from(file)!!.output).isNull()
+
+        val own = Intent(ScanIntents.ACTION_SCAN)
+            .putExtra(MediaStore.EXTRA_OUTPUT, "content://app.openscanner.fileprovider/x".toUri())
+        assertThat(ScanIntentRequest.from(own, setOf("app.openscanner.fileprovider"))!!.output).isNull()
+        assertThat(ScanIntentRequest.from(own)!!.output).isNotNull()
+    }
 }

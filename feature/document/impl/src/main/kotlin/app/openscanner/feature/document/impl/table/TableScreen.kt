@@ -26,6 +26,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -36,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
@@ -80,6 +85,8 @@ internal fun TableContent(
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Read again replaces the person's corrections, so when there are any it asks first.
+    var confirmReread by remember { mutableStateOf(false) }
     OsScreen(
         // Pads its own bottom (see its navigationBarsPadding), so the frame does not add the bar again.
         padNavigationBar = false,
@@ -110,6 +117,18 @@ internal fun TableContent(
         },
     ) { contentModifier ->
         Box(contentModifier.fillMaxSize()) {
+            if (confirmReread) {
+                ConfirmSheet(
+                    title = stringResource(R.string.os_feature_document_impl_table_reread_title),
+                    consequence = stringResource(R.string.os_feature_document_impl_table_reread_body),
+                    confirmLabel = stringResource(R.string.os_feature_document_impl_table_read_again),
+                    onConfirm = {
+                        confirmReread = false
+                        onAction(TableAction.ReadAgain)
+                    },
+                    onDismiss = { confirmReread = false },
+                )
+            }
             val table = state.table
             when {
                 state.loading || state.reading -> {
@@ -137,16 +156,24 @@ internal fun TableContent(
                 else -> {
                     Column(Modifier.fillMaxSize()) {
                         if (state.tables.size > 1) TablePicker(state, onAction)
-                        Toolbar(onAction)
+                        Toolbar(
+                            onAction = onAction,
+                            onReadAgain = {
+                                if (state.userEdited) confirmReread = true else onAction(TableAction.ReadAgain)
+                            },
+                        )
                         Grid(table, state, onAction, Modifier.weight(1f))
                     }
                     state.editing?.let { cell ->
-                        CellEditor(
-                            initial = table.cellAt(cell.row, cell.column)?.text.orEmpty(),
-                            onSave = { onAction(TableAction.SetText(it)) },
-                            onCancel = { onAction(TableAction.CloseEdit) },
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                        )
+                        // Keyed on the cell, so the field shows the text of the cell it is for.
+                        key(cell) {
+                            CellEditor(
+                                initial = table.cellAt(cell.row, cell.column)?.text.orEmpty(),
+                                onSave = { onAction(TableAction.SetText(it)) },
+                                onCancel = { onAction(TableAction.CloseEdit) },
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
                     }
                 }
             }
@@ -175,7 +202,7 @@ private fun TablePicker(state: TableUiState, onAction: (TableAction) -> Unit) {
 }
 
 @Composable
-private fun Toolbar(onAction: (TableAction) -> Unit) {
+private fun Toolbar(onAction: (TableAction) -> Unit, onReadAgain: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -205,7 +232,7 @@ private fun Toolbar(onAction: (TableAction) -> Unit) {
         )
         OsChip(
             text = stringResource(R.string.os_feature_document_impl_table_read_again),
-            onClick = { onAction(TableAction.ReadAgain) },
+            onClick = onReadAgain,
         )
     }
 }

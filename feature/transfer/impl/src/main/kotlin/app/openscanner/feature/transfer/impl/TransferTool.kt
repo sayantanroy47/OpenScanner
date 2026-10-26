@@ -18,14 +18,14 @@ import dev.zacsweers.metro.Provides
  */
 class TransferTool : ToolDescriptor {
     override val id: String = "transfer.computer"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.SHARE
     override val titleRes: Int = R.string.os_feature_transfer_impl_tool_title
     override val subtitleRes: Int = R.string.os_feature_transfer_impl_tool_subtitle
-    override val icon: ImageVector = OsIcons.Share
+    override val icon: ImageVector = OsIcons.Computer
     override val order: Int = 70
     override val needsDocument: Boolean = false
 
-    override fun routeFor(documentId: String?): NavKey = TransferRoute
+    override fun routeFor(documentId: String?): NavKey = TransferRoute()
 }
 
 /**

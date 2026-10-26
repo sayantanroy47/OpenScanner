@@ -66,8 +66,21 @@ internal object NotionBlocks {
         } else {
             lines.take(slots - 1) + lines.drop(slots - 1).joinToString("\n")
         }
-        return grouped.map(::paragraph)
+        // A line, or the joined tail, longer than one paragraph block holds is cut into further blocks here, at the chunk boundaries. A
+        // paragraph block takes at most MAX_RICH_TEXT_ITEMS items, so cutting inside paragraph() would drop the end of a long text.
+        val blockSized = grouped.flatMap { line -> chunks(line).chunked(MAX_RICH_TEXT_ITEMS) { it.joinToString("") } }
+        return blockSized.take(slots).map(::paragraph)
     }
+
+    /**
+     * The reference a page carries for the file with [contentHash]: a paragraph under the file, which a retry finds in the page's
+     * content. Matching on it, rather than on the title, keeps two documents with the same title apart. Notion has no hidden
+     * attribute to carry it, so it is written as a short footer a person reads as where the scan came from.
+     */
+    fun referenceOf(contentHash: String): String = "Scanned with OpenScanner · " + contentHash.take(REFERENCE_HASH_CHARS)
+
+    /** Twelve hex digits: enough to tell apart the few same-titled pages a day can hold, short enough to read as a footer. */
+    private const val REFERENCE_HASH_CHARS = 12
 
     /** A line of what the document is: its type, its page count and its tags. Null when there is nothing to say. */
     fun factsLine(docType: String?, pages: Int, tags: List<String>): String? {

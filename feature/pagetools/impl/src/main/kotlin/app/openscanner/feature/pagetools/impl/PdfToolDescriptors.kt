@@ -7,7 +7,6 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.navigation.PdfCompressRoute
 import app.openscanner.core.navigation.PdfExpertCompressRoute
 import app.openscanner.core.navigation.PdfMergeRoute
-import app.openscanner.core.navigation.PdfOrganizeRoute
 import app.openscanner.core.navigation.PdfProtectRoute
 import app.openscanner.core.navigation.PdfSplitRoute
 import app.openscanner.core.navigation.PdfUnlockRoute
@@ -20,7 +19,7 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 
 /*
- * The six PDF tools as Tools hub entries (FR-LIB-009). The hub collects them through its multibinding, asks for a document first
+ * The PDF tools as Tools hub entries (FR-LIB-009, R.6). Organize pages folded into the Page workbench, so it is not listed here. The hub collects them through its multibinding, asks for a document first
  * when [ToolDescriptor.needsDocument] is set, and then calls [ToolDescriptor.routeFor] with that document's id.
  *
  * Merge does not need a document: its screen picks the documents itself, and a document the hub passes in is pre-selected.
@@ -29,27 +28,12 @@ import dev.zacsweers.metro.binding
 @ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
 @SingleIn(AppScope::class)
 @Inject
-class OrganizePagesTool : ToolDescriptor {
-    override val id: String = "organize.pdf-pages"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
-    override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_organize_title
-    override val subtitleRes: Int = R.string.os_feature_pagetools_impl_tool_organize_subtitle
-    override val icon: ImageVector = OsIcons.Pages
-    override val order: Int = 40
-    override val needsDocument: Boolean = true
-
-    override fun routeFor(documentId: String?): NavKey? = documentId?.let { PdfOrganizeRoute(documentId = it) }
-}
-
-@ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
-@SingleIn(AppScope::class)
-@Inject
 class MergePdfTool : ToolDescriptor {
     override val id: String = "organize.pdf-merge"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_merge_title
     override val subtitleRes: Int = R.string.os_feature_pagetools_impl_tool_merge_subtitle
-    override val icon: ImageVector = OsIcons.Add
+    override val icon: ImageVector = OsIcons.Merge
     override val order: Int = 50
 
     override fun routeFor(documentId: String?): NavKey = PdfMergeRoute(initialDocumentId = documentId)
@@ -60,7 +44,8 @@ class MergePdfTool : ToolDescriptor {
 @Inject
 class SplitPdfTool : ToolDescriptor {
     override val id: String = "organize.pdf-split"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val needsPdf: Boolean = true
+    override val group: ToolGroup = ToolGroup.PAGES
     override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_split_title
     override val subtitleRes: Int = R.string.os_feature_pagetools_impl_tool_split_subtitle
     override val icon: ImageVector = OsIcons.Crop
@@ -75,7 +60,8 @@ class SplitPdfTool : ToolDescriptor {
 @Inject
 class CompressPdfTool : ToolDescriptor {
     override val id: String = "optimize.pdf-compress"
-    override val group: ToolGroup = ToolGroup.OPTIMIZE
+    override val needsPdf: Boolean = true
+    override val group: ToolGroup = ToolGroup.SHARE
     override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_compress_title
     override val subtitleRes: Int = R.string.os_feature_pagetools_impl_tool_compress_subtitle
     override val icon: ImageVector = OsIcons.Download
@@ -90,11 +76,13 @@ class CompressPdfTool : ToolDescriptor {
 @Inject
 class ExpertCompressPdfTool : ToolDescriptor {
     override val id: String = "optimize.pdf-expert"
-    override val group: ToolGroup = ToolGroup.OPTIMIZE
+    override val needsPdf: Boolean = true
+    override val group: ToolGroup = ToolGroup.SHARE
     override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_expert_title
     override val subtitleRes: Int = R.string.os_feature_pagetools_impl_tool_expert_subtitle
     override val icon: ImageVector = OsIcons.Sliders
     override val order: Int = 20
+    override val advancedOf: String? = "optimize.pdf-compress"
     override val needsDocument: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey? = documentId?.let { PdfExpertCompressRoute(documentId = it) }
@@ -105,7 +93,8 @@ class ExpertCompressPdfTool : ToolDescriptor {
 @Inject
 class ProtectPdfTool : ToolDescriptor {
     override val id: String = "secure.pdf-protect"
-    override val group: ToolGroup = ToolGroup.SECURE
+    override val needsPdf: Boolean = true
+    override val group: ToolGroup = ToolGroup.PROTECT
     override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_protect_title
     override val subtitleRes: Int = R.string.os_feature_pagetools_impl_tool_protect_subtitle
     override val icon: ImageVector = OsIcons.Shield
@@ -120,7 +109,8 @@ class ProtectPdfTool : ToolDescriptor {
 @Inject
 class UnlockPdfTool : ToolDescriptor {
     override val id: String = "secure.pdf-unlock"
-    override val group: ToolGroup = ToolGroup.SECURE
+    override val pdfOnly: Boolean = true
+    override val group: ToolGroup = ToolGroup.PROTECT
     override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_unlock_title
     override val subtitleRes: Int = R.string.os_feature_pagetools_impl_tool_unlock_subtitle
     override val icon: ImageVector = OsIcons.Undo
@@ -130,9 +120,8 @@ class UnlockPdfTool : ToolDescriptor {
     override fun routeFor(documentId: String?): NavKey? = documentId?.let { PdfUnlockRoute(documentId = it) }
 }
 
-/** The seven tool descriptors of this module, in the order their ids are checked. */
+/** The six tool descriptors of this module, in the order their ids are checked (Organize pages is in the Page workbench). */
 internal fun pdfToolDescriptors(): List<ToolDescriptor> = listOf(
-    OrganizePagesTool(),
     MergePdfTool(),
     SplitPdfTool(),
     CompressPdfTool(),

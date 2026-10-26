@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.pii
 
+import app.openscanner.core.domain.extract.DateParser
 import app.openscanner.core.domain.extract.MrzFinder
 import app.openscanner.engine.imaging.RedactRegion
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrWord
 import java.time.LocalDate
+import java.util.Locale
 
 /**
  * The kinds of personal data the share-safe check looks for (FR-AI-018, FR-SND-018).
@@ -76,8 +78,9 @@ object PiiDetector {
     private val AADHAAR_WORDS = Regex("\\b(aadhaar|aadhar|uidai)\\b", RegexOption.IGNORE_CASE)
     private val DMY_OR_MDY = Regex("(?<!\\d)(\\d{1,2})([/.\\-])(\\d{1,2})\\2(\\d{4})(?!\\d)")
     private val YMD = Regex("(?<!\\d)(\\d{4})([/.\\-])(\\d{1,2})\\2(\\d{1,2})(?!\\d)")
-    private val DAY_MONTH_YEAR = Regex("(?<![A-Za-z\\d])(\\d{1,2})\\s+([A-Za-z]{3,9})\\.?,?\\s+(\\d{4})(?!\\d)")
-    private val MONTH_DAY_YEAR = Regex("(?<![A-Za-z\\d])([A-Za-z]{3,9})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})(?!\\d)")
+    // Letters, not only A-Z: the month of a German, French or Portuguese date carries umlauts and accents (`März`, `février`).
+    private val DAY_MONTH_YEAR = Regex("(?<![\\p{L}\\d])(\\d{1,2})\\s+(\\p{L}{3,12})\\.?,?\\s+(\\d{4})(?!\\d)")
+    private val MONTH_DAY_YEAR = Regex("(?<![\\p{L}\\d])(\\p{L}{3,12})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})(?!\\d)")
     private val MONTH_NAMES = listOf(
         "january", "february", "march", "april", "may", "june",
         "july", "august", "september", "october", "november", "december",
@@ -96,7 +99,11 @@ object PiiDetector {
         page.lines.forEachIndexed { lineIndex, line ->
             if (lineIndex in zoneLines) return@forEachIndexed
             val text = LineText(line.words)
-            resolve(spansOf(text, today, aadhaarContext)).forEach { span ->
+            // On an ID card the label and the date are often on separate lines, so a label on the line above or below counts too.
+            val labelNear = (lineIndex - 1..lineIndex + 1).any { index ->
+                page.lines.getOrNull(index)?.let { DOB_KEYWORD.containsMatchIn(it.text) } == true
+            }
+            resolve(spansOf(text, today, aadhaarContext, labelNear)).forEach { span ->
                 val region = regionOf(text, span) ?: return@forEach
                 findings += PiiFinding(
                     id = "$pageIndex-${findings.size}",
@@ -123,8 +130,10 @@ object PiiDetector {
         if (lineIndexes.size < MIN_ZONE_LINES) return emptySet()
         val zone = MrzFinder.find(page.lines) ?: return emptySet()
         if (!zone.allValid) return emptySet()
+        // The zone is masked whole or not at all: a line the recogniser gave no box for would stay in view, while the finding
+        // said the zone was hidden. Such a zone is not reported, and its lines are searched like any other text.
         val regions = lineIndexes.mapNotNull { regionOfWords(page.lines[it].words) }
-        if (regions.isEmpty()) return lineIndexes.toSet()
+        if (regions.size < lineIndexes.size) return emptySet()
         findings += PiiFinding(
             id = "$pageIndex-${findings.size}",
             pageIndex = pageIndex,
@@ -163,7 +172,7 @@ object PiiDetector {
         }
     }
 
-    private fun spansOf(line: LineText, today: LocalDate, aadhaarContext: Boolean): List<Span> = buildList {
+    private fun spansOf(line: LineText, today: LocalDate, aadhaarContext: Boolean, labelNear: Boolean): List<Span> = buildList {
         addAll(emailSpans(line))
         addAll(phoneSpans(line))
         addAll(ssnSpans(line))
@@ -171,7 +180,7 @@ object PiiDetector {
         addAll(cardSpans(line))
         addAll(ibanSpans(line))
         if (aadhaarContext) addAll(aadhaarSpans(line))
-        addAll(birthDateSpans(line, today))
+        addAll(birthDateSpans(line, today, labelNear))
     }
 
     /** Keeps the highest-priority span wherever spans overlap, so one number is reported once. */
@@ -356,10 +365,11 @@ object PiiDetector {
 
     /**
      * A date on a line that says it is a birth date. The date must be a real calendar date, after 1899 and not in the
-     * future. Without the words beside it, a date is left alone.
+     * future. Without the words beside it, a date is left alone. [labelNear] is true when the words are on this line or
+     * on a line next to it.
      */
-    private fun birthDateSpans(line: LineText, today: LocalDate): List<Span> {
-        if (!DOB_KEYWORD.containsMatchIn(line.text)) return emptyList()
+    private fun birthDateSpans(line: LineText, today: LocalDate, labelNear: Boolean): List<Span> {
+        if (!labelNear) return emptyList()
         val spans = ArrayList<Span>()
         DMY_OR_MDY.findAll(line.text).forEach { m ->
             val a = m.groupValues[1].toInt()
@@ -395,13 +405,14 @@ object PiiDetector {
     private fun dateSpan(match: MatchResult) = Span(PiiKind.DATE_OF_BIRTH, match.range.first, match.range.last + 1, "")
 
     /**
-     * The month number for an English month name, in full or as the usual abbreviation (`Aug`, `Sept`), or 0 when the
-     * word is not one. A word that merely starts like a month (`Decision`) is not.
+     * The month number for a month name in the languages [DateParser] reads (`August`, `Aug`, `Sept`, `Oktober`, `février`),
+     * or 0 when the word is not one. An English word that merely starts like a month (`Decision`) is not.
      */
     private fun monthOf(name: String): Int {
-        val lower = name.lowercase()
+        val lower = name.lowercase(Locale.ROOT)
         val index = MONTH_NAMES.indexOfFirst { it == lower || (lower.length >= 3 && it.startsWith(lower)) }
-        return if (index < 0) 0 else index + 1
+        if (index >= 0) return index + 1
+        return DateParser.monthNumber(lower)
     }
 
     private fun isDigitToken(text: String): Boolean =

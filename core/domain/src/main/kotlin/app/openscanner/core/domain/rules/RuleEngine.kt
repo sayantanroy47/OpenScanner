@@ -2,27 +2,33 @@
 package app.openscanner.core.domain.rules
 
 import app.openscanner.core.data.rules.RuleStore
+import app.openscanner.core.model.Automation
+import app.openscanner.core.model.AutomationConversion
+import app.openscanner.core.model.AutomationId
+import app.openscanner.core.model.AutomationStep
+import app.openscanner.core.model.AutomationTrigger
+import app.openscanner.core.model.CopyQueued
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.ExpenseAdded
 import app.openscanner.core.model.FolderId
-import app.openscanner.core.model.Rule
 import app.openscanner.core.model.RuleAction
 import app.openscanner.core.model.RuleChange
 import app.openscanner.core.model.RuleId
 import app.openscanner.core.model.RuleLogEntry
 import app.openscanner.core.model.RuleLogStatus
-import app.openscanner.core.model.RuleTrigger
 import app.openscanner.core.model.TagId
+import app.openscanner.core.model.TotalsRead
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 
 /**
- * What the rules read and change about documents (FR-WFL-001). The engine depends on this interface, so its tests use fakes and
- * the app uses [RepositoryRuleDocuments].
+ * What the automations read and change about documents (FR-WFL-001). The engine depends on this interface, so its tests use fakes
+ * and the app uses [RepositoryRuleDocuments].
  */
 interface RuleDocuments {
-    /** What a rule may look at, or null when the document is gone or in the trash. */
+    /** What an automation may look at, or null when the document is gone or in the trash. */
     suspend fun facts(id: DocumentId): DocumentFacts?
 
     /** Every live document, for a scheduled run. */
@@ -48,7 +54,7 @@ interface RuleDocuments {
     suspend fun removeTags(id: DocumentId, tags: List<TagId>)
 }
 
-/** Sends a document for a rule's `SendTo` action, through the upload queue (FR-SND-007). */
+/** Shares a document for a Send step, through the Sending queue (FR-SND-007). */
 interface RuleSender {
     /** The ids of the destinations the person has turned on. */
     suspend fun offered(): Set<String>
@@ -58,20 +64,21 @@ interface RuleSender {
 }
 
 /**
- * Called once for each document whose processing has finished (FR-WFL-001: the pipeline's finish is the rules' trigger).
+ * Called once for each document whose processing has finished (FR-WFL-001: the pipeline's finish is the automations' trigger).
  * [DocumentPipeline] calls it after the text, the fields and the name are done.
  */
 fun interface DocumentFinishedHook {
     suspend fun finished(documentId: DocumentId)
 }
 
-/** One rule's effect on one document, as the log records it. */
+/** One automation's effect on one document, as the log records it. [ruleId] is the automation's id. */
 data class RuleRun(
     val ruleId: RuleId,
     val documentId: DocumentId,
     val status: RuleLogStatus,
+    /** The log entry's id, or -1 when the run changed nothing and so was not logged. */
     val entryId: Long,
-    /** True when the rule asks that later rules not see this document. Only an applied run stops processing. */
+    /** True when the automation asks that later ones not see this document. Only an applied run stops processing. */
     val stopsProcessing: Boolean,
 )
 
@@ -86,28 +93,31 @@ sealed interface UndoResult {
     data object NotFound : UndoResult
 }
 
-/** What a rule would do to one document in a dry run. */
+/** What an automation would do to one document in a dry run. */
 enum class DryRunOutcome {
-    /** The rule matches and would act. */
+    /** The automation matches and would act. */
     ACTS,
 
     /** The match is unsure and would wait in the log for the person. */
     HELD_FOR_REVIEW,
 
-    /** The match is unsure and the rule does not hold unsure matches, so nothing happens. */
+    /** The match is unsure and the automation does not hold unsure matches, so nothing happens. */
     UNSURE_SKIPPED,
 
     NO_MATCH,
 
     /** The document is gone or in the trash. */
     MISSING,
+
+    /** The automation makes a copy from a PDF, and this document is a scan of pages, so it is left alone (R.7). */
+    NOT_A_PDF,
 }
 
 data class DryRunLine(
     val documentId: DocumentId,
     val title: String,
     val outcome: DryRunOutcome,
-    /** What each action would do; empty when nothing would happen. */
+    /** What each step would do; empty when nothing would happen. */
     val steps: List<PlannedStep>,
 )
 
@@ -117,24 +127,31 @@ data class DryRunReport(val lines: List<DryRunLine>) {
 }
 
 /**
- * Runs rules (FR-WFL-001, FR-WFL-002, ARD 14).
+ * Runs automations (FR-WFL-001, FR-WFL-002, ARD 14; Milestone R, R.7: one engine for rules and recipes).
  *
- * - **Events.** [documentFinished] runs every rule whose trigger fires for a finished document, in the order the person set, and
- *   stops for a document when an applied rule says so. [runScheduled] runs the scheduled rules that are due, over every live
- *   document.
- * - **Idempotency.** Each run is one log entry per rule, document and event, and the entry is written before a second run could
- *   look for it, so an event delivered twice acts once.
- * - **Loop protection.** A rule's own actions never produce an event: renaming, moving, tagging and sending do not finish a
- *   document, so a rule cannot trigger itself. The events are serialised by a lock, so two runs never interleave.
- * - **Review.** A match the app is unsure of is logged as held, with its actions; [applyHeld] runs them later and [dismissHeld]
- *   drops them.
- * - **Undo.** Every change an applied run made can be taken back, newest first; a send cannot be taken back.
- * - **Dry run.** [dryRun] plans a rule over documents with the same code the engine runs, and writes nothing.
+ * - **Events.** [documentFinished] runs every automation whose trigger fires for a finished document, in the order the person set,
+ *   and stops for a document when an applied one says so. [runScheduled] runs the scheduled automations that are due, over every
+ *   live document. [runNow] is "I tap Run" for an automation that changes documents in place.
+ * - **Two ways of acting.** An automation without a file step changes the document itself, step by step, and every change it makes
+ *   is logged so it can be undone. One with a file step ([Automation.makesCopies]) hands the document to [copies]: a recipe run that
+ *   publishes a new PDF with all its steps and leaves the original as it was; the log records the copy it queued.
+ * - **Idempotency.** Each run is one log entry per automation, document and event, and the entry is written before a second run
+ *   could look for it, so an event delivered twice acts once.
+ * - **Loop protection.** An automation's own steps never produce an event: renaming, moving, tagging, sending and making a copy do
+ *   not finish a document, so an automation cannot trigger itself. The events are serialised by a lock, so two runs never interleave.
+ * - **Review.** A match the app is unsure of is logged as held; [applyHeld] runs the automation's steps later and [dismissHeld] drops
+ *   them.
+ * - **Undo.** Every change an applied run made can be taken back, newest first; a send and a copy cannot be taken back.
+ * - **Dry run.** [dryRun] plans an automation over documents with the same code the engine runs, and writes nothing.
+ *
+ * [money] and [copies] are null in a build (or a test) without them; their steps are then logged as skipped, never dropped silently.
  */
 class RuleEngine(
     private val store: RuleStore,
     private val documents: RuleDocuments,
     private val sender: RuleSender,
+    private val money: AutomationMoney? = null,
+    private val copies: AutomationCopies? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val locale: () -> Locale = { Locale.getDefault() },
 ) : DocumentFinishedHook {
@@ -144,50 +161,73 @@ class RuleEngine(
         documentFinished(documentId)
     }
 
-    /** Runs the rules that fire for [documentId], which has just finished processing. */
+    /**
+     * Runs the automations that fire for [documentId], which has just finished processing. A "when finished" automation fires once
+     * per document: the event key is the same for every finish, so a page move, a duplicate or a re-processing that finishes the
+     * document again does not send, copy or file it a second time.
+     */
     suspend fun documentFinished(documentId: DocumentId): List<RuleRun> = gate.withLock {
-        val eventKey = "finished:${clock()}"
         val runs = mutableListOf<RuleRun>()
-        for (rule in store.rules()) {
-            if (!rule.enabled || rule.trigger is RuleTrigger.Scheduled) continue
+        for (automation in store.automations()) {
+            if (!automation.enabled || !automation.trigger.isEvent) continue
             val facts = documents.facts(documentId) ?: break
-            if (!RuleTriggers.fires(rule.trigger, facts.sourceMode)) continue
-            val run = applyOne(rule, documentId, eventKey) ?: continue
+            if (!AutomationTriggers.fires(automation.trigger, facts.sourceMode)) continue
+            val run = applyOne(automation, documentId, FINISHED_EVENT) ?: continue
             runs += run
             if (run.status == RuleLogStatus.APPLIED && run.stopsProcessing) break
         }
         runs
     }
 
-    /** Runs every enabled scheduled rule that is due, over every live document. Returns how many rules ran. */
+    /** Runs every enabled scheduled automation that is due, over every live document. Returns how many ran. */
     suspend fun runScheduled(): Int = gate.withLock {
         val now = clock()
         var ran = 0
-        for (rule in store.rules()) {
-            val trigger = rule.trigger as? RuleTrigger.Scheduled ?: continue
-            if (!rule.enabled || !RuleTriggers.due(trigger, rule.lastRunAt, now)) continue
+        for (automation in store.automations()) {
+            val trigger = automation.trigger as? AutomationTrigger.Scheduled ?: continue
+            if (!automation.enabled || !AutomationTriggers.due(trigger, automation.lastRunAt, now)) continue
             val eventKey = "scheduled:$now"
             for (id in documents.liveDocuments()) {
-                applyOne(rule, id, eventKey)
+                applyOne(automation, id, eventKey)
             }
-            store.markRun(rule.id, now)
+            store.markRun(automation.id, now)
             ran++
         }
         ran
     }
 
-    /** Runs the actions of a held entry on its document now, and marks the entry applied. Null when there is no such held entry. */
+    /**
+     * "I tap Run" for an automation that changes documents in place (R.7): its conditions and steps over [documentIds], each logged
+     * as one entry the log can undo. An automation that makes copies runs through the recipe engine instead, from the run screen.
+     */
+    suspend fun runNow(automation: Automation, documentIds: List<DocumentId>): List<RuleRun> = gate.withLock {
+        val eventKey = "manual:${clock()}"
+        documentIds.distinct().mapNotNull { applyOne(automation, it, eventKey) }
+    }
+
+    /** Runs the steps of a held entry on its document now, and marks the entry applied. Null when there is no such held entry. */
     suspend fun applyHeld(entryId: Long): RuleLogEntry? = gate.withLock {
         val entry = store.entry(entryId) ?: return@withLock null
         if (entry.status != RuleLogStatus.HELD) return@withLock null
-        val changes = execute(entry.planned, entry.documentId)
+        // The automation as it is now; when it has been deleted since, the actions the entry planned.
+        val automation = store.automation(AutomationId(entry.ruleId.value))
+        val changes = if (automation != null && automation.makesCopies) {
+            listOf(copyOf(automation, entry.documentId))
+        } else {
+            // In run order, as the automatic run does: an automation edited so that a rename comes before a read of the totals
+            // must give the same result either way.
+            execute(
+                AutomationConversion.inRunOrder(automation?.steps ?: entry.planned.map(AutomationConversion::stepOf)),
+                entry.documentId,
+            )
+        }
         val title = documents.facts(entry.documentId)?.title ?: entry.documentTitle
         val applied = entry.copy(status = RuleLogStatus.APPLIED, changes = changes, documentTitle = title, at = clock())
         store.updateEntry(applied)
         applied
     }
 
-    /** Drops a held entry without running its actions. */
+    /** Drops a held entry without running its steps. */
     suspend fun dismissHeld(entryId: Long): Boolean = gate.withLock {
         val entry = store.entry(entryId) ?: return@withLock false
         if (entry.status != RuleLogStatus.HELD) return@withLock false
@@ -233,34 +273,41 @@ class RuleEngine(
                     reverted++
                 }
 
-                is RuleChange.Sent, is RuleChange.Skipped -> Unit
+                is ExpenseAdded -> {
+                    if (money?.removeExpense(change.expenseId) == true) reverted++ else kept++
+                }
+
+                is RuleChange.Sent, is RuleChange.Skipped, TotalsRead, is CopyQueued -> Unit
             }
         }
         store.updateEntry(entry.copy(status = RuleLogStatus.UNDONE, undoneAt = clock()))
         UndoResult.Undone(reverted, kept)
     }
 
-    /** Plans [rule] over [documentIds] and reports what it would do. Writes nothing. The trigger is not checked: the preview asks "what would it do here". */
-    suspend fun dryRun(rule: Rule, documentIds: List<DocumentId>): DryRunReport {
+    /**
+     * Plans [automation] over [documentIds] and reports what it would do. Writes nothing. The trigger is not checked: the preview
+     * asks "what would it do here".
+     */
+    suspend fun dryRun(automation: Automation, documentIds: List<DocumentId>): DryRunReport {
+        val steps = AutomationConversion.inRunOrder(automation.steps)
         val lines = documentIds.map { id ->
             val facts = documents.facts(id)
                 ?: return@map DryRunLine(id, title = "", outcome = DryRunOutcome.MISSING, steps = emptyList())
-            when (RuleEvaluator.evaluate(rule.condition, facts)) {
+            if (automation.makesCopies && copies?.canCopy(id) != true) {
+                return@map DryRunLine(id, facts.title, DryRunOutcome.NOT_A_PDF, emptyList())
+            }
+            val verdict = RuleEvaluator.evaluate(automation.conditions, facts)
+            val planned: List<PlannedStep> = when {
+                verdict == Verdict.NO_MATCH -> emptyList()
+                automation.makesCopies ->
+                    listOf<PlannedStep>(PlannedStep.MakeCopy(steps.filterIsInstance<AutomationStep.FileStep>().map { it.type }))
+                else -> RulePlanner.planSteps(steps, facts, planContext(steps, id))
+            }
+            when (verdict) {
                 Verdict.NO_MATCH -> DryRunLine(id, facts.title, DryRunOutcome.NO_MATCH, emptyList())
-                Verdict.MATCH -> DryRunLine(
-                    id,
-                    facts.title,
-                    DryRunOutcome.ACTS,
-                    RulePlanner.plan(rule.actions, facts, planContext(rule.actions, id)),
-                )
-
-                Verdict.UNSURE -> if (rule.holdWhenUnsure) {
-                    DryRunLine(
-                        id,
-                        facts.title,
-                        DryRunOutcome.HELD_FOR_REVIEW,
-                        RulePlanner.plan(rule.actions, facts, planContext(rule.actions, id)),
-                    )
+                Verdict.MATCH -> DryRunLine(id, facts.title, DryRunOutcome.ACTS, planned)
+                Verdict.UNSURE -> if (automation.options.holdWhenUnsure) {
+                    DryRunLine(id, facts.title, DryRunOutcome.HELD_FOR_REVIEW, planned)
                 } else {
                     DryRunLine(id, facts.title, DryRunOutcome.UNSURE_SKIPPED, emptyList())
                 }
@@ -269,100 +316,159 @@ class RuleEngine(
         return DryRunReport(lines)
     }
 
-    /** The destinations the person has turned on, for the rule editor's pickers. */
+    /** The destinations the person has turned on, for the editor's pickers. */
     suspend fun offeredDestinations(): Set<String> = sender.offered()
 
-    /** Evaluates one rule for one document and records what happened. Null when the rule does not apply to it or already ran. */
-    private suspend fun applyOne(rule: Rule, documentId: DocumentId, eventKey: String): RuleRun? {
-        if (store.hasEntry(rule.id, documentId, eventKey)) return null
+    /**
+     * Evaluates one automation for one document and records what happened. Null when it does not apply to it or already ran.
+     *
+     * A copy is keyed to the document alone, whatever event asked for it: a scheduled automation that copied on every period would
+     * publish the same PDF again and again. A run that changed nothing is not logged, so the log and "Ran N times" count the runs
+     * that did something; it still counts as a match, so a stop-processing automation still ends the run for the document.
+     */
+    private suspend fun applyOne(automation: Automation, documentId: DocumentId, eventKey: String): RuleRun? {
+        val ruleId = RuleId(automation.id.value)
+        val key = if (automation.makesCopies) COPY_EVENT else eventKey
+        if (store.hasEntry(ruleId, documentId, key)) return null
         val facts = documents.facts(documentId) ?: return null
-        return when (RuleEvaluator.evaluate(rule.condition, facts)) {
+        // A copy is made from a PDF; a scan of pages is not one this automation looks at, so it is not logged as a failure.
+        if (automation.makesCopies && copies?.canCopy(documentId) != true) return null
+        val steps = AutomationConversion.inRunOrder(automation.steps)
+        return when (RuleEvaluator.evaluate(automation.conditions, facts)) {
             Verdict.NO_MATCH -> null
 
             Verdict.UNSURE -> {
-                if (!rule.holdWhenUnsure) return null
-                val entry = newEntry(rule, documentId, facts.title, eventKey, RuleLogStatus.HELD, emptyList(), rule.actions)
+                if (!automation.options.holdWhenUnsure) return null
+                val planned = steps.mapNotNull(AutomationConversion::ruleActionOf)
+                val entry = newEntry(automation, documentId, facts.title, key, RuleLogStatus.HELD, emptyList(), planned)
                 val id = store.append(entry)
-                if (id < 0) null else RuleRun(rule.id, documentId, RuleLogStatus.HELD, id, stopsProcessing = false)
+                if (id < 0) null else RuleRun(ruleId, documentId, RuleLogStatus.HELD, id, stopsProcessing = false)
             }
 
             Verdict.MATCH -> {
-                val changes = execute(rule.actions, documentId)
+                val changes = if (automation.makesCopies) listOf(copyOf(automation, documentId)) else execute(steps, documentId)
+                val stops = automation.options.stopProcessing
+                if (changes.isEmpty()) return RuleRun(ruleId, documentId, RuleLogStatus.APPLIED, NOT_LOGGED, stops)
                 val title = documents.facts(documentId)?.title ?: facts.title
-                val entry = newEntry(rule, documentId, title, eventKey, RuleLogStatus.APPLIED, changes, emptyList())
+                val entry = newEntry(automation, documentId, title, key, RuleLogStatus.APPLIED, changes, emptyList())
                 val id = store.append(entry)
-                if (id < 0) null else RuleRun(rule.id, documentId, RuleLogStatus.APPLIED, id, stopsProcessing = rule.stopProcessing)
+                if (id < 0) {
+                    null
+                } else {
+                    RuleRun(ruleId, documentId, RuleLogStatus.APPLIED, id, stopsProcessing = stops)
+                }
             }
         }
     }
 
-    /** Runs [actions] on [documentId] in order and returns what changed. Each action is planned on the document as the earlier ones left it. */
-    private suspend fun execute(actions: List<RuleAction>, documentId: DocumentId): List<RuleChange> {
+    /** Queues [automation]'s copy of [documentId] and says so, or why it could not be queued. */
+    private suspend fun copyOf(automation: Automation, documentId: DocumentId): RuleChange {
+        val queued = copies ?: return RuleChange.Skipped(SkipReason.NOT_A_PDF.name)
+        if (!queued.canCopy(documentId)) return RuleChange.Skipped(SkipReason.NOT_A_PDF.name)
+        val runId = queued.queueCopy(automation, documentId) ?: return RuleChange.Skipped(SkipReason.NOT_A_PDF.name)
+        return CopyQueued(runId)
+    }
+
+    /**
+     * Runs [steps] on [documentId] in order and returns what changed. Each step is planned on the document as the earlier ones left
+     * it.
+     */
+    private suspend fun execute(steps: List<AutomationStep>, documentId: DocumentId): List<RuleChange> {
         val changes = mutableListOf<RuleChange>()
-        if (actions.isEmpty()) return changes
-        val context = planContext(actions, documentId)
-        for (action in actions) {
+        if (steps.isEmpty()) return changes
+        val context = planContext(steps, documentId)
+        for (step in steps) {
             val facts = documents.facts(documentId) ?: break
-            when (val step = RulePlanner.plan(action, facts, context)) {
-                is PlannedStep.Move -> {
-                    documents.setFolder(documentId, step.to)
-                    changes += RuleChange.FolderSet(step.from, step.to)
+            when (step) {
+                AutomationStep.ReadTotals -> changes += readTotals(documentId)
+                is AutomationStep.AddToExpenses -> addToExpenses(documentId, step)?.let { changes += it }
+                // A file step is never run in place: an automation with one makes a copy (see applyOne). Kept for exhaustiveness.
+                is AutomationStep.FileStep -> changes += RuleChange.Skipped(SkipReason.NOT_A_PDF.name)
+                is AutomationStep.Rename, is AutomationStep.MoveToFolder, is AutomationStep.AddTags,
+                is AutomationStep.RemoveTags, is AutomationStep.SetColor, is AutomationStep.SetPinned,
+                is AutomationStep.SendTo,
+                -> {
+                    val action = AutomationConversion.ruleActionOf(step) ?: continue
+                    applyAction(action, facts, context, documentId)?.let { changes += it }
                 }
-
-                is PlannedStep.Rename -> {
-                    if (documents.rename(documentId, step.to)) {
-                        changes += RuleChange.TitleSet(step.from, step.to)
-                    } else {
-                        changes += RuleChange.Skipped(SkipReason.TITLE_LOCKED.name)
-                    }
-                }
-
-                is PlannedStep.AddTags -> {
-                    documents.addTags(documentId, step.tags)
-                    changes += RuleChange.TagsAdded(step.tags)
-                }
-
-                is PlannedStep.RemoveTags -> {
-                    documents.removeTags(documentId, step.tags)
-                    changes += RuleChange.TagsRemoved(step.tags)
-                }
-
-                is PlannedStep.SetColor -> {
-                    documents.setColor(documentId, step.to)
-                    changes += RuleChange.ColorSet(step.from, step.to)
-                }
-
-                is PlannedStep.SetPinned -> {
-                    documents.setPinned(documentId, step.to)
-                    changes += RuleChange.PinSet(step.from, step.to)
-                }
-
-                is PlannedStep.Send -> {
-                    val job = sender.send(documentId, step.destinationId)
-                    changes += if (job != null) {
-                        RuleChange.Sent(step.destinationId, job)
-                    } else {
-                        RuleChange.Skipped(SkipReason.DESTINATION_UNAVAILABLE.name)
-                    }
-                }
-
-                is PlannedStep.Skipped -> changes += RuleChange.Skipped(step.reason.name)
-                is PlannedStep.Unchanged -> Unit
             }
         }
         return changes
     }
 
-    /** What planning needs beyond the document, read only for the kinds of action that use it. */
-    private suspend fun planContext(actions: List<RuleAction>, documentId: DocumentId): PlanContext = PlanContext(
-        folders = if (actions.any { it is RuleAction.MoveToFolder }) documents.folders() else emptySet(),
-        destinations = if (actions.any { it is RuleAction.SendTo }) sender.offered() else emptySet(),
-        takenTitles = if (actions.any { it is RuleAction.Rename }) documents.titlesExcept(documentId) else emptyList(),
+    /** One shared step, planned and done. Null when the document already is as the step asks. */
+    private suspend fun applyAction(action: RuleAction, facts: DocumentFacts, context: PlanContext, documentId: DocumentId): RuleChange? =
+        when (val step = RulePlanner.plan(action, facts, context)) {
+            is PlannedStep.Move -> {
+                documents.setFolder(documentId, step.to)
+                RuleChange.FolderSet(step.from, step.to)
+            }
+
+            is PlannedStep.Rename -> if (documents.rename(documentId, step.to)) {
+                RuleChange.TitleSet(step.from, step.to)
+            } else {
+                RuleChange.Skipped(SkipReason.TITLE_LOCKED.name)
+            }
+
+            is PlannedStep.AddTags -> {
+                documents.addTags(documentId, step.tags)
+                RuleChange.TagsAdded(step.tags)
+            }
+
+            is PlannedStep.RemoveTags -> {
+                documents.removeTags(documentId, step.tags)
+                RuleChange.TagsRemoved(step.tags)
+            }
+
+            is PlannedStep.SetColor -> {
+                documents.setColor(documentId, step.to)
+                RuleChange.ColorSet(step.from, step.to)
+            }
+
+            is PlannedStep.SetPinned -> {
+                documents.setPinned(documentId, step.to)
+                RuleChange.PinSet(step.from, step.to)
+            }
+
+            is PlannedStep.Send -> {
+                val job = sender.send(documentId, step.destinationId)
+                if (job != null) {
+                    RuleChange.Sent(step.destinationId, job)
+                } else {
+                    RuleChange.Skipped(SkipReason.DESTINATION_UNAVAILABLE.name)
+                }
+            }
+
+            is PlannedStep.Skipped -> RuleChange.Skipped(step.reason.name)
+            is PlannedStep.StepSkipped -> RuleChange.Skipped(step.reason.name)
+            is PlannedStep.Unchanged, PlannedStep.ReadTotals, is PlannedStep.AddToExpenses, is PlannedStep.MakeCopy -> null
+        }
+
+    private suspend fun readTotals(documentId: DocumentId): RuleChange {
+        val reader = money ?: return RuleChange.Skipped(SkipReason.MONEY_UNAVAILABLE.name)
+        return if (reader.readTotals(documentId)) TotalsRead else RuleChange.Skipped(SkipReason.NOTHING_TO_READ.name)
+    }
+
+    /** Null when the receipt is filed already: nothing changed, and nothing is logged. */
+    private suspend fun addToExpenses(documentId: DocumentId, step: AutomationStep.AddToExpenses): RuleChange? {
+        val ledger = money ?: return RuleChange.Skipped(SkipReason.MONEY_UNAVAILABLE.name)
+        return when (val outcome = ledger.addToExpenses(documentId, step.categoryId)) {
+            is ExpenseOutcome.Added -> ExpenseAdded(outcome.expenseId)
+            ExpenseOutcome.AlreadyFiled -> null
+            ExpenseOutcome.NoTotal -> RuleChange.Skipped(SkipReason.NO_TOTAL.name)
+        }
+    }
+
+    /** What planning needs beyond the document, read only for the kinds of step that use it. */
+    private suspend fun planContext(steps: List<AutomationStep>, documentId: DocumentId): PlanContext = PlanContext(
+        folders = if (steps.any { it is AutomationStep.MoveToFolder }) documents.folders() else emptySet(),
+        destinations = if (steps.any { it is AutomationStep.SendTo }) sender.offered() else emptySet(),
+        takenTitles = if (steps.any { it is AutomationStep.Rename }) documents.titlesExcept(documentId) else emptyList(),
         locale = locale(),
     )
 
     private fun newEntry(
-        rule: Rule,
+        automation: Automation,
         documentId: DocumentId,
         title: String,
         eventKey: String,
@@ -371,8 +477,8 @@ class RuleEngine(
         planned: List<RuleAction>,
     ): RuleLogEntry = RuleLogEntry(
         id = 0,
-        ruleId = rule.id,
-        ruleName = rule.name,
+        ruleId = RuleId(automation.id.value),
+        ruleName = automation.name,
         documentId = documentId,
         documentTitle = title,
         eventKey = eventKey,
@@ -381,4 +487,15 @@ class RuleEngine(
         changes = changes,
         planned = planned,
     )
+
+    private companion object {
+        /** The event key of a finished document: the same for every finish, so a "when finished" automation runs once per document. */
+        const val FINISHED_EVENT = "finished"
+
+        /** The event key of a copy: a document is copied once per automation, whichever event or period asked for it. */
+        const val COPY_EVENT = "copy"
+
+        /** The [RuleRun.entryId] of a run that changed nothing and was not logged. */
+        const val NOT_LOGGED = -1L
+    }
 }

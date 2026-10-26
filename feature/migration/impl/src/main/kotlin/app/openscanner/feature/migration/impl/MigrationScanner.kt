@@ -14,6 +14,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.time.ZoneId
 import java.util.UUID
@@ -37,6 +38,9 @@ enum class ScanProblem {
     ZIP_TOO_LARGE,
     ZIP_ENTRY_TOO_LARGE,
     ZIP_RATIO_TOO_HIGH,
+
+    /** The phone has too little free space to unpack the ZIP. Nothing was written past the margin. */
+    NO_SPACE,
 }
 
 /** The result of scanning: a [ScanJob], or the [ScanProblem] that stopped it. */
@@ -62,6 +66,9 @@ class MigrationScanner(
     private val store = MigrationStore(File(context.filesDir, "migration"))
     private val labels = ResourceMigrationLabels(context)
 
+    /** Removes the files of scans that were looked through and abandoned ([MigrationStore.sweepStale]), off the main thread. */
+    suspend fun sweepAbandoned(): Unit = withContext(dispatchers.io) { store.sweepStale(System.currentTimeMillis()) }
+
     /** Scans the folder [treeUri] names, and keeps the grant so the import can read it later. */
     suspend fun scanTree(treeUri: Uri): ScanResult = withContext(dispatchers.io) {
         val resolver = context.contentResolver
@@ -72,12 +79,17 @@ class MigrationScanner(
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val sourceName = displayNameOf(DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)) ?: DEFAULT_SOURCE
         val files = ArrayList<ScannedFile>()
+        val tooDeep = ArrayList<SkippedFile>()
         try {
-            walk(resolver, treeUri, rootId, folder = "", depth = 0, out = files)
+            walk(resolver, treeUri, rootId, folder = "", depth = 0, out = files, tooDeep = tooDeep)
         } catch (tooMany: TooManyFiles) {
             return@withContext ScanResult.Refused(ScanProblem.TOO_MANY_FILES)
+        } catch (unreadable: IOException) {
+            return@withContext ScanResult.Refused(ScanProblem.UNREADABLE)
+        } catch (denied: SecurityException) {
+            return@withContext ScanResult.Refused(ScanProblem.UNREADABLE)
         }
-        found(jobId, sourceName, files, extraSkipped = emptyList())
+        found(jobId, sourceName, files, extraSkipped = tooDeep)
     }
 
     /** Scans the ZIP [zipUri]: its entries are extracted into the job's folder under [ZipLimits], then looked through like a folder. */
@@ -92,6 +104,15 @@ class MigrationScanner(
         } catch (refused: ZipRefusedException) {
             store.delete(jobId)
             return@withContext ScanResult.Refused(problemOf(refused))
+        } catch (unreadable: IOException) {
+            // A damaged ZIP (a bad CRC or deflate stream is a ZipException), a full disk, or a failed read: none of it can be
+            // imported, and what was written is removed rather than left for the sweep.
+            store.delete(jobId)
+            return@withContext ScanResult.Refused(ScanProblem.UNREADABLE)
+        } catch (denied: SecurityException) {
+            // The grant to the ZIP was lost, so the content URI cannot be opened.
+            store.delete(jobId)
+            return@withContext ScanResult.Refused(ScanProblem.UNREADABLE)
         }
         val now = System.currentTimeMillis()
         val files = extraction.files.map { extracted ->
@@ -126,7 +147,10 @@ class MigrationScanner(
         return ScanResult.Found(ScanJob(jobId, sourceName, plan))
     }
 
-    /** Lists [parentId]'s children, recursing into folders up to [MAX_DEPTH] and stopping at [MAX_FILES]. */
+    /**
+     * Lists [parentId]'s children, recursing into folders and stopping at [MAX_FILES]. A folder past [MAX_DEPTH] is still
+     * listed, but what it holds is named in [tooDeep] as left out, so nothing is dropped without a trace.
+     */
     private fun walk(
         resolver: android.content.ContentResolver,
         treeUri: Uri,
@@ -134,6 +158,8 @@ class MigrationScanner(
         folder: String,
         depth: Int,
         out: MutableList<ScannedFile>,
+        tooDeep: MutableList<SkippedFile>,
+        beyondDepth: Boolean = false,
     ) {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
         val columns = arrayOf(
@@ -148,13 +174,29 @@ class MigrationScanner(
                 val documentId = cursor.getString(0) ?: continue
                 val name = cursor.getString(1) ?: continue
                 if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    if (depth < MAX_DEPTH) {
-                        val child = if (folder.isEmpty()) name else "$folder/$name"
-                        walk(resolver, treeUri, documentId, child, depth + 1, out)
+                    val child = if (folder.isEmpty()) name else "$folder/$name"
+                    if (depth < MAX_HARD_DEPTH) {
+                        walk(
+                            resolver,
+                            treeUri,
+                            documentId,
+                            child,
+                            depth + 1,
+                            out,
+                            tooDeep,
+                            beyondDepth = beyondDepth || depth >= MAX_DEPTH,
+                        )
+                    } else {
+                        // Past the hard limit the folder is not opened at all, and is named as left out.
+                        tooDeep += SkippedFile(name = name, folder = folder, reason = SkipReason.TOO_DEEP)
                     }
                     continue
                 }
-                if (out.size >= MAX_FILES) throw TooManyFiles()
+                if (out.size + tooDeep.size >= MAX_FILES) throw TooManyFiles()
+                if (beyondDepth) {
+                    tooDeep += SkippedFile(name = name, folder = folder, reason = SkipReason.TOO_DEEP)
+                    continue
+                }
                 val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
                 out += ScannedFile(
                     folder = folder,
@@ -191,6 +233,7 @@ class MigrationScanner(
         ZipRefusedException.Reason.TOO_LARGE -> ScanProblem.ZIP_TOO_LARGE
         ZipRefusedException.Reason.ENTRY_TOO_LARGE -> ScanProblem.ZIP_ENTRY_TOO_LARGE
         ZipRefusedException.Reason.RATIO_TOO_HIGH -> ScanProblem.ZIP_RATIO_TOO_HIGH
+        ZipRefusedException.Reason.NO_SPACE -> ScanProblem.NO_SPACE
     }
 
     /** The entries a ZIP is extracted for: the files the importer can read by their name. The bytes decide the rest. */
@@ -201,7 +244,11 @@ class MigrationScanner(
     private class TooManyFiles : RuntimeException()
 
     private companion object {
+        /** Folders below this depth are still searched, and their files named as left out. */
         const val MAX_DEPTH = 8
+
+        /** The walk never opens a folder deeper than this, so a tree cannot run the stack or the walk for ever. */
+        const val MAX_HARD_DEPTH = 64
         const val MAX_FILES = 20_000
         const val DEFAULT_SOURCE = "Scans"
         val WANTED_EXTENSIONS = setOf("pdf", "jpg", "jpeg", "png", "webp")

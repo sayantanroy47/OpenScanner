@@ -15,5 +15,7 @@
     <string name="os_destinations_notion_error_rejected">Notion did not accept the token.</string>
     <string name="os_destinations_notion_error_page">Notion cannot see that page. Share it with the integration first.</string>
     <string name="os_destinations_notion_error_network">Notion could not be reached. Try again from Settings.</string>
+    <string name="os_destinations_notion_error_busy">Notion is busy or limiting requests right now. Try again in a few minutes.</string>
+    <string name="os_destinations_notion_error_other">Notion refused the check or sent an answer the app could not use. Check the token and the page, then try again.</string>
     <string name="os_destinations_notion_error_egress">Sending to Notion is not allowed yet. Turn destinations on in Privacy.</string>
 </resources>

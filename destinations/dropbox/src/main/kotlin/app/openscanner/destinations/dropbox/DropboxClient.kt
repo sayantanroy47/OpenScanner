@@ -14,6 +14,7 @@ import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.ReasonKeys
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -59,7 +60,9 @@ internal class DropboxClient(
         }
         val commit = Commit(target.path, overwrite = target.overwrite)
 
-        val resume = sessionTokenOf(request.resumeToken)
+        // A session made for other bytes (a file re-exported after an earlier attempt, say) is not continued: its offset would join two
+        // different files. The token names the content hash it was made for, so only the same file resumes.
+        val resume = sessionTokenOf(request.resumeToken)?.takeIf { it.contentHash == request.contentHash }
         if (resume != null && resume.offset <= total) {
             // A session Dropbox has forgotten falls through to a fresh start below; anything else is the attempt's answer.
             val result = transfer(resume.session, resume.offset, request, commit, total)
@@ -232,10 +235,13 @@ internal class DropboxClient(
                 )
             }
             when (exchange) {
-                is Exchange.Stop -> return stopped(exchange.result, session, offset)
+                is Exchange.Stop -> return stopped(exchange.result, request.contentHash, session, offset)
 
                 is Exchange.Lost -> {
-                    if (++failures > maxTransferFailures) return UploadResult.Partial(tokenOf(session, offset), offset)
+                    if (++failures > maxTransferFailures) {
+                        return UploadResult.Partial(tokenOf(request.contentHash, session, offset), offset)
+                    }
+                    backoff(failures)
                 }
 
                 is Exchange.Reply -> {
@@ -254,8 +260,11 @@ internal class DropboxClient(
                                 return UploadResult.Failed(DropboxReasons.BAD_REPLY)
                             }
                             // The same offset again would loop forever; a repeated answer counts as a failure.
-                            if (correct == offset && ++failures > maxTransferFailures) {
-                                return UploadResult.Partial(tokenOf(session, offset), offset)
+                            if (correct == offset) {
+                                if (++failures > maxTransferFailures) {
+                                    return UploadResult.Partial(tokenOf(request.contentHash, session, offset), offset)
+                                }
+                                backoff(failures)
                             }
                             offset = correct
                             request.onProgress(offset)
@@ -266,10 +275,16 @@ internal class DropboxClient(
                         else -> {
                             val failed = failureFor(reply)
                             if (failed !is UploadResult.Retry) return failed
-                            // A rate limit keeps the session and ends the attempt, as a dropped chunk does after its retries.
-                            if (reply.code == HTTP_TOO_MANY_REQUESTS || ++failures > maxTransferFailures) {
-                                return UploadResult.Partial(tokenOf(session, offset), offset)
+                            // A name that appeared after the check is not retried here: the attempt ends, and the next one plans the
+                            // name again under the policy.
+                            if (failed.reasonKey == DropboxReasons.CONFLICT) return failed
+                            // A rate limit or an outage that named a wait keeps the session and ends the attempt, with that wait. A
+                            // dropped chunk does the same after its retries.
+                            val wait = failed.afterMillis
+                            if (wait != null || reply.code == HTTP_TOO_MANY_REQUESTS || ++failures > maxTransferFailures) {
+                                return UploadResult.Partial(tokenOf(request.contentHash, session, offset), offset, afterMillis = wait)
                             }
+                            backoff(failures)
                         }
                     }
                 }
@@ -290,8 +305,9 @@ internal class DropboxClient(
         build: (accessToken: String) -> HttpCall,
     ): Exchange {
         var forceRefresh = false
+        var rejected: String? = null
         for (attempt in 1..2) {
-            val token = when (val granted = tokens.accessToken(forceRefresh)) {
+            val token = when (val granted = tokens.accessToken(forceRefresh, rejected)) {
                 is AccessToken.Granted -> granted.value
                 is AccessToken.Refused -> return Exchange.Stop(granted.result)
             }
@@ -301,6 +317,7 @@ internal class DropboxClient(
                 is EgressResult.Sent -> if (result.value.code != HTTP_UNAUTHORIZED) return Exchange.Reply(result.value)
             }
             forceRefresh = true
+            rejected = token
         }
         return Exchange.Stop(UploadResult.NeedsSignIn)
     }
@@ -338,18 +355,40 @@ internal class DropboxClient(
         return UploadResult.Stored(remoteId = id, remoteSize = json.long("size"))
     }
 
-    /** A stop in the middle of a transfer keeps the session when trying again later can still finish it. */
-    private fun stopped(result: UploadResult, session: String, offset: Long): UploadResult =
-        if (result is UploadResult.Retry) UploadResult.Partial(tokenOf(session, offset), offset) else result
+    /**
+     * A stop in the middle of a transfer keeps the session when trying again later can still finish it. The service's wait travels
+     * with it, so the next attempt does not start before the service asked.
+     */
+    private fun stopped(result: UploadResult, contentHash: String, session: String, offset: Long): UploadResult =
+        if (result is UploadResult.Retry) {
+            UploadResult.Partial(tokenOf(contentHash, session, offset), offset, afterMillis = result.afterMillis)
+        } else {
+            result
+        }
 
-    private fun tokenOf(session: String, offset: Long): String = "$session:$offset"
+    /** The token a session is resumed by: the content hash it was made for, the session id and the offset reached. */
+    private fun tokenOf(contentHash: String, session: String, offset: Long): String =
+        "$contentHash$TOKEN_SEPARATOR$session:$offset"
 
+    /** The session a [token] names, or null for a token this build did not make (one without the content hash). */
     private fun sessionTokenOf(token: String?): SessionToken? {
         if (token == null) return null
         val cut = token.lastIndexOf(':')
         if (cut <= 0) return null
         val offset = token.substring(cut + 1).toLongOrNull() ?: return null
-        return if (offset < 0) null else SessionToken(token.substring(0, cut), offset)
+        if (offset < 0) return null
+        val head = token.substring(0, cut)
+        val bar = head.indexOf(TOKEN_SEPARATOR)
+        if (bar <= 0) return null
+        return SessionToken(contentHash = head.substring(0, bar), session = head.substring(bar + 1), offset = offset)
+    }
+
+    /**
+     * Waits before a transfer's next try inside the attempt: 1 s, 2 s, 4 s, capped, so a busy service is given a moment instead of the
+     * same request again straight away.
+     */
+    private suspend fun backoff(failures: Int) {
+        delay(minOf(RETRY_CAP_MILLIS, RETRY_BASE_MILLIS shl (failures - 1).coerceIn(0, MAX_BACKOFF_SHIFT)))
     }
 
     private fun appendArg(session: String, offset: Long): JsonObject = buildJsonObject {
@@ -382,7 +421,7 @@ internal class DropboxClient(
         val mode: String get() = if (overwrite) "overwrite" else "add"
     }
 
-    private class SessionToken(val session: String, val offset: Long)
+    private class SessionToken(val contentHash: String, val session: String, val offset: Long)
 
     private sealed interface Target {
         data class Write(val path: String, val overwrite: Boolean) : Target
@@ -416,6 +455,14 @@ internal class DropboxClient(
 
         /** How many "name (n).ext" copies KEEP_BOTH looks through before it gives up. */
         const val MAX_COPIES = 100
+
+        /** The first wait inside an attempt, doubled after each failure up to [RETRY_CAP_MILLIS]. */
+        const val RETRY_BASE_MILLIS = 1_000L
+        const val RETRY_CAP_MILLIS = 16_000L
+        private const val MAX_BACKOFF_SHIFT = 10
+
+        /** Separates a resume token's content hash from its session id. A hex hash never contains it. */
+        private const val TOKEN_SEPARATOR = '|'
 
         private const val JSON_TYPE = "application/json"
         private const val OCTET_STREAM = "application/octet-stream"

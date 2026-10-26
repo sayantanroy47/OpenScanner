@@ -8,11 +8,14 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.openscanner.core.common.OsLog
+import app.openscanner.core.domain.work.WorkKind
+import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
 import java.util.concurrent.TimeUnit
 
 /**
- * Runs the scheduled rules once a day (FR-WFL-002: scheduled triggers, such as a monthly report).
+ * Runs the scheduled automations once a day (FR-WFL-002: scheduled triggers, such as a monthly report; R.7: read from the
+ * one automation table).
  *
  * A daily periodic job is the finest grain WorkManager's periodic work offers at a useful cost, and [RuleEngine.runScheduled]
  * decides which rules are due, so a monthly rule runs on the first day its period has passed and not every day.
@@ -41,7 +44,10 @@ class RuleScheduleWorker(
         /** Enqueues the daily job once. An existing job is kept, so calling this at every start does not reset its timing. */
         fun schedulePeriodic(context: Context) {
             runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
-            val request = PeriodicWorkRequestBuilder<RuleScheduleWorker>(1, TimeUnit.DAYS).build()
+            // Tagged for the work chip (R.1's ledger): a periodic job shows there only while it runs or after it failed.
+            val request = PeriodicWorkRequestBuilder<RuleScheduleWorker>(1, TimeUnit.DAYS)
+                .apply { WorkTags.tags(WorkKind.RULES, periodic = true).forEach { addTag(it) } }
+                .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_PERIODIC_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,

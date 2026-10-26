@@ -46,19 +46,34 @@ internal class TileRenderer<T : Any>(
     private val onFinished: () -> Unit,
     /** The crop of a page in points, when the page is drawn trimmed (trim margins, M4 4.4); null for the whole page. */
     private val originOf: (Int) -> PdfRect? = { null },
+    /** Frees an image the renderer has let go of, for a bitmap that holds native memory. Called only once the owner has the new set. */
+    private val recycle: (T) -> Unit = {},
 ) : EngineMemory.Releasable {
     private val scheduler = TileScheduler(maxInFlight = MAX_IN_FLIGHT)
     private val jobs = HashMap<TileKey, Job>()
-    private val images = BudgetCache<TileKey, T>(budget = budgetBytes, sizeOf = sizeOfImage)
+
+    /** Images the cache let go of since the owner was last told the set. They are recycled after it is told, never before. */
+    private val dropped = ArrayList<T>()
+    private val images = BudgetCache<TileKey, T>(
+        budget = budgetBytes,
+        sizeOf = sizeOfImage,
+        onEvict = { _, image -> dropped += image },
+    )
 
     /** Registered while the renderer is open, so a memory trim reaches the tiles it holds (ARD 9, 12.5). */
     private val registration: EngineMemory.Registration = EngineMemory.register(this)
 
     /**
-     * The tiles the document could not draw. They are not asked for again: a page that cannot be drawn would otherwise be
-     * rendered again every time the owner refreshes, one render after another, with nothing to show for it.
+     * The tiles the document could not draw, after [MAX_RENDER_ATTEMPTS] tries. They are not asked for again: a page that cannot
+     * be drawn would otherwise be rendered again every time the owner refreshes, one render after another, with nothing to show.
      */
     private val unrenderable = HashSet<TileKey>()
+
+    /**
+     * The failed renders of each tile so far. One failure can be transient (a parser process that is busy or restarting), so a tile
+     * is given up only once it has failed several times in a row.
+     */
+    private val failures = HashMap<TileKey, Int>()
 
     /** The images held, by tile. */
     val held: Map<TileKey, T> get() = images.snapshot()
@@ -66,8 +81,12 @@ internal class TileRenderer<T : Any>(
     /** The tiles that have an image. */
     fun readyKeys(): Set<TileKey> = images.keys()
 
-    /** Makes the wanted tiles happen: starts what is missing, cancels what is no longer wanted. Most wanted comes first. */
+    /**
+     * Makes the wanted tiles happen: starts what is missing, cancels what is no longer wanted. Most wanted comes first. The tiles
+     * that are wanted are touched in the cache, so the least recently used ones are the ones nothing on screen wants.
+     */
     fun update(wanted: List<TileKey>) {
+        images.touch(wanted)
         val plan = scheduler.plan(wanted.filterNot { it in unrenderable }, ready = images.keys())
         plan.cancel.forEach { key -> jobs.remove(key)?.cancel() }
         // Lazy, so the job is in `jobs` before it runs: a render that returns at once must find itself there to release its slot.
@@ -87,9 +106,10 @@ internal class TileRenderer<T : Any>(
             jobs.remove(key)?.cancel()
             scheduler.finished(key)
         }
-        images.keys().filter { it.page == page }.forEach { images.remove(it) }
+        images.keys().filter { it.page == page }.forEach { key -> images.remove(key)?.let { dropped += it } }
         unrenderable.removeAll { it.page == page }
-        onImagesChanged(images.snapshot())
+        failures.keys.removeAll { it.page == page }
+        publish()
     }
 
     /**
@@ -102,17 +122,23 @@ internal class TileRenderer<T : Any>(
         scheduler.clear()
         images.clear()
         unrenderable.clear()
-        onImagesChanged(emptyMap())
+        failures.clear()
+        publish()
     }
 
-    /** Drops every image and stops every render. The renderer is not used afterwards. */
+    /**
+     * Drops every image and stops every render. The renderer is not used afterwards. The images are let go, not recycled: the
+     * owner may still hold the last set it was given, and it can draw from it until it lets the renderer go.
+     */
     fun close() {
         registration.unregister()
         jobs.values.forEach { it.cancel() }
         jobs.clear()
         scheduler.clear()
         images.clear()
+        dropped.clear()
         unrenderable.clear()
+        failures.clear()
     }
 
     /**
@@ -127,8 +153,18 @@ internal class TileRenderer<T : Any>(
             level >= EngineMemory.TRIM_MODERATE -> images.trimTo(images.budget / 2)
             else -> return
         }
-        onImagesChanged(images.snapshot())
+        publish()
         if (level < EngineMemory.TRIM_UI_HIDDEN) onFinished()
+    }
+
+    /**
+     * Tells the owner the images held now, and only then frees the ones the cache let go of: no draw of the owner's can still be
+     * reading a bitmap that has been recycled.
+     */
+    private fun publish() {
+        onImagesChanged(images.snapshot())
+        dropped.forEach(recycle)
+        dropped.clear()
     }
 
     private suspend fun render(key: TileKey) {
@@ -137,17 +173,18 @@ internal class TileRenderer<T : Any>(
             val request = requestFor(key)
             val tile = document.renderTile(request)
             if (tile == null) {
-                // The page cannot be drawn: the tile is left out and the page keeps its coarser image.
-                unrenderable += key
+                // The page could not be drawn this time: the page keeps its coarser image until a render succeeds or gives up.
+                countFailure(key)
             } else {
+                failures.remove(key)
                 val image = toImage(request, tile)
                 images.put(key, image)
-                onImagesChanged(images.snapshot())
+                publish()
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failed: Exception) {
-            unrenderable += key
+            countFailure(key)
         } finally {
             // A job that was cancelled may still reach this line after the same tile was asked for again. Only the job that
             // is current for the tile is allowed to release it.
@@ -156,6 +193,17 @@ internal class TileRenderer<T : Any>(
                 scheduler.finished(key)
                 onFinished()
             }
+        }
+    }
+
+    /** Counts a failed render of [key]; the tile is given up for good only after [MAX_RENDER_ATTEMPTS] failures in a row. */
+    private fun countFailure(key: TileKey) {
+        val tries = (failures[key] ?: 0) + 1
+        if (tries >= MAX_RENDER_ATTEMPTS) {
+            failures.remove(key)
+            unrenderable += key
+        } else {
+            failures[key] = tries
         }
     }
 
@@ -186,6 +234,9 @@ internal class TileRenderer<T : Any>(
     companion object {
         /** Renders at once: enough to keep a fling filled without starving the first tile on screen. */
         const val MAX_IN_FLIGHT = 4
+
+        /** How many times a tile is tried before it is given up: a failed render is often a moment's trouble, not the page itself. */
+        const val MAX_RENDER_ATTEMPTS = 3
 
         /** The pixels of a page dimension at a scale, rounded up so a tile never misses the page's last pixel. */
         fun pixelsOf(points: Float, scale: Float): Int = ceil(points * scale).toInt().coerceAtLeast(1)

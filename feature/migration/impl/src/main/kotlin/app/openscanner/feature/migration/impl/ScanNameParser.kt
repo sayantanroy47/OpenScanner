@@ -76,10 +76,16 @@ object ScanNameParser {
         NAMED("""(?<d>\d{1,2}) (?<mon>[A-Za-z]{3,9}) (?<y>\d{4})"""),
     }
 
-    /** A prefix, the shape it is written with, and what it means. Tried in order; the first match wins. */
-    private class Rule(val app: ScanApp, prefix: String, val shape: Shape) {
+    /**
+     * A prefix, the shape it is written with, and what it means. Tried in order; the first match wins.
+     *
+     * With [atStart], the prefix must open the name. The short prefixes (a bare "Scan", "Lens") are common words, so a
+     * person's own
+     * "Passport Scan 2024-05-01" is not credited to the app that uses them as its default name.
+     */
+    private class Rule(val app: ScanApp, prefix: String, val shape: Shape, atStart: Boolean = false) {
         val regex: Regex = Regex(
-            "^(?<pre>.*?)\\b(?:$prefix)[ _-]+(?:${shape.pattern})(?<post>.*)$",
+            "^(?<pre>${if (atStart) "" else ".*?"})\\b(?:$prefix)[ _-]+(?:${shape.pattern})(?<post>.*)$",
             RegexOption.IGNORE_CASE,
         )
     }
@@ -91,11 +97,12 @@ object ScanNameParser {
         Rule(ScanApp.ADOBE_SCAN, "Adobe[ _]Scan", Shape.NAMED),
         Rule(ScanApp.GENIUS_SCAN, "Genius[ _]?Scan", Shape.YEAR_FIRST),
         Rule(ScanApp.GENIUS_SCAN, "Genius[ _]?Scan", Shape.COMPACT),
-        Rule(ScanApp.LENS, "(?:Office[ _]|Microsoft[ _])?Lens", Shape.YEAR_FIRST),
-        Rule(ScanApp.LENS, "(?:Office[ _]|Microsoft[ _])?Lens", Shape.COMPACT),
-        // A bare "Scan" is Genius Scan's default name, but only with a numeric stamp: "Scan 12 Oct 2025" is not one of its names.
-        Rule(ScanApp.GENIUS_SCAN, "Scan", Shape.YEAR_FIRST),
-        Rule(ScanApp.GENIUS_SCAN, "Scan", Shape.COMPACT),
+        Rule(ScanApp.LENS, "(?:Office[ _]|Microsoft[ _])?Lens", Shape.YEAR_FIRST, atStart = true),
+        Rule(ScanApp.LENS, "(?:Office[ _]|Microsoft[ _])?Lens", Shape.COMPACT, atStart = true),
+        // A bare "Scan" is Genius Scan's default name, but only with a numeric stamp, and only at the start of the name:
+        // "Scan 12 Oct 2025" is not one of its names, and "Passport Scan 2024-05-01" is the person's own.
+        Rule(ScanApp.GENIUS_SCAN, "Scan", Shape.YEAR_FIRST, atStart = true),
+        Rule(ScanApp.GENIUS_SCAN, "Scan", Shape.COMPACT, atStart = true),
     )
 
     /** Reads [fileName], with or without its extension. [zone] is the zone a stamp is in: the phone's. */

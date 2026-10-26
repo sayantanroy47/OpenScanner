@@ -260,6 +260,7 @@ class SearchScreenshotTest(
             onSaveFolder = { name, query -> OsResult.success(SmartFolder("f1", name, query, 0L)) },
             onRemoveFolder = { OsResult.success(Unit) },
             onDelete = { OsResult.success(Unit) },
+            onRestore = { OsResult.success(Unit) },
             onOpen = { _, _, _ -> },
         ).also { lastViewModel = it }
     }

@@ -72,6 +72,8 @@ object HeuristicLayoutEngine : LayoutEngine {
         Regex("""^\s*([•●◦▪■‣⁃\-–—*]|\(?\d{1,3}[.)]|\(?[a-zA-Z][.)])\s+""")
     private val BARE_PAGE_NUMBER =
         Regex("""^\s*(page\s+)?[-–—\[(]*\s*\d{1,5}\s*([-–—\])]|(of|/)\s*\d{1,5})?\s*$""", RegexOption.IGNORE_CASE)
+    private val DIGITS = Regex("""\d+""")
+    private val SPACES = Regex("""\s+""")
 
     /** The body's size and weight, against which a line is judged a heading. */
     private class Body(val size: Float, val mostlyBold: Boolean) {
@@ -114,7 +116,7 @@ object HeuristicLayoutEngine : LayoutEngine {
 
     /** The text with its digits replaced, so "Page 3" and "Page 4" are the same running header. */
     private fun normalise(text: String): String =
-        text.lowercase().replace(Regex("\\d+"), "#").replace(Regex("\\s+"), " ").trim()
+        text.lowercase().replace(DIGITS, "#").replace(SPACES, " ").trim()
 
     // ------------------------------------------------------------------ a page
 

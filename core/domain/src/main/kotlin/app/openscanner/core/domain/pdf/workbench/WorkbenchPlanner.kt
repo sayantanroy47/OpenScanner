@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.pdf.workbench
 
+import app.openscanner.core.domain.pdf.BookmarkRemap
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.BLANK_PAGE_HEIGHT_PT
 import app.openscanner.engine.pdf.BLANK_PAGE_INDEX
 import app.openscanner.engine.pdf.BLANK_PAGE_WIDTH_PT
 import app.openscanner.engine.pdf.ComposedPage
+import app.openscanner.engine.pdf.PdfBookmark
 import app.openscanner.engine.pdf.PdfCompositionSource
 import app.openscanner.engine.pdf.PdfCropRegion
 import app.openscanner.engine.pdf.PdfInfo
@@ -51,7 +53,15 @@ sealed interface WorkbenchLayout {
     }
 
     /** Pages on the two faces of folded sheets, in signature order (FR-PDF-015). The pages of a sheet are side by side. */
-    data class Booklet(val pagesPerSignature: Int? = null) : WorkbenchLayout
+    data class Booklet(val pagesPerSignature: Int? = null) : WorkbenchLayout {
+        init {
+            // A signature is whole folded sheets: a multiple of four, at least four. Refusing it here keeps a bad form from
+            // reaching Imposition, which would throw on the write.
+            val valid = pagesPerSignature == null ||
+                (pagesPerSignature >= Imposition.MIN_SIGNATURE && pagesPerSignature % Imposition.SHEET_PAGES == 0)
+            require(valid) { "a signature is a multiple of four pages, at least four" }
+        }
+    }
 }
 
 /** A page of another source laid over (or under) each output page of a [WorkbenchLayout.Pages] job (FR-PDF-015: letterhead). */
@@ -143,8 +153,15 @@ sealed interface WorkbenchPlan {
     /** The job cannot be written; [reasonKey] names why, for the screen to explain. */
     data class Failed(val reasonKey: String) : WorkbenchPlan
 
-    /** Pages copied in order from [sources]: a page with a [PdfSourcePage.crop] is cropped, nothing is drawn. */
-    data class Assembly(val sources: List<PdfSource>, val pageCount: Int) : WorkbenchPlan
+    /**
+     * Pages copied in order from [sources]: a page with a [PdfSourcePage.crop] is cropped, nothing is drawn. [bookmarks] are the outline of
+     * the one document the pages come from, moved to their new places; a job that draws on several documents keeps no outline.
+     */
+    data class Assembly(
+        val sources: List<PdfSource>,
+        val pageCount: Int,
+        val bookmarks: List<PdfBookmark> = emptyList(),
+    ) : WorkbenchPlan
 
     /** Pages drawn by a composer: [sources] are the files, [pieces] the shared pages and images, and [pages] the output in order. */
     data class Composition(
@@ -224,7 +241,20 @@ object WorkbenchPlanner {
         }
         flush()
         val count = job.pages.size
-        return WorkbenchPlan.Assembly(runs, count)
+        return WorkbenchPlan.Assembly(runs, count, outlineOf(job, byId))
+    }
+
+    /**
+     * The outline of the one document the pages come from, moved to the places its pages now hold. A page that appears twice keeps the
+     * place of its first copy. A job that draws on several documents has no one outline to keep, so it keeps none, as a merge would need
+     * each file's bookmarks shifted to its place.
+     */
+    private fun outlineOf(job: WorkbenchJob, byId: Map<DocumentId, WorkbenchSource>): List<PdfBookmark> {
+        val ids = job.pages.mapNotNull { it.documentId }.distinct()
+        if (ids.size != 1) return emptyList()
+        val newIndexOf = HashMap<Int, Int>()
+        job.pages.forEachIndexed { place, page -> if (page.documentId != null) newIndexOf.putIfAbsent(page.pageIndex, place) }
+        return BookmarkRemap.remap(byId.getValue(ids.single()).info.bookmarks, newIndexOf)
     }
 
     // ---------------------------------------------------------------- composition

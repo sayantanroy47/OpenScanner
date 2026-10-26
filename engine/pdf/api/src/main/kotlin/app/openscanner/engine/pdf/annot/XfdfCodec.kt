@@ -246,6 +246,9 @@ object XfdfCodec {
     }
 
     private fun parse(xml: String): org.w3c.dom.Document {
+        // Refused before parsing as well: Android's parser does not know the feature below, so setting it can fail silently and
+        // leave a DOCTYPE's internal entities to expand. XFDF never needs a DOCTYPE.
+        if (xml.contains("<!DOCTYPE", ignoreCase = true)) throw AnnotationExchangeException("The XFDF is not well formed: it has a DOCTYPE")
         try {
             val factory = DocumentBuilderFactory.newInstance()
             factory.isNamespaceAware = false

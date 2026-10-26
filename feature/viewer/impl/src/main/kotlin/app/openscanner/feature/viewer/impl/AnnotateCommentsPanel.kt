@@ -20,13 +20,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -331,21 +334,32 @@ private fun threadHead(thread: CommentThread): String {
 }
 
 /**
- * The reviewer's name, the author of the comments and stamps made from now on. It is saved when the field loses focus, and
- * only when the name has changed.
+ * The reviewer's name, the author of the comments and stamps made from now on. It is saved when the field loses focus, when
+ * Done is pressed on the keyboard, and when the panel is left, and only when the name has changed. The name typed is not lost
+ * by a Close that does not first take focus out of the field.
  */
 @Composable
 private fun ReviewerName(name: String, onAction: (PdfViewerAction) -> Unit) {
     var text by rememberSaveable(name) { mutableStateOf(name) }
+    val latestText by rememberUpdatedState(text)
+    val latestName by rememberUpdatedState(name)
+    val latestOnAction by rememberUpdatedState(onAction)
     var focused by remember { mutableStateOf(false) }
+    fun save() {
+        if (latestText.trim() != latestName) {
+            latestOnAction(PdfViewerAction.Annotate(AnnotateAction.SetReviewer(latestText)))
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { save() }
+    }
     OsTextField(
         value = text,
         onValueChange = { text = it },
         label = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_reviewer_field),
+        keyboardActions = KeyboardActions(onDone = { save() }),
         modifier = Modifier.padding(top = 12.dp).onFocusChanged { focus ->
-            if (focused && !focus.hasFocus && text.trim() != name) {
-                onAction(PdfViewerAction.Annotate(AnnotateAction.SetReviewer(text)))
-            }
+            if (focused && !focus.hasFocus) save()
             focused = focus.hasFocus
         },
     )

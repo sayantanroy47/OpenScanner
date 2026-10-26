@@ -55,6 +55,22 @@ class HomeTileRepository(
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_unpin", it)) })
     }
 
+    /**
+     * Pins a target back at [position], the Undo of [unpin] (Milestone R, Y1): the tiles from there on move along one place.
+     * Pinning something already pinned changes nothing.
+     */
+    suspend fun pinAt(kind: HomeTileKind, targetId: String, position: Int): OsResult<Unit> = withContext(dispatchers.io) {
+        if (targetId.isBlank()) return@withContext OsResult.failure(OsError.NotFound)
+        if (tiles.find(kind.storedName, targetId) != null) return@withContext OsResult.success(Unit)
+        runCatching {
+            val rows = tiles.all()
+            val at = position.coerceIn(0, rows.size)
+            rows.drop(at).asReversed().forEach { row -> tiles.update(row.copy(position = row.position + 1)) }
+            tiles.insert(HomeTileEntity(id = Ids.homeTile(), kind = kind.storedName, targetId = targetId, position = at))
+            renumber()
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_pin", it)) })
+    }
+
     /** Moves one tile one place up (delta -1) or down (delta 1). A move past either end does nothing. */
     suspend fun move(tileId: String, delta: Int): OsResult<Unit> = withContext(dispatchers.io) {
         val rows = tiles.all()

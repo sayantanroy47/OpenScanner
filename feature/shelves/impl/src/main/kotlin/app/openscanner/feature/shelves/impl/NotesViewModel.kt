@@ -172,7 +172,8 @@ class NotesViewModel(
 
                 is NotesAction.AddVoice -> {
                     val kept = notes.addVoice(documentId, action.source, action.durationMs)
-                    action.source.delete()
+                    // The cache file is the only copy of the recording until the note is kept, so it stays when the save fails.
+                    if (kept.isSuccess) action.source.delete()
                     failed.value = !kept.isSuccess
                 }
 

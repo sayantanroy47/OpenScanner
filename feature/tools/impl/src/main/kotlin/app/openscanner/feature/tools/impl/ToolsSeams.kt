@@ -4,6 +4,7 @@ package app.openscanner.feature.tools.impl
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -36,11 +37,16 @@ class SettingsRecentTools(private val store: TypedSettingsStore<ToolUsage>) : Re
 interface ToolDocuments {
     /** Every document that is in the library (not in the trash, not a draft). */
     suspend fun live(): List<Document>
+
+    /** The document [id], or null when it is gone. A tool chosen for a document reads its kind from here (PDF or scan). */
+    suspend fun document(id: String): Document? = live().firstOrNull { it.id.value == id }
 }
 
 /** The production [ToolDocuments], read from the library's own repository. */
 class RepositoryToolDocuments(private val repository: DocumentRepository) : ToolDocuments {
     override suspend fun live(): List<Document> = repository.observeLive().first()
+
+    override suspend fun document(id: String): Document? = repository.document(DocumentId(id))
 }
 
 /**

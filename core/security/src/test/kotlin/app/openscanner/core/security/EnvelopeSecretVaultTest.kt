@@ -39,15 +39,17 @@ class EnvelopeSecretVaultTest {
 
     /** A real AES-256-GCM cipher under a key this test holds, standing in for the Keystore's key. */
     private class SoftwareAesGcm(private val key: SecretKey = newKey()) : SecretCipher {
-        override fun seal(plain: ByteArray): SealedValue {
+        override fun seal(plain: ByteArray, associatedData: ByteArray): SealedValue {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
+            if (associatedData.isNotEmpty()) cipher.updateAAD(associatedData)
             return SealedValue(cipher.iv, cipher.doFinal(plain))
         }
 
-        override fun open(sealed: SealedValue): ByteArray? = try {
+        override fun open(sealed: SealedValue, associatedData: ByteArray): ByteArray? = try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, sealed.iv))
+            if (associatedData.isNotEmpty()) cipher.updateAAD(associatedData)
             cipher.doFinal(sealed.ciphertext)
         } catch (failure: GeneralSecurityException) {
             null
@@ -124,6 +126,23 @@ class EnvelopeSecretVaultTest {
         vault.write("token", "secret")
         val otherKeyVault = EnvelopeSecretVault(store, SoftwareAesGcm(SoftwareAesGcm.newKey()))
         assertNull(otherKeyVault.read("token"))
+    }
+
+    @Test
+    fun `a value copied under another name does not open there`() {
+        vault.write("destination.drive", "1//refresh")
+        store.values["destination.dropbox"] = store.values.getValue("destination.drive")
+        assertNull(vault.read("destination.dropbox"))
+        assertEquals("1//refresh", vault.read("destination.drive"))
+    }
+
+    @Test
+    fun `a value sealed before names were bound still reads, and is sealed again under its name`() {
+        val legacy = SoftwareAesGcm(key)
+        store.values["token"] = SecretEnvelope.format(legacy.seal("old-token".toByteArray(), ByteArray(0)))
+        assertEquals("old-token", vault.read("token"))
+        assertNull(SoftwareAesGcm(key).open(SecretEnvelope.parse(store.values.getValue("token"))!!, ByteArray(0)))
+        assertEquals("old-token", vault.read("token"))
     }
 
     @Test

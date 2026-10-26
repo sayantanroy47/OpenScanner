@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.sendto.SendToSettings
+import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.model.DestinationProfile
 import app.openscanner.core.model.DocumentId
 import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.feature.sendto.api.DestinationInfo
@@ -34,6 +36,12 @@ sealed interface SendTarget {
     data class Hand(override val info: IntentDestination) : SendTarget
 }
 
+/**
+ * A send a saved place started from the share sheet (Milestone R, R.fix1): the job the sheet's Undo cancels while no worker has started
+ * it, and whether the send is held for Wi-Fi or charging (the snackbar then says it waits in Sending).
+ */
+data class QueuedSend(val jobId: Long, val waits: Boolean)
+
 /** A destination profile as the share sheet's chips show it (FR-SND-008): one tap sends through it. */
 data class ProfileChip(
     /** The id a send is queued under, `profile:<id>`. */
@@ -45,12 +53,19 @@ data class ProfileChip(
 /** What the share sheet's destination row shows. */
 data class SendTargetsState(
     val targets: List<SendTarget> = emptyList(),
+    /**
+     * The ids of the queued places whose sends are held for Wi-Fi or charging. A place not in it never waits (a folder on the phone, or
+     * a cloud place with no such setting on), so its row does not say it waits.
+     */
+    val holdingIds: Set<String> = emptySet(),
     /** The profiles the person can send through, in their order. Empty hides the chips. */
     val profiles: List<ProfileChip> = emptyList(),
     /** The last send's outcome, as a reason key the screen turns into words, or null. */
     val messageKey: String? = null,
     /** True once the person has been asked for permission to show send notifications (FR-SND-007). */
     val notificationsAsked: Boolean = false,
+    /** What each place sends by default, by its id (a destination id, or `profile:<id>`), for the share sheet's adjust step (R.9). */
+    val placeDefaults: Map<String, PlaceDefault> = emptyMap(),
 )
 
 /**
@@ -82,9 +97,11 @@ class SendTargetsViewModel(
             combine(settings.flow, message, profiles.observe()) { current, outcome, all ->
                 SendTargetsState(
                     targets = targetsFor(current),
+                    holdingIds = holdingIdsFor(current, all),
                     profiles = all.usableWith(uploads, policy).map { ProfileChip(DestinationIds.profile(it.id), it.name) },
                     messageKey = outcome,
                     notificationsAsked = current.notificationsAsked,
+                    placeDefaults = placeDefaultsFor(current, all),
                 )
             }.collect { _state.value = it }
         }
@@ -105,16 +122,81 @@ class SendTargetsViewModel(
     /**
      * Queues [documentId] for [destinationId], an upload destination or a profile (`profile:<id>`). The message says what happened: started,
      * already there, or not available. Nothing is exported on the calling thread.
+     *
+     * [choice], when the share sheet's adjust step made one, is what the place keeps from now on (R.9): it is saved before the send is
+     * asked for, so the send is built with it.
+     *
+     * [onQueued] runs once when this call started a new send (R.fix1), so the sheet can offer Undo for it; it does not run for a send
+     * that was already queued or sent.
      */
-    fun send(documentId: DocumentId, destinationId: String) {
+    fun send(
+        documentId: DocumentId,
+        destinationId: String,
+        choice: PlaceDefault? = null,
+        onQueued: (QueuedSend) -> Unit = {},
+    ) {
         viewModelScope.launch {
-            message.value = when (queue.request(documentId, destinationId)) {
-                is SendRequest.Queued -> MESSAGE_QUEUED
+            if (choice != null) saveDefault(destinationId, choice)
+            message.value = when (val request = queue.request(documentId, destinationId)) {
+                is SendRequest.Queued -> {
+                    if (request.started) {
+                        onQueued(QueuedSend(jobId = request.job.id, waits = waitsInSending(destinationId)))
+                    }
+                    MESSAGE_QUEUED
+                }
                 is SendRequest.AlreadySent -> MESSAGE_ALREADY_SENT
                 SendRequest.NoDestination -> MESSAGE_NO_DESTINATION
                 SendRequest.NoDocument -> MESSAGE_NO_DOCUMENT
             }
         }
+    }
+
+    /**
+     * Undoes a send that [send] reported through `onQueued` (R.fix1): true when it was cancelled, false when a worker had already started
+     * it, so it will finish.
+     */
+    suspend fun undoQueued(jobId: Long): Boolean = queue.undoQueued(jobId)
+
+    /** True when the send to [destinationId] is held for Wi-Fi or charging, so the sheet's snackbar says it waits in Sending. */
+    private suspend fun waitsInSending(destinationId: String): Boolean =
+        UploadConstraints.waits(profiles.destinationOf(destinationId), settings.get())
+
+    /**
+     * Keeps [choice] as what the place [placeId] sends: a profile's own format and preset, or the send settings' entry for a destination
+     * that is not a profile. A place that is already set to it is not written again.
+     */
+    private suspend fun saveDefault(placeId: String, choice: PlaceDefault) {
+        val profileId = DestinationIds.profileIdOf(placeId)
+        if (profileId != null) {
+            val profile = profiles.get(profileId) ?: return
+            if (profile.format == choice.format.id && profile.compressionPresetId == choice.presetId) return
+            // A password is only used by a PDF. A place that becomes another format drops the saved one, as the profile editor does, so
+            // that switching back to PDF does not show a password nobody entered.
+            val password = if (choice.format == ExportFormat.PDF || !profile.hasPassword) PasswordChange.Keep else PasswordChange.Clear
+            profiles.save(profile.copy(format = choice.format.id, compressionPresetId = choice.presetId), password)
+        } else {
+            settings.update {
+                it.copy(
+                    placeFormats = it.placeFormats + (placeId to choice.format.id),
+                    placePresets = choice.presetId?.let { preset -> it.placePresets + (placeId to preset) } ?: (it.placePresets - placeId),
+                )
+            }
+        }
+    }
+
+    /** The places whose sends are held for Wi-Fi or charging under [current]; a folder is never held (see [UploadConstraints.waits]). */
+    private fun holdingIdsFor(current: SendToSettings, all: List<DestinationProfile>): Set<String> =
+        uploads.filter { UploadConstraints.waits(it.id, current) }.map { it.id }.toSet() +
+            all.filter { UploadConstraints.waits(it.destinationId, current) }.map { DestinationIds.profile(it.id) }
+
+    /** The default of every place this build offers: each usable destination, and each usable profile under its `profile:<id>` id. */
+    private fun placeDefaultsFor(current: SendToSettings, all: List<DestinationProfile>): Map<String, PlaceDefault> {
+        val destinations = uploads
+            .filter { it.isOffered() && policy.allows(it.id) }
+            .associate { it.id to SharePlaces.ofDestination(current, it.id) }
+        val profilesOffered = all.usableWith(uploads, policy)
+            .associate { DestinationIds.profile(it.id) to SharePlaces.ofProfile(it) }
+        return destinations + profilesOffered
     }
 
     fun dismissMessage() {

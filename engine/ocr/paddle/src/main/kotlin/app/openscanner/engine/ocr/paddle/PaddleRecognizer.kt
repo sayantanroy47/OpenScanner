@@ -9,6 +9,8 @@ import app.openscanner.engine.ml.onnx.OrtRuntime
 import app.openscanner.engine.ocr.OcrOutcome
 import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.TextRecognizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -80,14 +82,35 @@ class PaddleRecognizer(
 
     private val pipelines = HashMap<String, PaddlePipeline>()
 
+    /** The runtime's session id of each pipeline's model, so letting go of a pipeline can let go of its native session too. */
+    private val sessionIds = HashMap<String, String>()
+
+    /** A model's pipeline is keyed by its id and its hash, so a pack replaced under the same id gets a pipeline of its own. */
+    private fun pipelineKey(model: RecModel): String = model.id + ":" + model.spec.sha256
+
     @Synchronized
-    private fun pipelineFor(model: RecModel): PaddlePipeline = pipelines.getOrPut(model.id + ":" + model.spec.sha256) {
+    private fun pipelineFor(model: RecModel): PaddlePipeline = pipelines.getOrPut(pipelineKey(model)) {
+        sessionIds[pipelineKey(model)] = model.spec.id
         PaddlePipeline(
             detector = detector,
             recogniser = CtcRecogniser(
                 runtime, model.readModel, model.spec, model.readDictionary(), batchSize = recognitionBatch,
             ),
         )
+    }
+
+    /**
+     * Lets go of the pipelines of models that are no longer installed, and of their native sessions. A removed pack, or one
+     * replaced under its id, would otherwise keep its dictionary, its recogniser and its ONNX session for the life of the
+     * process.
+     */
+    @Synchronized
+    private fun forgetPipelinesExcept(available: List<RecModel>) {
+        val live = available.mapTo(HashSet()) { pipelineKey(it) }
+        for (key in pipelines.keys.filter { it !in live }) {
+            pipelines.remove(key)
+            sessionIds.remove(key)?.let { runtime.evict(it) }
+        }
     }
 
     override suspend fun recognize(request: OcrRequest): OcrOutcome {
@@ -104,12 +127,17 @@ class PaddleRecognizer(
 
                 val pipeline = pipelineFor(model)
                 val region = request.region?.takeIf { it.isValid }
+                // Asked between the stages of the pipeline, so a cancelled request stops at the next stage instead of running on.
+                val checkCancelled: () -> Unit = { ensureActive() }
                 val result = if (region != null) {
-                    pipeline.recogniseRegion(image, region, request.pageId, tag, engine, engineVersion)
+                    pipeline.recogniseRegion(image, region, request.pageId, tag, engine, engineVersion, checkCancelled)
                 } else {
-                    pipeline.recognise(image, request.pageId, tag, engine, engineVersion)
+                    pipeline.recognise(image, request.pageId, tag, engine, engineVersion, checkCancelled)
                 }
                 if (result.isEmpty) OcrOutcome.NoText else OcrOutcome.Recognised(result)
+            } catch (cancelled: CancellationException) {
+                // A cancelled run is not a failed page: it must reach the coroutine that cancelled it.
+                throw cancelled
             } catch (t: Throwable) {
                 // A model that does not match its hash, a native failure, an out-of-memory: none of them is a page with
                 // no text, and none may take the camera or the pipeline down with it.
@@ -125,6 +153,7 @@ class PaddleRecognizer(
     /** The first requested language some model reads, with the model; no tags at all means the default (English). */
     private fun choose(tags: List<String>): Pair<RecModel, String>? {
         val available = models()
+        forgetPipelinesExcept(available)
         val wanted = tags.ifEmpty { listOf(DEFAULT_TAG) }
         for (tag in wanted) {
             val language = tag.substringBefore('-').substringBefore('_').lowercase()

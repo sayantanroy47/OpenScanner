@@ -33,9 +33,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +75,7 @@ import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.viewer.ViewerOverlayContext
 import app.openscanner.engine.signature.InkStroke
+import app.openscanner.engine.signature.SignatureBitmap
 import app.openscanner.engine.signature.SignatureColours
 import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.engine.signature.StrokePoint
@@ -390,7 +395,10 @@ private fun swatchName(rgb: Int): String = when (rgb) {
 /** The maker's tabs: each way of making a signature. */
 private enum class MakerTab { DRAW, TYPE, CAMERA, IMPORT }
 
-/** The maker panel: draw, type, photograph or import a signature, and keep it in the library. */
+/**
+ * The maker panel over the viewer: draw, type, photograph or import a signature, and keep it in the library. The tabs hand what was made to
+ * the layer's ViewModel as an action; the stand-alone maker ([StandaloneSignatureMaker]) uses the same tabs and keeps it itself.
+ */
 @Composable
 internal fun SignatureMakerSheet(
     state: SignatureOverlayState,
@@ -398,8 +406,9 @@ internal fun SignatureMakerSheet(
     glass: GlassState,
     modifier: Modifier = Modifier,
 ) {
-    var kind by remember { mutableStateOf(SignatureKind.SIGNATURE) }
-    var tab by remember { mutableStateOf(MakerTab.DRAW) }
+    // Saved, so a rotation keeps the kind and the tab the person chose.
+    var kind by rememberSaveable { mutableStateOf(SignatureKind.SIGNATURE) }
+    var tab by rememberSaveable { mutableStateOf(MakerTab.DRAW) }
     GlassSurface(
         state = glass,
         modifier = modifier.fillMaxWidth().heightIn(max = SHEET_MAX_HEIGHT).padding(SHEET_INSET),
@@ -408,17 +417,18 @@ internal fun SignatureMakerSheet(
         Column(
             modifier = Modifier.fillMaxWidth().padding(SHEET_PADDING).verticalScroll(rememberScrollState()),
         ) {
+            // One way back, on the left: the maker returns to the library it was opened from (R.14d2).
             Row(verticalAlignment = Alignment.CenterVertically) {
+                OsIconButton(
+                    icon = OsIcons.Back,
+                    contentDescription = stringResource(SignatureR.string.os_feature_signature_impl_back_to_library),
+                    onClick = { onAction(SignatureOverlayAction.OpenSheet(SignatureSheet.LIBRARY)) },
+                )
                 Text(
                     text = stringResource(SignatureR.string.os_feature_signature_impl_new),
                     style = AppType.sectionHeader,
                     color = OsTheme.colors.ink,
-                    modifier = Modifier.weight(1f),
-                )
-                OsIconButton(
-                    icon = OsIcons.Close,
-                    contentDescription = stringResource(SignatureR.string.os_feature_signature_impl_close),
-                    onClick = { onAction(SignatureOverlayAction.OpenSheet(SignatureSheet.LIBRARY)) },
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
             }
             OsSegmentedControl(
@@ -435,11 +445,12 @@ internal fun SignatureMakerSheet(
                 label = { option -> tabLabel(option) },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
+            val make: (MakerInput) -> Unit = { input -> onAction(createActionOf(kind, input)) }
             when (tab) {
-                MakerTab.DRAW -> DrawPad(kind = kind, onAction = onAction)
-                MakerTab.TYPE -> TypeTab(kind = kind, onAction = onAction)
-                MakerTab.CAMERA -> CameraTab(kind = kind, onAction = onAction)
-                MakerTab.IMPORT -> ImportTab(kind = kind, onAction = onAction)
+                MakerTab.DRAW -> DrawPad(onMake = make)
+                MakerTab.TYPE -> TypeTab(kind = kind, onMake = make)
+                MakerTab.CAMERA -> CameraTab(onMake = make)
+                MakerTab.IMPORT -> ImportTab(onMake = make)
             }
             if (state.notice == SignatureNotice.SAVED) {
                 Text(
@@ -453,15 +464,26 @@ internal fun SignatureMakerSheet(
     }
 }
 
-/** The pad a signature is drawn on. Points are kept in dp so the pen's width does not depend on the screen's density. */
+/** The layer's action for what a maker tab made. */
+private fun createActionOf(kind: SignatureKind, input: MakerInput): SignatureOverlayAction = when (input) {
+    is MakerInput.Drawn -> SignatureOverlayAction.CreateFromStrokes(kind, input.strokes)
+    is MakerInput.Typed -> SignatureOverlayAction.CreateFromRendered(kind, input.signature)
+    is MakerInput.Picture -> SignatureOverlayAction.CreateFromPicture(kind, input.file)
+}
+
+/**
+ * The pad a signature is drawn on. Points are kept in dp so the pen's width does not depend on the screen's density. Save is off while
+ * [enabled] is false (a signature being kept).
+ */
 @Composable
-private fun DrawPad(
-    kind: SignatureKind,
-    onAction: (SignatureOverlayAction) -> Unit,
+internal fun DrawPad(
+    onMake: (MakerInput) -> Unit,
+    enabled: Boolean = true,
 ) {
     val density = LocalDensity.current
     val unit = density.density
-    val strokes = remember { mutableStateListOf<List<StrokePoint>>() }
+    // Saved, so a rotation keeps the drawing that is not yet kept.
+    val strokes = rememberSaveable(saver = PadStrokesSaver) { mutableStateListOf<List<StrokePoint>>() }
     val ink = OsTheme.colors.ink
     val padDescription = stringResource(SignatureR.string.os_feature_signature_impl_draw_pad_description)
     Canvas(
@@ -513,16 +535,16 @@ private fun DrawPad(
         OsSecondaryButton(
             text = stringResource(SignatureR.string.os_feature_signature_impl_clear),
             onClick = { strokes.clear() },
-            enabled = strokes.isNotEmpty(),
+            enabled = strokes.isNotEmpty() && enabled,
         )
         OsPrimaryButton(
             text = stringResource(SignatureR.string.os_feature_signature_impl_save),
             onClick = {
                 val drawn = strokes.map { InkStroke(it.toList()) }
                 strokes.clear()
-                onAction(SignatureOverlayAction.CreateFromStrokes(kind, drawn))
+                onMake(MakerInput.Drawn(drawn))
             },
-            enabled = strokes.isNotEmpty(),
+            enabled = strokes.isNotEmpty() && enabled,
         )
     }
 }
@@ -542,9 +564,10 @@ private fun pointAt(position: Offset, pressure: Float?, unitPx: Float): StrokePo
  * A typed name, in one of the bundled faces, with a preview before it is kept. A stamp is the same text in a frame (FR-SIG-001).
  */
 @Composable
-private fun TypeTab(
+internal fun TypeTab(
     kind: SignatureKind,
-    onAction: (SignatureOverlayAction) -> Unit,
+    onMake: (MakerInput) -> Unit,
+    enabled: Boolean = true,
 ) {
     val context = LocalContext.current
     var text by remember { mutableStateOf("") }
@@ -552,15 +575,18 @@ private fun TypeTab(
     val typeface = remember(context, face) {
         ResourcesCompat.getFont(context, fontResourceOf(face)) ?: Typeface.DEFAULT
     }
-    val typed = remember(text, typeface, face, kind) {
-        SignatureImaging.typedSignature(
-            text = text,
-            typeface = typeface,
-            colour = StrokeStyle.DEFAULT_INK,
-            sizePx = TYPED_SIZE_PX,
-            skew = face.skew,
-            framed = kind == SignatureKind.STAMP,
-        )
+    // The name is rasterised and cut down to its ink on the default dispatcher, once per change, so a keystroke never waits on it.
+    val typed by produceState<SignatureBitmap?>(initialValue = null, text, typeface, face, kind) {
+        value = withContext(Dispatchers.Default) {
+            SignatureImaging.typedSignature(
+                text = text,
+                typeface = typeface,
+                colour = StrokeStyle.DEFAULT_INK,
+                sizePx = TYPED_SIZE_PX,
+                skew = face.skew,
+                framed = kind == SignatureKind.STAMP,
+            )
+        }
     }
     val preview = remember(typed) { typed?.let { SignatureImaging.toBitmap(it) } }
     val previewDescription = stringResource(SignatureR.string.os_feature_signature_impl_type_preview_description)
@@ -573,7 +599,7 @@ private fun TypeTab(
     )
     OsTextField(
         value = text,
-        onValueChange = { text = it },
+        onValueChange = { text = it.take(MAX_NAME_CHARS) },
         label = stringResource(SignatureR.string.os_feature_signature_impl_type_label),
         modifier = Modifier.fillMaxWidth(),
     )
@@ -603,9 +629,9 @@ private fun TypeTab(
         onClick = {
             val signature = typed ?: return@OsPrimaryButton
             text = ""
-            onAction(SignatureOverlayAction.CreateFromRendered(kind, signature))
+            onMake(MakerInput.Typed(signature))
         },
-        enabled = typed != null,
+        enabled = typed != null && enabled,
         modifier = Modifier.padding(top = 8.dp),
     )
 }
@@ -613,15 +639,15 @@ private fun TypeTab(
 /** Takes a photo of the signature with the system camera. The photo is written into the app's own cache, shared through the app's provider. */
 @Composable
 private fun CameraTab(
-    kind: SignatureKind,
-    onAction: (SignatureOverlayAction) -> Unit,
+    onMake: (MakerInput) -> Unit,
 ) {
     val context = LocalContext.current
-    var pending by remember { mutableStateOf<File?>(null) }
+    // The path is kept, not the File, so the photo is still known after the process is killed while the camera is open.
+    var pendingPath by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-        val file = pending
-        pending = null
-        if (saved && file != null) onAction(SignatureOverlayAction.CreateFromPicture(kind, file))
+        val path = pendingPath
+        pendingPath = null
+        if (saved && path != null) onMake(MakerInput.Picture(File(path)))
     }
     Text(
         text = stringResource(SignatureR.string.os_feature_signature_impl_camera_message),
@@ -632,7 +658,7 @@ private fun CameraTab(
         text = stringResource(SignatureR.string.os_feature_signature_impl_camera_take),
         onClick = {
             val file = newPictureFile(context.cacheDir)
-            pending = file
+            pendingPath = file.absolutePath
             val uri = FileProvider.getUriForFile(context, context.packageName + FILE_PROVIDER_SUFFIX, file)
             camera.launch(uri)
         },
@@ -643,8 +669,7 @@ private fun CameraTab(
 /** Chooses a picture of the signature from the gallery, through the system picker: the app reads only the picture chosen. */
 @Composable
 private fun ImportTab(
-    kind: SignatureKind,
-    onAction: (SignatureOverlayAction) -> Unit,
+    onMake: (MakerInput) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -657,7 +682,7 @@ private fun ImportTab(
                         file.outputStream().use { output -> input.copyTo(output) }
                     }
                 }
-                onAction(SignatureOverlayAction.CreateFromPicture(kind, file))
+                onMake(MakerInput.Picture(file))
             }
         }
     }
@@ -680,6 +705,44 @@ private fun newPictureFile(cacheDir: File): File {
     val folder = File(cacheDir, CAPTURE_FOLDER).apply { mkdirs() }
     return File(folder, "signature-${System.nanoTime()}.jpg")
 }
+
+/**
+ * The pad's strokes kept across a rotation: one array per stroke, four numbers a sample (x, y, pressure and time).
+ * Time is kept as a double, since a time in milliseconds since the epoch does not fit a float exactly.
+ */
+private val PadStrokesSaver: Saver<SnapshotStateList<List<StrokePoint>>, ArrayList<DoubleArray>> = Saver(
+    save = { strokes ->
+        ArrayList(
+            strokes.map { stroke ->
+                DoubleArray(stroke.size * 4) { i ->
+                    val point = stroke[i / 4]
+                    when (i % 4) {
+                        0 -> point.x.toDouble()
+                        1 -> point.y.toDouble()
+                        2 -> point.pressure.toDouble()
+                        else -> point.timeMs.toDouble()
+                    }
+                }
+            },
+        )
+    },
+    restore = { saved ->
+        mutableStateListOf<List<StrokePoint>>().apply {
+            saved.forEach { values ->
+                add(
+                    List(values.size / 4) { i ->
+                        StrokePoint(
+                            x = values[i * 4].toFloat(),
+                            y = values[i * 4 + 1].toFloat(),
+                            pressure = values[i * 4 + 2].toFloat(),
+                            timeMs = values[i * 4 + 3].toLong(),
+                        )
+                    },
+                )
+            }
+        }
+    },
+)
 
 @Composable
 private fun kindLabel(kind: SignatureKind): String = when (kind) {
@@ -721,10 +784,13 @@ private val PREVIEW_HEIGHT = 96.dp
 private val THUMB_WIDTH = 96.dp
 private val THUMB_HEIGHT = 48.dp
 private val PEN_WIDTH = 2.5.dp
-private val TOUCH_TARGET = 40.dp
+private val TOUCH_TARGET = 48.dp
 private val SWATCH_SIZE = 24.dp
 private val SWATCH_RING = 2.dp
 private const val TYPED_SIZE_PX = 72f
+
+/** The longest name a typed signature is made from. A name is a few words; a longer one only makes a wider bitmap to scan. */
+private const val MAX_NAME_CHARS = 60
 private const val MEDIUM_PRESSURE = 0.5f
 private const val OPAQUE_ALPHA = 0xFF000000.toInt()
 private const val FILE_PROVIDER_SUFFIX = ".fileprovider"

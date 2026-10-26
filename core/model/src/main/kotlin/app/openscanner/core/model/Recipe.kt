@@ -299,10 +299,17 @@ object RecipeCodec {
         prettyPrint = false
     }
 
-    fun decode(text: String?): Recipe {
+    /** The recipe [text] holds; text that holds nothing this build can read gives an empty recipe (see [decodeOrNull]). */
+    fun decode(text: String?): Recipe = decodeOrNull(text) ?: Recipe()
+
+    /**
+     * The recipe [text] holds, or null when there is text and none of it can be read. [decode] reads that as an empty recipe,
+     * which is right for showing a page. A write must not store that empty recipe over the text, because the edits in it would
+     * be lost for good.
+     */
+    fun decodeOrNull(text: String?): Recipe? {
         if (text.isNullOrBlank()) return Recipe()
-        val parsed = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-            ?: return Recipe()
+        val parsed = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
         // An operation's parameters are text in this build. A newer build, or another tool, may write a number or a flag
         // (`"strength": 0.5`); read as it is, that one value would make the whole recipe fail to decode and every edit on
         // the page vanish. So each parameter is read as the text it spells, and a recipe that still will not decode keeps
@@ -310,7 +317,7 @@ object RecipeCodec {
         val root = parsed.withTextParameters()
         val typed = runCatching { json.decodeFromJsonElement(Recipe.serializer(), root) }
             .recoverCatching { json.decodeFromJsonElement(Recipe.serializer(), JsonObject(root - "ops")) }
-            .getOrElse { Recipe() }
+            .getOrNull() ?: return null
         val preserved = (root["ops"] as? JsonArray)
             ?.mapNotNull { it as? JsonObject }
             ?.filterNot { candidate ->

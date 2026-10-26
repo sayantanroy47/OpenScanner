@@ -28,7 +28,7 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.SourceMode
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.osViewModel
 
 /**
@@ -69,26 +69,20 @@ internal fun ShelfContent(
     onOpenKits: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OsScreen(
+    OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_shelves_impl_shelf_title),
+        onBack = onBack,
         modifier = modifier,
-        subtitle = stringResource(R.string.os_feature_shelves_impl_shelf_subtitle),
-        trailing = {
-            Row {
-                OsIconButton(
-                    icon = OsIcons.Pin,
-                    contentDescription = stringResource(
-                        if (state.pinned) R.string.os_feature_shelves_impl_unpin_home else R.string.os_feature_shelves_impl_pin_home,
-                    ),
-                    onClick = onTogglePinned,
-                    selected = state.pinned,
-                )
-                OsIconButton(
-                    icon = OsIcons.Back,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_back),
-                    onClick = onBack,
-                )
-            }
+        meta = stringResource(R.string.os_feature_shelves_impl_shelf_subtitle),
+        actions = {
+            OsIconButton(
+                icon = OsIcons.Pin,
+                contentDescription = stringResource(
+                    if (state.pinned) R.string.os_feature_shelves_impl_unpin_home else R.string.os_feature_shelves_impl_pin_home,
+                ),
+                onClick = onTogglePinned,
+                selected = state.pinned,
+            )
         },
     ) { contentModifier ->
         Column(contentModifier) {

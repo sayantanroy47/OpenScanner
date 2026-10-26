@@ -46,6 +46,11 @@
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />
         </intent>
+        <!-- "Open in another app" for a PDF (the viewer): without this entry the lookup finds no PDF app on Android 11 and later. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/pdf" />
+        </intent>
     </queries>
 
     <application
@@ -163,12 +168,15 @@
           list gains "Scan with OpenScanner"). Exported, so any app can ask; what keeps that safe is that nothing is returned
           until the person has seen where it is going and confirmed, and that the result is one file under a one-off read
           grant. It is a separate task so the caller's task is not disturbed.
+
+          Each request gets its own instance (`standard`), not a shared `singleTask` one: a result goes back to the caller that
+          started the instance, so a second caller reusing a shared instance would never get its own answer.
         -->
         <activity
             android:name=".result.ScanForResultActivity"
             android:exported="true"
             android:label="@string/scan_for_result_label"
-            android:launchMode="singleTask"
+            android:launchMode="standard"
             android:taskAffinity="app.openscanner.result"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale|smallestScreenSize"

@@ -26,8 +26,15 @@ data class UnlockUiState(
     val status: OrganizeStatus = OrganizeStatus.LOADING,
     /** Whether the file is encrypted at all; an unencrypted file has nothing to remove. */
     val encrypted: Boolean = false,
+    /** The cover picture of the document, for the desk. */
+    val thumbPath: String? = null,
     val busy: Boolean = false,
+    /** Pages written so far, out of [progressTotal] (both zero until the write has counted them). */
+    val progressDone: Int = 0,
+    val progressTotal: Int = 0,
     val errorKey: String? = null,
+    /** True when the unlocked copy could not be written: the original is unchanged, and the screen offers Try again. */
+    val failedWrite: Boolean = false,
     val resultDocumentId: String? = null,
 )
 
@@ -84,6 +91,7 @@ class UnlockViewModel(
                             title = result.opened.title,
                             status = OrganizeStatus.READY,
                             encrypted = result.opened.info.encrypted,
+                            thumbPath = result.opened.thumbPath,
                         )
                     }
                 }
@@ -99,11 +107,13 @@ class UnlockViewModel(
         val document = opened ?: return
         val current = screen.value
         if (current.busy || current.status != OrganizeStatus.READY) return
-        screen.update { it.copy(busy = true, errorKey = null) }
+        screen.update { it.copy(busy = true, errorKey = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
         viewModelScope.launch {
-            val result = tools.unlock(documentId, document.password, document.info)
+            val result = tools.unlock(documentId, document.password, document.info) { done, total ->
+                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            }
             result.onSuccess { created -> screen.update { it.copy(busy = false, resultDocumentId = created.id.value) } }
-                .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey) } }
+                .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey, failedWrite = true) } }
         }
     }
 }

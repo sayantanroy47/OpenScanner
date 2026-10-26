@@ -14,8 +14,7 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * A scan as a OneNote page (FR-SND-014): the multipart shape, the notebook and section found or created, a chosen
- * section, the
- * duplicate guard that stands in for a content hash, and the 25 MB limit.
+ * section, the duplicate guard (a content reference in the page, matched by title and content), and the 25 MB limit.
  */
 class OneNoteDestinationTest {
     @get:Rule
@@ -73,7 +72,8 @@ class OneNoteDestinationTest {
         assertThat(parts[1].second).isEqualTo(bytes)
         val page = server.pages.single()
         assertThat(page.html).contains("<title>Scan 1.pdf</title>")
-        assertThat(page.html).contains("<p>Scan 1.pdf</p>")
+        // The first line is the file's name; the duplicate guard's reference rides on its data-id, where it is not shown.
+        assertThat(page.html).containsMatch("<p data-id=\"openscanner-[0-9a-f]+\">Scan 1.pdf</p>")
         assertThat(page.html)
             .contains("data-attachment=\"Scan 1.pdf\" data=\"name:fileBlock\" type=\"application/pdf\"")
         assertThat(page.file).isEqualTo(bytes)
@@ -121,6 +121,16 @@ class OneNoteDestinationTest {
         // Only page writes count: a fresh destination's token refresh is also a POST, to /token.
         assertThat(server.requests.count { it.method == "POST" && it.path.endsWith("/pages") }).isEqualTo(0)
         assertThat(server.pages).hasSize(1)
+    }
+
+    @Test
+    fun `a second document with the same title and other content is made as a page of its own`() = runTest {
+        val first = destination().upload(request(bytes = "%PDF-1.7 receipt one".toByteArray())) as UploadResult.Stored
+
+        val second = destination().upload(request(bytes = "%PDF-1.7 receipt two".toByteArray())) as UploadResult.Stored
+
+        assertThat(second.remoteId).isNotEqualTo(first.remoteId)
+        assertThat(server.pages.count { it.name == "Scan 1.pdf" }).isEqualTo(2)
     }
 
     @Test

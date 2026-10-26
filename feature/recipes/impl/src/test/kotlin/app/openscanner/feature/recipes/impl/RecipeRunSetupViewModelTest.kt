@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.recipes.impl
 
-import app.openscanner.core.domain.recipe.PdfRecipe
 import app.openscanner.core.domain.recipe.RecipeLibrary
-import app.openscanner.core.domain.recipe.RecipeStep
-import app.openscanner.core.domain.recipe.steps.ProtectStepExecutor
-import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.domain.rules.AutomationRunIds
+import app.openscanner.core.model.Automation
+import app.openscanner.core.model.AutomationId
+import app.openscanner.core.model.AutomationStep
+import app.openscanner.core.model.AutomationTrigger
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.TagId
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,35 +24,40 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The start of a batch: the summary the setup shows, the password a protect step needs, and what starting does. The run host is recorded,
- * not run, so each test sees exactly what the setup asked for: a queued run without a password, and a run with one held in the app's scope.
+ * "Run on…" (R.7): the summary it shows, the password a Protect step needs, and what starting does. An automation that makes copies
+ * is recorded with the run host (queued without a password, held in the app's scope with one); one that changes documents in place
+ * runs through the engine at once. Nothing here runs a step: the host and the engine are recorded.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecipeRunSetupViewModelTest {
     private lateinit var library: RecipeLibrary
     private lateinit var host: RecordingRunHost
+    private lateinit var inPlace: RecordingInPlaceRuns
     private lateinit var documents: FakeRecipeDocuments
-    private var renameId: String = ""
-    private var protectId: String = ""
+
+    private val smaller = Automation(
+        id = AutomationId("smaller"),
+        name = "Smaller",
+        trigger = AutomationTrigger.Manual,
+        steps = listOf(
+            AutomationStep.FileStep("compress", JsonObject(mapOf("maxDpi" to JsonPrimitive(150), "jpegQuality" to JsonPrimitive(70)))),
+        ),
+    )
+    private val lock = smaller.copy(id = AutomationId("lock"), name = "Lock", steps = listOf(AutomationStep.FileStep("protect")))
+    private val tag = smaller.copy(id = AutomationId("tag"), name = "Tax", steps = listOf(AutomationStep.AddTags(listOf(TagId("t")))))
 
     @Before
     fun setUp() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        val registry = testRegistry()
-        library = RecipeLibrary(FakeRecipeDao(), registry, TestDispatchers(eager = true))
+        val store = InMemoryRuleStore()
+        listOf(smaller, lock, tag).forEach { store.save(it) }
+        library = RecipeLibrary(store, testRegistry())
         host = RecordingRunHost()
+        inPlace = RecordingInPlaceRuns()
         documents = FakeRecipeDocuments(
             titles = mapOf("d1" to "One", "d2" to "Two", "scan" to "A scan"),
             files = mapOf("d1" to File("/library/d1.pdf"), "d2" to File("/library/d2.pdf")),
         )
-        renameId = library.save(
-            null,
-            recipeNamed("Titles", RecipeStep("rename", JsonObject(mapOf("template" to JsonPrimitive("{title}"))))),
-        )!!
-        protectId = library.save(
-            null,
-            recipeNamed("Lock", RecipeStep(ProtectStepExecutor.TYPE, JsonObject(emptyMap()))),
-        )!!
     }
 
     @After
@@ -57,17 +65,22 @@ class RecipeRunSetupViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(recipeId: String, documentIds: List<String>) =
-        RecipeRunSetupViewModel(recipeId = recipeId, documentIds = documentIds, library = library, documents = documents, host = host)
+    private fun viewModel(id: String, documentIds: List<String>) = RecipeRunSetupViewModel(
+        recipeId = id,
+        documentIds = documentIds,
+        library = library,
+        documents = documents,
+        host = host,
+        inPlace = inPlace,
+    )
 
     @Test
-    fun `the summary counts the PDFs the batch takes and the documents it leaves out`() = runTest {
-        val viewModel = viewModel(renameId, listOf("d1", "d2", "scan"))
+    fun `a copy counts the PDFs it takes and the documents it leaves out`() = runTest {
+        val state = viewModel("smaller", listOf("d1", "d2", "scan")).state.value
 
-        val state = viewModel.state.value
         assertThat(state.loading).isFalse()
-        assertThat(state.recipeName).isEqualTo("Titles")
-        assertThat(state.stepCount).isEqualTo(1)
+        assertThat(state.recipeName).isEqualTo("Smaller")
+        assertThat(state.makesCopies).isTrue()
         assertThat(state.chosen).isEqualTo(3)
         assertThat(state.runnable).isEqualTo(2)
         assertThat(state.skipped).isEqualTo(1)
@@ -75,34 +88,25 @@ class RecipeRunSetupViewModelTest {
     }
 
     @Test
-    fun `a repeated document is counted once`() = runTest {
-        val state = viewModel(renameId, listOf("d1", "d1")).state.value
-
-        assertThat(state.chosen).isEqualTo(1)
-        assertThat(state.runnable).isEqualTo(1)
-    }
-
-    @Test
-    fun `starting a batch with no password records it and queues it for the background`() = runTest {
-        val viewModel = viewModel(renameId, listOf("d1", "d2"))
+    fun `starting a copy with no password records it under its automation and queues it`() = runTest {
+        val viewModel = viewModel("smaller", listOf("d1", "d2"))
 
         viewModel.onAction(RecipeRunSetupAction.Start)
 
-        assertThat(host.created).hasSize(1)
         val (runId, runDocuments) = host.created.single()
+        assertThat(AutomationRunIds.automationOf(runId)).isEqualTo(AutomationId("smaller"))
         assertThat(runDocuments.map { it.documentId }).containsExactly("d1", "d2").inOrder()
-        // The run records each file's absolute path, which is spelled with the platform's own root and separators.
         assertThat(runDocuments.map { it.sourcePath })
             .containsExactly(File("/library/d1.pdf").absolutePath, File("/library/d2.pdf").absolutePath)
             .inOrder()
         assertThat(host.queued).containsExactly(runId)
-        assertThat(host.secreted).isEmpty()
         assertThat(viewModel.state.value.startedRunId).isEqualTo(runId)
+        assertThat(inPlace.ran).isEmpty()
     }
 
     @Test
     fun `once the screen has opened the run, the start is not repeated`() = runTest {
-        val viewModel = viewModel(renameId, listOf("d1"))
+        val viewModel = viewModel("smaller", listOf("d1"))
         viewModel.onAction(RecipeRunSetupAction.Start)
 
         viewModel.onAction(RecipeRunSetupAction.StartConsumed)
@@ -112,56 +116,65 @@ class RecipeRunSetupViewModelTest {
     }
 
     @Test
-    fun `a recipe with a protect step needs a password before it starts`() = runTest {
-        val viewModel = viewModel(protectId, listOf("d1"))
+    fun `Protect needs a password, which is held in the app's scope and then cleared`() = runTest {
+        val viewModel = viewModel("lock", listOf("d1"))
         assertThat(viewModel.state.value.needsPassword).isTrue()
-
         viewModel.onAction(RecipeRunSetupAction.Start)
-
         assertThat(viewModel.state.value.passwordMissing).isTrue()
         assertThat(host.created).isEmpty()
-        assertThat(host.queued).isEmpty()
-    }
 
-    @Test
-    fun `a protected run is held in the app's scope with its password, not queued, and the password is cleared`() = runTest {
-        val viewModel = viewModel(protectId, listOf("d1"))
         viewModel.onAction(RecipeRunSetupAction.SetPassword("open-sesame"))
-
+        assertThat(viewModel.state.value.passwordMissing).isFalse()
         viewModel.onAction(RecipeRunSetupAction.Start)
 
         val runId = host.created.single().first
         assertThat(host.secreted).containsExactly(runId to "open-sesame")
         assertThat(host.queued).isEmpty()
         assertThat(viewModel.state.value.password).isEmpty()
-        assertThat(viewModel.state.value.startedRunId).isEqualTo(runId)
     }
 
     @Test
-    fun `typing the password clears the request for one`() = runTest {
-        val viewModel = viewModel(protectId, listOf("d1"))
-        viewModel.onAction(RecipeRunSetupAction.Start)
-        assertThat(viewModel.state.value.passwordMissing).isTrue()
-
-        viewModel.onAction(RecipeRunSetupAction.SetPassword("x"))
-
-        assertThat(viewModel.state.value.passwordMissing).isFalse()
-    }
-
-    @Test
-    fun `a batch with no PDF to run on starts nothing and says so`() = runTest {
-        val viewModel = viewModel(renameId, listOf("scan"))
+    fun `a copy with no PDF to run on starts nothing and says so`() = runTest {
+        val viewModel = viewModel("smaller", listOf("scan"))
         assertThat(viewModel.state.value.runnable).isEqualTo(0)
 
         viewModel.onAction(RecipeRunSetupAction.Start)
 
         assertThat(viewModel.state.value.noDocuments).isTrue()
         assertThat(host.created).isEmpty()
-        assertThat(host.queued).isEmpty()
     }
 
     @Test
-    fun `a recipe that is no longer saved opens as missing and starts nothing`() = runTest {
+    fun `an automation that changes documents in place runs on any document through the engine`() = runTest {
+        val viewModel = viewModel("tag", listOf("d1", "scan"))
+        assertThat(viewModel.state.value.makesCopies).isFalse()
+        assertThat(viewModel.state.value.runnable).isEqualTo(2)
+
+        viewModel.onAction(RecipeRunSetupAction.Start)
+
+        assertThat(inPlace.ran).containsExactly(AutomationId("tag") to listOf(DocumentId("d1"), DocumentId("scan")))
+        assertThat(host.created).isEmpty()
+        assertThat(viewModel.state.value.ranInPlace).isEqualTo(2)
+    }
+
+    @Test
+    fun `with no documents chosen, the recent ones are offered and the picked ones run`() = runTest {
+        val viewModel = viewModel("smaller", emptyList())
+        val offered = viewModel.state.value
+        assertThat(offered.choosing).isTrue()
+        assertThat(offered.recent.map { it.id }).containsExactly("d1", "d2", "scan")
+        assertThat(offered.recent.first { it.id == "scan" }.isPdf).isFalse()
+        assertThat(offered.runnable).isEqualTo(0)
+
+        viewModel.onAction(RecipeRunSetupAction.Toggle("d2"))
+        assertThat(viewModel.state.value.runnable).isEqualTo(1)
+        viewModel.onAction(RecipeRunSetupAction.Start)
+
+        assertThat(host.created.single().second.map { it.documentId }).containsExactly("d2")
+    }
+
+    @Test
+    fun `an automation that is no longer saved opens as missing and starts nothing`() = runTest {
         val viewModel = viewModel("gone", listOf("d1"))
 
         assertThat(viewModel.state.value.missing).isTrue()

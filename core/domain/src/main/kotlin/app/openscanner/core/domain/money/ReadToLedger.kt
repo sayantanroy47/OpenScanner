@@ -16,6 +16,9 @@ object ReadToLedger {
     /**
      * The entry [read] suggests, or null when the read has no total. The vendor falls back to [fallbackVendor] and the date to
      * [fallbackDate] when the read has neither; the currency falls back to [defaultCurrency].
+     *
+     * A negative total (a credit note) gives no draft either: a refund is money coming back, not spending, and the ledger holds
+     * no negative entries. The person can still type the amount in by hand.
      */
     fun draft(
         read: FinancialRead,
@@ -24,7 +27,7 @@ object ReadToLedger {
         fallbackVendor: String,
         fallbackDate: LocalDate,
     ): ExpenseDraft? {
-        val total = read.total?.minor ?: return null
+        val total = read.total?.minor?.takeIf { it >= 0 } ?: return null
         val date = read.date?.value?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: fallbackDate
         return ExpenseDraft(
             vendor = read.vendor?.value?.takeIf { it.isNotBlank() } ?: fallbackVendor,

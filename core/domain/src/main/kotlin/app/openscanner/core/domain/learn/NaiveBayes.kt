@@ -39,8 +39,8 @@ class NaiveBayes private constructor(
     val labels: Set<String> get() = documentsPerLabel.keys
 
     /**
-     * The most probable label for [tokens], with its probability among the labels the model knows. Null when the model has no label
-     * at all, which is the case until the person has filed [MIN_EXAMPLES] documents under some label.
+     * The most probable label for [tokens], with its probability among the labels the model knows. Null until the model knows
+     * [MIN_LABELS] labels, each filed [MIN_EXAMPLES] times: a single label is not a choice, so it is never offered as a certainty.
      */
     fun predict(tokens: List<String>): Prediction? = rank(tokens, limit = 1).firstOrNull()
 
@@ -49,7 +49,9 @@ class NaiveBayes private constructor(
      * probabilities of all the labels sum to one, so the second and third are alternatives the person can weigh against the first.
      */
     fun rank(tokens: List<String>, limit: Int): List<Prediction> {
-        if (documentsPerLabel.isEmpty() || limit <= 0) return emptyList()
+        // One known label is not a choice: its probability is 1 by construction, and a document would be offered that label at
+        // full confidence whatever its words are. The probabilities mean something only between two or more alternatives.
+        if (documentsPerLabel.size < MIN_LABELS || limit <= 0) return emptyList()
         val scores = documentsPerLabel.keys.associateWith { logScore(it, tokens) }
         val highest = scores.values.max()
         val weights = scores.mapValues { exp(it.value - highest) }
@@ -76,6 +78,9 @@ class NaiveBayes private constructor(
     companion object {
         /** A label needs this many filings before the model answers with it. */
         const val MIN_EXAMPLES: Int = 2
+
+        /** The model answers only when it has at least this many learned labels to choose between. */
+        const val MIN_LABELS: Int = 2
 
         /** Laplace smoothing. One pseudo-count per word keeps an unseen word from ruling a label out. */
         const val ALPHA: Double = 1.0

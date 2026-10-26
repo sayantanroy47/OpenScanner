@@ -316,7 +316,7 @@ class DriveClientTest {
         assertThat(first).isInstanceOf(UploadResult.Partial::class.java)
         val partial = first as UploadResult.Partial
         assertThat(partial.sentBytes).isEqualTo(CHUNK.toLong())
-        assertThat(partial.resumeToken).startsWith("${server.base}/upload/drive/v3/files?")
+        assertThat(partial.resumeToken).contains("${server.base}/upload/drive/v3/files?")
         assertThat(server.uploadedFiles()).isEmpty()
 
         server.faults.clear()
@@ -355,7 +355,7 @@ class DriveClientTest {
     @Test
     fun `a session Drive no longer knows is started again`() = runTest {
         val file = source(SIZE)
-        val stale = "${server.base}/upload/drive/v3/files?uploadType=resumable&upload_id=expired"
+        val stale = "${sha256(file.readBytes())}|${server.base}/upload/drive/v3/files?uploadType=resumable&upload_id=expired"
 
         val result = client().upload(request(file, resumeToken = stale))
 
@@ -369,7 +369,7 @@ class DriveClientTest {
     fun `a resume token for another host is never contacted`() = runTest {
         val file = source(SIZE)
 
-        val result = client().upload(request(file, resumeToken = "https://attacker.example/upload?upload_id=1"))
+        val result = client().upload(request(file, resumeToken = "${sha256(file.readBytes())}|https://attacker.example/upload?upload_id=1"))
 
         assertThat(result).isInstanceOf(UploadResult.Stored::class.java)
         assertThat(audit.entries().map { it.destination }.toSet()).containsExactly("127.0.0.1")
@@ -540,7 +540,13 @@ class DriveClientTest {
     @Test
     fun `a chunk size that is not a multiple of 256 KiB is refused`() {
         assertThrows(IllegalArgumentException::class.java) {
-            DriveClient(loopbackHttp(audit), { AccessToken.Granted("t") }, chunkBytes = 1_000_000)
+            DriveClient(
+                loopbackHttp(audit),
+                object : AccessTokenSource {
+                    override suspend fun accessToken(forceRefresh: Boolean, rejected: String?) = AccessToken.Granted("t")
+                },
+                chunkBytes = 1_000_000,
+            )
         }
     }
 

@@ -88,6 +88,55 @@ class WebPagesTest {
     }
 
     @Test
+    fun a_picture_from_another_site_is_not_fetched_and_the_page_still_is() = runTest {
+        val html = """<body><img src="https://tracker.example.net/t.png"/><img src="own.png"/><p>kept</p></body>"""
+        val transport = FakeTransport(
+            mapOf(
+                "https://example.org/p" to page(html),
+                "https://example.org/own.png" to picture(),
+            ),
+        )
+
+        val fetched = WebPages(transport).fetch("https://example.org/p")
+
+        assertThat(fetched.pictures.keys).containsExactly("own.png")
+        assertThat(transport.requested).containsExactly("https://example.org/p", "https://example.org/own.png").inOrder()
+    }
+
+    @Test
+    fun a_picture_redirected_to_another_site_is_left_out() = runTest {
+        val html = """<body><img src="pic.png"/></body>"""
+        val transport = FakeTransport(
+            mapOf(
+                "https://example.org/p" to page(html),
+                "https://example.org/pic.png" to
+                    WebReply.Ok(byteArrayOf(1, 2, 3), "image/png", finalUrl = "https://elsewhere.net/x.png"),
+            ),
+        )
+
+        val fetched = WebPages(transport).fetch("https://example.org/p")
+
+        assertThat(fetched.pictures).isEmpty()
+    }
+
+    @Test
+    fun a_page_redirected_to_another_site_has_that_site_for_its_pictures() = runTest {
+        val html = """<body><img src="a.png"/><img src="https://example.org/b.png"/></body>"""
+        val transport = FakeTransport(
+            mapOf(
+                "https://short.example.org/p" to
+                    WebReply.Ok(html.toByteArray(), "text/html", finalUrl = "https://news.example.com/p"),
+                "https://news.example.com/a.png" to picture(),
+            ),
+        )
+
+        val fetched = WebPages(transport).fetch("https://short.example.org/p")
+
+        assertThat(fetched.pictures.keys).containsExactly("a.png")
+        assertThat(transport.requested).doesNotContain("https://example.org/b.png")
+    }
+
+    @Test
     fun a_data_picture_is_already_in_the_page_and_is_not_fetched() = runTest {
         val html = """<body><img src="data:image/png;base64,AAAA"/></body>"""
         val transport = FakeTransport(mapOf("https://example.org/p" to page(html)))

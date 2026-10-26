@@ -62,6 +62,20 @@ object StagedDatabase {
         return changed
     }
 
+    /**
+     * Empties the barcode history from a backup's copy of the database, then compacts the copy.
+     *
+     * The history's text is sealed under a key in this phone's Keystore, which no other phone has and a reinstall does
+     * not keep, so a restored row could never be read. The history is left out whole, which the restore preview says.
+     * The compaction removes the sealed text from the copy's free pages as well.
+     */
+    fun emptyBarcodeHistory(file: File) {
+        open(file).use { connection ->
+            connection.execSQL("DELETE FROM barcode_scan")
+            connection.execSQL("VACUUM")
+        }
+    }
+
     /** Every TEXT column of every ordinary table: the only places a path can be. */
     private fun textColumns(connection: SQLiteConnection): List<Pair<String, String>> {
         val tables = mutableListOf<String>()

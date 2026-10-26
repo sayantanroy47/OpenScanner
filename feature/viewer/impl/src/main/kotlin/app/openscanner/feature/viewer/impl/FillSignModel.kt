@@ -43,6 +43,39 @@ enum class FillTool {
         DATE -> FlatMarkKind.DATE
         FIELDS, INITIALS, SIGNATURE -> null
     }
+
+    /** The library kind this tool places, or null for a tool that places no picture. */
+    fun pictureKind(): SignatureKind? = when (this) {
+        INITIALS -> SignatureKind.INITIALS
+        SIGNATURE -> SignatureKind.SIGNATURE
+        FIELDS, TEXT, COMB_TEXT, CHECK, CROSS, DOT, LINE, DATE -> null
+    }
+}
+
+/**
+ * How the signature step gets the picture it places (R.14d2): drawn or typed now, through the signature maker, or one already saved in
+ * the library. Placing it on the page is the same tap for all three.
+ */
+enum class SignatureStep {
+    DRAW,
+    TYPE,
+    SAVED,
+    ;
+
+    companion object {
+        /** The steps offered: all three while the maker is in the build, else only the saved ones (a screenshot, a test). */
+        fun offered(makerAvailable: Boolean): List<SignatureStep> = if (makerAvailable) entries else listOf(SAVED)
+
+        /**
+         * The step the signature step opens on: the saved ones when the library already has one of [kind] (the quickest way to sign), or
+         * when there is no maker to draw with; otherwise Draw, since there is nothing to reuse yet.
+         */
+        fun initial(pictures: List<FillPictureChoice>, kind: SignatureKind, makerAvailable: Boolean): SignatureStep = when {
+            !makerAvailable -> SAVED
+            pictures.any { it.kind == kind } -> SAVED
+            else -> DRAW
+        }
+    }
 }
 
 /** What an apply-to-pages stamp is: a picture from the library, or one of the two stamps the app words itself. */
@@ -117,6 +150,9 @@ enum class FillSignMessage {
     NOTHING_PLACED,
     NO_FIELDS,
     NOT_A_DATE,
+
+    /** A signature was just made and saved in the library, and is chosen: the next tap on the page places it. */
+    MADE_TAP_TO_PLACE,
 }
 
 /** What Fill & Sign shows: the form's fields, the focused one and what is typed into it, and the marks waiting to be written. */
@@ -197,6 +233,12 @@ sealed interface FillSignAction {
     data object CancelPending : FillSignAction
 
     data class ChoosePicture(val assetId: String) : FillSignAction
+
+    /**
+     * The signature maker kept a new signature or initials as [assetId] (R.14d2): the library is read again and the new one is chosen, so
+     * the next tap places it.
+     */
+    data class SignatureMade(val assetId: String) : FillSignAction
 
     /** Writes the pictures placed by tapping into the file. */
     data object WritePictures : FillSignAction

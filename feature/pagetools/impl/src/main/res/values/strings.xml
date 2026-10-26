@@ -2,16 +2,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <!-- Document actions (the tools hub and the document screen list these). -->
-    <string name="os_feature_pagetools_impl_action_organize">Organize pages</string>
     <string name="os_feature_pagetools_impl_action_merge">Merge documents</string>
     <string name="os_feature_pagetools_impl_action_split">Split</string>
-    <string name="os_feature_pagetools_impl_action_compress">Compress</string>
+    <string name="os_feature_pagetools_impl_action_compress">Make smaller</string>
     <string name="os_feature_pagetools_impl_action_protect">Password and permissions</string>
     <string name="os_feature_pagetools_impl_action_unlock">Remove password</string>
 
     <!-- Shared -->
     <string name="os_feature_pagetools_impl_cd_close">Close</string>
-    <string name="os_feature_pagetools_impl_busy">Working on it</string>
+    <string name="os_feature_pagetools_impl_opening">Opening the document</string>
     <string name="os_feature_pagetools_impl_done">Done</string>
     <string name="os_feature_pagetools_impl_password_title">This document is protected by a password</string>
     <string name="os_feature_pagetools_impl_password_label">Password</string>
@@ -20,12 +19,12 @@
 
     <!-- Errors, from the domain's reasons -->
     <string name="os_feature_pagetools_impl_error_generic">The document could not be changed.</string>
-    <string name="os_feature_pagetools_impl_error_missing">The file for this document is missing.</string>
+    <string name="os_feature_pagetools_impl_error_missing">This document\'s file is missing. Nothing was changed.</string>
     <string name="os_feature_pagetools_impl_error_unreadable">This file cannot be read as a PDF.</string>
     <string name="os_feature_pagetools_impl_error_password_required">This document needs its password first.</string>
     <string name="os_feature_pagetools_impl_error_wrong_password">That password does not open this document.</string>
     <string name="os_feature_pagetools_impl_error_edit_invalid">The pages are not in a valid order.</string>
-    <string name="os_feature_pagetools_impl_error_encrypted_rewrite">Saving this change would rewrite a protected file and drop its password. Remove the password first, or change fewer bookmarked pages.</string>
+    <string name="os_feature_pagetools_impl_error_encrypted_rewrite">Saving this change would rewrite a protected file and drop its password. Remove the password first.</string>
     <string name="os_feature_pagetools_impl_error_last_page">A document keeps at least one page.</string>
     <string name="os_feature_pagetools_impl_error_merge_two">Merging needs at least two documents.</string>
     <string name="os_feature_pagetools_impl_error_no_pages">There are no pages to write.</string>
@@ -41,21 +40,22 @@
     <string name="os_feature_pagetools_impl_error_prediction">The size could not be predicted.</string>
 
     <!-- Page organizer (FR-PDF-001) -->
-    <string name="os_feature_pagetools_impl_organize_title">Organize pages</string>
-    <string name="os_feature_pagetools_impl_organize_intro">Changes wait here until you save. Undo takes back the last one.</string>
+    <string name="os_feature_pagetools_impl_organize_title">Organise pages</string>
     <string name="os_feature_pagetools_impl_organize_page">Page %1$d</string>
     <string name="os_feature_pagetools_impl_organize_from">From page %1$d, turned %2$d°</string>
     <string name="os_feature_pagetools_impl_organize_unsaved">Unsaved changes</string>
     <string name="os_feature_pagetools_impl_organize_no_changes">No changes yet</string>
     <string name="os_feature_pagetools_impl_organize_undo">Undo</string>
-    <string name="os_feature_pagetools_impl_organize_discard">Discard</string>
+    <string name="os_feature_pagetools_impl_organize_discard">Discard changes</string>
+    <string name="os_feature_pagetools_impl_organize_discard_title">Discard your changes to the pages?</string>
+    <string name="os_feature_pagetools_impl_organize_discard_body">The pages go back to the order and turns they had at the last save. This can\'t be undone.</string>
+    <string name="os_feature_pagetools_impl_organize_keep_editing">Keep editing</string>
+    <string name="os_feature_pagetools_impl_organize_blank">Blank page</string>
+    <string name="os_feature_pagetools_impl_organize_picked">Page %1$d picked up</string>
+    <string name="os_feature_pagetools_impl_organize_pick_hint">Long-press a page to pick it up, then tap where it should go.</string>
+    <string name="os_feature_pagetools_impl_organize_drop_here">Tap where the page should go. Tap it again to put it back.</string>
     <string name="os_feature_pagetools_impl_organize_save">Save changes</string>
     <string name="os_feature_pagetools_impl_organize_saved">Saved to this document.</string>
-    <string name="os_feature_pagetools_impl_cd_move_earlier">Move page earlier</string>
-    <string name="os_feature_pagetools_impl_cd_move_later">Move page later</string>
-    <string name="os_feature_pagetools_impl_cd_rotate">Rotate page</string>
-    <string name="os_feature_pagetools_impl_cd_remove_page">Remove page</string>
-    <string name="os_feature_pagetools_impl_cd_page_more">More actions for this page</string>
     <string name="os_feature_pagetools_impl_menu_duplicate">Duplicate page</string>
     <string name="os_feature_pagetools_impl_menu_insert_blank">Insert blank page after</string>
     <string name="os_feature_pagetools_impl_menu_insert_document">Insert pages from a document</string>
@@ -68,7 +68,7 @@
     <string name="os_feature_pagetools_impl_error_locked_insert">That document is locked. Remove its password first, then insert its pages.</string>
 
     <!-- Merge (FR-PDF-002) -->
-    <string name="os_feature_pagetools_impl_merge_title">Merge</string>
+    <string name="os_feature_pagetools_impl_merge_title">Merge documents</string>
     <string name="os_feature_pagetools_impl_merge_default_title">Merged document</string>
     <string name="os_feature_pagetools_impl_merge_add_header">Add documents</string>
     <string name="os_feature_pagetools_impl_merge_empty">Add two or more PDF documents, then put them in the order their pages should follow.</string>
@@ -83,7 +83,6 @@
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>
     </plurals>
-    <string name="os_feature_pagetools_impl_merge_run">Merge</string>
     <string name="os_feature_pagetools_impl_merge_done">The merged document is in your library.</string>
     <string name="os_feature_pagetools_impl_cd_move_up">Move up</string>
     <string name="os_feature_pagetools_impl_cd_move_down">Move down</string>
@@ -104,7 +103,8 @@
     <string name="os_feature_pagetools_impl_split_size_label">Largest part, in megabytes</string>
     <string name="os_feature_pagetools_impl_split_bookmarks_hint">Each top-level bookmark starts a part, and the pages before the first bookmark form one.</string>
     <string name="os_feature_pagetools_impl_split_parts">%1$d parts</string>
-    <string name="os_feature_pagetools_impl_split_run">Split</string>
+    <string name="os_feature_pagetools_impl_split_run">Split into parts</string>
+    <string name="os_feature_pagetools_impl_split_unchanged">They are in your library. The original is unchanged.</string>
     <plurals name="os_feature_pagetools_impl_split_done">
         <item quantity="one">Made %1$d new document.</item>
         <item quantity="other">Made %1$d new documents.</item>
@@ -114,23 +114,28 @@
         <item quantity="other">%1$d pages are larger than the target on their own, so each one is a part.</item>
     </plurals>
 
-    <!-- Compress (FR-PDF-004) -->
-    <string name="os_feature_pagetools_impl_compress_title">Compress</string>
+    <!-- Make smaller (FR-PDF-004, R.14a): the first page on the desk, before and after the chosen setting -->
     <string name="os_feature_pagetools_impl_compress_original">Original size: %1$s</string>
-    <string name="os_feature_pagetools_impl_preset_high">High quality</string>
-    <string name="os_feature_pagetools_impl_preset_balanced">Balanced</string>
-    <string name="os_feature_pagetools_impl_preset_small">Small</string>
-    <string name="os_feature_pagetools_impl_preset_smallest">Smallest</string>
-    <string name="os_feature_pagetools_impl_preset_grayscale">Grayscale</string>
-    <string name="os_feature_pagetools_impl_preset_black_and_white">Black and white</string>
+    <string name="os_feature_pagetools_impl_compress_quality_label">Quality</string>
+    <string name="os_feature_pagetools_impl_compress_colour_label">Colour</string>
+    <string name="os_feature_pagetools_impl_quality_best">Best</string>
+    <string name="os_feature_pagetools_impl_quality_balanced">Balanced</string>
+    <string name="os_feature_pagetools_impl_quality_smallest">Smallest</string>
+    <string name="os_feature_pagetools_impl_colour_in_colour">Colour</string>
+    <string name="os_feature_pagetools_impl_colour_grey">Grey</string>
+    <string name="os_feature_pagetools_impl_colour_black_and_white">Black and white</string>
     <string name="os_feature_pagetools_impl_compress_target_chip">Fit under a size</string>
     <string name="os_feature_pagetools_impl_compress_target_label">Size limit, in megabytes</string>
     <string name="os_feature_pagetools_impl_compress_apply">Find a setting</string>
-    <string name="os_feature_pagetools_impl_compress_unreached">No setting reaches that size. This is the smallest the presets go.</string>
-    <string name="os_feature_pagetools_impl_compress_predicted">Predicted size: %1$s</string>
-    <string name="os_feature_pagetools_impl_compress_pick">Choose a preset or a size limit to see the predicted size.</string>
-    <string name="os_feature_pagetools_impl_compress_run">Compress</string>
-    <string name="os_feature_pagetools_impl_compress_done">The compressed copy is in your library. The original is unchanged.</string>
+    <string name="os_feature_pagetools_impl_compress_unreached">No setting reaches that size. This is the smallest it goes.</string>
+    <string name="os_feature_pagetools_impl_compress_run_to">Make it %1$s</string>
+    <string name="os_feature_pagetools_impl_compress_from">from %1$s</string>
+    <string name="os_feature_pagetools_impl_compress_working">Making it smaller</string>
+    <string name="os_feature_pagetools_impl_compress_made">Made smaller</string>
+    <string name="os_feature_pagetools_impl_compress_saved">Saved as a copy, %1$s. The original is unchanged.</string>
+    <string name="os_feature_pagetools_impl_compress_page_description">The first page, drawn at the chosen setting</string>
+    <string name="os_feature_pagetools_impl_compress_open_failed">This PDF could not be opened</string>
+    <string name="os_feature_pagetools_impl_back">Back</string>
     <string name="os_feature_pagetools_impl_size_megabytes">%1$s MB</string>
     <string name="os_feature_pagetools_impl_size_kilobytes">%1$s KB</string>
 
@@ -140,8 +145,7 @@
     <string name="os_feature_pagetools_impl_protect_user">Password to open</string>
     <string name="os_feature_pagetools_impl_protect_confirm">Repeat the password</string>
     <string name="os_feature_pagetools_impl_protect_owner">Owner password, optional (defaults to the one above)</string>
-    <string name="os_feature_pagetools_impl_protect_allow">Allow</string>
-    <string name="os_feature_pagetools_impl_protect_run">Protect</string>
+    <string name="os_feature_pagetools_impl_protect_run">Make a protected copy</string>
     <string name="os_feature_pagetools_impl_protect_done">The protected copy is in your library. The original is unchanged.</string>
     <string name="os_feature_pagetools_impl_perm_print">Print</string>
     <string name="os_feature_pagetools_impl_perm_print_hq">High-quality print</string>
@@ -159,13 +163,11 @@
     <string name="os_feature_pagetools_impl_unlock_done">The copy without a password is in your library. The protected file is unchanged.</string>
 
     <!-- Tools hub entries (FR-LIB-009) -->
-    <string name="os_feature_pagetools_impl_tool_organize_title">Organize pages</string>
-    <string name="os_feature_pagetools_impl_tool_organize_subtitle">Reorder, rotate, insert, extract or remove pages</string>
-    <string name="os_feature_pagetools_impl_tool_merge_title">Merge PDFs</string>
+    <string name="os_feature_pagetools_impl_tool_merge_title">Merge documents</string>
     <string name="os_feature_pagetools_impl_tool_merge_subtitle">Join several PDF documents into one, in order</string>
     <string name="os_feature_pagetools_impl_tool_split_title">Split PDF</string>
     <string name="os_feature_pagetools_impl_tool_split_subtitle">Cut a PDF by pages, size or bookmarks</string>
-    <string name="os_feature_pagetools_impl_tool_compress_title">Compress PDF</string>
+    <string name="os_feature_pagetools_impl_tool_compress_title">Make smaller</string>
     <string name="os_feature_pagetools_impl_tool_compress_subtitle">Make a PDF smaller, with its size shown first</string>
     <string name="os_feature_pagetools_impl_tool_protect_title">Password and permissions</string>
     <string name="os_feature_pagetools_impl_tool_protect_subtitle">Encrypt a PDF and choose what it allows</string>
@@ -176,11 +178,9 @@
     <string name="os_feature_pagetools_impl_tool_workbench_title">Page workbench</string>
     <string name="os_feature_pagetools_impl_tool_workbench_subtitle">Arrange, stamp, lay out and scan pages across PDFs</string>
     <string name="os_feature_pagetools_impl_workbench_title">Page workbench</string>
-    <string name="os_feature_pagetools_impl_workbench_intro">Put pages from one or more PDFs in one grid, then arrange, stamp, lay out or scan them. Nothing is written until you run it.</string>
     <string name="os_feature_pagetools_impl_workbench_untitled">Untitled</string>
     <string name="os_feature_pagetools_impl_workbench_blank_page">Blank page</string>
     <string name="os_feature_pagetools_impl_workbench_no_files">Add a PDF to start.</string>
-    <string name="os_feature_pagetools_impl_workbench_add_file">Add a PDF</string>
     <string name="os_feature_pagetools_impl_workbench_remove_file">Remove file</string>
     <plurals name="os_feature_pagetools_impl_workbench_pages">
         <item quantity="one">%1$d page in the grid</item>
@@ -188,13 +188,10 @@
     </plurals>
     <string name="os_feature_pagetools_impl_workbench_undo">Undo</string>
     <string name="os_feature_pagetools_impl_workbench_range_label">Select pages, such as 1-3, 7, odd, even, last</string>
-    <string name="os_feature_pagetools_impl_workbench_select">Select</string>
     <string name="os_feature_pagetools_impl_workbench_clear">Clear selection</string>
     <string name="os_feature_pagetools_impl_workbench_selected">%1$d selected</string>
     <string name="os_feature_pagetools_impl_workbench_tab_order">Order</string>
-    <string name="os_feature_pagetools_impl_workbench_tab_stamps">Stamps</string>
     <string name="os_feature_pagetools_impl_workbench_tab_layout">Layout</string>
-    <string name="os_feature_pagetools_impl_workbench_tab_scan">Scan</string>
     <string name="os_feature_pagetools_impl_workbench_reverse">Reverse</string>
     <string name="os_feature_pagetools_impl_workbench_sort">Sort by file</string>
     <string name="os_feature_pagetools_impl_workbench_halves">Halves</string>
@@ -206,7 +203,12 @@
     <string name="os_feature_pagetools_impl_workbench_rotate">Rotate</string>
     <string name="os_feature_pagetools_impl_workbench_remove_page">Remove page</string>
     <string name="os_feature_pagetools_impl_workbench_header">Header text</string>
-    <string name="os_feature_pagetools_impl_workbench_footer">Footer text, such as Page {page} of {pages}</string>
+    <string name="os_feature_pagetools_impl_workbench_footer">Footer text</string>
+    <!-- The chips a footer template offers (R.13 fix): tokens show as these labels, never as braces -->
+    <string name="os_feature_pagetools_impl_token_page">Page number</string>
+    <string name="os_feature_pagetools_impl_token_pages">Page count</string>
+    <string name="os_feature_pagetools_impl_token_title">Title</string>
+    <string name="os_feature_pagetools_impl_token_date">Date</string>
     <string name="os_feature_pagetools_impl_workbench_bates">Bates numbers</string>
     <string name="os_feature_pagetools_impl_workbench_bates_prefix">Bates prefix</string>
     <string name="os_feature_pagetools_impl_workbench_bates_start">Bates start</string>
@@ -233,11 +235,18 @@
     <string name="os_feature_pagetools_impl_workbench_rasterize">Make pictures</string>
     <string name="os_feature_pagetools_impl_workbench_extract">Save images as a ZIP</string>
     <string name="os_feature_pagetools_impl_workbench_replace">Replace this document</string>
-    <string name="os_feature_pagetools_impl_workbench_run">Write the result</string>
-    <string name="os_feature_pagetools_impl_workbench_result">Written to the library</string>
+    <string name="os_feature_pagetools_impl_workbench_replaced_undo">Document replaced. Versions keeps the original.</string>
+    <string name="os_feature_pagetools_impl_workbench_run">Make a new document</string>
     <string name="os_feature_pagetools_impl_workbench_images_done">%1$d images saved</string>
     <string name="os_feature_pagetools_impl_error_workbench_text">A stamp uses a character Helvetica cannot draw. Use plain Western characters.</string>
     <string name="os_feature_pagetools_impl_error_workbench_form">A number on this form does not read.</string>
+    <string name="os_feature_pagetools_impl_error_workbench_unknown_token">The header or footer has a token this tool does not know. Insert tokens with the chips under the field.</string>
+    <string name="os_feature_pagetools_impl_error_crop_invalid">The crop margins leave no room for the page. Make them smaller.</string>
+    <string name="os_feature_pagetools_impl_error_workbench_grid_changed">This tool works on the pages as the file has them. Make a new document from the pages first, then use the tool on it.</string>
+    <string name="os_feature_pagetools_impl_workbench_label_untitled">Workbench</string>
+    <string name="os_feature_pagetools_impl_workbench_label_pictures">pictures</string>
+    <string name="os_feature_pagetools_impl_workbench_label_without_images">without images</string>
+    <string name="os_feature_pagetools_impl_error_watermark_image">The watermark picture could not be read. Choose another picture.</string>
     <string name="os_feature_pagetools_impl_error_workbench_one_file">Scan and image tools work on the pages of one PDF. Select pages from one file.</string>
     <string name="os_feature_pagetools_impl_error_workbench_overlay">An overlay needs the one-per-page layout.</string>
     <string name="os_feature_pagetools_impl_error_workbench_no_source">Add a PDF with pages to write from.</string>
@@ -285,7 +294,7 @@
     <string name="os_feature_pagetools_impl_tool_expert_title">Expert compression</string>
     <string name="os_feature_pagetools_impl_tool_expert_subtitle">Resize each image and choose what the file keeps</string>
     <string name="os_feature_pagetools_impl_expert_title">Expert compression</string>
-    <string name="os_feature_pagetools_impl_expert_intro">Changes this file in place. The file is kept as a version first, so the change can be undone from its history.</string>
+    <string name="os_feature_pagetools_impl_expert_intro">Changes this file in place. The file is kept as a version first, so the change can be undone from Versions.</string>
     <string name="os_feature_pagetools_impl_expert_images">Images</string>
     <string name="os_feature_pagetools_impl_expert_none">This document has no images to resize.</string>
     <string name="os_feature_pagetools_impl_expert_row_title">Page %1$d, %2$d × %3$d px</string>
@@ -307,5 +316,69 @@
     <string name="os_feature_pagetools_impl_expert_measure_note">Measures what these settings would write, before anything changes.</string>
     <string name="os_feature_pagetools_impl_expert_predicted">Would write %1$s, from %2$s</string>
     <string name="os_feature_pagetools_impl_expert_apply">Compress in place</string>
-    <string name="os_feature_pagetools_impl_expert_applied">Compressed. The earlier version is kept in the file\'s history.</string>
+    <string name="os_feature_pagetools_impl_expert_applied">Compressed. The earlier version is kept in Versions.</string>
+    <string name="os_feature_pagetools_impl_expert_now_size">Now %1$s</string>
+    <string name="os_feature_pagetools_impl_expert_encrypted">This file has a password. Compressing it in place would drop the password, so the change is off. Make a compressed copy instead.</string>
+    <string name="os_feature_pagetools_impl_expert_undo_message">Made smaller. Versions keeps the original.</string>
+
+    <!-- Work on the desk (R.14a): real counts, never "Working on it" -->
+    <string name="os_feature_pagetools_impl_split_working">Splitting the document</string>
+    <plurals name="os_feature_pagetools_impl_split_run_to">
+        <item quantity="one">Split into %1$d part</item>
+        <item quantity="other">Split into %1$d parts</item>
+    </plurals>
+    <string name="os_feature_pagetools_impl_split_run_size">Split into parts of up to %1$s MB</string>
+    <string name="os_feature_pagetools_impl_split_size_summary">Parts of up to %1$s MB</string>
+    <string name="os_feature_pagetools_impl_split_back_to_ranges">Back to page ranges</string>
+    <string name="os_feature_pagetools_impl_split_size_button">Split by size</string>
+    <string name="os_feature_pagetools_impl_split_desk_description">The pages, each shaded by the part it goes into</string>
+    <string name="os_feature_pagetools_impl_merge_working">Merging the documents</string>
+    <string name="os_feature_pagetools_impl_merge_made">Merged</string>
+    <plurals name="os_feature_pagetools_impl_merge_run_to">
+        <item quantity="one">Merge %1$d document</item>
+        <item quantity="other">Merge %1$d documents</item>
+    </plurals>
+    <string name="os_feature_pagetools_impl_merge_order_header">Order of the pages</string>
+    <string name="os_feature_pagetools_impl_merge_add_button">Add a document</string>
+    <string name="os_feature_pagetools_impl_merge_advanced_names">Page ranges and passwords</string>
+    <string name="os_feature_pagetools_impl_merge_advanced_each">Each document</string>
+    <string name="os_feature_pagetools_impl_merge_badge_locked">Locked</string>
+    <string name="os_feature_pagetools_impl_protect_working">Making the protected copy</string>
+    <string name="os_feature_pagetools_impl_protect_made">Protected copy made</string>
+    <string name="os_feature_pagetools_impl_protect_badge_locked">Needs a password to open</string>
+    <string name="os_feature_pagetools_impl_protect_badge_open">No password yet</string>
+    <string name="os_feature_pagetools_impl_protect_desk_description">The first page, with the lock the copy will have</string>
+    <string name="os_feature_pagetools_impl_protect_advanced_names">Owner password and more permissions</string>
+    <string name="os_feature_pagetools_impl_protect_more">More permissions</string>
+    <string name="os_feature_pagetools_impl_unlock_working">Making the unlocked copy</string>
+    <string name="os_feature_pagetools_impl_unlock_made">Password removed</string>
+    <string name="os_feature_pagetools_impl_unlock_badge_locked">Has a password</string>
+    <string name="os_feature_pagetools_impl_unlock_badge_open">No password</string>
+    <string name="os_feature_pagetools_impl_unlock_desk_description">The first page, with its password state</string>
+    <string name="os_feature_pagetools_impl_organize_working">Saving the page order</string>
+    <string name="os_feature_pagetools_impl_organize_desk_page">Page %1$d of %2$d</string>
+    <string name="os_feature_pagetools_impl_organize_advanced_names">Duplicate, insert and extract</string>
+    <string name="os_feature_pagetools_impl_organize_saved_title">Changes saved</string>
+    <string name="os_feature_pagetools_impl_organize_extracted_title">Extracted</string>
+    <string name="os_feature_pagetools_impl_workbench_working">Writing the pages</string>
+    <string name="os_feature_pagetools_impl_workbench_done_title">Made the new document</string>
+    <string name="os_feature_pagetools_impl_workbench_done_new">It is in your library. The original is unchanged.</string>
+    <string name="os_feature_pagetools_impl_workbench_done_replaced">The document has these pages now. Undo is offered for a few seconds.</string>
+    <string name="os_feature_pagetools_impl_workbench_open_result">Open the new document</string>
+    <string name="os_feature_pagetools_impl_workbench_run_replace">Replace this document</string>
+    <string name="os_feature_pagetools_impl_workbench_mode_numbers">Page numbers</string>
+    <string name="os_feature_pagetools_impl_workbench_mode_watermark">Watermark</string>
+    <string name="os_feature_pagetools_impl_workbench_order_hint">Tap pages to choose them. Changes apply to the chosen pages, or to all when none is chosen.</string>
+    <string name="os_feature_pagetools_impl_workbench_adv_organise">Organise pages one by one</string>
+    <string name="os_feature_pagetools_impl_workbench_adv_organise_note">Move, turn and remove single pages, and insert or extract them</string>
+    <string name="os_feature_pagetools_impl_workbench_adv_scan">Scan and crop</string>
+    <string name="os_feature_pagetools_impl_workbench_adv_files">Documents and blanks</string>
+    <string name="os_feature_pagetools_impl_workbench_desk_description">The first page of the result, with its stamps and watermark as they will be written</string>
+    <string name="os_feature_pagetools_impl_workbench_desk_empty">No pages yet. Add a PDF to start.</string>
+    <string name="os_feature_pagetools_impl_workbench_discard_title">Discard your changes?</string>
+    <string name="os_feature_pagetools_impl_workbench_discard_body">The grid goes back to each file\'s own pages, and the stamps, layout and scan settings are cleared. This can\'t be undone.</string>
+    <string name="os_feature_pagetools_impl_workbench_discard">Discard changes</string>
+    <string name="os_feature_pagetools_impl_workbench_stamps_header">Stamps</string>
+    <string name="os_feature_pagetools_impl_workbench_watermark_header">Watermark</string>
+    <string name="os_feature_pagetools_impl_workbench_zip_done">The pages are unchanged. The ZIP holds their pictures.</string>
 </resources>

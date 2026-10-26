@@ -96,7 +96,7 @@ class LongStitcherTest {
 
         val outcome = LongStitcher.stitch(pieces)
         check(outcome is LongStitcher.Result.Joined) {
-            "${(outcome as LongStitcher.Result.Refused).reason} at ${outcome.join}: ${LongStitcher.diagnostics}"
+            "${(outcome as LongStitcher.Result.Refused).reason} at ${outcome.join}: ${outcome.diagnostics}"
         }
         val result = outcome
 

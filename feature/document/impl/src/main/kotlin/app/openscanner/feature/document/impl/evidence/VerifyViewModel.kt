@@ -4,6 +4,7 @@ package app.openscanner.feature.document.impl.evidence
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.domain.evidence.EvidenceService
 import app.openscanner.core.evidence.EvidenceManifest
 import app.openscanner.core.evidence.EvidenceProblem
@@ -16,10 +17,14 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.InputStream
 
 /** What the verify screen shows (M1 1.23-04): what was checked, and what it found. */
@@ -81,10 +86,14 @@ class VerifyViewModel(
 
     companion object {
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
+        private const val TAG = "VerifyViewModel"
     }
 
     private val state = MutableStateFlow(VerifyUiState())
     val uiState: StateFlow<VerifyUiState> = state
+
+    /** The check that is running now; a new check cancels it so only the latest verdict reaches the screen. */
+    private var checkJob: Job? = null
 
     init {
         recheck()
@@ -107,8 +116,9 @@ class VerifyViewModel(
 
             is VerifyAction.CheckExport -> {
                 state.update { VerifyUiState(checking = true, ofExport = true) }
-                viewModelScope.launch {
-                    val input = action.input()
+                launchCheck(failed = VerifyUiState(checking = false, hasRecord = false, ofExport = true)) {
+                    // Opening a file the person chose can wait on a cloud provider, so it is not done on the main thread.
+                    val input = withContext(Dispatchers.IO) { action.input() }
                     val verdict = input?.use { evidence.verifyExport(it) }
                     state.value = if (verdict == null) {
                         VerifyUiState(checking = false, hasRecord = false, ofExport = true)
@@ -129,9 +139,28 @@ class VerifyViewModel(
         }
     }
 
+    /**
+     * Runs one check at a time: a new check cancels the one still running, so a slow result for the document cannot
+     * overwrite the export the person just chose, or the reverse. A check that throws shows [failed], the screen's
+     * "no record" state, instead of crashing the process from a coroutine nothing catches.
+     */
+    private fun launchCheck(failed: VerifyUiState, block: suspend () -> Unit) {
+        checkJob?.cancel()
+        checkJob = viewModelScope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                OsLog.w(TAG, "check failed (${failure::class.simpleName})")
+                state.value = failed
+            }
+        }
+    }
+
     private fun recheck(messageKey: String? = null) {
         state.update { VerifyUiState(checking = true) }
-        viewModelScope.launch {
+        launchCheck(failed = VerifyUiState(checking = false, hasRecord = false)) {
             val verdict = evidence.verify(documentId)
             state.value = if (verdict == null) {
                 VerifyUiState(checking = false, hasRecord = false)

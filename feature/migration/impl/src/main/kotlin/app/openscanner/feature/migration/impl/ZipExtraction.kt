@@ -21,6 +21,8 @@ data class ZipLimits(
     val maxRatio: Int = 200,
     /** The ratio is only judged for an entry that expands to at least this much, so tiny files cannot trip it. */
     val ratioFloorBytes: Long = 1L * 1024 * 1024,
+    /** Extraction stops when the phone has less free space than this, so an import cannot take the last of it: 512 MiB. */
+    val minFreeBytes: Long = 512L * 1024 * 1024,
 )
 
 /**
@@ -48,7 +50,7 @@ enum class ZipSkipReason {
 
 /** A ZIP refused for one of the [ZipLimits]. Nothing from it is imported. */
 class ZipRefusedException(val reason: Reason) : Exception(reason.name) {
-    enum class Reason { TOO_MANY_ENTRIES, TOO_LARGE, RATIO_TOO_HIGH, ENTRY_TOO_LARGE }
+    enum class Reason { TOO_MANY_ENTRIES, TOO_LARGE, RATIO_TOO_HIGH, ENTRY_TOO_LARGE, NO_SPACE }
 }
 
 /**
@@ -60,10 +62,11 @@ class ZipRefusedException(val reason: Reason) : Exception(reason.name) {
  * - **Zip slip.** A name with a leading slash, a drive letter, a `..` segment or a NUL is refused, and so is any path that does
  *   not resolve inside the folder after normalisation. Such a name is listed as [ZipSkipReason.UNSAFE_PATH] and nothing is
  *   written for it, before any byte is copied.
- * - **Bombs.** The entry count, the running total and each entry's size are capped while the bytes are copied, so a ZIP that
- *   lies about its sizes in its headers is still stopped. The ratio check runs once an entry is copied, against the compressed
- *   size the ZIP reports; an entry without one is judged by the byte caps alone. A refused ZIP leaves its partial files for the
- *   caller to delete.
+ * - **Bombs.** The entry count, the running total, each entry's size and the ratio to its compressed size are checked as
+ *   the bytes are copied, so a bomb is stopped after its first megabytes, not after it has filled the phone. A ZIP that
+ *   lies about its sizes in its headers is still stopped by the byte caps. The ratio uses the compressed size the ZIP
+ *   reports, or the compressed bytes read so far for a streamed entry. The free space is checked as well. A refused ZIP
+ *   leaves its partial files for the caller to delete.
  *
  * [accept] decides which entries are wanted by their path. An entry it refuses is skipped without being written.
  */
@@ -84,10 +87,13 @@ object ZipExtraction {
         val skipped = ArrayList<SkippedZipEntry>()
         var entries = 0
         var total = 0L
-        ZipInputStream(input).use { zip ->
+        val counted = CountingInput(input)
+        ZipInputStream(counted).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
-                if (entry.isDirectory) {
+                // Directories, and the resource forks a Mac puts in a ZIP, are not files the person made: dropped without a
+                // word, so the summary does not count them as left out.
+                if (entry.isDirectory || isMacMetadata(entry.name)) {
                     zip.closeEntry()
                     continue
                 }
@@ -112,9 +118,9 @@ object ZipExtraction {
                     continue
                 }
                 target.parentFile?.mkdirs()
-                val written = copyCapped(zip, target, limits, total, entry)
+                val consumedAtStart = counted.count
+                val written = copyCapped(zip, target, limits, total, entry) { counted.count - consumedAtStart }
                 total += written
-                checkRatio(entry, written, limits)
                 files += ExtractedZipFile(path = path, file = target, sizeBytes = written, modifiedMillis = entry.time)
                 zip.closeEntry()
             }
@@ -123,8 +129,9 @@ object ZipExtraction {
     }
 
     /**
-     * The relative path an entry name stands for, with `\` read as `/`, `.` segments and an empty segment dropped, and macOS's
-     * `__MACOSX` resource forks and `._` shadow files left out. Null when the name is not a safe relative path at all.
+     * The relative path an entry name stands for, with `\` read as `/`, and `.` and empty segments dropped. Null when the
+     * name is not
+     * a safe relative path at all.
      */
     fun safePath(rawName: String): String? {
         val name = rawName.replace('\\', '/')
@@ -135,23 +142,32 @@ object ZipExtraction {
             when {
                 segment.isEmpty() || segment == "." -> Unit
                 segment == ".." -> return null
-                segment == "__MACOSX" -> return null
-                segment.startsWith("._") -> return null
                 else -> segments += segment
             }
         }
         return segments.takeIf { it.isNotEmpty() }?.joinToString("/")
     }
 
-    /** Copies the current entry into [target], refusing when the entry or the running total would pass its cap. */
+    /** True for an entry a Mac writes beside the files it zips: the `__MACOSX` folder, or a `._` shadow file of a name. */
+    fun isMacMetadata(rawName: String): Boolean =
+        rawName.replace('\\', '/').split('/').any { it == "__MACOSX" || it.startsWith("._") }
+
+    /**
+     * Copies the current entry into [target], refusing as soon as the entry, the running total, the ratio or the free
+     * space would fail. [compressedSoFar] is the compressed bytes the ZIP has taken for this entry so far: a streamed entry
+     * does not record its compressed
+     * size until it has been read to the end, so the ratio is judged on what has been read.
+     */
     private fun copyCapped(
         zip: ZipInputStream,
         target: File,
         limits: ZipLimits,
         totalSoFar: Long,
         entry: ZipEntry,
+        compressedSoFar: () -> Long,
     ): Long {
         var written = 0L
+        var unchecked = 0L
         target.outputStream().buffered().use { out ->
             val buffer = ByteArray(BUFFER)
             while (true) {
@@ -162,18 +178,43 @@ object ZipExtraction {
                 if (totalSoFar + written > limits.maxTotalBytes) {
                     throw ZipRefusedException(ZipRefusedException.Reason.TOO_LARGE)
                 }
+                val compressed = if (entry.compressedSize > 0L) entry.compressedSize else compressedSoFar()
+                if (ratioExceeded(written, compressed, limits)) {
+                    throw ZipRefusedException(ZipRefusedException.Reason.RATIO_TOO_HIGH)
+                }
+                // Free space is a statfs call: asked on an entry's first piece and then every [SPACE_CHECK_BYTES], not on every
+                // 64 KiB piece, which for a large ZIP was over a hundred thousand calls.
+                unchecked += read
+                if (written == read.toLong() || unchecked >= SPACE_CHECK_BYTES) {
+                    unchecked = 0L
+                    if ((target.parentFile ?: target).usableSpace < limits.minFreeBytes) {
+                        throw ZipRefusedException(ZipRefusedException.Reason.NO_SPACE)
+                    }
+                }
                 out.write(buffer, 0, read)
             }
         }
         return written
     }
 
-    /** Refuses an entry that expanded far more than its compressed size says it could (a bomb's signature). */
-    private fun checkRatio(entry: ZipEntry, written: Long, limits: ZipLimits) {
-        val compressed = entry.compressedSize
-        if (compressed <= 0L || written < limits.ratioFloorBytes) return
-        if (written / compressed > limits.maxRatio) throw ZipRefusedException(ZipRefusedException.Reason.RATIO_TOO_HIGH)
+    /** True when an entry has expanded far more than its compressed size says it could: a bomb's signature. */
+    private fun ratioExceeded(written: Long, compressed: Long, limits: ZipLimits): Boolean =
+        compressed > 0L && written >= limits.ratioFloorBytes && written / compressed > limits.maxRatio
+
+    /** Counts the bytes read from the ZIP, which are the compressed bytes of its entries. */
+    private class CountingInput(private val delegate: InputStream) : InputStream() {
+        var count = 0L
+            private set
+
+        override fun read(): Int = delegate.read().also { if (it >= 0) count++ }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = delegate.read(b, off, len).also { if (it > 0) count += it }
+
+        override fun close() = delegate.close()
     }
 
     private const val BUFFER = 64 * 1024
+
+    /** How many bytes are written between two free-space checks. Far less than any free-space floor worth setting. */
+    private const val SPACE_CHECK_BYTES = 8L shl 20
 }

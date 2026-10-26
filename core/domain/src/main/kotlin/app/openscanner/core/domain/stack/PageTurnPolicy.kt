@@ -32,6 +32,7 @@ class PageTurnPolicy(
      * Feeds one frame: its steadiness (0 for a blur of movement, 1 for a still picture), whether the guidance says it is a
      * good picture to take, and the time. True when this frame is the one to take.
      */
+    @Synchronized
     fun onFrame(steadiness: Float, ready: Boolean, nowMillis: Long): Boolean {
         if (lastTakenAt < 0) lastTakenAt = nowMillis
         val moving = steadiness < movingBelow
@@ -51,6 +52,7 @@ class PageTurnPolicy(
     }
 
     /** Notes that a page was taken at [nowMillis]: the next one waits for its burst. */
+    @Synchronized
     fun taken(nowMillis: Long) {
         needsBurst = true
         movingRun = 0
@@ -58,6 +60,8 @@ class PageTurnPolicy(
         lastTakenAt = nowMillis
     }
 
+    // The lane feeds frames while the screen resets: the three entry points share the policy's lock.
+    @Synchronized
     fun reset() {
         needsBurst = false
         movingRun = 0

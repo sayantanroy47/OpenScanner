@@ -4,6 +4,7 @@ package app.openscanner.feature.money.impl
 import app.openscanner.core.data.money.WarrantyDraft
 import app.openscanner.core.data.money.WarrantyRepository
 import app.openscanner.core.domain.money.ReportLabels
+import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.WarrantyId
 import app.openscanner.core.testing.TestDispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
+import kotlin.time.Instant
 
 /** M2 6.2-05, FR-AI-013: the warranty form — its fields and their problems, the expiry once saved, the links to documents, and the claim pack. */
 class WarrantyEditorViewModelTest {
@@ -164,5 +166,46 @@ class WarrantyEditorViewModelTest {
         val state = editor(id = WarrantyId("gone").value).state.first { it.loaded }
 
         assertThat(state.problem).isEqualTo(WarrantyProblem.NOT_FOUND)
+    }
+
+    @Test
+    fun keeping_a_receipt_for_a_warranty_makes_it_the_receipt_and_names_the_product() = runTest {
+        val receipt = Document(
+            id = DocumentId("receipt-1"),
+            title = "Kettle receipt",
+            createdAt = Instant.fromEpochMilliseconds(1L),
+            updatedAt = Instant.fromEpochMilliseconds(1L),
+        )
+        val vm = WarrantyEditorViewModel(
+            warrantyId = null,
+            warranties = warranties,
+            documentList = flowOf(listOf(receipt)),
+            actions = fake,
+            prefillDocumentId = "receipt-1",
+            today = { fixture.today },
+        )
+
+        val state = vm.state.first { it.loaded }
+
+        assertThat(state.isNew).isTrue()
+        assertThat(state.receiptDocumentId).isEqualTo(DocumentId("receipt-1"))
+        assertThat(state.product).isEqualTo("Kettle receipt")
+    }
+
+    @Test
+    fun a_document_no_longer_in_the_library_is_not_linked_by_a_prefill() = runTest {
+        val vm = WarrantyEditorViewModel(
+            warrantyId = null,
+            warranties = warranties,
+            documentList = flowOf(emptyList()),
+            actions = fake,
+            prefillDocumentId = "gone",
+            today = { fixture.today },
+        )
+
+        val state = vm.state.first { it.loaded }
+
+        assertThat(state.receiptDocumentId).isNull()
+        assertThat(state.product).isEmpty()
     }
 }

@@ -74,7 +74,10 @@ object FormDataApplier {
                 }
 
                 FormFieldType.RADIO -> {
-                    if (value.isEmpty()) {
+                    // A value no option names is skipped, as a choice the field does not offer is. Only the Off an export writes
+                    // for an empty group clears it, so an unmatched value never wipes a selection the form already holds.
+                    val named = value == OFF || group.any { it.onState == value }
+                    if (value.isEmpty() || !named) {
                         skipped += entry.name
                     } else {
                         group.forEach { option ->

@@ -5,6 +5,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.engine.pdf.PdfWriteException
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.CancellationException
 
 /** How Finalize ended. */
 sealed interface FinalizeOutcome {
@@ -49,8 +50,9 @@ class SignatureFinalizer(
             val png = placements.picture(assetId) ?: return FinalizeOutcome.Failed("The picture of $assetId is missing")
             pictures[assetId] = png
         }
+        val recolour = RecolourMemo(recolourer)
         val overlays = try {
-            SignatureOverlayModel.overlaysFor(rows, pictures) { png, rgb -> recolourer.recolour(png, rgb) }
+            SignatureOverlayModel.overlaysFor(rows, pictures) { png, rgb -> recolour.recolour(png, rgb) }
         } catch (missing: IllegalStateException) {
             return FinalizeOutcome.Failed(missing.message ?: "A picture is missing")
         }
@@ -59,7 +61,13 @@ class SignatureFinalizer(
             writer.apply(file, overlays)
             placements.clear(documentId)
             // The cover and the size follow the new pages. A cover that cannot be drawn keeps the old one; it does not undo the write.
-            val cover = runCatching { covers.firstPage(file) }.getOrNull()
+            val cover = try {
+                covers.firstPage(file)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                null
+            }
             files.written(documentId, cover)
             FinalizeOutcome.Written(overlays.size)
         } catch (refused: PdfWriteException) {
@@ -70,5 +78,19 @@ class SignatureFinalizer(
     companion object {
         /** The reason a version is recorded under, as the version history shows it. */
         const val SNAPSHOT_REASON: String = "signature-finalize"
+    }
+}
+
+/**
+ * Recolours each stored picture once per ink. A signature placed several times in one colour is the same picture each time, so the
+ * PNG is decoded and encoded once for it rather than once per placement. The picture is matched by identity, which is what the
+ * overlay model passes on, so two different pictures that happen to hold the same bytes are still each recoloured.
+ */
+private class RecolourMemo(private val recolourer: PictureRecolourer) {
+    private val made = ArrayList<Triple<ByteArray, Int, ByteArray?>>()
+
+    fun recolour(png: ByteArray, rgb: Int): ByteArray? {
+        made.firstOrNull { (source, ink, _) -> source === png && ink == rgb }?.let { return it.third }
+        return recolourer.recolour(png, rgb).also { made += Triple(png, rgb, it) }
     }
 }

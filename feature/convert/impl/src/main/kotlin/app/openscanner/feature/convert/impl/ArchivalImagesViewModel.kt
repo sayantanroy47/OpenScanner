@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,7 +102,8 @@ class ArchivalImagesViewModel
         }
 
         private fun pick(uri: Uri) {
-            val previous = state.value.source
+            // The file a running save reads must not be swapped out from under it.
+            if (state.value.phase == ConvertPhase.Working) return
             viewModelScope.launch {
                 val staged = picks.copy(listOf(uri)).firstOrNull()
                 if (staged == null) {
@@ -109,13 +111,14 @@ class ArchivalImagesViewModel
                     return@launch
                 }
                 val count = archive.pageCount(staged.file)
-                if (previous != null) withContext(dispatchers.io) { previous.file.delete() }
                 val phase = if (count > 0) {
                     ConvertPhase.Choosing
                 } else {
                     ConvertPhase.Failed(ConversionFailure.NO_PAGES)
                 }
-                state.update {
+                // The file replaced is taken in the same step that installs the new one, so two picks in a row each delete the
+                // file the other one replaced rather than the same old file.
+                val previous = state.getAndUpdate {
                     it.copy(
                         source = staged,
                         pageCount = count,
@@ -125,7 +128,8 @@ class ArchivalImagesViewModel
                         phase = phase,
                         saved = 0,
                     )
-                }
+                }.source
+                if (previous != null) withContext(dispatchers.io) { previous.file.delete() }
             }
         }
 
@@ -148,17 +152,18 @@ class ArchivalImagesViewModel
         }
 
         private fun saveTiff(output: OutputStream) {
-            if (state.value.options.format == ArchivalFormat.PNG) return
-            save { source, options ->
+            val started = state.value.options.format != ArchivalFormat.PNG && save { source, options ->
                 archive.exportTiff(source.file, options, output, ::reportProgress)
             }
+            // A save that did not start must still close the stream the provider opened for it, or the file is never finished.
+            if (!started) runCatching { output.close() }
         }
 
-        /** Runs one save, once at a time, and reports how it ended. */
-        private fun save(write: suspend (StagedFile, ArchivalOptions) -> Int) {
+        /** Runs one save, once at a time, and reports how it ended. False when the save did not start. */
+        private fun save(write: suspend (StagedFile, ArchivalOptions) -> Int): Boolean {
             val current = state.value
-            val source = current.source ?: return
-            if (!current.pagesValid || current.phase == ConvertPhase.Working) return
+            val source = current.source ?: return false
+            if (!current.pagesValid || current.phase == ConvertPhase.Working) return false
             state.update { it.copy(phase = ConvertPhase.Working, progressDone = 0, progressTotal = 0, saved = 0) }
             viewModelScope.launch {
                 try {
@@ -173,6 +178,7 @@ class ArchivalImagesViewModel
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.WRITE_FAILED)) }
                 }
             }
+            return true
         }
 
         private fun reportProgress(done: Int, total: Int) {

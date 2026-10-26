@@ -14,6 +14,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Ids
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -185,15 +186,21 @@ class FolderRepository(
 
     /** Puts back what [remove] took: the folders, their subfolders' places, each document's folder, and anything that was trashed. */
     suspend fun restore(removal: FolderRemoval): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            removal.folders.forEach { folders.insert(it) }
-            val root = removal.folders.first().id
-            removal.reparented.forEach { child -> folders.setParent(child, root) }
-            removal.documents.groupBy { it.folder }.forEach { (folder, rows) ->
-                documents.setFolder(rows.map { it.id.value }, folder?.value)
-            }
-            removal.trashed.forEach { documents.setTrashed(it.value, null, now()) }
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_folder_restore", it)) })
+        runCatching { restoreRows(removal) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_folder_restore", it)) })
+    }
+
+    /** The writes of [restore], also used to take back a removal that failed part-way. */
+    private suspend fun restoreRows(removal: FolderRemoval) {
+        // A folder already there (a removal that failed before deleting it, or a restore tried again) is not written twice: the
+        // insert would fail on its id, and the rest of the restore with it.
+        removal.folders.forEach { folder -> if (folders.byId(folder.id) == null) folders.insert(folder) }
+        val root = removal.folders.first().id
+        removal.reparented.forEach { child -> folders.setParent(child, root) }
+        removal.documents.groupBy { it.folder }.forEach { (folder, rows) ->
+            documents.setFolder(rows.map { it.id.value }, folder?.value)
+        }
+        removal.trashed.forEach { documents.setTrashed(it.value, null, now()) }
     }
 
     // ---------------------------------------------------------------- helpers
@@ -203,10 +210,7 @@ class FolderRepository(
         val children = folders.children(root.id)
         val inside = documents.idsInFolders(listOf(root.id))
         val labels = labelsOf(inside)
-        if (inside.isNotEmpty()) documents.setFolder(inside, parent)
-        children.forEach { folders.setParent(it.id, parent) }
-        folders.delete(root.id)
-        return FolderRemoval(
+        val removal = FolderRemoval(
             folders = listOf(root),
             reparented = children.map { it.id },
             documents = labels,
@@ -214,6 +218,12 @@ class FolderRepository(
             name = root.name,
             contents = FolderContents.KEEP,
         )
+        undoingOnFailure(removal) {
+            if (inside.isNotEmpty()) documents.setFolder(inside, parent)
+            children.forEach { folders.setParent(it.id, parent) }
+            folders.delete(root.id)
+        }
+        return removal
     }
 
     private suspend fun removeTrashing(root: FolderEntity): FolderRemoval {
@@ -223,11 +233,7 @@ class FolderRepository(
         val labels = labelsOf(inside)
         val live = documents.liveIdsInFolders(ids)
         val stamp = now()
-        live.forEach { documents.setTrashed(it, stamp, stamp) }
-        if (inside.isNotEmpty()) documents.setFolder(inside, null)
-        // Leaves first, so no row is removed while a child still names it.
-        subtree.asReversed().forEach { folders.delete(it.id) }
-        return FolderRemoval(
+        val removal = FolderRemoval(
             folders = subtree,
             reparented = emptyList(),
             documents = labels,
@@ -235,6 +241,30 @@ class FolderRepository(
             name = root.name,
             contents = FolderContents.TRASH,
         )
+        undoingOnFailure(removal) {
+            live.forEach { documents.setTrashed(it, stamp, stamp) }
+            if (inside.isNotEmpty()) documents.setFolder(inside, null)
+            // Leaves first, so no row is removed while a child still names it.
+            subtree.asReversed().forEach { folders.delete(it.id) }
+        }
+        return removal
+    }
+
+    /**
+     * Runs the writes of a removal and, when one of them fails, puts back what the earlier ones did before the failure is passed
+     * on. The writes are separate statements (no transaction seam reaches this repository), so without this a failure part-way
+     * left documents in Trash or out of their folder while the caller, told the delete failed, offered no Undo.
+     */
+    private suspend fun undoingOnFailure(removal: FolderRemoval, writes: suspend () -> Unit) {
+        try {
+            writes()
+        } catch (failed: Exception) {
+            withContext(NonCancellable) {
+                runCatching { restoreRows(removal) }
+                    .onFailure { failed.addSuppressed(it) }
+            }
+            throw failed
+        }
     }
 
     /** The folder and every folder below it, parents before children (breadth first). */

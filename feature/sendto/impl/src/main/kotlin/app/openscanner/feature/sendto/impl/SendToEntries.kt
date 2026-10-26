@@ -8,7 +8,6 @@ import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
-import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ProfileEditorRoute
 import app.openscanner.core.navigation.RecipesRoute
@@ -38,8 +37,11 @@ class SendToEntries(
             ShareScreen(
                 documentId = DocumentId(route.documentId),
                 quick = route.quick,
-                onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
-                onRunRecipe = { document -> navigator.goTo(recipeRouteFor(document)) },
+                // Closing the sheet pops it, so Back from the document does not bring the sheet back. The document is the entry the sheet
+                // was opened over, which is where the pop leaves the person.
+                onDismiss = { navigator.back() },
+                // The recipe list takes the sheet's place, so Back from it returns to the document and not to the sheet.
+                onRunRecipe = { document -> navigator.replaceTop(recipeRouteFor(document)) },
             )
         }
         entry<SendingRoute> {

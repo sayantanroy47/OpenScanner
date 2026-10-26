@@ -3,9 +3,58 @@
 <resources>
     <string name="app_name">OpenScanner</string>
 
-    <!-- Navigation (the dock's three slots) -->
+    <!-- Navigation (the dock's four stops and the orb between two of them, Milestone R N2) -->
     <string name="nav_library">Library</string>
+    <string name="nav_find">Find</string>
+    <string name="nav_tools">Tools</string>
     <string name="nav_settings">Settings</string>
+
+    <!-- The work chip and its sheet (Milestone R, P2). Sentences are whole resources; counts are placeholders. -->
+    <plurals name="os_app_work_chip_working">
+        <item quantity="one">%1$d working</item>
+        <item quantity="other">%1$d working</item>
+    </plurals>
+    <plurals name="os_app_work_chip_failed">
+        <item quantity="one">%1$d failed</item>
+        <item quantity="other">%1$d failed</item>
+    </plurals>
+    <plurals name="os_app_work_chip_a11y">
+        <item quantity="one">%1$d job running, %2$d failed</item>
+        <item quantity="other">%1$d jobs running, %2$d failed</item>
+    </plurals>
+    <string name="os_app_work_sheet_title">Working in the background</string>
+    <string name="os_app_work_sheet_subtitle">Failures stay here until you deal with them.</string>
+    <string name="os_app_work_sheet_empty">Nothing is running.</string>
+    <string name="os_app_work_kind_reading_text">Reading text</string>
+    <string name="os_app_work_kind_making_smaller">Making smaller</string>
+    <string name="os_app_work_kind_preparing_pages">Preparing pages</string>
+    <string name="os_app_work_kind_sending">Sending</string>
+    <string name="os_app_work_kind_backup">Backup</string>
+    <string name="os_app_work_kind_import">Importing</string>
+    <string name="os_app_work_kind_export">Exporting</string>
+    <string name="os_app_work_kind_language_pack">Downloading a language pack</string>
+    <string name="os_app_work_kind_recipe">Running a recipe</string>
+    <string name="os_app_work_kind_rules">Running rules</string>
+    <string name="os_app_work_kind_transfer">Sending to a computer</string>
+    <string name="os_app_work_action_stop">Stop</string>
+    <string name="os_app_work_action_send_now">Send now</string>
+    <string name="os_app_work_action_try_again">Try again</string>
+    <string name="os_app_work_state_queued">Waiting to start</string>
+    <string name="os_app_work_state_running">In progress</string>
+    <string name="os_app_work_state_progress">%1$d of %2$d</string>
+    <string name="os_app_work_state_wifi">Waiting for Wi-Fi</string>
+    <string name="os_app_work_state_charging">Waiting to charge</string>
+    <string name="os_app_work_state_network">Waiting for a connection</string>
+    <string name="os_app_work_state_sign_in">Waiting for sign-in</string>
+    <string name="os_app_work_state_retry">Will try again</string>
+    <string name="os_app_work_state_waiting">Waiting</string>
+    <string name="os_app_work_state_done">Done</string>
+    <string name="os_app_work_fail_no_connection">No connection</string>
+    <string name="os_app_work_fail_sign_in">Sign-in needed</string>
+    <string name="os_app_work_fail_no_space">Not enough space</string>
+    <string name="os_app_work_fail_not_found">The document is gone</string>
+    <string name="os_app_work_fail_refused">The destination said no</string>
+    <string name="os_app_work_fail_unknown">It did not finish</string>
 
     <!-- Accessibility -->
     <string name="cd_scan_orb">Scan a document</string>
@@ -14,7 +63,7 @@
     <string name="orb_mode_receipt">Receipt</string>
     <string name="orb_mode_idcard">ID card</string>
     <string name="orb_mode_book">Book</string>
-    <string name="orb_mode_qr">QR code</string>
+    <string name="orb_mode_qr">QR and barcode</string>
 
     <!-- Design gallery -->
     <string name="os_gallery_title">Design system</string>
@@ -72,13 +121,13 @@
     <string name="shortcut_receipt_short">Receipt</string>
     <string name="shortcut_receipt_long">Scan a receipt</string>
     <string name="shortcut_barcode_short">Read a code</string>
-    <string name="shortcut_barcode_long">Read a QR code or barcode</string>
+    <string name="shortcut_barcode_long">Scan a QR and barcode</string>
     <string name="shortcut_continue_short">Continue %1$s</string>
     <string name="shortcut_continue_long">Add pages to %1$s</string>
     <string name="scan_alias_label">Scan</string>
     <string name="tile_label">Scan</string>
     <string name="tile_subtitle">Open the camera</string>
-    <string name="return_title">Send scan</string>
+    <string name="return_title">Share scan</string>
     <string name="return_subtitle">To %1$s</string>
     <plurals name="return_pages">
         <item quantity="one">1 page</item>
@@ -87,9 +136,12 @@
     <string name="return_measuring">Measuring</string>
     <string name="return_missed_cap">This is as small as it can be made, and it is still over the limit.</string>
     <string name="return_failed">The scan could not be prepared. Try again.</string>
+    <!-- The title of a scan made without a more specific one, and the word a picture import's title starts with. -->
+    <string name="document_scan_title">Scan</string>
+    <string name="import_picture_title_prefix">Imported</string>
     <string name="return_keep_title">Keep a copy</string>
     <string name="return_keep_subtitle">Also save this scan in your library</string>
-    <string name="return_send">Send</string>
+    <string name="return_send">Share</string>
     <string name="return_cancel">Cancel</string>
     <string name="return_size_original">Original</string>
     <string name="return_size_1mb">Under 1 MB</string>
@@ -127,4 +179,59 @@
     <string name="due_reminder_kind_expiry">Expires</string>
     <string name="due_reminder_kind_appointment">Appointment</string>
     <string name="due_reminder_kind_renewal">Renewal</string>
+    <!-- Milestone R.1: the design gallery sections for the foundations. -->
+    <string name="os_gallery_r1_preview_as">Preview as</string>
+    <string name="os_gallery_r1_preview_app">App</string>
+    <string name="os_gallery_r1_preview_light">Light</string>
+    <string name="os_gallery_r1_preview_dark">Dark</string>
+    <string name="os_gallery_r1_preview_rtl">Right to left</string>
+    <string name="os_gallery_r1_preview_large_text">Text at double size</string>
+    <string name="os_gallery_r1_section_bars">Title bars and chips</string>
+    <string name="os_gallery_r1_section_menus">Menus and sheets</string>
+    <string name="os_gallery_r1_section_states">States</string>
+    <string name="os_gallery_r1_section_workbench">Workbench</string>
+    <string name="os_gallery_r1_section_advanced">Advanced</string>
+    <string name="os_gallery_r1_sample_library">Library</string>
+    <string name="os_gallery_r1_sample_month">October 2026 · 12</string>
+    <string name="os_gallery_r1_sample_document">Tenancy letter</string>
+    <string name="os_gallery_r1_sample_newest">Newest</string>
+    <string name="os_gallery_r1_menu_select">Select</string>
+    <string name="os_gallery_r1_menu_import">Import</string>
+    <string name="os_gallery_r1_menu_trash">Trash</string>
+    <string name="os_gallery_r1_menu_delete_folder">Delete folder</string>
+    <string name="os_gallery_r1_open_sheet">Open a sheet</string>
+    <string name="os_gallery_r1_open_confirm">Open a confirm</string>
+    <string name="os_gallery_r1_sheet_title">Sort and filter</string>
+    <string name="os_gallery_r1_sheet_subtitle">43 documents</string>
+    <string name="os_gallery_r1_loading_label">Loading the sample row</string>
+    <string name="os_gallery_r1_reading_text">Reading text</string>
+    <string name="os_gallery_r1_made_smaller">Made smaller</string>
+    <string name="os_gallery_r1_made_smaller_detail">4.2 to 1.1 MB</string>
+    <string name="os_gallery_r1_share_smaller">Share the smaller copy</string>
+    <string name="os_gallery_r1_page_unreadable">Page 7 could not be read.</string>
+    <string name="os_gallery_r1_failure_details">Encrypted, AES 256</string>
+    <string name="os_gallery_r1_locked_title">This PDF is locked</string>
+    <string name="os_gallery_r1_locked_reason">It was saved with a password. Enter it to see the pages. The file stays as it is.</string>
+    <string name="os_gallery_r1_enter_password">Enter password</string>
+    <string name="os_gallery_r1_open_elsewhere">Open in another app</string>
+    <string name="os_gallery_r1_compress_title">Make smaller</string>
+    <string name="os_gallery_r1_compress_run">Make it 1.1 MB</string>
+    <string name="os_gallery_r1_size_after">1.1 MB</string>
+    <string name="os_gallery_r1_size_before">from 4.2 MB</string>
+    <string name="os_gallery_r1_figure_before">4.2 MB</string>
+    <string name="os_gallery_r1_figure_after">1.1 MB</string>
+    <string name="os_gallery_r1_quality_best">Best</string>
+    <string name="os_gallery_r1_quality_balanced">Balanced</string>
+    <string name="os_gallery_r1_quality_smallest">Smallest</string>
+    <string name="os_gallery_r1_adv_fonts">fonts</string>
+    <string name="os_gallery_r1_adv_images">image quality</string>
+    <string name="os_gallery_r1_adv_streams">object streams</string>
+    <string name="os_gallery_r1_adv_archive">archive format</string>
+    <string name="os_gallery_r1_adv_password">password</string>
+    <string name="os_gallery_r1_adv_text_layer">text layer</string>
+    <string name="os_gallery_r1_adv_archive_name">Archive format</string>
+    <string name="os_gallery_r1_adv_archive_term">PDF/A</string>
+    <string name="os_gallery_r1_adv_archive_description">A stricter PDF some offices ask for</string>
+    <string name="os_gallery_r1_list_title">Expenses</string>
+    <string name="os_gallery_r1_list_primary">Read a receipt</string>
 </resources>

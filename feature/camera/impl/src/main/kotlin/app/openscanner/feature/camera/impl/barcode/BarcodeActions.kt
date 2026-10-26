@@ -47,10 +47,19 @@ internal sealed interface BarcodeAction {
     data class Share(val text: String) : BarcodeAction
 }
 
+/**
+ * The host a browser would really go to, for the confirmation: an address's `user:password@` part and its port are not the
+ * host, and "https://paypal.com@evil.example/" goes to evil.example. The parser's own host is kept for an address that
+ * java.net.URI will not read, with the same two parts taken off.
+ */
+internal fun browserHostOf(content: BarcodeContent.Url): String =
+    runCatching { java.net.URI(content.url).host }.getOrNull()?.takeIf { it.isNotEmpty() }
+        ?: content.host.substringAfterLast('@').substringBefore(':')
+
 /** The actions for [content], most useful first. */
 internal fun actionsFor(content: BarcodeContent): List<BarcodeAction> {
     val specific: List<BarcodeAction> = when (content) {
-        is BarcodeContent.Url -> listOf(BarcodeAction.OpenUrl(content.url, content.host))
+        is BarcodeContent.Url -> listOf(BarcodeAction.OpenUrl(content.url, browserHostOf(content)))
 
         is BarcodeContent.WiFi -> buildList {
             add(BarcodeAction.JoinWifi(content))

@@ -36,18 +36,20 @@ object RulingDetector {
 
     private class Found(val at: Float, val from: Int, val to: Int)
 
+    /** A line being followed down the scan lines: where it runs and the first and last scan line it was seen on. */
+    private class Run(var from: Int, var to: Int, var firstRow: Int, var lastRow: Int)
+
     /**
      * Lines along one axis. [across] is how many scan lines there are, [along] how long each is; [isInk] takes the position along
      * the scan line first and the scan line's own index second.
      */
-    private fun lines(
+    private inline fun lines(
         across: Int,
         along: Int,
         bridge: Int,
         minLength: Int,
         isInk: (Int, Int) -> Boolean,
     ): List<Found> {
-        class Run(var from: Int, var to: Int, var firstRow: Int, var lastRow: Int)
         val open = ArrayList<Run>()
         val done = ArrayList<Run>()
         for (row in 0 until across) {

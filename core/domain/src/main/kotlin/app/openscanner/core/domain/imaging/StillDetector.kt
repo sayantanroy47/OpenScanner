@@ -86,9 +86,15 @@ class StillDetector(
         }
 
     override suspend fun fillsFrame(path: String): Boolean = withContext(dispatchers.default) {
+        val detector = registry ?: return@withContext false
         val bitmap = UprightBitmap.decodeFile(path, maxEdge = DETECTION_EDGE) ?: return@withContext false
         try {
-            FlatPage.fillsFrame(Luma.fromBitmap(bitmap))
+            val luma = Luma.fromBitmap(bitmap)
+            if (!FlatPage.fillsFrame(luma)) return@withContext false
+            // A plain margin is not enough: a photograph of a page on a white table has one too. The page itself must reach almost
+            // to the edges of the frame, or the picture is a page on a table and is cropped to it.
+            val found = detector.detect(luma, DetectionHints.NONE)
+            found.isUsable && quadArea(found.quad) >= FILLS_FRAME_SHARE
         } finally {
             bitmap.recycle()
         }
@@ -97,6 +103,9 @@ class StillDetector(
     private companion object {
         /** About the size of an analysis frame, which is what the detector was tuned and trained on. */
         const val DETECTION_EDGE = 640
+
+        /** The share of the frame the detected page must cover for the picture to be the page itself. */
+        const val FILLS_FRAME_SHARE = 0.85f
     }
 }
 

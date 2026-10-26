@@ -12,14 +12,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.app.OpenScannerApplication
 import app.openscanner.app.rememberGlassPolicy
 import app.openscanner.app.shell.OpenScannerShell
 import app.openscanner.core.datastore.appearance.AppearanceSettings
+import app.openscanner.core.designsystem.theme.LocalHapticsEnabled
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
+import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
@@ -28,6 +32,7 @@ import app.openscanner.core.navigation.ReturnRoute
 import app.openscanner.core.navigation.rememberAppBackStack
 import app.openscanner.core.ui.keyboard.LocalShortcutDispatcher
 import app.openscanner.core.ui.keyboard.ShortcutRouter
+import app.openscanner.feature.applock.impl.WindowSecurityEffect
 import app.openscanner.feature.camera.contract.ScanIntents
 
 /**
@@ -42,7 +47,12 @@ import app.openscanner.feature.camera.contract.ScanIntents
   * confirm**: a caller cannot read a scan out of the app by starting this activity.
  */
 class ScanForResultActivity : ComponentActivity() {
-    private var request: ScanIntentRequest? = null
+    /**
+     * The request this activity is answering. Each request has its own activity, so the return sheet reads it from here rather than
+     * from the shared holder, which another request may have replaced.
+     */
+    var request: ScanIntentRequest? = null
+        private set
 
     /**
      * The hardware shortcuts (FR-UX-008), routed the same way as the library's activity; a root screen never closes on
@@ -61,7 +71,7 @@ class ScanForResultActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as OpenScannerApplication).container
-        val asked = ScanIntentRequest.from(intent)
+        val asked = ScanIntentRequest.from(intent, ownProviderAuthorities())
         if (asked == null) {
             setResult(Activity.RESULT_CANCELED)
             finish()
@@ -79,6 +89,11 @@ class ScanForResultActivity : ComponentActivity() {
         setContent {
             val backStack = rememberAppBackStack(CameraRoute(modeId = asked.mode, oneDocument = true))
             val settings by appearance.flow.collectAsStateWithLifecycle(initialValue = AppearanceSettings.Default)
+            // The scan is a picture of the person's documents, so this window keeps the lock's screenshot rules and an
+            // organisation's secure-screen requirement, as MainActivity's does (FR-SEC-004, FR-SEC-006, M7 7.6).
+            val security by container.appLockController.securitySettings.collectAsStateWithLifecycle()
+            val policy by container.enterprisePolicy.collectAsStateWithLifecycle()
+            WindowSecurityEffect(security.copy(blockScreenshots = security.blockScreenshots || policy.secureScreenRequired))
             OpenScannerTheme(
                 themeMode = ThemeMode.fromId(settings.themeMode),
                 themeFamily = settings.themeFamily,
@@ -88,7 +103,19 @@ class ScanForResultActivity : ComponentActivity() {
                 ).resolve(),
                 reduceMotion = settings.reduceMotion,
             ) {
-                CompositionLocalProvider(LocalShortcutDispatcher provides shortcuts.dispatcher) {
+                // The bar icons follow the app's theme, as MainActivity's do: a person who picked Dark on a light phone would
+                // otherwise get dark icons on the dark paper, and the clock would disappear.
+                val darkTheme = OsTheme.spec.dark
+                SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !darkTheme
+                        isAppearanceLightNavigationBars = !darkTheme
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalShortcutDispatcher provides shortcuts.dispatcher,
+                    LocalHapticsEnabled provides settings.hapticsEnabled,
+                ) {
                     OpenScannerShell(
                         container = container,
                         backStack = backStack,
@@ -132,6 +159,18 @@ class ScanForResultActivity : ComponentActivity() {
         if (isFinishing && holder.request === request) holder.request = null
         super.onDestroy()
     }
+
+    /**
+     * The content authorities of this app's own providers, read from the package rather than listed by hand, so a provider
+     * added later is covered too. A caller's output must never name one of them (see [ScanIntentRequest.from]).
+     */
+    @Suppress("DEPRECATION")
+    private fun ownProviderAuthorities(): Set<String> = runCatching {
+        packageManager.getPackageInfo(packageName, PackageManager.GET_PROVIDERS)
+            .providers?.toList().orEmpty()
+            .flatMap { provider -> provider.authority.orEmpty().split(';') }
+            .toSet()
+    }.getOrDefault(emptySet())
 
     private fun labelOf(packageName: String?): String? = packageName?.let { name ->
         runCatching {

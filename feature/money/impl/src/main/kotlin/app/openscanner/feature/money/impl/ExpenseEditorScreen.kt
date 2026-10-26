@@ -31,13 +31,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.ChipTone
 import app.openscanner.core.designsystem.component.OsChip
-import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSnackbarHost
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbenchListFrame
 
 /** The words a form problem is shown with. */
 internal fun problemRes(problem: FormProblem): Int = when (problem) {
@@ -49,6 +48,7 @@ internal fun problemRes(problem: FormProblem): Int = when (problem) {
     FormProblem.CATEGORY -> R.string.os_feature_money_impl_problem_category
     FormProblem.NOT_FOUND -> R.string.os_feature_money_impl_problem_not_found
     FormProblem.STORAGE -> R.string.os_feature_money_impl_problem_storage
+    FormProblem.RESTORE -> R.string.os_feature_money_impl_problem_restore
 }
 
 /**
@@ -79,10 +79,14 @@ fun ExpenseEditorScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        OsScreen(
+        OsWorkbenchListFrame(
             title = stringResource(
                 if (state.isNew) R.string.os_feature_money_impl_form_new_title else R.string.os_feature_money_impl_form_edit_title,
             ),
+            onBack = onDone,
+            primaryLabel = stringResource(R.string.os_feature_money_impl_save),
+            onPrimary = { viewModel.save() },
+            primaryEnabled = !state.saving,
         ) { modifier ->
             Column(
                 modifier
@@ -162,8 +166,8 @@ fun ExpenseEditorScreen(
                         text = stringResource(R.string.os_feature_money_impl_category_add),
                         enabled = newCategory.isNotBlank(),
                         onClick = {
-                            viewModel.addCategory(newCategory)
-                            newCategory = ""
+                            // The name stays in the field until the category exists, so a refused name is not lost.
+                            viewModel.addCategory(newCategory) { newCategory = "" }
                         },
                     )
                 }
@@ -182,11 +186,6 @@ fun ExpenseEditorScreen(
                     )
                 }
 
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_money_impl_save),
-                    onClick = { viewModel.save() },
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
                 if (!state.isNew) {
                     OsTextButton(
                         text = stringResource(R.string.os_feature_money_impl_delete),

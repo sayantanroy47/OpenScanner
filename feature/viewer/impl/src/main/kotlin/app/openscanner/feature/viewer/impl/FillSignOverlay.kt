@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -52,20 +53,24 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsMenuButton
+import app.openscanner.core.designsystem.component.OsMenuItem
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.OsTextField
 import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.PdfFormField
+import app.openscanner.engine.pdf.forms.CombCells
 import app.openscanner.engine.pdf.forms.FieldNavigation
 import app.openscanner.engine.pdf.forms.FormDates
 import app.openscanner.engine.pdf.forms.ProfileField
-import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.feature.viewer.impl.R as ViewerR
 
 private val FILL_BAR_SHAPE = RoundedCornerShape(28.dp)
@@ -130,9 +135,10 @@ internal fun FillSignOverlay(
                     // where the tap is taken.
                     val throttle = LoupeThrottle(thresholdPx = renderStepPx)
                     while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (change.isConsumed) {
-                            // Something else took the press: the loupe goes and nothing is placed.
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                        if (change == null || change.isConsumed) {
+                            // The press is gone, or something else took it: the loupe goes on every such exit, and nothing
+                            // is placed.
                             onAction(PdfViewerAction.LoupeEnd)
                             break
                         }
@@ -170,8 +176,13 @@ internal fun FillSignOverlay(
         val focusedId = state.fill.focusedId
         val focusedWidth = FOCUS_STROKE.toPx()
         val outlineWidth = OUTLINE_STROKE.toPx()
+        // The visible page frames are worked out once for this draw, and each field finds its page's frame among them: a
+        // form can have hundreds of fields, and each one would otherwise work them out again.
+        val scroll = state.scroll
+        val frames = layout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
+            .associateBy { it.page }
         for (field in state.fill.fields) {
-            val frame = fillFrameOf(state, field.page) ?: continue
+            val frame = frames[field.page] ?: continue
             val left = frame.left + field.rect.left * scale - state.scroll.x
             val top = frame.top + field.rect.top * scale - state.scroll.y
             val focused = field.id == focusedId
@@ -188,6 +199,9 @@ internal fun FillSignOverlay(
 /**
  * The bottom panel of Fill & Sign (M4 4.1): the tools, what the focused field or the tool in use needs, the message of the last action,
  * and the commands for the whole document.
+ *
+ * R.14d2: one primary action at the foot (Save), Undo beside it, and the rarer commands for the whole document (My profile, Apply to
+ * pages, Reset form, Flatten) in one menu. The way out is the header's back arrow, so the panel has no Close of its own.
  */
 @Composable
 internal fun FillSignPanel(
@@ -198,6 +212,9 @@ internal fun FillSignPanel(
 ) {
     val ui = state.fill
     val send: (FillSignAction) -> Unit = { action -> onAction(PdfViewerAction.FillSign(action)) }
+    // Reset and flatten change the whole form, so they are asked for first, as Annotate asks before removing or flattening
+    // its marks.
+    var confirming by remember { mutableStateOf<FillConfirm?>(null) }
     GlassSurface(
         state = glass,
         modifier = modifier.fillMaxWidth().padding(FILL_BAR_INSET),
@@ -228,63 +245,105 @@ internal fun FillSignPanel(
                     color = OsTheme.colors.inkMuted,
                 )
             }
+            confirming?.let { pending ->
+                FillConfirmRow(
+                    confirm = pending,
+                    onConfirm = {
+                        send(if (pending == FillConfirm.RESET) FillSignAction.ResetForm else FillSignAction.Flatten)
+                        confirming = null
+                    },
+                    onCancel = { confirming = null },
+                )
+            }
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (ui.undoable) {
-                    OsChip(
-                        text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_undo),
-                        onClick = { send(FillSignAction.Undo) },
-                        modifier = Modifier.padding(end = 6.dp),
+                OsIconButton(
+                    icon = OsIcons.Undo,
+                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_fill_undo),
+                    enabled = ui.undoable,
+                    onClick = { send(FillSignAction.Undo) },
+                )
+                OsMenuButton(contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_fill_more)) {
+                    OsMenuItem(
+                        label = stringResource(ViewerR.string.os_feature_viewer_impl_fill_profile),
+                        onClick = { send(FillSignAction.ShowProfile(true)) },
+                    )
+                    OsMenuItem(
+                        label = stringResource(ViewerR.string.os_feature_viewer_impl_fill_apply),
+                        onClick = { send(FillSignAction.ShowApply(true)) },
+                    )
+                    if (ui.fields.isNotEmpty()) {
+                        OsMenuItem(
+                            label = stringResource(ViewerR.string.os_feature_viewer_impl_fill_reset),
+                            onClick = { confirming = FillConfirm.RESET },
+                        )
+                    }
+                    OsMenuItem(
+                        label = stringResource(ViewerR.string.os_feature_viewer_impl_fill_flatten),
+                        onClick = { confirming = FillConfirm.FLATTEN },
                     )
                 }
-                OsChip(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_profile),
-                    onClick = { send(FillSignAction.ShowProfile(true)) },
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-                OsChip(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_apply),
-                    onClick = { send(FillSignAction.ShowApply(true)) },
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-                if (ui.fields.isNotEmpty()) {
-                    OsChip(
-                        text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_reset),
-                        onClick = { send(FillSignAction.ResetForm) },
-                        modifier = Modifier.padding(end = 6.dp),
-                    )
-                }
-                OsChip(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_flatten),
-                    onClick = { send(FillSignAction.Flatten) },
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-                OsChip(
+                Spacer(modifier = Modifier.weight(1f))
+                OsPrimaryButton(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_save),
                     onClick = { send(FillSignAction.Save) },
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-                OsChip(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_close),
-                    onClick = { send(FillSignAction.Activate(false)) },
                 )
             }
         }
     }
 }
 
+/** The question asked before a command that changes the whole form. */
+@Composable
+private fun FillConfirmRow(confirm: FillConfirm, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    val message = stringResource(
+        when (confirm) {
+            FillConfirm.RESET -> ViewerR.string.os_feature_viewer_impl_fill_reset_confirm
+            FillConfirm.FLATTEN -> ViewerR.string.os_feature_viewer_impl_fill_flatten_confirm
+        },
+    )
+    val action = stringResource(
+        when (confirm) {
+            FillConfirm.RESET -> ViewerR.string.os_feature_viewer_impl_fill_reset_yes
+            FillConfirm.FLATTEN -> ViewerR.string.os_feature_viewer_impl_fill_flatten_yes
+        },
+    )
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = OsTheme.colors.ink,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OsTextButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_cancel),
+                onClick = onCancel,
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            OsPrimaryButton(text = action, onClick = onConfirm)
+        }
+    }
+}
+
+private enum class FillConfirm { RESET, FLATTEN }
+
 /** What the panel shows under the tools: the focused field, a mark waiting for its text, pictures waiting to be written, or a hint. */
 @Composable
 private fun FillBody(ui: FillSignUi, send: (FillSignAction) -> Unit) {
     val focused = ui.focused
     val pending = ui.pendingText
+    val pictureKind = ui.tool.pictureKind()
     when {
         focused != null -> FocusedField(ui = ui, field = focused, send = send)
         pending != null -> PendingMark(pending = pending, send = send)
         ui.pendingPictures.isNotEmpty() -> PendingPictures(count = ui.pendingPictures.size, send = send)
-        ui.tool == FillTool.INITIALS || ui.tool == FillTool.SIGNATURE -> PictureChoices(ui = ui, send = send)
+        pictureKind != null -> SignatureStepPanel(ui = ui, kind = pictureKind, send = send)
         else -> FillHint(ui = ui)
     }
 }
@@ -426,14 +485,23 @@ private fun PendingMark(pending: PendingTextMark, send: (FillSignAction) -> Unit
         }
         if (pending.tool == FillTool.COMB_TEXT) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OsChip(text = "-", onClick = { send(FillSignAction.CombCount(-1)) }, modifier = Modifier.padding(end = 6.dp))
+                OsIconButton(
+                    icon = OsIcons.Remove,
+                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_fill_comb_fewer),
+                    enabled = pending.combCount > CombCells.MIN_CELLS,
+                    onClick = { send(FillSignAction.CombCount(-1)) },
+                )
                 Text(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_comb_cells, pending.combCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = OsTheme.colors.inkMuted,
                     modifier = Modifier.padding(end = 6.dp),
                 )
-                OsChip(text = "+", onClick = { send(FillSignAction.CombCount(1)) })
+                OsIconButton(
+                    icon = OsIcons.Add,
+                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_fill_comb_more),
+                    onClick = { send(FillSignAction.CombCount(1)) },
+                )
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -466,40 +534,6 @@ private fun PendingPictures(count: Int, send: (FillSignAction) -> Unit) {
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_cancel),
                 onClick = { send(FillSignAction.CancelPending) },
             )
-        }
-    }
-}
-
-@Composable
-private fun PictureChoices(ui: FillSignUi, send: (FillSignAction) -> Unit) {
-    val kind = if (ui.tool == FillTool.INITIALS) SignatureKind.INITIALS else SignatureKind.SIGNATURE
-    val choices = ui.pictures.filter { it.kind == kind }
-    if (choices.isEmpty()) {
-        Text(
-            text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_no_pictures),
-            style = MaterialTheme.typography.bodySmall,
-            color = OsTheme.colors.inkMuted,
-        )
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_pick_picture),
-            style = MaterialTheme.typography.bodySmall,
-            color = OsTheme.colors.inkMuted,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (choice in choices) {
-                OsChip(
-                    text = choice.label.ifBlank { stringResource(ViewerR.string.os_feature_viewer_impl_fill_untitled) },
-                    selected = ui.chosenPictureId == choice.assetId,
-                    onClick = { send(FillSignAction.ChoosePicture(choice.assetId)) },
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-            }
         }
     }
 }
@@ -687,24 +721,24 @@ internal fun FillDatePicker(state: PdfViewerState, onAction: (PdfViewerAction) -
     }
 }
 
-/** The place a pointer is on, as a page and a point in page points; null when it is not over a page. */
+/**
+ * The place a pointer is on, as a page and a point in page points; null when it is not over a page. A trimmed page is laid out from
+ * its content box, so the box's corner is added back, as the tap and the annotations do.
+ */
 private fun fillPageHit(state: PdfViewerState, x: Float, y: Float): Pair<Int, PdfPoint>? {
     val layout = state.layout ?: return null
     val contentX = x + state.scroll.x
     val contentY = y + state.scroll.y
     val frame = layout.frameAt(contentX, contentY) ?: return null
     val scale = layout.pixelsPerPoint
-    return frame.page to PdfPoint((contentX - frame.left) / scale, (contentY - frame.top) / scale)
+    val crop = state.cropOf(frame.page)
+    return frame.page to PdfPoint(
+        (contentX - frame.left) / scale + (crop?.left ?: 0f),
+        (contentY - frame.top) / scale + (crop?.top ?: 0f),
+    )
 }
 
 /** The on-screen frame of [page] while it is in view, or null when it is not. */
-private fun fillFrameOf(state: PdfViewerState, page: Int): PageFrame? {
-    val layout = state.layout ?: return null
-    val scroll = state.scroll
-    return layout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
-        .firstOrNull { it.page == page }
-}
-
 private fun fillToolLabel(tool: FillTool): Int = when (tool) {
     FillTool.FIELDS -> ViewerR.string.os_feature_viewer_impl_fill_tool_fields
     FillTool.TEXT -> ViewerR.string.os_feature_viewer_impl_fill_tool_text
@@ -733,6 +767,7 @@ private fun fillMessageLabel(message: FillSignMessage): Int = when (message) {
     FillSignMessage.NOTHING_PLACED -> ViewerR.string.os_feature_viewer_impl_fill_msg_nothing_placed
     FillSignMessage.NO_FIELDS -> ViewerR.string.os_feature_viewer_impl_fill_hint_flat
     FillSignMessage.NOT_A_DATE -> ViewerR.string.os_feature_viewer_impl_fill_msg_no_date
+    FillSignMessage.MADE_TAP_TO_PLACE -> ViewerR.string.os_feature_viewer_impl_fill_msg_made
 }
 
 private fun stampLabel(stamp: FillStamp): Int = when (stamp) {

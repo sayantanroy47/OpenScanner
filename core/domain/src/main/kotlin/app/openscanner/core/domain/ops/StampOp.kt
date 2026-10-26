@@ -73,7 +73,9 @@ class StampOp : RecipeOpHandler {
         private const val PADDING = 2
         private const val WHITE = 255
 
-        private val ALLOWED = Regex("^[0-9A-Z:.,\\- ]*$")
+        // Every character of StampFont.KNOWN: an evidence stamp on a phone whose zone is not UTC also writes the local time and
+        // its offset in brackets, such as "(21:08 +05:30)", and the schema must accept what the stamp is made of.
+        private val ALLOWED = Regex("^[0-9A-Z:.,+/()\\- ]*$")
 
         val SCHEMA = OpSchema(ID, version = 1, params = listOf(OpParam.TextParam(TEXT, MAX_LENGTH, ALLOWED)))
     }

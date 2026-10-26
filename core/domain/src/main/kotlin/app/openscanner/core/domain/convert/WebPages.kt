@@ -8,8 +8,11 @@ import kotlin.math.min
 
 /** The answer to one request made by [WebTransport]. */
 sealed interface WebReply {
-    /** The reply's body and the content type the server named for it (empty when it named none). */
-    class Ok(val body: ByteArray, val contentType: String) : WebReply
+    /**
+     * The reply's body and the content type the server named for it (empty when it named none), and the address it was finally
+     * read from, after any redirect (null when the transport did not follow one).
+     */
+    class Ok(val body: ByteArray, val contentType: String, val finalUrl: String? = null) : WebReply
 
     /** The request was not sent, because the person's approval did not cover it. */
     data object Refused : WebReply
@@ -64,14 +67,26 @@ class WebPages(
             WebReply.Refused -> throw ConversionException(ConversionFailure.WEB_REFUSED)
             is WebReply.Failed -> throw ConversionException(ConversionFailure.WEB_UNAVAILABLE)
         }
+        // The page is the one it ended up at after any redirect: its pictures are the pictures of that site, and a relative one
+        // resolves against it.
+        val pageAddress = reply.finalUrl ?: url
         val html = decodeHtml(reply.body, reply.contentType)
-        val base = runCatching { URI(url) }.getOrElse { throw ConversionException(ConversionFailure.WEB_UNAVAILABLE, it) }
+        val base = runCatching { URI(pageAddress) }.getOrElse { throw ConversionException(ConversionFailure.WEB_UNAVAILABLE, it) }
+        val pageHost = hostOf(pageAddress)
         val pictures = LinkedHashMap<String, ByteArray>()
         for (src in pictureSources(html).take(limits.maxPictures)) {
             val absolute = runCatching { base.resolve(src).toString() }.getOrNull() ?: continue
             if (!absolute.startsWith("https://", ignoreCase = true)) continue
+            // A picture comes from the page's own site or not at all: a page must not make the person's phone fetch from
+            // another host without the person saying so. The check is made again on where the picture was finally read from.
+            if (!isSameSite(pageHost, absolute)) continue
             val picture = transport.get(absolute, PICTURE_ACCEPT, limits.maxPictureBytes)
-            if (picture is WebReply.Ok && picture.contentType.lowercase().startsWith("image/")) pictures[src] = picture.body
+            if (picture is WebReply.Ok &&
+                picture.contentType.lowercase().startsWith("image/") &&
+                isSameSite(pageHost, picture.finalUrl ?: absolute)
+            ) {
+                pictures[src] = picture.body
+            }
         }
         return WebPage(html, pictures)
     }
@@ -81,6 +96,33 @@ class WebPages(
         const val PICTURE_ACCEPT = "image/*"
     }
 }
+
+/** The host a web address names, lower-cased, or null when it names none. */
+private fun hostOf(address: String): String? = runCatching { URI(address).host }.getOrNull()?.lowercase()
+
+/** Whether [address] is on the same site as the page's [pageHost]: the same registrable domain, as `cdn.example.org` is to `example.org`. */
+private fun isSameSite(pageHost: String?, address: String): Boolean {
+    val host = hostOf(address) ?: return false
+    return pageHost != null && registrableDomain(host) == registrableDomain(pageHost)
+}
+
+/**
+ * The registrable domain of [host]: the part a site owns, which is its last two labels, or three where the second-level
+ * label is one of the common ones under a country code (`shop.example.co.uk` is `example.co.uk`). An address is its own
+ * domain.
+ *
+ * This stands in for the public-suffix list, which the app does not carry. A rarer multi-label suffix is read as one
+ * site's, so the check is a little wider there, never narrower than the page's own domain.
+ */
+private fun registrableDomain(host: String): String {
+    val labels = host.split('.')
+    if (labels.size <= 2 || host.all { it.isDigit() || it == '.' } || ':' in host) return host
+    val countrySecondLevel = labels.last().length == 2 && labels[labels.size - 2] in SECOND_LEVEL_LABELS
+    return labels.takeLast(if (countrySecondLevel) 3 else 2).joinToString(".")
+}
+
+/** Second-level labels that sit under a country code, as in `example.co.uk` or `example.com.au`. */
+private val SECOND_LEVEL_LABELS = setOf("ac", "co", "com", "edu", "gov", "ltd", "net", "nic", "org", "plc", "sch")
 
 /**
  * The `src` of each `<img>` in [html], in order, with the entity for `&` decoded. A `data:` picture is not listed: it is already in the

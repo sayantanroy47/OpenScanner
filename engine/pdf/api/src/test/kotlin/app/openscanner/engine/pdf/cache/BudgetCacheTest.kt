@@ -36,6 +36,17 @@ class BudgetCacheTest {
     }
 
     @Test
+    fun touched_entries_are_kept_over_ones_not_touched() {
+        val cache = cache(10)
+        cache.put("a", 4)
+        cache.put("b", 4)
+        cache.touch(listOf("a", "missing"))
+        cache.put("c", 4)
+        assertThat(evicted).containsExactly("b")
+        assertThat(cache.contains("missing")).isFalse()
+    }
+
+    @Test
     fun a_value_bigger_than_the_whole_budget_is_not_kept_and_evicts_nothing_else() {
         val cache = cache(10)
         cache.put("a", 4)

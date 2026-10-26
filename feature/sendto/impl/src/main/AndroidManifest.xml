@@ -20,4 +20,14 @@
         </intent>
     </queries>
 
+    <application>
+        <!--
+          The share chooser reports the app the person picked back to this receiver (R.9, D8). Only this app's own PendingIntent
+          reaches it, so it is not exported.
+        -->
+        <receiver
+            android:name=".ShareChoiceReceiver"
+            android:exported="false" />
+    </application>
+
 </manifest>

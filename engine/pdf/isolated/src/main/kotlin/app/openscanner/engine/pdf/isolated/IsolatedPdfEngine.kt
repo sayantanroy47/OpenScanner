@@ -86,7 +86,7 @@ class IsolatedPdfEngine internal constructor(
         PdfWorkerFailure.UNREADABLE -> PdfOpenFailure.UNREADABLE
         PdfWorkerFailure.NO_PAGES -> PdfOpenFailure.NO_PAGES
         PdfWorkerFailure.TOO_MANY_DOCUMENTS -> PdfOpenFailure.UNREADABLE
-        PdfWorkerFailure.PARSER_ERROR, PdfWorkerFailure.UNKNOWN_DOCUMENT, PdfWorkerFailure.CANCELLED, PdfWorkerFailure.BAD_REQUEST ->
-            PdfOpenFailure.UNSAFE
+        PdfWorkerFailure.PARSER_ERROR, PdfWorkerFailure.UNKNOWN_DOCUMENT, PdfWorkerFailure.CANCELLED,
+        PdfWorkerFailure.BAD_REQUEST, PdfWorkerFailure.REPLY_TOO_LARGE -> PdfOpenFailure.UNSAFE
     }
 }

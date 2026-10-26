@@ -59,18 +59,25 @@ internal class UndoHistory<T : Any>(private val limit: Int = ANNOTATE_UNDO_STEPS
 }
 
 /**
+ * The object number of one annotation in the document, shared by every step that changed that annotation (M3 3.3). A write that
+ * creates the annotation again gives it a new number, and that number is set here, so every earlier or later step that refers to
+ * the annotation finds it: an undo of a delete followed by an undo of the stroke that made the annotation removes the stroke's
+ * new number, not the number it had before the delete. 0 when the annotation is not in the document.
+ */
+internal class LiveNumber(var number: Int)
+
+/**
  * One change to a page's annotations, as the states on either side of it (M3 3.3).
  *
  * [before] is what the annotation was: null when the change created it. [after] is what it became: null when the change removed it.
- * [liveId] is the object number the annotation has in the document right now, 0 when it is not there. An undo or a redo writes
- * one side back, and a write that creates the annotation again gives it a new number, which is kept here so the next step
- * finds it.
+ * [live] is the object number the annotation has in the document right now, shared with the other steps that changed it, so an
+ * undo or a redo writes one side back and finds the annotation whatever number a re-creation gave it.
  */
 internal class AnnotateEdit(
     val page: Int,
     val before: PdfAnnotation?,
     val after: PdfAnnotation?,
-    var liveId: Int,
+    val live: LiveNumber,
     /**
      * Set for a smart-pen conversion (FR-ANN-008): the step in which the rough ink [rawEdit] recorded was replaced by the clean shape
      * [after]. Undoing it removes the shape and writes the raw ink back, so the rough stroke is what an undo returns; the raw
@@ -83,4 +90,7 @@ internal class AnnotateEdit(
      * many annotations it holds. Empty for every other step, and then [page], [before], [after] and [liveId] describe only this step.
      */
     val members: List<AnnotateEdit> = emptyList(),
-)
+) {
+    /** The object number the annotation has in the document right now, 0 when it is not there. */
+    val liveId: Int get() = live.number
+}

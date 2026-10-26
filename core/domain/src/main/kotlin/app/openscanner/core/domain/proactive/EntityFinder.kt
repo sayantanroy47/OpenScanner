@@ -54,7 +54,7 @@ object EntityFinder {
         PHONE.findAll(text).forEach { match ->
             val shown = match.value.trim()
             val digits = shown.count { it.isDigit() }
-            if (digits in MIN_PHONE_DIGITS..MAX_PHONE_DIGITS && !isPrices(shown)) {
+            if (digits in MIN_PHONE_DIGITS..MAX_PHONE_DIGITS && !isPrices(shown) && looksLikePhone(text, match.range.first, shown)) {
                 take(Hit(EntityKind.PHONE, match.range.first, match.range.first + shown.length, shown, phoneNumber(shown)))
             }
         }
@@ -80,6 +80,15 @@ object EntityFinder {
     }
 
     /**
+     * True when a digit run has the shape of a number to call: an international one with its `+`, a national one with its trunk `0`,
+     * or one that a phone label names just before it. `Policy 1234-567890` or `INV-2024-00123456` has none of these, so it is a
+     * reference, not a number.
+     */
+    private fun looksLikePhone(text: String, start: Int, shown: String): Boolean =
+        shown.startsWith("+") || shown.startsWith("0") ||
+            PHONE_LABEL.containsMatchIn(text.substring((start - LABEL_WINDOW).coerceAtLeast(0), start))
+
+    /**
      * True when digit groups are a row of prices (`24.90 49.80`), not a number to call: a group with two decimals stands
      * among groups set apart by spaces. A number written with dots only (`01.23.45.67.89`) is not caught by this.
      */
@@ -93,6 +102,15 @@ object EntityFinder {
 
     private const val MIN_PHONE_DIGITS = 7
     private const val MAX_PHONE_DIGITS = 15
+
+    /** How far back from a digit run a phone label is looked for: long enough for `Telefon:` or `Mobile no.`, no further. */
+    private const val LABEL_WINDOW = 16
+
+    /** A word that names a phone number, at the end of the text just before it. */
+    private val PHONE_LABEL = Regex(
+        """(?i)(?:tel|telefon|telephone|telefonnummer|t[ée]l[ée]phone|t[ée]l|phone|ph|mobile|mobil|mob|cell|call|fax|handy|rufnummer)""" +
+            """\.?\s*[:#.]?\s*$""",
+    )
 
     private val EMAIL = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}""")
 
@@ -122,9 +140,11 @@ object EntityFinder {
 
     /** A street address: a house number and a street word, or a German street and its number. */
     private val STREET = Regex(
-        """(?i)\b\d{1,5}[a-z]?,?\s+(?:[\p{L}'.\-]+\s+){0,3}?""" +
-            """(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|way|boulevard|blvd|place|square|close|terrace|""" +
+        // A house number, then a capitalised street name, then the street word. The name is required, so `Send 2 via post` is not an
+        // address; the street word is matched without regard to case.
+        """\b\d{1,5}[a-zA-Z]?,?\s+(?:\p{Lu}[\p{L}'.\-]*\s+){1,3}?""" +
+            """(?i:street|st|road|rd|avenue|ave|lane|ln|drive|dr|way|boulevard|blvd|place|square|close|terrace|""" +
             """straße|strasse|str|weg|platz|gasse|allee|rue|calle|via|viale|corso|laan|plein)\b\.?|""" +
-            """\b[\p{L}\-]*(?:straße|strasse|gasse|weg|platz|allee)\s+\d{1,5}[a-z]?\b""",
+            """\b(?i:[\p{L}\-]*(?:straße|strasse|gasse|weg|platz|allee)\s+\d{1,5}[a-z]?)\b""",
     )
 }

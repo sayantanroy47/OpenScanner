@@ -133,9 +133,10 @@ sealed interface UploadResult {
 
     /**
      * A transfer that stopped part way through. [resumeToken] lets the next attempt continue rather than start again. Only a
-     * destination with resumable uploads returns this.
+     * destination with resumable uploads returns this. [afterMillis] is the service's own wait (its `Retry-After` on the reply that
+     * stopped the transfer), or null to use the queue's backoff; the next attempt does not start before it.
      */
-    data class Partial(val resumeToken: String, val sentBytes: Long) : UploadResult
+    data class Partial(val resumeToken: String, val sentBytes: Long, val afterMillis: Long? = null) : UploadResult
 
     /** Try again later. [afterMillis] is the service's own wait (a 429 or 503 `Retry-After`), or null to use the queue's backoff. */
     data class Retry(val reasonKey: String, val afterMillis: Long? = null) : UploadResult

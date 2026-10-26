@@ -3,10 +3,11 @@ package app.openscanner.feature.pagetools.impl
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
+import app.openscanner.core.common.UprightBitmap
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import kotlin.math.max
 
 /**
@@ -26,19 +27,28 @@ object WatermarkImages {
         require(maxEdge > 0) { "a size limit is positive" }
         var sample = 1
         val longer = max(width, height)
-        while (longer / (sample * 2) >= maxEdge) sample *= 2
+        while (longer / sample > maxEdge) sample *= 2
         return sample
     }
 
     /** The picture at [uri] as a JPEG with its size, or null when it cannot be read as an image. */
+    /**
+     * The bytes of the picture at [uri], or null when they cannot be read: the file may have gone, or the app may no longer be
+     * allowed to open it. That is a picture that cannot be used, not a crash.
+     */
+    private fun readBytes(context: Context, uri: Uri): ByteArray? = try {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    } catch (error: IOException) {
+        null
+    } catch (error: SecurityException) {
+        null
+    }
+
     fun load(context: Context, uri: Uri): WatermarkImageSource? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val decode = BitmapFactory.Options().apply {
-            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_EDGE_PX)
-        }
-        val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decode) } ?: return null
+        // The bytes are read once: a camera photo carries its rotation in an EXIF tag, which only UprightBitmap reads, so the
+        // picture is turned upright from them. A picture that is not a camera photo has no tag and decodes as it is stored.
+        val bytes = readBytes(context, uri) ?: return null
+        val decoded = UprightBitmap.decode(bytes, MAX_EDGE_PX) ?: return null
         val flat = Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
         Canvas(flat).apply {
             drawColor(android.graphics.Color.WHITE)

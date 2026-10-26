@@ -20,10 +20,14 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** A cell: where it is in the grid. */
 data class CellRef(val row: Int, val column: Int)
@@ -106,6 +110,9 @@ class TableViewModel(
 
     private var page: Page? = null
 
+    /** Held by each table save while it writes, so the saves land in the order of the edits. */
+    private val saves = Mutex()
+
     init {
         viewModelScope.launch {
             val loaded = repository.page(pageId)
@@ -139,7 +146,8 @@ class TableViewModel(
     fun onAction(action: TableAction) {
         when (action) {
             is TableAction.Select -> {
-                state.update { it.copy(selected = action.cell) }
+                // Another cell closes the editor: its text was typed for the cell the editor was opened on.
+                state.update { it.copy(selected = action.cell, editing = it.editing?.takeIf { cell -> cell == action.cell }) }
             }
 
             is TableAction.ShowTable -> {
@@ -158,7 +166,9 @@ class TableViewModel(
             }
 
             is TableAction.SetText -> {
-                change { table, cell -> TableEdit.setText(table, cell.row, cell.column, action.text) }
+                // The text goes into the cell the editor was opened on, not whichever cell is selected now.
+                val target = state.value.editing ?: return
+                change(at = target) { table, cell -> TableEdit.setText(table, cell.row, cell.column, action.text) }
                 state.update { it.copy(editing = null) }
             }
 
@@ -186,11 +196,13 @@ class TableViewModel(
         }
     }
 
-    /** Applies [edit] to the table at the selected cell, keeps the selection inside the result, and writes it down. */
-    private fun change(edit: (Table, CellRef) -> Table) {
+    /**
+     * Applies [edit] to the table at [at], or at the selected cell, keeps the selection inside the result, and writes it down.
+     */
+    private fun change(at: CellRef? = null, edit: (Table, CellRef) -> Table) {
         val current = state.value
         val table = current.table ?: return
-        val cell = current.selected ?: return
+        val cell = at ?: current.selected ?: return
         val changed = edit(table, cell)
         if (changed == table) return
         val selected = CellRef(cell.row.coerceAtMost(changed.rows - 1), cell.column.coerceAtMost(changed.columns - 1))
@@ -198,8 +210,14 @@ class TableViewModel(
         val all = current.tables.toMutableList().also { it[current.tableIndex] = changed }
         state.update { it.copy(tables = all, userEdited = true, selected = selected) }
         val target = page ?: return
-        viewModelScope.launch {
-            tables.save(target, TableDocument(pageId = target.id.value, tables = all, userEdited = true))
+        // Not cancelled when the person leaves the screen straight after an edit: the in-memory copy is gone with it.
+        // UNDISPATCHED takes the place in [saves] now, in the order of the edits; a dispatched launch could queue its turn later.
+        viewModelScope.launch(NonCancellable, start = CoroutineStart.UNDISPATCHED) {
+            // One save at a time, begun in the order of the edits: two writes in flight can finish in either order, and the older
+            // table would then be the one left on disk.
+            saves.withLock {
+                tables.save(target, TableDocument(pageId = target.id.value, tables = all, userEdited = true))
+            }
         }
     }
 }

@@ -148,6 +148,9 @@ object XfdfFormat {
 
     /** The entries of an XFDF document; a field inside another field takes its parent's name, joined with a dot. */
     fun read(bytes: ByteArray): List<FormDataEntry> {
+        // Refused before parsing as well: Android's parser does not know the feature below, so setting it can fail silently and
+        // leave a DOCTYPE's internal entities to expand. XFDF never needs a DOCTYPE.
+        if (declaresDoctype(bytes)) throw FormDataException("The file is not an XFDF document")
         val document = try {
             val factory = DocumentBuilderFactory.newInstance()
             runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
@@ -164,6 +167,13 @@ object XfdfFormat {
         }
         return out
     }
+
+    /** True when [bytes], read as UTF-8 or as UTF-16, hold a DOCTYPE declaration. */
+    private fun declaresDoctype(bytes: ByteArray): Boolean =
+        String(bytes, Charsets.UTF_8).contains(DOCTYPE, ignoreCase = true) ||
+            String(bytes, Charsets.UTF_16).contains(DOCTYPE, ignoreCase = true)
+
+    private const val DOCTYPE = "<!DOCTYPE"
 
     private fun collect(field: Element, prefix: String, out: MutableList<FormDataEntry>) {
         val own = field.getAttribute("name")

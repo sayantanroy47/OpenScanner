@@ -28,6 +28,8 @@ data class AppLockMachineState(
  *   time.
  * - **Coming back** locks when the time away is at least the timeout. [LockTimeout] `Immediately` is a timeout of zero,
  *   so every return locks.
+ * - **Staying away** locks too, once the time away reaches the timeout ([timedOut]): what reads the library from the
+ *   background must see the lock without waiting for the app to come back.
  * - **Turning the lock on** leaves the person unlocked: they have just set the PIN, and locking them out of a lock they
  *   have only now made would be a surprise.
  * - **Turning it off** clears everything.
@@ -50,6 +52,23 @@ object AppLockMachine {
         } else {
             state
         }
+
+    /**
+     * The state at [nowMillis] while the app may still be in the background: locked once the time away has reached
+     * [timeoutMillis], without waiting for the app to come back.
+     *
+     * The lock is not only a screen. The DocumentsProvider and the automation API serve the library while the app is in the
+     * background, and they read this state; a lock applied only at the next return would let them serve it long past the
+     * timeout. The wait is charged to the lock here, so a later [foregrounded] has nothing more to time.
+     */
+    fun timedOut(state: AppLockMachineState, nowMillis: Long, timeoutMillis: Long): AppLockMachineState {
+        val since = state.backgroundedAtMillis ?: return state
+        return if (state.enabled && !state.locked && nowMillis - since >= timeoutMillis) {
+            state.copy(locked = true, backgroundedAtMillis = null)
+        } else {
+            state
+        }
+    }
 
     /** The app returned to the foreground at [nowMillis], where [timeoutMillis] is the person's chosen timeout. */
     fun foregrounded(state: AppLockMachineState, nowMillis: Long, timeoutMillis: Long): AppLockMachineState {

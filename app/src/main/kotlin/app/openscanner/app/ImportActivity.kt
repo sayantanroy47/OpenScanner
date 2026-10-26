@@ -29,9 +29,19 @@ class ImportActivity : ComponentActivity() {
             finish()
             return
         }
+        val sourceApp = sourceAppLabel()
         lifecycleScope.launch {
-            val staged = container.importStager.stage(shared)
-            val workId = if (staged.isEmpty()) null else container.importScheduler.enqueue(ImportRequest(staged))
+            // The files that could not be copied are named to the import even when none could be copied: it reports them with the
+            // rest, so a share that was entirely unreadable is not dropped without a word.
+            val batch = container.importStager.stageAll(shared)
+            val workId = container.importScheduler.enqueue(
+                ImportRequest(
+                    batch.files,
+                    sourceApp = sourceApp,
+                    unreadable = batch.unreadable,
+                    noSpace = batch.noSpace,
+                ),
+            )
             startActivity(
                 Intent(this@ImportActivity, MainActivity::class.java)
                     .setAction(LaunchRoutes.ACTION_IMPORT_PROGRESS)
@@ -40,6 +50,19 @@ class ImportActivity : ComponentActivity() {
             )
             finish()
         }
+    }
+
+    /**
+     * The label of the app that shared the files (Milestone R, R.5): what the library shows where a name the person never saw would
+     * be. It is the app's own label, never its package id. Android does not always say who sent a share, and when it does not (or
+     * the sender is not visible to this app) the result is null, and the library shows the day and time instead.
+     */
+    private fun sourceAppLabel(): String? {
+        val sender = callingPackage ?: referrer?.takeIf { it.scheme == "android-app" }?.host ?: return null
+        return runCatching {
+            val info = packageManager.getApplicationInfo(sender, 0)
+            packageManager.getApplicationLabel(info).toString().trim().ifEmpty { null }
+        }.getOrNull()
     }
 
     @Suppress("DEPRECATION")

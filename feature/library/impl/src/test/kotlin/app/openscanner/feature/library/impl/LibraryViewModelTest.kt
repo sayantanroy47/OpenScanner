@@ -2,6 +2,8 @@
 package app.openscanner.feature.library.impl
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.trash.TrashRepository
+import app.openscanner.core.testing.FakeTrashItemDao
 import app.openscanner.core.data.folder.FolderContents
 import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageEntity
@@ -26,6 +28,8 @@ import app.openscanner.core.model.OcrStatus
 import app.openscanner.core.model.SortKey
 import app.openscanner.core.model.TagId
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeSuggestStore
+import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import com.google.common.truth.Truth.assertThat
@@ -110,6 +114,7 @@ class LibraryViewModelTest {
         }
 
     private suspend fun TestScope.viewModel(): LibraryViewModel {
+        val suggestStore = FakeSuggestStore()
         val viewModel = LibraryViewModel(
             repository,
             DocumentActions(repository, dispatchers),
@@ -119,6 +124,8 @@ class LibraryViewModelTest {
             organize,
             settings,
             OutsidePdfFixtures.repository(),
+            TrashRepository(FakeTrashItemDao(), repository, emptySet(), dispatchers),
+            SuggestionRepository(suggestStore.suggestions, suggestStore.history, dispatchers),
         )
         backgroundScope.launch { viewModel.state.collect { } }
         yield()
@@ -152,6 +159,35 @@ class LibraryViewModelTest {
         assertThat(repository.pages(c)).hasSize(1)
         assertThat(repository.pages(a)).hasSize(1)
         assertThat(repository.pages(b)).hasSize(2)
+    }
+
+    @Test
+    fun discarding_the_unfinished_scan_sends_it_to_trash_and_undo_makes_it_the_unfinished_scan_again() = runTest {
+        val draft = repository.create(title = "Scan 12 Oct", isDraft = true)
+        val page = Ids.page()
+        val file = temp.store.originalFile(draft.id, page).apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1))
+        }
+        repository.addPage(draft.id, file.absolutePath, "h", "capture", pageId = page, width = 10, height = 10)
+        val viewModel = viewModel()
+        yield()
+        assertThat(viewModel.state.value.recoverableDraft?.id).isEqualTo(draft.id)
+
+        viewModel.onAction(LibraryAction.DiscardDraft(draft.id))
+        yield()
+
+        // In Trash, not purged (Y1 + Y2): the files are still there, and Trash counts it.
+        assertThat(repository.document(draft.id)!!.isTrashed).isTrue()
+        assertThat(file.isFile).isTrue()
+        assertThat(viewModel.state.value.recoverableDraft).isNull()
+        assertThat(viewModel.state.value.discardedScan?.id).isEqualTo(draft.id)
+        assertThat(viewModel.state.value.trashCount).isEqualTo(1)
+
+        viewModel.onAction(LibraryAction.DismissUndo)
+        viewModel.onAction(LibraryAction.UndoTrash(listOf(draft.id)))
+        yield()
+        assertThat(viewModel.state.value.recoverableDraft?.id).isEqualTo(draft.id)
     }
 
     @Test

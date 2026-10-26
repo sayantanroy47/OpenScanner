@@ -123,12 +123,18 @@ class SafFolderStoreTest {
     }
 
     @Test
-    fun `overwrite replaces the bytes and truncates the old tail`() {
-        val child = store.create("Replace.pdf", "application/pdf") { it.write("a much longer first version".toByteArray()) }!!
-        val replaced = store.overwrite(child.id) { it.write("short".toByteArray()) }
-        assertTrue(replaced)
-        assertEquals("short", File(storage, "Replace.pdf").readText())
-        assertEquals(5L, store.sizeOf(child.id))
+    fun `rename gives the file its new name and keeps its bytes`() {
+        val child = store.create("Temporary.pdf", "application/pdf") { it.write("kept bytes".toByteArray()) }!!
+        assertTrue(store.rename(child.id, "Final.pdf"))
+        assertEquals("kept bytes", File(storage, "Final.pdf").readText())
+        assertTrue(store.childrenNamed("Temporary.pdf").isEmpty())
+    }
+
+    @Test
+    fun `children lists every file in the folder, whatever its name`() {
+        store.create("One.pdf", "application/pdf") { it.write(byteArrayOf(1)) }
+        store.create("Two.pdf", "application/pdf") { it.write(byteArrayOf(2)) }
+        assertEquals(setOf("One.pdf", "Two.pdf"), store.children().map { it.name }.toSet())
     }
 
     @Test
@@ -220,6 +226,10 @@ class SafFolderStoreTest {
             File(storage, documentId).delete()
         }
 
+        // A document's id is its name here, so a rename gives it a new id, which the contract returns.
+        override fun renameDocument(documentId: String, displayName: String): String? =
+            if (File(storage, documentId).renameTo(File(storage, displayName))) displayName else null
+
         override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean = true
 
         private fun addRow(cursor: MatrixCursor, documentId: String) {
@@ -230,7 +240,7 @@ class SafFolderStoreTest {
                 .add(Document.COLUMN_DISPLAY_NAME, if (documentId == ROOT_ID) "Test folder" else documentId)
                 .add(Document.COLUMN_MIME_TYPE, if (documentId == ROOT_ID) Document.MIME_TYPE_DIR else "application/pdf")
                 .add(Document.COLUMN_SIZE, if (documentId == ROOT_ID) null else file.length())
-                .add(Document.COLUMN_FLAGS, Document.FLAG_SUPPORTS_WRITE or Document.FLAG_SUPPORTS_DELETE)
+                .add(Document.COLUMN_FLAGS, Document.FLAG_SUPPORTS_WRITE or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME)
         }
 
         companion object {

@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,7 @@ import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
 /**
@@ -113,6 +115,14 @@ fun CropEditorSurface(
         }
     }
 
+    // The gesture reads the quad as it is now rather than restarting when it changes. Keying the pointer input on the quad
+    // restarted the gesture detector on the first move of every drag, which dropped the finger: a corner moved a few
+    // pixels and stopped, and the corners could not be adjusted at all.
+    val currentQuad by rememberUpdatedState(quad)
+    val currentOnQuadChange by rememberUpdatedState(onQuadChange)
+    // The detector's corners arrive after the gesture may have started (its search runs when the crop opens), so they are read
+    // through the same state as the quad: keying the gesture on them would restart it mid-drag and drop the finger.
+    val currentDetected by rememberUpdatedState(detectedQuad)
     val viewport = remember(boxSize, imageWidth, imageHeight) {
         CropViewport.fit(boxSize, imageWidth, imageHeight)
     }
@@ -120,21 +130,36 @@ fun CropEditorSurface(
     // Read in composition: a Canvas draw lambda is not a composable scope.
     val scrimColor = OsTheme.colors.scrim
     val accentColor = OsTheme.colors.accent
+    // The outline and the dimmed area around it are rebuilt only when the quad or the box changes. The snap pulse redraws the
+    // Canvas every frame for 480 ms, and a boolean path operation on each of those frames is needless work.
+    val outline = remember(quad, viewport) {
+        Path().apply {
+            val corners = quad.points.map { viewport.toScreen(it) }
+            moveTo(corners[0].x, corners[0].y)
+            corners.drop(1).forEach { lineTo(it.x, it.y) }
+            close()
+        }
+    }
+    val outside = remember(outline, boxSize) {
+        Path().apply {
+            addRect(Rect(Offset.Zero, boxSize))
+            op(this, outline, PathOperation.Difference)
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { boxSize = Size(it.width.toFloat(), it.height.toFloat()) }
             .semantics { this.contentDescription = contentDescription }
-            .pointerInput(quad, viewport, handleTouchPx, detectedQuad) {
-                val candidates = detectedQuad?.points.orEmpty()
+            .pointerInput(viewport, handleTouchPx) {
                 val snapFraction = snapRadiusPx / maxOf(1f, minOf(viewport.width, viewport.height))
                 detectDragGestures(
                     onDragStart = { start ->
                         // The handle is chosen once, at the start of the gesture: re-deciding mid-drag would let a
                         // fast finger hand the crop to a different corner halfway through.
                         dragPosition = start
-                        activeHandle = CropEditor.handleAt(quad, start, viewport, handleTouchPx)
+                        activeHandle = CropEditor.handleAt(currentQuad, start, viewport, handleTouchPx)
                     },
                     onDragEnd = {
                         activeHandle = CropHandle.NONE
@@ -157,19 +182,22 @@ fun CropEditorSurface(
                             CropHandle.BODY -> {
                                 // Convert the screen delta into image fractions before clamping, so a drag feels the
                                 // same at every zoom level.
-                                onQuadChange(CropEditor.moveBody(quad, dx, dy))
+                                currentOnQuadChange(CropEditor.moveBody(currentQuad, dx, dy))
                             }
 
                             CropHandle.TOP, CropHandle.RIGHT, CropHandle.BOTTOM, CropHandle.LEFT -> {
-                                onQuadChange(CropEditor.moveEdge(quad, activeHandle, dx, dy))
+                                currentOnQuadChange(CropEditor.moveEdge(currentQuad, activeHandle, dx, dy))
                             }
 
                             else -> {
-                                val wanted = viewport.toImage(change.position)
-                                val snapped = CropEditor.snapped(wanted, candidates, snapFraction)
+                                // The corner moves by the finger's movement, as the edges and the body do. Moving it to the finger's
+                                // absolute position made a corner grabbed off-centre jump by the grab offset on the first move.
+                                val corner = focusOf(currentQuad, activeHandle)
+                                val wanted = Point(corner.x + dx, corner.y + dy)
+                                val snapped = CropEditor.snapped(wanted, currentDetected?.points.orEmpty(), snapFraction)
                                 if (snapped != wanted && snapped != snappedTo) haptics.perform(HapticCue.SNAP)
                                 snappedTo = snapped.takeIf { it != wanted }
-                                onQuadChange(CropEditor.moveCorner(quad, activeHandle, snapped))
+                                currentOnQuadChange(CropEditor.moveCorner(currentQuad, activeHandle, snapped))
                             }
                         }
                     },
@@ -185,8 +213,10 @@ fun CropEditorSurface(
             }
         }
         bitmap?.let { decoded ->
+            // Wrapped once per decoded picture, not on every recomposition, which a drag causes on every event.
+            val imageBitmap = remember(decoded) { decoded.asImageBitmap() }
             Image(
-                bitmap = decoded.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
@@ -198,15 +228,6 @@ fun CropEditorSurface(
             val corners = quad.points.map { viewport.toScreen(it) }
 
             // Everything outside the quad is dimmed, so what will be kept is obvious.
-            val outline = Path().apply {
-                moveTo(corners[0].x, corners[0].y)
-                corners.drop(1).forEach { lineTo(it.x, it.y) }
-                close()
-            }
-            val outside = Path().apply {
-                addRect(Rect(Offset.Zero, size))
-                op(this, outline, PathOperation.Difference)
-            }
             drawPath(outside, scrimColor.copy(alpha = SCRIM_ALPHA))
             drawPath(outline, Color.White, style = Stroke(width = borderWidthPx))
 
@@ -328,17 +349,28 @@ private fun CropLoupe(
         if (motion) open.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 520f))
     }
     val region by produceState<UprightRegion?>(initialValue = null, imagePath) {
-        value = withContext(Dispatchers.IO) { UprightRegion.open(imagePath) }
+        // withContext returns nothing when the loupe leaves before the decoder has opened, so a decoder that did open is kept
+        // here and closed in the finally: a native decoder holds a file descriptor and memory until it is recycled.
+        val opened = AtomicReference<UprightRegion?>(null)
+        try {
+            withContext(Dispatchers.IO) { opened.set(UprightRegion.open(imagePath)) }
+            value = opened.get()
+        } finally {
+            if (value !== opened.get()) opened.get()?.close()
+        }
     }
     DisposableEffect(region) { onDispose { region?.close() } }
 
-    // The area shown is `sizePx / MAGNIFICATION` of screen pixels, which is this fraction of the displayed picture.
-    val halfWidth = (sizePx / LOUPE_MAGNIFICATION / viewport.width) / 2f
-    val halfHeight = (sizePx / LOUPE_MAGNIFICATION / viewport.height) / 2f
+    // The area shown is `sizePx / MAGNIFICATION` of screen pixels, which is this fraction of the displayed picture. Clamped to
+    // half the picture: a window wider than the picture would make the bounds below cross, and coerceIn throws on that.
+    val halfWidth = ((sizePx / LOUPE_MAGNIFICATION / viewport.width) / 2f).coerceAtMost(0.5f)
+    val halfHeight = ((sizePx / LOUPE_MAGNIFICATION / viewport.height) / 2f).coerceAtMost(0.5f)
     var picture by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(region, focus) {
         val source = region ?: return@LaunchedEffect
-        picture = withContext(Dispatchers.IO) {
+        // Each drag event cancels the one before. A cancelled request that has not started is skipped by the single-slot decoder,
+        // so the picture shown is the latest focus, not a queue of stale ones (a region decode cannot be stopped once begun).
+        picture = withContext(loupeDecodes) {
             source.decode(
                 left = (focus.x - halfWidth).coerceIn(0f, 1f - 2 * halfWidth),
                 top = (focus.y - halfHeight).coerceIn(0f, 1f - 2 * halfHeight),
@@ -423,6 +455,9 @@ private fun CropLoupe(
         }
     }
 }
+
+/** One thread for the loupe's region decodes: a decode that has begun runs to its end, so the next one waits behind it. */
+private val loupeDecodes = Dispatchers.IO.limitedParallelism(1)
 
 private val HANDLE_TOUCH_TARGET = 44.dp
 private val HANDLE_RADIUS = 9.dp

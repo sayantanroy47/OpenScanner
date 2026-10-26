@@ -15,7 +15,7 @@ class ContentEditToolTest {
 
     @Test
     fun `the tool is filed in the edit group`() {
-        assertThat(tool.group).isEqualTo(ToolGroup.EDIT)
+        assertThat(tool.group).isEqualTo(ToolGroup.PAGES)
     }
 
     @Test

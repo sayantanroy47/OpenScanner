@@ -53,6 +53,28 @@ class DestinationProfileRepository(
         row.copy(id = if (row.id == 0L) id else row.id).toProfile()
     }
 
+    /**
+     * Puts back a deleted [profile] as it was: under its own id, at its stored position and with its stored creation time. [save]
+     * would give it the end of the list and the current time, so an Undo would move it. Returns the profile as stored.
+     */
+    suspend fun restore(profile: DestinationProfile): DestinationProfile = withContext(dispatchers.io) {
+        val row = DestinationProfileEntity(
+            id = profile.id,
+            name = profile.name,
+            destinationId = profile.destinationId,
+            subfolder = profile.subfolder,
+            format = profile.format,
+            namingTemplate = profile.namingTemplate,
+            compressionPresetId = profile.compressionPresetId,
+            hasPassword = profile.hasPassword,
+            conflict = profile.conflict,
+            position = profile.order,
+            createdAt = profile.createdAt,
+        )
+        dao.upsert(row)
+        row.toProfile()
+    }
+
     /** Removes the profile with [id]. Returns true when there was one. */
     suspend fun delete(id: Long): Boolean = withContext(dispatchers.io) { dao.delete(id) > 0 }
 }

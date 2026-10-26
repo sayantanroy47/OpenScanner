@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.app
 
+import app.openscanner.core.ui.NetworkSlice
+import app.openscanner.core.domain.rules.AutomationCopies
+import app.openscanner.core.domain.rules.AutomationMoney
+import app.openscanner.feature.sendto.api.RecentShareControl
+import app.openscanner.feature.sendto.api.UploadDestination
+import app.openscanner.core.datastore.document.DocumentViewSettings
 import android.app.Application
 import app.openscanner.core.data.versions.DocumentVersions
 import app.openscanner.core.domain.recipe.RecipeEngine
@@ -85,6 +91,7 @@ import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
 import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.export.MakePdfCopy
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
@@ -146,6 +153,17 @@ import app.openscanner.feature.convert.impl.ImportQueue
 import app.openscanner.feature.convert.impl.PickedFiles
 import app.openscanner.feature.tools.impl.RecentTools
 import app.openscanner.feature.tools.impl.ToolDocuments
+import app.openscanner.core.data.trash.TrashKindHandler
+import app.openscanner.core.data.trash.TrashRepository
+import app.openscanner.core.data.undo.PendingDeleteCommitter
+import app.openscanner.core.data.undo.PendingDeleteFile
+import app.openscanner.core.data.undo.PendingDeletes
+import app.openscanner.core.data.undo.SettingsPendingDeleteStore
+import app.openscanner.core.domain.work.WorkActionHandler
+import app.openscanner.core.domain.work.WorkLedger
+import app.openscanner.core.domain.work.WorkManagerWorkReporter
+import app.openscanner.core.domain.work.WorkReporter
+import app.openscanner.core.model.DocumentId
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Multibinds
@@ -211,6 +229,60 @@ interface AppGraph : ViewModelGraph {
      */
     @Multibinds(allowEmpty = true)
     val toolDescriptors: Set<ToolDescriptor>
+
+    /** What each feature does when a held delete settles (Milestone R D4); none is fine. */
+    @Multibinds(allowEmpty = true)
+    val pendingDeleteCommitters: Set<PendingDeleteCommitter>
+
+    /** Held deletes: an undoable delete with no Trash home, persisted so a process death settles it (R.1). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun pendingDeletes(container: AppContainer, committers: Set<PendingDeleteCommitter>): PendingDeletes = PendingDeletes(
+        store = SettingsPendingDeleteStore(
+            container.settingsStoreFactory.create(PendingDeleteFile.STORE, PendingDeleteFile.serializer(), PendingDeleteFile.Default),
+        ),
+        committers = committers,
+        scope = container.applicationScope,
+    )
+
+    val pendingDeletesAccessor: PendingDeletes
+
+    /** The work ledger for the shell's work chip and its sheet (R.4). */
+    val workLedgerAccessor: WorkLedger
+
+    /** How each removable kind is put back or deleted for good (R.2, D3), contributed by the feature that owns it. */
+    @Multibinds(allowEmpty = true)
+    val trashKindHandlers: Set<TrashKindHandler>
+
+    /** The pieces of the one Network page, each owned by the module whose consent it is (R.13b). */
+    @Multibinds(allowEmpty = true)
+    val networkSlices: Set<NetworkSlice>
+
+    /** The one Trash: documents in Trash plus every other removed thing (R.2). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun trashRepository(container: AppContainer, handlers: Set<TrashKindHandler>): TrashRepository = TrashRepository(
+        items = container.database.trashItemDao(),
+        documents = container.documentRepository,
+        handlers = handlers,
+        dispatchers = container.dispatchers,
+    )
+
+    val trashRepositoryAccessor: TrashRepository
+
+    /** Sources of background work other than WorkManager (the send queue, local transfer) for the work chip (P2). */
+    @Multibinds(allowEmpty = true)
+    val workReporters: Set<WorkReporter>
+
+    /** Stop / Send now / Try again for WorkManager jobs, by kind. */
+    @Multibinds(allowEmpty = true)
+    val workActionHandlers: Set<WorkActionHandler>
+
+    /** Every background job in one list, for the work chip and its sheet (R.1, P2). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun workLedger(context: Context, reporters: Set<WorkReporter>, handlers: Set<WorkActionHandler>, documents: DocumentRepository): WorkLedger =
+        WorkLedger(reporters + WorkManagerWorkReporter(context, handlers) { id -> documents.document(DocumentId(id))?.title })
 
     /**
      * The app's navigator (ADR 5.2 rule 1).
@@ -386,6 +458,10 @@ interface AppGraph : ViewModelGraph {
 
     @Provides
     @SingleIn(AppScope::class)
+    fun makePdfCopy(container: AppContainer): MakePdfCopy = container.makePdfCopy
+
+    @Provides
+    @SingleIn(AppScope::class)
     fun presetRepository(container: AppContainer): PresetRepository = container.presetRepository
 
     @Provides
@@ -546,6 +622,10 @@ interface AppGraph : ViewModelGraph {
     fun libraryViewSettings(container: AppContainer): TypedSettingsStore<LibraryViewSettings> =
         container.libraryViewSettings
 
+    @Provides
+    @SingleIn(AppScope::class)
+    fun documentViewSettings(container: AppContainer): TypedSettingsStore<DocumentViewSettings> = container.documentViewSettings
+
     /** How many earlier versions of each document are kept (FR-LIB-012): the History screen's setting and the sweep read it. */
     @Provides
     @SingleIn(AppScope::class)
@@ -599,8 +679,13 @@ interface AppGraph : ViewModelGraph {
      */
     @Provides
     @SingleIn(AppScope::class)
-    fun ruleEngine(store: RuleStore, documents: RuleDocuments, sender: RuleSender): RuleEngine =
-        RuleEngine(store = store, documents = documents, sender = sender)
+    fun ruleEngine(
+        store: RuleStore,
+        documents: RuleDocuments,
+        sender: RuleSender,
+        money: AutomationMoney,
+        copies: AutomationCopies,
+    ): RuleEngine = RuleEngine(store = store, documents = documents, sender = sender, money = money, copies = copies)
 
     /** The due dates, links and page checks kept per document, read by the document screen (M6 6.3). */
     @Provides
@@ -839,6 +924,12 @@ interface AppGraph : ViewModelGraph {
     /** The send queue, read by the upload worker and by the screens that start or cancel sends (phase 2.4). */
     val sendQueueAccessor: SendQueue
 
+    /**
+     * The upload destinations, so the app can finish a connection that a consent browser handed back (FR-SND-006, FR-SND-009).
+     * The destinations are bound by their own modules, so this set is what the app's own wiring asks for.
+     */
+    val uploadDestinationsAccessor: Set<UploadDestination>
+
     /** The destination profiles (M7 7.1, FR-SND-008). */
     @Provides
     @SingleIn(AppScope::class)
@@ -869,6 +960,9 @@ interface AppGraph : ViewModelGraph {
 
     /** The send settings, for the organisation's default "email to myself" address at start (M7 7.6). */
     val sendToSettingsAccessor: TypedSettingsStore<SendToSettings>
+
+    /** The share sheet's recent apps, recorded from this app's own shares (R.9, D8). */
+    val recentShares: RecentShareControl
 
     /** The database, for the backup that copies it consistently (M7 7.3, FR-SND-013). */
     @Provides

@@ -101,6 +101,25 @@ class DestinationProfileRepositoryTest {
     }
 
     @Test
+    fun `an undo restore puts a deleted profile back at its position with its creation time`() = runBlocking {
+        now = 1L
+        repository.save(draft("A"))
+        now = 2L
+        val b = repository.save(draft("B"))
+        now = 3L
+        repository.save(draft("C"))
+        assertTrue(repository.delete(b.id))
+
+        now = 50L
+        val back = repository.restore(b)
+
+        assertEquals(b.id, back.id)
+        assertEquals(1, back.order)
+        assertEquals(2L, back.createdAt)
+        assertEquals(listOf("A", "B", "C"), repository.all().map { it.name })
+    }
+
+    @Test
     fun `names and folders are trimmed, and a blank folder is stored as none`() = runBlocking {
         val saved = repository.save(draft("  Accounts  ").copy(subfolder = "   ", namingTemplate = "  {title}  "))
         assertEquals("Accounts", saved.name)

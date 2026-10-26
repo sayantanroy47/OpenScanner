@@ -4,10 +4,19 @@
   (FR-OCR-015, FR-AI-017, FR-PDF-022). The tools' names are the descriptors' titles in the Tools hub; the screen uses the rest.
 -->
 <resources>
-    <string name="os_feature_pdfstructure_impl_cd_back">Back</string>
+    <string name="os_feature_pdfstructure_impl_section_row">What to change</string>
+    <string name="os_feature_pdfstructure_impl_section_title">What to change</string>
+    <string name="os_feature_pdfstructure_impl_pages_figure">%1$d pages</string>
+    <string name="os_feature_pdfstructure_impl_working_reading">Reading text</string>
+    <string name="os_feature_pdfstructure_impl_searchable_where">The file has its text layer now. Undo puts the old version back.</string>
+    <string name="os_feature_pdfstructure_impl_advanced_outline">Edit the outline</string>
+    <string name="os_feature_pdfstructure_impl_advanced_numbering">Prefix and numbering</string>
+    <string name="os_feature_pdfstructure_impl_page_label_row">Page %1$d is labelled %2$s</string>
 
-    <string name="os_feature_pdfstructure_impl_missing_title">This document has no PDF file</string>
-    <string name="os_feature_pdfstructure_impl_missing_message">Only imported PDF documents can be changed here.</string>
+    <string name="os_feature_pdfstructure_impl_missing_title">This document\'s file is missing</string>
+    <string name="os_feature_pdfstructure_impl_missing_message">It is no longer where the library keeps it. Nothing was changed.</string>
+    <string name="os_feature_pdfstructure_impl_unreadable_title">This PDF cannot be read</string>
+    <string name="os_feature_pdfstructure_impl_unreadable_message">It may be password-protected or damaged. Nothing has been changed.</string>
 
     <string name="os_feature_pdfstructure_impl_tool_searchable_title">Make searchable</string>
     <string name="os_feature_pdfstructure_impl_tool_searchable_subtitle">Add a text layer to a PDF that has none or has unusable text</string>
@@ -25,7 +34,6 @@
     <string name="os_feature_pdfstructure_impl_sidecar_hocr">hOCR</string>
     <string name="os_feature_pdfstructure_impl_sidecar_alto">ALTO XML</string>
     <string name="os_feature_pdfstructure_impl_searchable_start">Make searchable</string>
-    <string name="os_feature_pdfstructure_impl_searchable_running">Reading page %1$d of %2$d</string>
     <string name="os_feature_pdfstructure_impl_searchable_done">Read %1$d pages. %2$d pages kept their own text.</string>
     <string name="os_feature_pdfstructure_impl_searchable_garbled">These pages had unusable text and were read again: %1$s</string>
     <string name="os_feature_pdfstructure_impl_searchable_failed_pages">These pages could not be read: %1$s</string>
@@ -44,7 +52,7 @@
     <string name="os_feature_pdfstructure_impl_bookmarks_save">Save bookmarks</string>
     <string name="os_feature_pdfstructure_impl_bookmarks_preview">Preview: headings found</string>
     <string name="os_feature_pdfstructure_impl_bookmarks_use">Use these</string>
-    <string name="os_feature_pdfstructure_impl_bookmarks_discard">Discard</string>
+    <string name="os_feature_pdfstructure_impl_bookmarks_discard">Discard changes</string>
     <string name="os_feature_pdfstructure_impl_bookmark_nest">Indent</string>
     <string name="os_feature_pdfstructure_impl_bookmark_outdent">Outdent</string>
     <string name="os_feature_pdfstructure_impl_bookmark_up">Move up</string>
@@ -61,7 +69,6 @@
     <string name="os_feature_pdfstructure_impl_labels_empty">Pages are numbered 1, 2, 3 unless a range says otherwise.</string>
     <string name="os_feature_pdfstructure_impl_label_range">From page %1$d</string>
     <string name="os_feature_pdfstructure_impl_label_remove">Remove</string>
-    <string name="os_feature_pdfstructure_impl_labels_preview">Labels for the first pages: %1$s</string>
     <string name="os_feature_pdfstructure_impl_labels_save">Save page labels</string>
     <string name="os_feature_pdfstructure_impl_style_none">Prefix only</string>
     <string name="os_feature_pdfstructure_impl_style_decimal">1, 2, 3</string>

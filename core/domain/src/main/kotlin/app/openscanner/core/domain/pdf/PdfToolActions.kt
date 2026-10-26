@@ -84,17 +84,23 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         pages: List<OutputPage>,
-    ): OsResult<Unit> = withContext(dispatchers.io) { runPageEdit(documentId, password, info, pages) }
+        onProgress: PageProgress?,
+    ): OsResult<Unit> = withContext(dispatchers.io) { runPageEdit(documentId, password, info, pages, onProgress) }
 
-    override suspend fun merge(requests: List<MergeRequest>, title: String, bookmarkEachFile: Boolean): OsResult<Document> =
-        withContext(dispatchers.io) { runMerge(requests, title, bookmarkEachFile) }
+    override suspend fun merge(
+        requests: List<MergeRequest>,
+        title: String,
+        bookmarkEachFile: Boolean,
+        onProgress: PageProgress?,
+    ): OsResult<Document> = withContext(dispatchers.io) { runMerge(requests, title, bookmarkEachFile, onProgress) }
 
     override suspend fun split(
         documentId: DocumentId,
         password: String?,
         info: PdfInfo,
         mode: SplitMode,
-    ): OsResult<SplitOutcome> = withContext(dispatchers.io) { runSplit(documentId, password, info, mode) }
+        onProgress: PageProgress?,
+    ): OsResult<SplitOutcome> = withContext(dispatchers.io) { runSplit(documentId, password, info, mode, onProgress) }
 
     override suspend fun predictCompression(
         documentId: DocumentId,
@@ -104,7 +110,11 @@ class PdfToolActions(
     ): OsResult<Long> = withContext(dispatchers.io) {
         val title = titleOf(documentId) ?: return@withContext missing()
         val source = sourceOf(documentId, password, info) ?: return@withContext missing()
-        OsResult.success(predictor.predict(source, title, compression))
+        try {
+            OsResult.success(predictor.predict(source, title, compression))
+        } catch (error: SizePredictionException) {
+            fail<Long>(REASON_PREDICTION)
+        }
     }
 
     override suspend fun fitToTarget(
@@ -115,7 +125,11 @@ class PdfToolActions(
     ): OsResult<CompressFit> = withContext(dispatchers.io) {
         val title = titleOf(documentId) ?: return@withContext missing()
         val source = sourceOf(documentId, password, info) ?: return@withContext missing()
-        OsResult.success(CompressPlanner.fit(targetBytes) { setting -> predictor.predict(source, title, setting) })
+        try {
+            OsResult.success(CompressPlanner.fit(targetBytes) { setting -> predictor.predict(source, title, setting) })
+        } catch (error: SizePredictionException) {
+            fail<CompressFit>(REASON_PREDICTION)
+        }
     }
 
     override suspend fun compress(
@@ -123,8 +137,9 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         compression: PdfCompression,
+        onProgress: PageProgress?,
     ): OsResult<Document> = withContext(dispatchers.io) {
-        writeCopy(documentId, password, info, label = LABEL_COMPRESSED, protection = null, compression = compression)
+        writeCopy(documentId, password, info, label = LABEL_COMPRESSED, protection = null, compression = compression, onProgress = onProgress)
     }
 
     override suspend fun protect(
@@ -134,20 +149,21 @@ class PdfToolActions(
         userPassword: String,
         ownerPassword: String,
         permissions: PdfPermissions,
+        onProgress: PageProgress?,
     ): OsResult<Document> = withContext(dispatchers.io) {
         val problem = PdfPasswords.problem(userPassword, ownerPassword)
         if (problem != null) return@withContext fail<Document>(problem)
         val protection = PdfProtection(
             userPassword = userPassword,
-            ownerPassword = PdfPasswords.ownerFor(userPassword, ownerPassword),
+            ownerPassword = PdfPasswords.ownerFor(userPassword, ownerPassword, restricted = permissions != PdfPermissions.ALL),
             permissions = permissions,
         )
-        writeCopy(documentId, password, info, label = LABEL_PROTECTED, protection = protection, compression = null)
+        writeCopy(documentId, password, info, label = LABEL_PROTECTED, protection = protection, compression = null, onProgress = onProgress)
     }
 
-    override suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo): OsResult<Document> =
+    override suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo, onProgress: PageProgress?): OsResult<Document> =
         withContext(dispatchers.io) {
-            writeCopy(documentId, password, info, label = LABEL_UNLOCKED, protection = null, compression = null)
+            writeCopy(documentId, password, info, label = LABEL_UNLOCKED, protection = null, compression = null, onProgress = onProgress)
         }
 
     override suspend fun images(documentId: DocumentId, password: String?): PdfReadResult<List<PdfImageInfo>> =
@@ -176,6 +192,9 @@ class PdfToolActions(
         if (restored) OsResult.success(Unit) else fail(REASON_RESTORE)
     }
 
+    override suspend fun newestVersionId(documentId: DocumentId): String? =
+        withContext(dispatchers.io) { versions.list(documentId.value).firstOrNull()?.id }
+
     override suspend fun compressInPlace(
         documentId: DocumentId,
         password: String?,
@@ -190,6 +209,7 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         pages: List<OutputPage>,
+        onProgress: PageProgress?,
     ): OsResult<Unit> {
         val own = ownOnly(pages, documentId)
         if (!PagePlan.isValid(info.pageCount, own)) return fail(REASON_EDIT_INVALID)
@@ -207,7 +227,9 @@ class PdfToolActions(
             when (val saved = editor.editInPlace(file.absolutePath, password, kept)) {
                 is PdfInPlaceResult.Saved -> return repository.refreshPdfCounts(documentId, pages.size)
                 is PdfInPlaceResult.Failed -> return fail(saved.reasonKey)
-                PdfInPlaceResult.NeedsRewrite -> Unit
+                // The writer could not save in place, so it would rewrite the file, and a rewrite of an encrypted file drops its
+                // protection: the edit is refused instead, as it is for an edit that was never incremental.
+                PdfInPlaceResult.NeedsRewrite -> if (info.encrypted) return fail(REASON_ENCRYPTED_REWRITE)
             }
         }
         val work = repository.pdfWorkFile(documentId)
@@ -216,7 +238,9 @@ class PdfToolActions(
             title = title,
             sources = AssemblyRuns.runs(own, file.absolutePath, password, inserted),
             bookmarks = BookmarkRemap.remap(info.bookmarks, PagePlan.ownPositions(own)),
+            onPage = onProgress,
         )
+        onProgress?.invoke(0, own.size)
         return when (val written = editor.assemble(assembly)) {
             is PdfWriteResult.Written -> repository.replacePdfFile(documentId, work, pages.size)
             is PdfWriteResult.Failed -> fail(written.reasonKey)
@@ -271,7 +295,12 @@ class PdfToolActions(
         }
     }
 
-    private suspend fun runMerge(requests: List<MergeRequest>, title: String, bookmarkEachFile: Boolean): OsResult<Document> {
+    private suspend fun runMerge(
+        requests: List<MergeRequest>,
+        title: String,
+        bookmarkEachFile: Boolean,
+        onProgress: PageProgress?,
+    ): OsResult<Document> {
         if (requests.size < 2) return fail(REASON_MERGE_TWO)
         val inputs = ArrayList<MergeInput>(requests.size)
         for (request in requests) {
@@ -291,9 +320,16 @@ class PdfToolActions(
         val plan = MergePlanner.plan(inputs, bookmarkEachFile)
         if (plan.pageCount == 0) return fail(REASON_NO_PAGES)
         val target = scratchFile("merge")
-        return when (val written = editor.assemble(PdfAssembly(target.absolutePath, title, plan.sources, plan.bookmarks))) {
-            is PdfWriteResult.Written -> repository.createToolDocument(title, File(written.path), plan.pageCount)
-            is PdfWriteResult.Failed -> fail(written.reasonKey)
+        onProgress?.invoke(0, plan.pageCount)
+        val assembly = PdfAssembly(target.absolutePath, title, plan.sources, plan.bookmarks, onPage = onProgress)
+        return try {
+            when (val written = editor.assemble(assembly)) {
+                is PdfWriteResult.Written -> repository.createToolDocument(title, File(written.path), plan.pageCount)
+                is PdfWriteResult.Failed -> fail(written.reasonKey)
+            }
+        } finally {
+            // A document that was made has taken the file; a failed one leaves it behind, so it is removed either way.
+            target.delete()
         }
     }
 
@@ -302,29 +338,47 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         mode: SplitMode,
+        onProgress: PageProgress?,
     ): OsResult<SplitOutcome> {
         val file = repository.pdfFile(documentId) ?: return missing()
         val title = titleOf(documentId) ?: return missing()
-        val plan = SplitPlanner.plan(mode, info) { page ->
-            val single = PdfSource(file.absolutePath, password, listOf(PdfSourcePage(page, info.pages[page].rotation)))
-            predictor.predict(single, title, compression = null)
+        var measured = 0
+        val plan = try {
+            SplitPlanner.plan(mode, info) { page ->
+                val single = PdfSource(file.absolutePath, password, listOf(PdfSourcePage(page, info.pages[page].rotation)))
+                predictor.predict(single, title, compression = null).also {
+                    // A split by size measures every page before it writes anything, so the pages measured count as progress.
+                    measured++
+                    onProgress?.invoke(measured, info.pageCount)
+                }
+            }
+        } catch (error: SizePredictionException) {
+            return fail(REASON_PREDICTION)
         }
         val parts = when (plan) {
             is SplitPlan.Parts -> plan
             is SplitPlan.Invalid -> return fail(plan.reasonKey)
         }
         val written = ArrayList<Pair<File, Int>>(parts.parts.size)
+        // Progress counts the pages of every part together, so a split of 12 pages reads "Page 7 of 12" across its parts.
+        val totalPages = parts.parts.sumOf { it.size }
+        onProgress?.invoke(0, totalPages)
+        var pagesBefore = 0
         try {
             for ((position, part) in parts.parts.withIndex()) {
                 val target = scratchFile("split")
                 val pages = part.map { PdfSourcePage(index = it, rotation = info.pages[it].rotation) }
                 val bookmarks = BookmarkRemap.remap(info.bookmarks, part.withIndex().associate { (place, page) -> page to place })
+                val before = pagesBefore
+                val partProgress: PageProgress? = onProgress?.let { report -> { done: Int, _: Int -> report(before + done, totalPages) } }
                 val assembly = PdfAssembly(
                     destination = target.absolutePath,
                     title = partTitle(title, position + 1, parts.parts.size),
                     sources = listOf(PdfSource(file.absolutePath, password, pages)),
                     bookmarks = bookmarks,
+                    onPage = partProgress,
                 )
+                pagesBefore += part.size
                 when (val result = editor.assemble(assembly)) {
                     is PdfWriteResult.Written -> written += File(result.path) to part.size
                     is PdfWriteResult.Failed -> return fail(result.reasonKey)
@@ -334,7 +388,12 @@ class PdfToolActions(
             for ((position, pair) in written.withIndex()) {
                 val partName = partTitle(title, position + 1, written.size)
                 val document = repository.createToolDocument(partName, pair.first, pair.second).getOrNull()
-                    ?: return fail(REASON_WRITE)
+                if (document == null) {
+                    // A split that stops part-way leaves none of its parts behind: the ones already made go to the trash, so a
+                    // retry makes the whole split again rather than a second copy of its first parts.
+                    documents.forEach { repository.trash(it.id) }
+                    return fail(REASON_WRITE)
+                }
                 documents += document
             }
             return OsResult.success(SplitOutcome(documents, parts.oversizedPages))
@@ -350,6 +409,7 @@ class PdfToolActions(
         label: String,
         protection: PdfProtection?,
         compression: PdfCompression?,
+        onProgress: PageProgress? = null,
     ): OsResult<Document> {
         val file = repository.pdfFile(documentId) ?: return missing()
         val title = titleOf(documentId) ?: return missing()
@@ -362,10 +422,16 @@ class PdfToolActions(
             bookmarks = info.bookmarks,
             protection = protection,
             compression = compression,
+            onPage = onProgress,
         )
-        return when (val written = editor.assemble(assembly)) {
-            is PdfWriteResult.Written -> repository.createToolDocument(copyTitle, File(written.path), info.pageCount)
-            is PdfWriteResult.Failed -> fail(written.reasonKey)
+        onProgress?.invoke(0, info.pageCount)
+        return try {
+            when (val written = editor.assemble(assembly)) {
+                is PdfWriteResult.Written -> repository.createToolDocument(copyTitle, File(written.path), info.pageCount)
+                is PdfWriteResult.Failed -> fail(written.reasonKey)
+            }
+        } finally {
+            target.delete()
         }
     }
 
@@ -397,9 +463,13 @@ class PdfToolActions(
             sources = AssemblyRuns.runs(own, file.absolutePath, password, inserted),
             bookmarks = BookmarkRemap.remap(info.bookmarks, PagePlan.ownPositions(own)),
         )
-        return when (val written = editor.assemble(assembly)) {
-            is PdfWriteResult.Written -> repository.createToolDocument(extractedTitle, File(written.path), own.size)
-            is PdfWriteResult.Failed -> fail(written.reasonKey)
+        return try {
+            when (val written = editor.assemble(assembly)) {
+                is PdfWriteResult.Written -> repository.createToolDocument(extractedTitle, File(written.path), own.size)
+                is PdfWriteResult.Failed -> fail(written.reasonKey)
+            }
+        } finally {
+            target.delete()
         }
     }
 
@@ -460,6 +530,9 @@ class PdfToolActions(
         const val REASON_CONTENT_EDIT = "content-edit"
         const val REASON_COMPRESS_IN_PLACE = "compress-in-place"
         const val REASON_RESTORE = "pdf_restore_failed"
+
+        /** A size prediction the writer could not make, for example on a full disk: the key the compress screen explains. */
+        const val REASON_PREDICTION = "pdf_compress_prediction_failed"
         const val LABEL_COMPRESSED = "compressed"
         const val LABEL_PROTECTED = "protected"
         const val LABEL_UNLOCKED = "unlocked"

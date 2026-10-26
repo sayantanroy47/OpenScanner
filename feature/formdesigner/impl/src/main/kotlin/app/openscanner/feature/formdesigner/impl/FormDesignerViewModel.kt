@@ -190,6 +190,9 @@ class FormDesignerViewModel(
     private var session: FormDesignSession? = null
     private var password: String? = null
 
+    /** How many page loads have started. A load that finishes after a newer one has started is dropped, so the last page asked for is the one shown. */
+    private var pageLoads = 0
+
     init {
         open(password = null)
     }
@@ -278,9 +281,11 @@ class FormDesignerViewModel(
     /** Shows [page]: its size, its picture, its fields, and no selection. */
     private suspend fun loadPage(page: Int) {
         val opened = session ?: return
+        val request = ++pageLoads
         val size = opened.pageSize(page)
         val image = opened.renderPage(page, RENDER_WIDTH_PX)
         val fields = opened.fields(page)
+        if (request != pageLoads) return
         screen.update {
             it.copy(
                 page = page,
@@ -568,16 +573,19 @@ class FormDesignerViewModel(
             val text = opened.pageText(current.page)
             val drawn = opened.drawnBoxes(current.page)
             val taken = takenNames(originalName = "")
-            val proposals = RuleFormFieldDetector().detect(
-                DetectionPage(
-                    page = current.page,
-                    size = size,
-                    text = text,
-                    drawn = drawn,
-                    existingBoxes = current.fields.map { it.rect },
-                    takenNames = taken,
-                ),
-            )
+            // Every word on the page is checked against every candidate box, which is enough work to stall the main thread on a dense page.
+            val proposals = withContext(Dispatchers.Default) {
+                RuleFormFieldDetector().detect(
+                    DetectionPage(
+                        page = current.page,
+                        size = size,
+                        text = text,
+                        drawn = drawn,
+                        existingBoxes = current.fields.map { it.rect },
+                        takenNames = taken,
+                    ),
+                )
+            }
             if (proposals.isEmpty()) {
                 screen.update { it.copy(notice = DesignNotice.NothingFound) }
                 return@launch

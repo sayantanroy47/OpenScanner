@@ -6,7 +6,6 @@ import app.openscanner.core.navigation.BarcodeHistoryRoute
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.ImportRoute
-import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.ToolDescriptor
 import app.openscanner.core.navigation.ToolGroup
@@ -15,8 +14,8 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 /**
- * The tools this module contributes: each one's id, group and route, and the rules the hub relies on (every id unique,
- * a document tool opens nothing until given a document).
+ * The tools this module contributes: each one's id, group and route, and the rules the lists rely on (every id unique, a document
+ * tool opens nothing until given a document, scan modes stay in the scan group).
  *
  * [allTools] is the list the graph's multibinding would collect from this module; the registration test in the app module
  * checks that every descriptor class really is contributed.
@@ -39,7 +38,6 @@ class ToolDescriptorsTest {
         EvidenceCaptureTool(),
         ImportTool(),
         BarcodeHistoryTool(),
-        SearchTool(),
         ExportTool(),
         TextTool(),
         VerifyTool(),
@@ -86,25 +84,28 @@ class ToolDescriptorsTest {
     }
 
     @Test
-    fun `the document scan is the one the hub recommends from the scan group`() {
-        val recommended = allTools.filter { it.recommended }
-
-        assertThat(recommended.map { it.id }).containsExactly("scan.document")
-    }
-
-    @Test
-    fun `the capture modes sit in the scan group, except the evidence mode under secure`() {
+    fun `the capture modes sit in the scan group, except the evidence mode, which is under sign and protect`() {
         val captures = allTools.filterIsInstance<CaptureTool>()
 
-        assertThat(captures.filter { it.group == ToolGroup.SECURE }.map { it.id }).containsExactly("secure.evidence")
+        assertThat(captures.filter { it.group == ToolGroup.PROTECT }.map { it.id }).containsExactly("secure.evidence")
         assertThat(captures.filter { it.group == ToolGroup.SCAN }).hasSize(captures.size - 1)
     }
 
     @Test
-    fun `search, import and barcode history open their screens without a document`() {
-        assertThat(SearchTool().routeFor(null)).isEqualTo(SearchRoute)
+    fun `import starts a PDF, and barcode history is folded under money and records`() {
+        assertThat(ImportTool().group).isEqualTo(ToolGroup.START)
         assertThat(ImportTool().routeFor(null)).isEqualTo(ImportRoute())
+        assertThat(BarcodeHistoryTool().group).isEqualTo(ToolGroup.RECORDS)
+        assertThat(BarcodeHistoryTool().folded).isTrue()
         assertThat(BarcodeHistoryTool().routeFor(null)).isEqualTo(BarcodeHistoryRoute)
+    }
+
+    @Test
+    fun `share, text and check evidence sit in their groups, with text folded`() {
+        assertThat(ExportTool().group).isEqualTo(ToolGroup.SHARE)
+        assertThat(TextTool().group).isEqualTo(ToolGroup.SHARE)
+        assertThat(TextTool().folded).isTrue()
+        assertThat(VerifyTool().group).isEqualTo(ToolGroup.PROTECT)
     }
 
     @Test

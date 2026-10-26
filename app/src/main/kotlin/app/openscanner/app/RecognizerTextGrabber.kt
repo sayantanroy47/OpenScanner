@@ -2,6 +2,9 @@
 package app.openscanner.app
 
 import android.graphics.Bitmap
+import android.graphics.ImageFormat
+import android.graphics.Rect
+import android.graphics.YuvImage
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.UprightBitmap
 import app.openscanner.engine.ocr.OcrOutcome
@@ -25,8 +28,11 @@ class RecognizerTextGrabber(
     private val recognizers: RecognizerRegistry,
     private val languages: () -> List<String>,
     private val dispatchers: AppDispatchers,
+    /** Whether text recognition is switched on in Settings: off, a grab reads nothing, as the library's reading does not. */
+    private val enabled: suspend () -> Boolean = { true },
 ) : TextGrabber {
     override suspend fun read(jpeg: ByteArray): TextGrabOutcome = withContext(dispatchers.io) {
+        if (!enabled()) return@withContext TextGrabOutcome.Unavailable
         val recognizer = recognizers.active() ?: return@withContext TextGrabOutcome.Unavailable
         val upright = runCatching { uprightJpeg(jpeg) }.getOrNull()
             ?: return@withContext TextGrabOutcome.Failed("textgrab_unreadable")
@@ -43,6 +49,7 @@ class RecognizerTextGrabber(
 
     override suspend fun readFrame(luminance: ByteArray, width: Int, height: Int): List<LiveTextLine> =
         withContext(dispatchers.io) {
+            if (!enabled()) return@withContext emptyList()
             val recognizer = recognizers.active() ?: return@withContext emptyList()
             val jpeg = greyJpeg(luminance, width, height) ?: return@withContext emptyList()
             val outcome = recognizer.recognize(OcrRequest(jpeg, TEXT_GRAB_PAGE, languages()))
@@ -53,19 +60,21 @@ class RecognizerTextGrabber(
             }
         }
 
-    /** A viewfinder frame as a grey JPEG, which is what the recogniser takes. */
+    /**
+     * A viewfinder frame as a grey JPEG, which is what the recogniser takes. The frame is handed to [YuvImage] as NV21 (the luminance
+     * plane, then neutral chroma), which encodes straight to JPEG: no full-size ARGB bitmap or int array is made for every read.
+     */
     private fun greyJpeg(luminance: ByteArray, width: Int, height: Int): ByteArray? {
         if (width <= 0 || height <= 0 || luminance.size < width * height) return null
-        val pixels = IntArray(width * height) { i ->
-            val v = luminance[i].toInt() and 0xFF
-            OPAQUE or (v shl RED) or (v shl GREEN) or v
-        }
-        val bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-        return try {
-            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }.toByteArray()
-        } finally {
-            bitmap.recycle()
-        }
+        val lumaSize = width * height
+        val chromaSize = ((width + 1) / 2) * ((height + 1) / 2) * 2
+        val nv21 = ByteArray(lumaSize + chromaSize)
+        System.arraycopy(luminance, 0, nv21, 0, lumaSize)
+        nv21.fill(NEUTRAL_CHROMA, lumaSize, nv21.size)
+        val out = ByteArrayOutputStream(lumaSize / 4)
+        val encoded = YuvImage(nv21, ImageFormat.NV21, width, height, null)
+            .compressToJpeg(Rect(0, 0, width, height), JPEG_QUALITY, out)
+        return if (encoded) out.toByteArray() else null
     }
 
     private fun uprightJpeg(jpeg: ByteArray): ByteArray? {
@@ -82,8 +91,7 @@ class RecognizerTextGrabber(
         const val TEXT_GRAB_PAGE = "textgrab"
         const val MAX_EDGE = 1600
         const val JPEG_QUALITY = 90
-        const val OPAQUE = -0x1000000
-        const val RED = 16
-        const val GREEN = 8
+        /** The chroma of a grey pixel in NV21, which is 128 in both V and U. */
+        val NEUTRAL_CHROMA: Byte = 128.toByte()
     }
 }

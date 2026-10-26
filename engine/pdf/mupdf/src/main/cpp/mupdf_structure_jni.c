@@ -154,11 +154,12 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
     fz_context *ctx = e->ctx;
     pdf_document *doc = e->doc;
     pdf_obj *resources = NULL, *fonts = NULL, *array = NULL;
-    fz_buffer *text = NULL, *open = NULL, *close = NULL;
+    fz_buffer *text = NULL, *words = NULL, *open = NULL, *close = NULL;
     fz_var(resources);
     fz_var(fonts);
     fz_var(array);
     fz_var(text);
+    fz_var(words);
     fz_var(open);
     fz_var(close);
     int result = 0;
@@ -190,7 +191,21 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
         }
         close = fz_new_buffer_from_copied_data(ctx, (const unsigned char *)"Q\n", 2);
         push_stream(ctx, doc, array, close);
-        text = os_buffer_of(ctx, env, content);
+        // The words are laid out in display space (the rendered page: /Rotate and the CropBox origin applied, y up from the
+        // bottom of what is shown), which is where the OCR read them. The appended stream is drawn in the page's default user
+        // space, so it starts with the inverse of the display transform; without it a rotated page, or one whose box does not
+        // start at 0,0, gets its text turned against the picture or shifted off it.
+        fz_rect box;
+        fz_matrix ctm;
+        pdf_page_obj_transform(ctx, page, &box, &ctm);
+        fz_rect shown = fz_transform_rect(box, ctm);
+        fz_matrix flip = fz_make_matrix(1, 0, 0, -1, shown.x0, shown.y1);
+        fz_matrix toUser = fz_concat(flip, fz_invert_matrix(ctm));
+        text = fz_new_buffer(ctx, 128);
+        fz_append_printf(ctx, text, "q\n%g %g %g %g %g %g cm\n", toUser.a, toUser.b, toUser.c, toUser.d, toUser.e, toUser.f);
+        words = os_buffer_of(ctx, env, content);
+        fz_append_buffer(ctx, text, words);
+        fz_append_string(ctx, text, "Q\n");
         push_stream(ctx, doc, array, text);
         pdf_dict_put(ctx, page, PDF_NAME(Contents), array);
     }
@@ -199,6 +214,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
         pdf_drop_obj(ctx, fonts);
         pdf_drop_obj(ctx, array);
         fz_drop_buffer(ctx, text);
+        fz_drop_buffer(ctx, words);
         fz_drop_buffer(ctx, open);
         fz_drop_buffer(ctx, close);
     }

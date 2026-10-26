@@ -24,9 +24,17 @@ sealed interface BarcodeContent {
 
     /** A web address the person can open, after being shown where it goes. */
     data class Url(override val raw: String, val url: String) : BarcodeContent {
-        /** The host, for the confirmation: the part of the address a person should check before going there. */
+        /**
+         * The host, for the confirmation: the part of the address a person should check before going there. The
+         * authority is cut at its last `@`, because everything before it is user information: in
+         * `https://paypal.com@evil.example/` the page is on `evil.example`, not on PayPal.
+         */
         val host: String
-            get() = url.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+            get() = url.substringAfter("://")
+                .substringBefore('/')
+                .substringBefore('?')
+                .substringBefore('#')
+                .substringAfterLast('@')
     }
 
     /** A Wi-Fi network in the `WIFI:` format that phones' own QR codes use. */
@@ -451,13 +459,16 @@ object BarcodeContentParser {
                     continue
                 }
             }
-            if (c == '+' &&
-                plusIsSpace
-            )
+            if (c == '+' && plusIsSpace) {
                 bytes.write(' '.code)
-            else
-                bytes.write(c.toString().toByteArray(Charsets.UTF_8))
-            index++
+                index++
+                continue
+            }
+            // Encode whole code points: a character outside the Basic Multilingual Plane is a surrogate pair, and
+            // encoding either half alone turns it into '?'.
+            val codePoint = text.codePointAt(index)
+            bytes.write(String(Character.toChars(codePoint)).toByteArray(Charsets.UTF_8))
+            index += Character.charCount(codePoint)
         }
         return bytes.toString(Charsets.UTF_8)
     }

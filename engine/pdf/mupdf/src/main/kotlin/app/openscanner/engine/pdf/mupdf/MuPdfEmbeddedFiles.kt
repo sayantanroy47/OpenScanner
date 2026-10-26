@@ -25,6 +25,40 @@ class MuPdfEmbeddedFiles(
         }
     }
 
+    /**
+     * Lists the files first (name, media type and declared size) and reads the bytes only of those [accept] takes, one at a time,
+     * so the attachments nobody asked for stay inside the PDF.
+     */
+    override suspend fun read(path: String, accept: (name: String, declaredBytes: Long?) -> Boolean): List<PdfAttachment> =
+        withContext(dispatchers.io) {
+            val handle = runCatching { NativePdfReader.open(path) }.getOrDefault(0L)
+            try {
+                if (handle == 0L || !NativePdfReader.isOpen(handle)) return@withContext emptyList()
+                val listed = NativePdfReader.attachments(handle)
+                val files = ArrayList<PdfAttachment>()
+                var index = 0
+                while (index * TRIPLE + TRIPLE <= listed.size) {
+                    val at = index * TRIPLE
+                    val name = (listed[at] as? String)?.takeIf { it.isNotEmpty() }
+                    val media = listed[at + 1] as? String
+                    val declared = (listed[at + 2] as? Int)?.takeIf { it >= 0 }?.toLong()
+                    if (name != null && accept(name, declared)) {
+                        NativePdfReader.attachmentBytes(handle, index)?.let { bytes ->
+                            files += PdfAttachment(
+                                name = name,
+                                mimeType = media?.takeIf { it.isNotBlank() } ?: DEFAULT_MEDIA_TYPE,
+                                bytes = bytes,
+                            )
+                        }
+                    }
+                    index++
+                }
+                files
+            } finally {
+                if (handle != 0L) NativePdfReader.close(handle)
+            }
+        }
+
     /** The native reader's flat list, in threes: name, media type and bytes. Anything that is not a complete triple is dropped. */
     internal fun flattened(flat: Array<Any?>): List<PdfAttachment> {
         val files = ArrayList<PdfAttachment>(flat.size / TRIPLE)

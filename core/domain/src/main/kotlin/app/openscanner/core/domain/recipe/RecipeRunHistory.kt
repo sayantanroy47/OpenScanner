@@ -66,8 +66,23 @@ class RecipeRunHistory(
 
     private fun nameOf(json: String): String = recipeOf(json)?.name ?: UNKNOWN_NAME
 
-    private fun recipeOf(json: String): PdfRecipe? =
-        (PdfRecipeCodec.decode(json, registry) as? RecipeImport.Imported)?.recipe
+    /**
+     * The recipes decoded so far, by their JSON. A run's recipe never changes, but the lists emit on every item's progress, and
+     * decoding (and validating every step) each run's JSON on each emission was work repeated for nothing.
+     */
+    private val decoded = object : LinkedHashMap<String, Decoded>(DECODED_KEPT, LOAD_FACTOR, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Decoded>?): Boolean = size > DECODED_KEPT
+    }
+
+    private fun recipeOf(json: String): PdfRecipe? {
+        synchronized(decoded) { decoded[json] }?.let { return it.recipe }
+        val recipe = (PdfRecipeCodec.decode(json, registry) as? RecipeImport.Imported)?.recipe
+        synchronized(decoded) { decoded[json] = Decoded(recipe) }
+        return recipe
+    }
+
+    /** A decoded recipe, or null for JSON that does not decode: kept either way, so a bad one is not decoded again. */
+    private class Decoded(val recipe: PdfRecipe?)
 
     private fun itemOf(row: RecipeRunItemEntity): RecipeItem = RecipeItem(
         documentId = row.documentId,
@@ -82,6 +97,10 @@ class RecipeRunHistory(
 
     private companion object {
         const val UNKNOWN_NAME = ""
+
+        /** How many recipes' decodings are kept: more than the run list shows. */
+        const val DECODED_KEPT = 64
+        const val LOAD_FACTOR = 0.75f
     }
 }
 

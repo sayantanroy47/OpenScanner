@@ -8,6 +8,8 @@ import app.openscanner.core.database.CustomFieldValueEntity
 import app.openscanner.core.model.DocumentId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.time.Clock
@@ -59,27 +61,34 @@ class CustomFieldRepository(
     /**
      * Adds a field to [docType]. Null when the name is blank or too long, when another field of the type has the same name, or when a
      * choice field has fewer than two distinct options.
+     *
+     * The name check and the insert run under [defsLock]: the column has no unique index (a new one would need a migration), so two
+     * adds of one name that overlapped could both pass the check otherwise.
      */
     suspend fun addDef(docType: String, name: String, kind: FieldKind, choices: List<String> = emptyList()): CustomFieldDef? =
         withContext(dispatchers.io) {
             val cleanName = name.trim()
             if (cleanName.isEmpty() || cleanName.length > MAX_NAME) return@withContext null
-            val existing = dao.defsFor(docType)
-            if (existing.any { it.name.equals(cleanName, ignoreCase = true) }) return@withContext null
             val options = choices.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             if (kind == FieldKind.CHOICE && options.size < 2) return@withContext null
-            val row = CustomFieldDefEntity(
-                id = newId(),
-                docType = docType,
-                name = cleanName,
-                kind = kind.name,
-                choices = if (kind == FieldKind.CHOICE) options.joinToString(SEPARATOR) else "",
-                sortOrder = existing.size,
-                createdAt = now(),
-            )
-            dao.insertDef(row)
-            row.toDomain()
+            defsLock.withLock {
+                val existing = dao.defsFor(docType)
+                if (existing.any { it.name.equals(cleanName, ignoreCase = true) }) return@withLock null
+                val row = CustomFieldDefEntity(
+                    id = newId(),
+                    docType = docType,
+                    name = cleanName,
+                    kind = kind.name,
+                    choices = if (kind == FieldKind.CHOICE) options.joinToString(SEPARATOR) else "",
+                    sortOrder = existing.size,
+                    createdAt = now(),
+                )
+                dao.insertDef(row)
+                row.toDomain()
+            }
         }
+
+    private val defsLock = Mutex()
 
     /** Removes a field and every value of it, on every document. */
     suspend fun removeDef(id: String) = withContext(dispatchers.io) {

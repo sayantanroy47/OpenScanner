@@ -35,12 +35,13 @@ internal class DbDetector(
         val mapHeight = multipleOf32(image.height * scale)
         val planes = image.toPlanes(mapWidth, mapHeight, MEAN, STD)
 
-        val session = runtime.session(spec, modelBytes, variableShapes = true)
         val shape = longArrayOf(1, PixelImage.CHANNELS.toLong(), mapHeight.toLong(), mapWidth.toLong())
-        val map = OnnxTensor.createTensor(runtime.env, FloatBuffer.wrap(planes), shape).use { input ->
-            session.run(mapOf(session.inputNames.first() to input)).use { result ->
-                val output = result.get(0) as OnnxTensor
-                FloatArray(mapWidth * mapHeight).also { output.floatBuffer.get(it) }
+        val map = runtime.withSession(spec, modelBytes, variableShapes = true) { session ->
+            OnnxTensor.createTensor(runtime.env, FloatBuffer.wrap(planes), shape).use { input ->
+                session.run(mapOf(session.inputNames.first() to input)).use { result ->
+                    val output = result.get(0) as OnnxTensor
+                    FloatArray(mapWidth * mapHeight).also { output.floatBuffer.get(it) }
+                }
             }
         }
 

@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
-import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.PdfFillSignRoute
 import app.openscanner.core.navigation.ToolDescriptor
@@ -21,15 +20,16 @@ import dev.zacsweers.metro.binding
  * the `ToolDescriptor` set. Both open the viewer for the document in Fill & Sign mode, so the same screen serves both entry points.
  */
 
-/** The viewer's overflow-menu entry for Fill & Sign: it applies to PDF documents only. */
+/** The Fill and sign entry on the document's "Do more" sheet (R.6): it applies to any document, as its Tools hub entry does. */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
 object FillSignPdfAction : DocumentAction {
     override val id: String = "pdf.fill-sign"
+    override val needsPdf: Boolean = true
     override val order: Int = 15
     override val labelRes: Int = R.string.os_feature_viewer_impl_fill_action
-    override val icon: ImageVector get() = OsIcons.Edit
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    override val icon: ImageVector get() = OsIcons.Signature
+    override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey = PdfFillSignRoute(document.id.value)
 }
 
@@ -39,10 +39,11 @@ object FillSignPdfAction : DocumentAction {
 @Inject
 class FillSignTool : ToolDescriptor {
     override val id: String = "sign.pdf-fill-sign"
-    override val group: ToolGroup = ToolGroup.SIGN
+    override val needsPdf: Boolean = true
+    override val group: ToolGroup = ToolGroup.PROTECT
     override val titleRes: Int = R.string.os_feature_viewer_impl_tool_fill_title
     override val subtitleRes: Int = R.string.os_feature_viewer_impl_tool_fill_subtitle
-    override val icon: ImageVector = OsIcons.Edit
+    override val icon: ImageVector = OsIcons.Signature
     override val order: Int = 10
     override val needsDocument: Boolean = true
 

@@ -20,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,7 +90,8 @@ class PdfToOfficeViewModel
         }
 
         private fun pick(uri: Uri) {
-            val previous = state.value.source
+            // The file a running export reads must not be swapped out from under it.
+            if (state.value.phase == ConvertPhase.Working) return
             viewModelScope.launch {
                 val staged = picks.copy(listOf(uri)).firstOrNull()
                 if (staged == null) {
@@ -97,9 +99,10 @@ class PdfToOfficeViewModel
                     return@launch
                 }
                 val count = pdfToOffice.pageCount(staged.file)
-                if (previous != null) withContext(dispatchers.io) { previous.file.delete() }
                 val phase = if (count > 0) ConvertPhase.Choosing else ConvertPhase.Failed(ConversionFailure.NO_PAGES)
-                state.update {
+                // The file replaced is taken in the same step that installs the new one, so two picks in a row each delete the
+                // file the other one replaced rather than the same old file.
+                val previous = state.getAndUpdate {
                     it.copy(
                         source = staged,
                         pageCount = count,
@@ -108,7 +111,8 @@ class PdfToOfficeViewModel
                         pagesValid = true,
                         phase = phase,
                     )
-                }
+                }.source
+                if (previous != null) withContext(dispatchers.io) { previous.file.delete() }
             }
         }
 

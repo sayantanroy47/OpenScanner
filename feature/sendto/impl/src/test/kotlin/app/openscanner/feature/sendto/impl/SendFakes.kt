@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.datastore.core.DataStore
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.send.DestinationProfileRepository
 import app.openscanner.core.data.send.UploadJob
 import app.openscanner.core.data.send.UploadQueueRepository
@@ -23,6 +24,7 @@ import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.security.SecretVault
+import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.feature.sendto.api.DestinationConnection
 import app.openscanner.feature.sendto.api.DestinationPolicy
@@ -137,6 +139,46 @@ class FakeUploadJobDao : UploadJobDao {
         rows[job.id] = job
     }
 
+    override suspend fun claim(id: Long, contentHash: String, now: Long): Int {
+        val row = rows[id] ?: return 0
+        if (row.contentHash != contentHash || row.state == "SENT" || row.state == "CANCELLED") return 0
+        rows[id] = row.copy(state = "RUNNING", attempts = row.attempts + 1, nextAttemptAt = null, updatedAt = now)
+        return 1
+    }
+
+    override suspend fun updateUnlessCancelled(
+        id: Long,
+        contentHash: String,
+        displayName: String,
+        state: String,
+        inboxRemove: Boolean,
+        attempts: Int,
+        remoteId: String?,
+        remoteSize: Long?,
+        resumeToken: String?,
+        bytesDone: Long,
+        bytesTotal: Long,
+        reasonKey: String?,
+        nextAttemptAt: Long?,
+        updatedAt: Long,
+    ): Int {
+        val row = rows[id] ?: return 0
+        if (row.contentHash != contentHash || (row.state == "CANCELLED" && state != "SENT")) return 0
+        rows[id] = row.copy(
+            displayName = displayName, state = state, inboxRemove = inboxRemove, attempts = attempts, remoteId = remoteId,
+            remoteSize = remoteSize, resumeToken = resumeToken, bytesDone = bytesDone, bytesTotal = bytesTotal,
+            reasonKey = reasonKey, nextAttemptAt = nextAttemptAt, updatedAt = updatedAt,
+        )
+        return 1
+    }
+
+    override suspend fun cancel(id: Long, now: Long): Int {
+        val row = rows[id] ?: return 0
+        if (UploadJobState.valueOf(row.state).isTerminal) return 0
+        rows[id] = row.copy(state = "CANCELLED", nextAttemptAt = null, updatedAt = now)
+        return 1
+    }
+
     override suspend fun pruneFinished(before: Long): Int {
         val doomed = rows.values.filter { UploadJobState.valueOf(it.state).isTerminal && it.updatedAt < before }
         doomed.forEach { rows.remove(it.id) }
@@ -144,12 +186,13 @@ class FakeUploadJobDao : UploadJobDao {
     }
 }
 
-/** The document side of a send: the documents a test put in, an export that writes real bytes, and a trash it records. */
+/** The document side of a send: the documents a test put in, an export that writes real bytes, and the moves it records. */
 class FakeSendSource(private val dir: File) : SendSource {
     val documents = linkedMapOf<DocumentId, Document>()
     var pages = 2
     var exportFails = false
-    val trashed = mutableListOf<DocumentId>()
+    /** Each "Move to a folder after sending": the document and the folder asked for (null for the default "Sent"). */
+    val moved = mutableListOf<Pair<DocumentId, String?>>()
     val exports = mutableListOf<ExportSpec>()
     var content: ByteArray = "exported pdf bytes".toByteArray()
 
@@ -183,8 +226,8 @@ class FakeSendSource(private val dir: File) : SendSource {
         return OsResult.success(artifact.copy(path = file.absolutePath, sizeBytes = file.length()))
     }
 
-    override suspend fun trash(id: DocumentId): OsResult<Unit> {
-        trashed += id
+    override suspend fun moveAfterSending(id: DocumentId, folderId: String?): OsResult<Unit> {
+        moved += id to folderId
         return OsResult.success(Unit)
     }
 }
@@ -215,10 +258,15 @@ class ScriptedDestination(
 /** Records what the queue asked of WorkManager, without WorkManager. */
 class RecordingScheduler : UploadScheduler {
     val scheduled = mutableListOf<Pair<UploadJob, Boolean>>()
+    val delayed = mutableListOf<Pair<UploadJob, Long>>()
     val cancelled = mutableListOf<Long>()
 
     override suspend fun schedule(job: UploadJob, replace: Boolean) {
         scheduled += job to replace
+    }
+
+    override suspend fun scheduleAfter(job: UploadJob, delayMillis: Long) {
+        delayed += job to delayMillis
     }
 
     override fun cancel(id: Long) {
@@ -236,3 +284,9 @@ fun document(id: String = "doc-1", title: String = "Invoice March", updated: Lon
 )
 
 val PDF: ExportFormat = ExportFormat.PDF
+
+/** The library's folders over an empty in-memory store: none, which is what a settings test that does not choose one wants. */
+fun noFolders(): FolderRepository {
+    val store = FakeDocumentStore()
+    return FolderRepository(store.folders, store.documents, TestDispatchers(eager = true))
+}

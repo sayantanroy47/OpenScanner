@@ -75,6 +75,7 @@ class MuPdfEditor(
             }
             val output = NativePdfEdit.createOutput(session)
             check(output >= 0) { NativePdfEdit.lastError(session) }
+            val total = assembly.sources.sumOf { it.pages.size }
             var pageCount = 0
             for (source in assembly.sources) {
                 val document = documents.getValue(source.path)
@@ -92,6 +93,7 @@ class MuPdfEditor(
                         ) { NativePdfEdit.lastError(session) }
                     }
                     pageCount++
+                    assembly.onPage?.invoke(pageCount, total)
                 }
             }
             if (pageCount == 0) return@withContext PdfWriteResult.Failed(REASON_NO_PAGES)

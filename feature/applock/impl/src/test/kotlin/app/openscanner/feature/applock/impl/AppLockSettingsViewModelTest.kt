@@ -72,6 +72,8 @@ class AppLockSettingsViewModelTest {
         vm.onAction(AppLockSettingsAction.Submit)
         eventually { fixture.lock.securitySettings.value.lockEnabled }
         eventually { state().lockEnabled }
+        // The PIN panel closes a moment after the lock is saved; a test that starts before then sees the old panel.
+        eventually { state().panel == SettingsPanel.None }
     }
 
     /** Opens a verify panel for [action] and proves identity with the PIN; returns once the panel has moved on. */

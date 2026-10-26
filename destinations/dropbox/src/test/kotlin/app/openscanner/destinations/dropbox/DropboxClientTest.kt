@@ -317,7 +317,7 @@ class DropboxClientTest {
     fun `a session Dropbox no longer knows is started again`() = runTest {
         val file = source(SIZE)
 
-        val result = client().upload(request(file, "Big.pdf", resumeToken = "sess-gone:$CHUNK"))
+        val result = client().upload(request(file, "Big.pdf", resumeToken = "${sha256(file.readBytes())}|sess-gone:$CHUNK"))
 
         assertThat(contentRequests().first().path).endsWith("/append_v2")
         assertThat(contentRequests().count { it.path.endsWith("/upload_session/start") }).isEqualTo(1)

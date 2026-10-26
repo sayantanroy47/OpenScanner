@@ -2,6 +2,7 @@
 package app.openscanner.engine.imaging.ml
 
 import app.openscanner.core.common.DeviceTier
+import app.openscanner.core.common.EngineMemory
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.engine.imaging.DetectionSource
@@ -142,6 +143,38 @@ class MlDocumentDetectorTest {
         assertThat(reasons.single()).contains(ModelIntegrityException::class.java.simpleName)
         broken.detectBlocking(frame)
         assertThat(reasons).hasSize(1)
+    }
+
+    @Test
+    fun one_failed_run_does_not_disable_the_detector() {
+        var reads = 0
+        val reasons = mutableListOf<String>()
+        val flaky = MlDocumentDetector(
+            runtime,
+            { if (reads++ == 0) throw java.io.IOException("busy") else modelFile.readBytes() },
+            onUnavailable = { reasons += it },
+        )
+        val frame = fixtures().first { it.present }.frame
+        assertThat(flaky.detectBlocking(frame).isUsable).isFalse()
+        assertThat(flaky.isAvailable).isTrue()
+        assertThat(reasons).isEmpty()
+        flaky.detectBlocking(frame)
+        assertThat(flaky.isAvailable).isTrue()
+    }
+
+    @Test
+    fun a_memory_trim_that_closes_the_session_does_not_disable_the_detector() {
+        val detector = detector()
+        val fixture = fixtures().first { it.present }
+        detector.detectBlocking(fixture.frame)
+        // The trim closes every session; the next frame reopens the model rather than treating the closed one as broken.
+        runtime.release(EngineMemory.TRIM_UI_HIDDEN)
+        assertThat(runtime.openSessions).isEqualTo(1)
+        runtime.release(EngineMemory.TRIM_CRITICAL)
+        assertThat(runtime.openSessions).isEqualTo(0)
+        detector.detectBlocking(fixture.frame)
+        assertThat(detector.isAvailable).isTrue()
+        assertThat(runtime.openSessions).isEqualTo(1)
     }
 
     @Test

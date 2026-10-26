@@ -99,7 +99,9 @@ class DocumentNamingStage(
             date = kept(MetadataField.DATE)?.let { LocalDate.parse(it.value) },
             issuer = kept(MetadataField.ISSUER)?.value,
             title = kept(MetadataField.TITLE)?.value,
-            firstLine = extraction.firstLine,
+            // The first line has no confidence of its own, so when only confident values may name the document it is left out,
+            // and a name that falls back to it waits in the inbox.
+            firstLine = extraction.firstLine.takeUnless { confidentOnly },
         )
     }
 

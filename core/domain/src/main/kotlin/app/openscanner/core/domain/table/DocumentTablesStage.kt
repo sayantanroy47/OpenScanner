@@ -14,6 +14,8 @@ import app.openscanner.engine.ocr.table.RulingDetector
 import app.openscanner.engine.ocr.table.TableCodec
 import app.openscanner.engine.ocr.table.TableDocument
 import app.openscanner.engine.ocr.table.TableStructure
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
@@ -69,10 +71,19 @@ class DocumentTablesStage(
         record
     }
 
-    /** Keeps [record] for [page]; a person's edit passes `userEdited = true`. */
-    suspend fun save(page: Page, record: TableDocument) = withContext(dispatchers.io) {
-        fileStore.writeText(fileStore.tableFile(page.documentId, page.id), TableCodec.encode(record))
+    /**
+     * Keeps [record] for [page]; a person's edit passes `userEdited = true`.
+     *
+     * Writes go one at a time, in the order they reach the lock. Two writes of one table in flight could otherwise finish in
+     * either order and leave the older snapshot on disk.
+     */
+    suspend fun save(page: Page, record: TableDocument) = writes.withLock {
+        withContext(dispatchers.io) {
+            fileStore.writeText(fileStore.tableFile(page.documentId, page.id), TableCodec.encode(record))
+        }
     }
+
+    private val writes = Mutex()
 
     private suspend fun recognizeIfNeeded(page: Page): TableDocument? {
         val existing = tablesOf(page)

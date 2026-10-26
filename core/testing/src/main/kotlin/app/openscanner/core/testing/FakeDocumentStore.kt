@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.testing
 
+import app.openscanner.core.database.DocumentTypeCountRow
 import app.openscanner.core.database.BarcodeScanDao
 import app.openscanner.core.database.BarcodeScanEntity
 import app.openscanner.core.database.DocumentDao
@@ -307,14 +308,44 @@ class FakeDocumentStore {
         }
 
         override fun observeDrafts(): Flow<List<DocumentEntity>> = documentsFlow.map { all ->
-            all.filter { it.isDraft }.sortedByDescending { it.updatedAt }
+            all.filter { it.isDraft && it.trashedAt == null }.sortedByDescending { it.updatedAt }
+        }
+
+        override fun observeTrashedDraftIds(): Flow<List<String>> = documentsFlow.map { all ->
+            all.filter { it.isDraft && it.trashedAt != null }.map { it.id }
         }
 
         override fun observeById(id: String): Flow<DocumentEntity?> = documentsFlow.map { all ->
             all.firstOrNull { it.id == id }
         }
 
+        override fun observeNewestCameraScan(): Flow<DocumentEntity?> = documentsFlow.map { all ->
+            all.filter { it.trashedAt == null && !it.isDraft && it.kind == "SCAN" && it.sourceMode != "import" }
+                .maxByOrNull { it.updatedAt }
+        }
+
         override fun observeLiveCount(): Flow<Int> = observeLive().map { it.size }
+
+        // The desk's first line and type counts (Milestone R, R.5). This fake keeps no page text, so no document needs a
+        // first line read from it; a test that wants one sets it with [setFirstLine].
+        override suspend fun setFirstLine(id: String, firstLine: String) {
+            val row = documentRows[id] ?: return
+            documentRows[id] = row.copy(firstLine = firstLine)
+            publish()
+        }
+
+        override suspend fun pageTexts(documentId: String): List<String> = emptyList()
+
+        override suspend fun pageTextsFrom(documentId: String, limit: Int, offset: Int): List<String> = emptyList()
+
+        override suspend fun idsNeedingFirstLine(limit: Int): List<String> = emptyList()
+
+        override fun observeTypeCounts(): Flow<List<DocumentTypeCountRow>> = documentsFlow.map { all ->
+            all.filter { it.trashedAt == null && !it.isDraft }
+                .groupingBy { it.docType }
+                .eachCount()
+                .map { (type, count) -> DocumentTypeCountRow(docType = type, count = count) }
+        }
 
         override suspend fun countLive(): Int = documentsFlow.value.count { it.trashedAt == null && !it.isDraft }
 
@@ -327,7 +358,7 @@ class FakeDocumentStore {
         override suspend fun byId(id: String): DocumentEntity? = documentRows[id]
 
         override suspend fun latestDraft(): DocumentEntity? =
-            documentRows.values.filter { it.isDraft }.maxByOrNull { it.updatedAt }
+            documentRows.values.filter { it.isDraft && it.trashedAt == null }.maxByOrNull { it.updatedAt }
 
         /** `trashedAt < cutoff` in SQL, so a document trashed exactly at the cutoff is **not** expired. */
         override suspend fun trashedBefore(cutoff: Long): List<DocumentEntity> =
@@ -483,6 +514,38 @@ class FakeDocumentStore {
             libraryRows(scopeAll, folderId, tagId, color, docType, ocrStatus, pinned = false).size
         }
 
+        override fun observeLibraryPinnedAnyOcr(
+            scopeAll: Boolean,
+            folderId: String?,
+            tagId: String?,
+            color: String?,
+            docType: String?,
+            sortKey: String,
+            descending: Boolean,
+        ): Flow<List<DocumentEntity>> =
+            observeLibraryPinned(scopeAll, folderId, tagId, color, docType, null, sortKey, descending)
+
+        override fun observeLibraryWindowAnyOcr(
+            scopeAll: Boolean,
+            folderId: String?,
+            tagId: String?,
+            color: String?,
+            docType: String?,
+            sortKey: String,
+            descending: Boolean,
+            limit: Int,
+            offset: Int,
+        ): Flow<List<DocumentEntity>> =
+            observeLibraryWindow(scopeAll, folderId, tagId, color, docType, null, sortKey, descending, limit, offset)
+
+        override fun observeLibraryCountAnyOcr(
+            scopeAll: Boolean,
+            folderId: String?,
+            tagId: String?,
+            color: String?,
+            docType: String?,
+        ): Flow<Int> = observeLibraryCount(scopeAll, folderId, tagId, color, docType, null)
+
         override suspend fun labelsOf(ids: List<String>): List<DocumentLabelRow> = ids.mapNotNull { id ->
             documentRows[id]?.let { DocumentLabelRow(it.id, it.folderId, it.color, it.pinned) }
         }
@@ -511,6 +574,36 @@ class FakeDocumentStore {
 
         override suspend fun setColorAll(ids: List<String>, color: String?) {
             ids.forEach { id -> documentRows[id]?.let { documentRows[id] = it.copy(color = color) } }
+            publish()
+        }
+
+        // One column each, as the real statements are: the copy read by the caller is not written back whole.
+        override suspend fun setPinned(id: String, pinned: Boolean) {
+            documentRows[id]?.let { documentRows[id] = it.copy(pinned = pinned) }
+            publish()
+        }
+
+        override suspend fun setColor(id: String, color: String?) {
+            documentRows[id]?.let { documentRows[id] = it.copy(color = color) }
+            publish()
+        }
+
+        override suspend fun setLabels(id: String, asn: Long?, barcode: String?, barcodeFormat: String?, updatedAt: Long) {
+            documentRows[id]?.let {
+                documentRows[id] = it.copy(asn = asn, barcode = barcode, barcodeFormat = barcodeFormat, updatedAt = updatedAt)
+            }
+            publish()
+        }
+
+        override suspend fun setDocumentType(id: String, docType: String, confidence: Float?, updatedAt: Long) {
+            documentRows[id]?.let {
+                documentRows[id] = it.copy(docType = docType, typeConfidence = confidence, updatedAt = updatedAt)
+            }
+            publish()
+        }
+
+        override suspend fun setSourceMode(id: String, sourceMode: String, updatedAt: Long) {
+            documentRows[id]?.let { documentRows[id] = it.copy(sourceMode = sourceMode, updatedAt = updatedAt) }
             publish()
         }
 
@@ -668,6 +761,11 @@ class FakeDocumentStore {
         override suspend fun firstPage(documentId: String): PageEntity? =
             pagesOf(documentId).firstOrNull()
 
+        override suspend fun firstPages(documentIds: List<String>): List<PageEntity> =
+            pageRows.values.filter { it.documentId in documentIds }
+                .groupBy { it.documentId }
+                .map { (_, rows) -> rows.minBy { it.pageIndex } }
+
         override suspend fun upsert(page: PageEntity) {
             requireFreeIndex(page.documentId, page.pageIndex, exceptId = page.id)
             pageRows[page.id] = page
@@ -677,6 +775,16 @@ class FakeDocumentStore {
         override suspend fun upsertAll(pages: List<PageEntity>) {
             pages.forEach { upsert(it) }
         }
+
+        override suspend fun insert(page: PageEntity) {
+            require(page.id !in pageRows) { "Page id '${page.id}' already exists" }
+            requireFreeIndex(page.documentId, page.pageIndex, exceptId = page.id)
+            pageRows[page.id] = page
+            publish()
+        }
+
+        override suspend fun nextIndex(documentId: String): Int =
+            pageRows.values.filter { it.documentId == documentId }.maxOfOrNull { it.pageIndex }?.plus(1) ?: 0
 
         override suspend fun delete(id: String) {
             pageRows.remove(id)

@@ -56,6 +56,9 @@ internal object ReadingPixels {
     /**
      * The tile as [theme] draws it. Paper returns the tile itself; the other themes return a new tile, with the same size and
      * opaque pixels. [pageWidth] and [pageHeight] are the page in points; [pictures] are its picture boxes in points.
+     *
+     * With [inPlace] the pixels are changed in the tile's own bytes rather than in a copy, so the tile must not be drawn again
+     * afterwards. The viewer draws each rendered tile once, and a page of text has no pictures to mask, so no mask is made for it.
      */
     fun render(
         theme: PdfReadingTheme,
@@ -64,14 +67,15 @@ internal object ReadingPixels {
         pageWidth: Float,
         pageHeight: Float,
         pictures: List<PdfRect>,
+        inPlace: Boolean = false,
     ): RenderedTile {
         if (theme == PdfReadingTheme.PAPER) return tile
         val natural = naturalPictures(pictures, pageWidth, pageHeight)
-        val mask = pictureMask(tile.width, tile.height, request, natural)
-        val out = tile.rgba.copyOf()
+        val mask = if (natural.isEmpty()) null else pictureMask(tile.width, tile.height, request, natural)
+        val out = if (inPlace) tile.rgba else tile.rgba.copyOf()
         val count = tile.width * tile.height
         for (index in 0 until count) {
-            if (mask[index]) continue
+            if (mask != null && mask[index]) continue
             val at = index * BYTES_PER_PIXEL
             val r = out[at].toInt() and 0xFF
             val g = out[at + 1].toInt() and 0xFF

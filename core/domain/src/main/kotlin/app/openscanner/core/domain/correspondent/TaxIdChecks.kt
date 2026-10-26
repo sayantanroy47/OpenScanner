@@ -11,15 +11,30 @@ package app.openscanner.core.domain.correspondent
 object TaxIdChecks {
     enum class Kind { GERMAN_VAT, FR_VAT, IT_VAT, ES_VAT, NL_VAT, BE_VAT, GB_VAT, INDIAN_GST, US_EIN }
 
+    // The shapes are compiled once: every candidate identifier is checked against several of them (library-organise #25).
+    private val germanVatShape = Regex("""DE\d{9}""")
+    private val frenchVatShape = Regex("""FR[0-9A-Z]{2}\d{9}""")
+    private val italianVatShape = Regex("""IT\d{11}""")
+    private val spanishVatShape = Regex("""ES[A-HJNPQRSUVW]\d{7}[0-9A-J]""")
+    private val dutchVatShape = Regex("""NL\d{9}B\d{2}""")
+    private val belgianVatShape = Regex("""BE[01]\d{9}""")
+    private val ukVatShape = Regex("""GB\d{9}""")
+    private val nineDigits = Regex("""\d{9}""")
+    private val elevenDigits = Regex("""\d{11}""")
+    private val spanishCifShape = Regex("""[A-HJNPQRSUVW]\d{7}[0-9A-J]""")
+    private val dutchBodyShape = Regex("""\d{9}B\d{2}""")
+    private val belgianBodyShape = Regex("""[01]\d{9}""")
+    private val gstShape = Regex("""\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]""")
+
     /** The kind of an EU or UK VAT number whose check digit is right, or null. [value] starts with its country code. */
     fun vat(value: String): Kind? = when {
-        value.matches(Regex("""DE\d{9}""")) && germanVat(value.substring(2)) -> Kind.GERMAN_VAT
-        value.matches(Regex("""FR[0-9A-Z]{2}\d{9}""")) && frenchVat(value.substring(2)) -> Kind.FR_VAT
-        value.matches(Regex("""IT\d{11}""")) && italianVat(value.substring(2)) -> Kind.IT_VAT
-        value.matches(Regex("""ES[A-HJNPQRSUVW]\d{7}[0-9A-J]""")) && spanishCif(value.substring(2)) -> Kind.ES_VAT
-        value.matches(Regex("""NL\d{9}B\d{2}""")) && dutchVat(value.substring(2)) -> Kind.NL_VAT
-        value.matches(Regex("""BE[01]\d{9}""")) && belgianVat(value.substring(2)) -> Kind.BE_VAT
-        value.matches(Regex("""GB\d{9}""")) && ukVat(value.substring(2)) -> Kind.GB_VAT
+        value.matches(germanVatShape) && germanVat(value.substring(2)) -> Kind.GERMAN_VAT
+        value.matches(frenchVatShape) && frenchVat(value.substring(2)) -> Kind.FR_VAT
+        value.matches(italianVatShape) && italianVat(value.substring(2)) -> Kind.IT_VAT
+        value.matches(spanishVatShape) && spanishCif(value.substring(2)) -> Kind.ES_VAT
+        value.matches(dutchVatShape) && dutchVat(value.substring(2)) -> Kind.NL_VAT
+        value.matches(belgianVatShape) && belgianVat(value.substring(2)) -> Kind.BE_VAT
+        value.matches(ukVatShape) && ukVat(value.substring(2)) -> Kind.GB_VAT
         else -> null
     }
 
@@ -28,7 +43,7 @@ object TaxIdChecks {
      * Example: DE136695976 is valid; DE123456789 is not.
      */
     fun germanVat(digits: String): Boolean {
-        if (!digits.matches(Regex("""\d{9}"""))) return false
+        if (!digits.matches(nineDigits)) return false
         var product = 10
         for (i in 0 until 8) {
             var sum = (digits[i] - '0' + product) % 10
@@ -45,7 +60,7 @@ object TaxIdChecks {
      * letters belongs to the newer scheme, which has no public formula here, so it is not checked. Example: FR40303265045 is valid.
      */
     fun frenchVat(value: String): Boolean {
-        if (!value.matches(Regex("""\d{11}"""))) return false
+        if (!value.matches(elevenDigits)) return false
         val key = value.substring(0, 2).toInt()
         val siren = value.substring(2).toLong()
         return (12 + 3 * (siren % 97)) % 97 == key.toLong()
@@ -56,7 +71,7 @@ object TaxIdChecks {
      * and the check digit is what brings the total to a multiple of ten. Example: IT00743110157 is valid.
      */
     fun italianVat(digits: String): Boolean {
-        if (!digits.matches(Regex("""\d{11}"""))) return false
+        if (!digits.matches(elevenDigits)) return false
         var sum = 0
         for (i in 0 until 10) {
             val d = digits[i] - '0'
@@ -76,7 +91,7 @@ object TaxIdChecks {
      * (P, Q, R, S, N, W), which is the letter at that index of "JABCDEFGHI". Example: ESA58818501 is valid.
      */
     fun spanishCif(value: String): Boolean {
-        if (!value.matches(Regex("""[A-HJNPQRSUVW]\d{7}[0-9A-J]"""))) return false
+        if (!value.matches(spanishCifShape)) return false
         var sum = 0
         for (i in 0 until 7) {
             val d = value[1 + i] - '0'
@@ -97,7 +112,7 @@ object TaxIdChecks {
      * to 2, the ninth taken off with weight 1, and the total a multiple of eleven. Example: NL004495445B01 is valid.
      */
     fun dutchVat(value: String): Boolean {
-        if (!value.matches(Regex("""\d{9}B\d{2}"""))) return false
+        if (!value.matches(dutchBodyShape)) return false
         var sum = 0
         for (i in 0 until 8) sum += (value[i] - '0') * (9 - i)
         sum -= value[8] - '0'
@@ -109,7 +124,7 @@ object TaxIdChecks {
      * valid.
      */
     fun belgianVat(digits: String): Boolean {
-        if (!digits.matches(Regex("""[01]\d{9}"""))) return false
+        if (!digits.matches(belgianBodyShape)) return false
         val body = digits.substring(0, 8).toLong()
         return 97 - body % 97 == digits.substring(8).toLong()
     }
@@ -128,7 +143,7 @@ object TaxIdChecks {
 
     /** The standard mod-97 test of a nine-digit UK number: the weighted total of the first seven digits and the check digits is a multiple of 97. */
     fun ukVatStandard(digits: String): Boolean {
-        if (!digits.matches(Regex("""\d{9}"""))) return false
+        if (!digits.matches(nineDigits)) return false
         return ukWeightedTotal(digits) % 97 == 0
     }
 
@@ -138,7 +153,7 @@ object TaxIdChecks {
      * which numbers the offset applies to, was not checked against the notice here; the test is the arithmetic only.
      */
     fun ukVat9755(digits: String): Boolean {
-        if (!digits.matches(Regex("""\d{9}"""))) return false
+        if (!digits.matches(nineDigits)) return false
         return Math.floorMod(ukWeightedTotal(digits) - UK_9755_OFFSET, 97) == 0
     }
 
@@ -150,7 +165,7 @@ object TaxIdChecks {
      * that makes the total a multiple of 36. Example: 27AAPFU0939F1ZV is valid; 27AAPFU0939F1ZW is not.
      */
     fun gstin(value: String): Boolean {
-        if (!value.matches(Regex("""\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]"""))) return false
+        if (!value.matches(gstShape)) return false
         var sum = 0
         for (i in 0 until 14) {
             val product = charValue(value[i]) * (if (i % 2 == 0) 1 else 2)
@@ -167,7 +182,7 @@ object TaxIdChecks {
      * against those ranges and nothing else, because an EIN has no check digit.
      */
     fun usEinPrefixValid(digits: String): Boolean {
-        if (!digits.matches(Regex("""\d{9}"""))) return false
+        if (!digits.matches(nineDigits)) return false
         val prefix = digits.substring(0, 2).toInt()
         return prefix in 1..6 || prefix in 10..16 || prefix in 20..27 || prefix in 30..39 || prefix in 40..48 ||
             prefix in 50..68 || prefix in 71..77 || prefix in 80..88 || prefix in 90..95 || prefix in 98..99

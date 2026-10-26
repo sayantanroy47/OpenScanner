@@ -129,7 +129,21 @@ class MoneyParserTest {
         assertThat(Currencies.minorDigits("EUR")).isEqualTo(2)
         assertThat(Currencies.minorDigits("JPY")).isEqualTo(0)
         assertThat(Currencies.minorDigits("KWD")).isEqualTo(3)
+        assertThat(Currencies.minorDigits("IQD")).isEqualTo(3)
         assertThat(Currencies.minorDigits("XYZ")).isEqualTo(2)
         assertThat(Currencies.isKnown("xyz")).isFalse()
+    }
+
+    @Test
+    fun a_currency_code_or_a_colon_written_straight_before_the_amount_is_read() {
+        assertThat(only("EUR12,50")).isEqualTo(1250L)
+        assertThat(only("CHF12.50")).isEqualTo(1250L)
+        assertThat(only("Total:12.50")).isEqualTo(1250L)
+    }
+
+    @Test
+    fun a_colon_after_a_digit_or_a_word_that_is_not_a_code_is_still_not_an_amount() {
+        assertThat(MoneyParser.find("Time 10:30", 2)).isEmpty()
+        assertThat(MoneyParser.find("Notes12.50", 2)).isEmpty()
     }
 }

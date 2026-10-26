@@ -2,6 +2,8 @@
 package app.openscanner.engine.pdf.viewer
 
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class PdfTrimTest {
@@ -88,5 +90,42 @@ class PdfTrimTest {
 
         assertThat(PdfTrim.isPaper(near, 0, PdfTrim.DEFAULT_THRESHOLD)).isTrue()
         assertThat(PdfTrim.isPaper(dark, 0, PdfTrim.DEFAULT_THRESHOLD)).isFalse()
+    }
+
+    /** A document whose render fails with [failure]; every other member is unused by the trim box. */
+    private class RenderFailingDocument(private val failure: Throwable) : PdfDocument {
+        override val pageCount: Int get() = 1
+
+        override suspend fun pageSize(index: Int): PdfSize = PdfSize(width = 100f, height = 200f)
+
+        override suspend fun pageLabel(index: Int): String = unused()
+
+        override suspend fun outline(): List<PdfOutlineItem> = unused()
+
+        override suspend fun links(index: Int): List<PdfLink> = unused()
+
+        override suspend fun renderTile(request: TileRequest): RenderedTile? = throw failure
+
+        override suspend fun pageText(index: Int): PdfPageText = unused()
+
+        override suspend fun close() = Unit
+
+        private fun unused(): Nothing = throw UnsupportedOperationException("not used by the trim box")
+    }
+
+    @Test
+    fun a_cancelled_render_is_rethrown_rather_than_shown_as_no_box() {
+        val document = RenderFailingDocument(CancellationException("stop"))
+
+        val thrown = runCatching { runBlocking { document.trimBoxOf(0) } }.exceptionOrNull()
+
+        assertThat(thrown).isInstanceOf(CancellationException::class.java)
+    }
+
+    @Test
+    fun a_failed_render_falls_back_to_no_box_so_the_page_is_shown_whole() = runBlocking<Unit> {
+        val document = RenderFailingDocument(IllegalStateException("renderer broke"))
+
+        assertThat(document.trimBoxOf(0)).isNull()
     }
 }

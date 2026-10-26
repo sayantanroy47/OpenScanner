@@ -77,12 +77,7 @@ class DetailsContentScreenshotTest(
         screenshot.setContent {
             DetailsContent(
                 document = document,
-                onRename = {},
                 onFields = {},
-                onMerge = {},
-                onInsertFile = {},
-                onDelete = {},
-                onSplit = {},
                 onColor = {},
             )
         }

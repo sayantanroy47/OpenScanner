@@ -282,7 +282,7 @@ class ShareViewModelPiiTest {
             presetRepository = PresetRepository(store.exportPresets, dispatchers),
             sendTo = settings ?: settingsStore(SendToSettings()),
             ocr = ocr,
-        )
+        ).also { it.onAction(ShareAction.SetMaskedSuffix(" (masked)")) }
     }
 
     /** One page's recognised text, one line of words per entry, each word boxed where a recogniser would put it. */

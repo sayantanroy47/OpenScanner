@@ -10,6 +10,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,10 +67,21 @@ class LibraryExportViewModel(
     private val mutable = MutableStateFlow(LibraryExportUiState())
     val state: StateFlow<LibraryExportUiState> = mutable.asStateFlow()
 
+    /** The coroutine that follows the copy on the screen. */
+    private var following: Job? = null
+
     init {
         viewModelScope.launch {
             val count = repository.observeLive().first().size
             mutable.update { it.copy(documents = count) }
+        }
+        // A copy still queued or running when the screen opens is shown, not offered again: the screen was left during it.
+        viewModelScope.launch {
+            val current = scheduler.watchExport().first()
+            if (current == WorkProgress.Queued || current is WorkProgress.Running) {
+                mutable.update { it.copy(phase = LibraryExportPhase.RUNNING) }
+                follow()
+            }
         }
     }
 
@@ -82,7 +94,10 @@ class LibraryExportViewModel(
             }
 
             LibraryExportAction.Start -> start()
-            LibraryExportAction.Reset -> mutable.update { it.copy(phase = LibraryExportPhase.CHOOSE, folder = null, outcome = null, done = 0, total = 0) }
+            LibraryExportAction.Reset -> {
+                following?.cancel()
+                mutable.update { it.copy(phase = LibraryExportPhase.CHOOSE, folder = null, outcome = null, done = 0, total = 0) }
+            }
         }
     }
 
@@ -90,22 +105,25 @@ class LibraryExportViewModel(
         val folder = mutable.value.folder ?: return
         if (mutable.value.phase != LibraryExportPhase.SUMMARY) return
         mutable.update { it.copy(phase = LibraryExportPhase.RUNNING) }
-        viewModelScope.launch {
-            val id = scheduler.startExport(folder)
-            scheduler.watchExport(id).collect { progress ->
-                mutable.update { current ->
-                    when (progress) {
-                        WorkProgress.Queued -> current.copy(phase = LibraryExportPhase.RUNNING)
-                        is WorkProgress.Running -> current.copy(
-                            phase = LibraryExportPhase.RUNNING,
-                            done = progress.done,
-                            total = progress.total,
-                        )
-                        is WorkProgress.Finished -> current.copy(phase = LibraryExportPhase.DONE, outcome = progress.outcome)
-                        WorkProgress.Failed -> current.copy(phase = LibraryExportPhase.FAILED)
-                    }
-                }
+        scheduler.startExport(folder)
+        follow()
+    }
+
+    /** Follows the export's unique work until the screen leaves or the copy ends; a second follow replaces the first. */
+    private fun follow() {
+        following?.cancel()
+        following = viewModelScope.launch {
+            scheduler.watchExport().collect { progress ->
+                if (progress != null) mutable.update { current -> current.withExport(progress) }
             }
         }
     }
+
+    private fun LibraryExportUiState.withExport(progress: WorkProgress<LibraryExportOutcome>): LibraryExportUiState =
+        when (progress) {
+            WorkProgress.Queued -> copy(phase = LibraryExportPhase.RUNNING)
+            is WorkProgress.Running -> copy(phase = LibraryExportPhase.RUNNING, done = progress.done, total = progress.total)
+            is WorkProgress.Finished -> copy(phase = LibraryExportPhase.DONE, outcome = progress.outcome)
+            WorkProgress.Failed -> copy(phase = LibraryExportPhase.FAILED)
+        }
 }

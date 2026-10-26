@@ -24,9 +24,12 @@ internal sealed interface AccessToken {
     data class Refused(val result: UploadResult) : AccessToken
 }
 
-/** Where [DriveClient] gets its access token. [forceRefresh] is set after a 401, when the cached token was rejected. */
-internal fun interface AccessTokenSource {
-    suspend fun accessToken(forceRefresh: Boolean): AccessToken
+/**
+ * Where [DriveClient] gets its access token. [forceRefresh] is set after a 401, and [rejected] is the token that was refused, so a
+ * request that was refused with a token another request has already replaced is given the new one rather than a second refresh.
+ */
+internal interface AccessTokenSource {
+    suspend fun accessToken(forceRefresh: Boolean, rejected: String? = null): AccessToken
 }
 
 /**
@@ -153,9 +156,11 @@ internal class DriveAuth(
         if (refreshToken != null) postForm(settings.revokeEndpoint, listOf("token" to refreshToken))
     }
 
-    override suspend fun accessToken(forceRefresh: Boolean): AccessToken = mutex.withLock {
+    override suspend fun accessToken(forceRefresh: Boolean, rejected: String?): AccessToken = mutex.withLock {
         val current = cached
-        if (!forceRefresh && current != null && current.expiresAtMillis > now()) {
+        // A forced refresh is for the rejected token. When it has already been replaced by an earlier refresh, that token is used.
+        val rejectedIsCurrent = rejected == null || current?.value == rejected
+        if (current != null && current.expiresAtMillis > now() && (!forceRefresh || !rejectedIsCurrent)) {
             return@withLock AccessToken.Granted(current.value)
         }
         cached = null

@@ -7,6 +7,7 @@ import app.openscanner.core.model.ReadCheck
 import app.openscanner.engine.pdf.PdfAttachment
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
+import java.time.LocalDate
 
 /** M2 6.2-02, FR-CNV-015, FR-AI-009: e-invoices in both syntaxes, their values, their arithmetic and what is refused. */
 class EInvoiceReaderTest {
@@ -199,10 +200,28 @@ class EInvoiceReaderTest {
     }
 
     @Test
+    fun a_ubl_credit_note_is_read_as_money_given_back_and_gives_no_ledger_draft() {
+        val credit = ubl.replace("<Invoice xmlns", "<CreditNote xmlns").replace("</Invoice>", "</CreditNote>")
+        val read = EInvoiceReader.read(credit.toByteArray())!!
+
+        assertThat(read.total?.minor).isEqualTo(-6000L)
+        assertThat(read.flagged).isFalse()
+        assertThat(ReadToLedger.draft(read, null, "GBP", "Northwind Ltd", LocalDate.of(2026, 2, 2))).isNull()
+    }
+
+    @Test
     fun a_document_that_declares_a_doctype_is_refused_whatever_it_says() {
         val withEntity = """<?xml version="1.0"?><!DOCTYPE Invoice [<!ENTITY x "y">]><Invoice/>"""
 
         assertThat(EInvoiceReader.read(withEntity.toByteArray())).isNull()
+    }
+
+    @Test
+    fun a_utf_16_document_that_declares_a_doctype_is_refused_too() {
+        val withEntity = """<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE Invoice [<!ENTITY x "y">]><Invoice/>"""
+
+        assertThat(EInvoiceReader.read(withEntity.toByteArray(Charsets.UTF_16LE))).isNull()
+        assertThat(EInvoiceReader.read(withEntity.toByteArray(Charsets.UTF_16BE))).isNull()
     }
 
     @Test

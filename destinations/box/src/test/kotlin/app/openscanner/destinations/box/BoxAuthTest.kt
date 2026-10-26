@@ -80,11 +80,12 @@ class BoxAuthTest {
         auth.authorizationUrl()
         redirect(state = "forged-state")
 
+        // The forged redirect is ignored when it arrives, so the sign-in this app began is still waiting for the browser's answer.
         assertThat(auth.finishConnect()).isFalse()
 
         assertThat(server.requestsTo("/token")).isEmpty()
         assertThat(vault.read(BoxVaultNames.REFRESH_TOKEN)).isNull()
-        BoxVaultNames.PENDING.forEach { assertThat(vault.read(it)).isNull() }
+        assertThat(vault.read(BoxVaultNames.PENDING_VERIFIER)).isNotNull()
     }
 
     @Test
@@ -104,7 +105,8 @@ class BoxAuthTest {
     fun `a redirect with an error ends the sign-in`() = runTest {
         val auth = auth()
         auth.authorizationUrl()
-        BoxRedirect.record("boxsdk-${FakeBoxServer.CLIENT_ID}://auth?error=access_denied", vault)
+        val state = vault.read(BoxVaultNames.PENDING_STATE)
+        BoxRedirect.record("boxsdk-${FakeBoxServer.CLIENT_ID}://auth?error=access_denied&state=$state", vault)
 
         assertThat(auth.finishConnect()).isFalse()
 

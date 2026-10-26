@@ -6,13 +6,19 @@
     <string name="os_feature_money_impl_ledger_subtitle">What you paid, where and when</string>
     <string name="os_feature_money_impl_action_add">Add an entry</string>
     <string name="os_feature_money_impl_action_read">Read a receipt</string>
+    <string name="os_feature_money_impl_action_read_totals">Read totals</string>
+    <string name="os_feature_money_impl_action_add_expense">Add to expenses</string>
     <string name="os_feature_money_impl_action_invoice">Open an e-invoice</string>
     <string name="os_feature_money_impl_action_report">Report</string>
     <string name="os_feature_money_impl_action_warranties">Warranties</string>
+    <string name="os_feature_money_impl_action_invoice_short">E-invoice</string>
+    <string name="os_feature_money_impl_action_keep_warranty">Keep for a warranty</string>
+    <string name="os_feature_money_impl_category_row">Category</string>
+    <string name="os_feature_money_impl_category_pick_title">Category</string>
+    <string name="os_feature_money_impl_category_all_long">All categories</string>
     <string name="os_feature_money_impl_period_month">This month</string>
     <string name="os_feature_money_impl_period_quarter">Last 3 months</string>
     <string name="os_feature_money_impl_period_year">This year</string>
-    <string name="os_feature_money_impl_category_all">All</string>
     <string name="os_feature_money_impl_empty_title">Nothing in this period</string>
     <string name="os_feature_money_impl_empty_message">Entries you add, or read from a receipt, appear here.</string>
     <string name="os_feature_money_impl_totals">Total</string>
@@ -22,6 +28,7 @@
     </plurals>
     <string name="os_feature_money_impl_undo">Undo</string>
     <string name="os_feature_money_impl_deleted">Entry deleted</string>
+    <string name="os_feature_money_impl_restore_failed">The deleted entry could not be put back.</string>
     <string name="os_feature_money_impl_back">Back</string>
     <string name="os_feature_money_impl_save">Save</string>
     <string name="os_feature_money_impl_delete">Delete</string>
@@ -56,13 +63,14 @@
     <string name="os_feature_money_impl_problem_category">That category name is empty or already in use.</string>
     <string name="os_feature_money_impl_problem_not_found">This entry is no longer there.</string>
     <string name="os_feature_money_impl_problem_storage">Nothing was saved. Try again.</string>
+    <string name="os_feature_money_impl_problem_restore">The deleted entry could not be put back. Save to file it again.</string>
 
     <!-- The expense report (M2 6.2-04, FR-AI-012) -->
     <string name="os_feature_money_impl_report_title">Expense report</string>
     <string name="os_feature_money_impl_report_limit">Categories</string>
     <string name="os_feature_money_impl_report_all">All categories</string>
     <string name="os_feature_money_impl_report_range">%1$s to %2$s</string>
-    <string name="os_feature_money_impl_report_export">Export</string>
+    <string name="os_feature_money_impl_report_export">Share</string>
     <string name="os_feature_money_impl_export_csv">CSV</string>
     <string name="os_feature_money_impl_export_xlsx">XLSX</string>
     <string name="os_feature_money_impl_export_pdf">PDF</string>
@@ -115,13 +123,17 @@
     <string name="os_feature_money_impl_flagged">Some numbers do not add up. Check them before you add this.</string>
     <string name="os_feature_money_impl_file">Add to the ledger</string>
     <string name="os_feature_money_impl_filed">Added to the ledger</string>
+    <string name="os_feature_money_impl_filed_where">It is in Expenses. Undo takes it back.</string>
+    <string name="os_feature_money_impl_read_desk_description">The receipt, with the values read from it outlined</string>
     <string name="os_feature_money_impl_edit_first">Edit first</string>
     <string name="os_feature_money_impl_open_ledger">Open the ledger</string>
     <string name="os_feature_money_impl_choose_another">Choose another document</string>
     <string name="os_feature_money_impl_read_again">Read again</string>
+    <string name="os_feature_money_impl_invoice_open_failed">This file could not be opened.</string>
     <string name="os_feature_money_impl_read_problem_not_invoice">This file holds no e-invoice this app can read.</string>
     <string name="os_feature_money_impl_read_problem_no_document">This document could not be read.</string>
     <string name="os_feature_money_impl_read_problem_no_total">No total was found. Enter the amount in an entry instead.</string>
+    <string name="os_feature_money_impl_read_problem_read">The read failed. Try again.</string>
     <string name="os_feature_money_impl_read_problem_storage">The entry could not be added.</string>
     <string name="os_feature_money_impl_read_nothing">Nothing was read from this document yet.</string>
     <string name="os_feature_money_impl_read_field_number">Number</string>

@@ -58,9 +58,12 @@ object ExpirySuggester {
      * deadline is judged against. Null when neither source has a date that would be a deadline.
      */
     fun suggest(lines: List<String>, extractedDate: LocalDate?, locale: Locale, today: LocalDate): Suggestion? {
+        // A date on an expiry line that has already passed is an old expiry (`Valid until 2019`), not a deadline, so it is
+        // dropped here just as the extracted date is below.
         val keywordDates = lines
             .filter { line -> isExpiryLine(line) }
             .flatMap { line -> DateParser.find(line, locale, today) }
+            .filter { it.date.isAfter(today) }
         val latest = keywordDates.maxByOrNull { it.date }
         if (latest != null) return Suggestion(latest.date, latest.literal, fromKeyword = true)
         if (extractedDate != null && extractedDate.isAfter(today)) {

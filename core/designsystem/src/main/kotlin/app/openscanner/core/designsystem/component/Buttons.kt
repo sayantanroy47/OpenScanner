@@ -31,11 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.icon.OsIcon
@@ -268,27 +271,38 @@ fun OsIconButton(
 }
 
 /**
- * A pill chip; `selected` fills it.
+ * A pill chip's selection tone. Kept for source compatibility: since R.1 both tones draw the same quiet selection.
  *
- * ## Why selection has a tone (M1 task 1.2-07)
+ * ## Why selection has no colour of its own (M1 task 1.2-07, then R.1)
  *
- * The design board fills a **selected filter chip with ink on paper**, not with Saffron — the same rule the
- * library screen follows for its empty-state button, and for the same reason: Saffron marks the one action a
- * screen is *for*, and on Search that is nothing in particular while the user is choosing a filter. A chip row
- * is a set of peers, and filling one peer with the accent makes it look like the screen's primary action.
- *
- * [ChipTone.ACCENT] remains the default because it is what the gallery and the older call sites expect;
- * [ChipTone.INK] is what a *filter* row wants.
+ * Saffron marks the one action a screen is *for*, and a chip row is a set of peers: filling one peer with the accent
+ * makes it look like the screen's primary action. M1 moved selection to an ink fill with paper text; the 2026-10
+ * critique then found that ink fill read as a **black slab** ("Selected sort chips render as heavy black slabs"), the
+ * loudest thing on the Library. R.1 (the redesign's quiet chips) draws a selected chip as **raised paper with an
+ * `inkFaint` rim**: the chosen peer lifts a little, and nothing on the row shouts.
  */
 enum class ChipTone {
-    /** Selected fill is the accent's soft tint with an accent border. */
+    /** Historically the accent's soft tint. Draws the quiet selection. */
     ACCENT,
 
-    /** Selected fill is ink with paper text — the board's filter row. */
+    /** Historically ink with paper text. Draws the quiet selection. */
     INK,
 }
 
-/** A pill chip; `selected` fills it according to [tone], and `leading` adds an icon. */
+/**
+ * A pill chip for **filters** (the redesign's rule: `OsChip` keeps filters only; two or three answers are an
+ * [OsSegmentedControl], more are a row that opens a sheet).
+ *
+ * - Unselected: a soft field fill and muted ink.
+ * - Selected: raised paper (the segmented control's chosen pill), a hairline `inkFaint` rim and full ink. Never a
+ *   black slab, never saffron.
+ * - The **touch target is 48 dp high** (FR-UX-009); the pill itself is drawn at 40 dp inside it, so a row of chips
+ *   keeps the board's rhythm while every chip is a full-size target.
+ *
+ * TalkBack hears the label, the button role and "selected" when it is.
+ *
+ * @param tone kept for source compatibility; it no longer changes the look (see [ChipTone]).
+ */
 @Composable
 fun OsChip(
     text: String,
@@ -297,31 +311,22 @@ fun OsChip(
     selected: Boolean = false,
     enabled: Boolean = true,
     leading: ImageVector? = null,
-    tone: ChipTone = ChipTone.ACCENT,
+    @Suppress("UNUSED_PARAMETER") tone: ChipTone = ChipTone.ACCENT,
+    /** A colour dot before the label, for a choice that is a colour (a document's colour label). */
+    swatch: Color? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     var taps by remember { mutableIntStateOf(0) }
-    // The board has one chip: a soft field fill, and an ink fill with paper text when chosen. [tone] is kept for
-    // callers but no longer changes the look — saffron selection spent the screen's one accent on a filter.
-    val background = if (selected) OsTheme.colors.ink else OsTheme.colors.field
-    // **The two tones differ in the unselected case as well, and that is not an oversight.** An unselected
-    // accent chip's label has always been `inkMuted` — a de-emphasised peer beside an accent-filled one. The ink
-    // tone uses `ink` for unselected, because on a filter row where *selection is the ink fill*, a label that
-    // also brightened when chosen would report the same change twice.
-    //
-    // The first version of this refactor collapsed both to `inkMuted`, and the camera's `Grid` and `Close`
-    // baselines failed. That is what a baseline is for, and worth recording: it caught a two-token difference
-    // nobody would have seen in review.
+    val colors = OsTheme.colors
+    val pill = RoundedCornerShape(percent = 50)
     val contentColor = when {
-        !enabled -> OsTheme.colors.inkFaint
-        selected -> OsTheme.colors.paper
-        else -> OsTheme.colors.inkMuted
+        !enabled -> colors.inkFaint
+        selected -> colors.ink
+        else -> colors.inkMuted
     }
-    Row(
+    Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 36.dp)
-            .clip(RoundedCornerShape(percent = 50))
-            .background(background)
+            .defaultMinSize(minHeight = CHIP_TOUCH_HEIGHT)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -332,26 +337,110 @@ fun OsChip(
                     onClick()
                 },
             )
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .semantics { this.selected = selected },
+        contentAlignment = Alignment.Center,
     ) {
-        if (leading != null) {
-            OsIcon(
-                leading,
-                contentDescription = null,
-                tint = contentColor,
-                play = taps,
-                modifier = Modifier.size(16.dp),
+        Row(
+            modifier = Modifier
+                .defaultMinSize(minHeight = CHIP_PILL_HEIGHT)
+                .then(
+                    if (selected) {
+                        // Raised paper: the same lift the segmented control gives its chosen pill.
+                        Modifier
+                            .shadow(1.dp, pill)
+                            .clip(pill)
+                            .background(colors.paper)
+                            .border(1.dp, colors.inkFaint, pill)
+                    } else {
+                        Modifier
+                            .clip(pill)
+                            .background(colors.field)
+                    },
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (swatch != null) {
+                Box(
+                    Modifier
+                        .size(12.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(swatch)
+                        .border(1.dp, colors.ink.copy(alpha = 0.18f), RoundedCornerShape(percent = 50)),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            if (leading != null) {
+                OsIcon(
+                    leading,
+                    contentDescription = null,
+                    tint = contentColor,
+                    play = taps,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = text,
+                color = contentColor,
+                style = MaterialTheme.typography.labelMedium,
             )
-            Spacer(Modifier.width(6.dp))
         }
-        Text(
-            text = text,
-            color = contentColor,
-            style = MaterialTheme.typography.labelMedium,
-        )
     }
 }
+
+/** A chip's touch target: the app-wide 48 dp floor (FR-UX-009). */
+private val CHIP_TOUCH_HEIGHT = 48.dp
+
+/** The pill drawn inside the target: the board's 40 dp control height. */
+private val CHIP_PILL_HEIGHT = 40.dp
+
+/**
+ * The danger action of a confirm (the board's `.btn.danger`): a soft error wash with error ink, full width when the
+ * caller asks for it. It is never the default answer: in a [ConfirmSheet] the safe button below it is.
+ */
+@Composable
+fun OsDangerButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    var taps by remember { mutableIntStateOf(0) }
+    val colors = OsTheme.colors
+    val content = if (enabled) colors.error else colors.inkFaint
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(colors.error.copy(alpha = DANGER_WASH_ALPHA))
+            .osPointer(interaction, enabled)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = {
+                    taps++
+                    onClick()
+                },
+            )
+            .padding(horizontal = 22.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            OsIcon(icon, contentDescription = null, tint = content, play = taps, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text = text, color = content, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** The board's `--dangersoft`: the error colour at 14 % (dark) to 10 % (light); one value reads on both. */
+private const val DANGER_WASH_ALPHA = 0.13f
 
 /** A section header with the app's small-caps treatment. */
 @Composable

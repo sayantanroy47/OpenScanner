@@ -21,7 +21,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.yield
@@ -38,6 +40,9 @@ import java.time.LocalDate
 class ProactiveViewModelTest {
     @get:Rule
     val temp = TemporaryFileStoreRule()
+
+    /** Longer than the view model's settle time, so the first analysis has run when the test opens the section. */
+    private val settleForTestMs = 1_000L
 
     private val fake = FakeDocumentStore()
     private val dispatchers = TestDispatchers(eager = true)
@@ -68,10 +73,11 @@ class ProactiveViewModelTest {
         reminders = scheduler,
     )
 
-    /** Starts collecting the state, as the sheet does, and lets the analysis run once. */
+    /** Starts collecting the state, as the sheet does, and lets the analysis run once, after the pages have settled. */
     private suspend fun TestScope.open(viewModel: ProactiveViewModel) {
         backgroundScope.launch { viewModel.state.collect { } }
-        yield()
+        advanceTimeBy(settleForTestMs)
+        runCurrent()
     }
 
     private fun candidate(date: LocalDate, kind: DueKind = DueKind.DUE) =

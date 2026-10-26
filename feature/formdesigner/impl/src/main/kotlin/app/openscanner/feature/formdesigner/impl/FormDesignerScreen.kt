@@ -2,6 +2,7 @@
 package app.openscanner.feature.formdesigner.impl
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -9,32 +10,30 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -43,7 +42,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -56,23 +54,38 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.openscanner.core.designsystem.component.OsChip
-import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.A4_ASPECT
+import app.openscanner.core.designsystem.component.ConfirmSheet
+import app.openscanner.core.designsystem.component.OsBottomSheet
+import app.openscanner.core.designsystem.component.OsFailure
+import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.OsLoadingGate
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsSkeletonPageStack
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.AdvancedOptionRow
+import app.openscanner.core.ui.OsPagePager
+import app.openscanner.core.ui.OsWorkbench
+import app.openscanner.core.ui.OsWorkbenchListFrame
+import app.openscanner.core.ui.WorkbenchJob
+import app.openscanner.core.ui.WorkbenchSheetState
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.core.ui.rememberWorkbenchSheetState
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import java.nio.ByteBuffer
 
 /**
- * The form designer for one PDF (M4 4.2, FR-FRM-006 to FR-FRM-008). The page is drawn with its fields over it; a tool places a field by a
- * drag or a tap, and the panel edits the field that is open. Save writes the changes into the file; Discard reopens it as it was.
+ * The form designer for one PDF (M4 4.2, FR-FRM-006 to FR-FRM-008), on the workbench (R.14d). The page is the desk: its fields are
+ * drawn over it, and a tap or drag places or selects one. The glass sheet holds the everyday decisions (the field type, filling from
+ * a file, sharing the filled form), the field's properties while one is open, and Advanced (tab order, calculation order, XFDF).
+ * Save changes ends the edit; Discard changes asks first, and only while there are changes (R.2).
  */
 @Composable
 fun FormDesignerScreen(
@@ -85,9 +98,9 @@ fun FormDesignerScreen(
         extras = documentId.asFormDesignerExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val closeLabel = stringResource(R.string.os_feature_formdesigner_impl_cd_close)
     val resolver = LocalContext.current.contentResolver
     val exportName = stringResource(R.string.os_feature_formdesigner_impl_export_name)
+    val title = stringResource(R.string.os_feature_formdesigner_impl_tool_title)
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) resolver.openInputStream(uri)?.let { viewModel.onAction(FormDesignerAction.Import(it)) }
@@ -99,147 +112,313 @@ fun FormDesignerScreen(
         if (uri != null) resolver.openOutputStream(uri)?.let { viewModel.onAction(FormDesignerAction.Export(it, xfdf = true)) }
     }
 
-    OsScreen(
-        title = stringResource(R.string.os_feature_formdesigner_impl_title),
-        subtitle = state.title.ifEmpty { null },
-        modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = closeLabel,
-                onClick = onBack,
-            )
-        },
-    ) { contentModifier ->
-        Column(contentModifier.fillMaxSize()) {
-            when (state.status) {
-                DesignerStatus.LOADING -> Text(
-                    text = stringResource(R.string.os_feature_formdesigner_impl_busy),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OsTheme.colors.inkMuted,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                )
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    var confirmLeave by rememberSaveable { mutableStateOf(false) }
+    var showFieldTypes by rememberSaveable { mutableStateOf(false) }
+    val sheetState = rememberWorkbenchSheetState()
 
-                DesignerStatus.PASSWORD_REQUIRED, DesignerStatus.WRONG_PASSWORD -> PasswordGate(
-                    wrong = state.status == DesignerStatus.WRONG_PASSWORD,
-                    onOpen = { viewModel.onAction(FormDesignerAction.Unlock(it)) },
-                )
+    // Back closes an open tab order, calculation order or proposal list first, then leaves the screen.
+    BackHandler(enabled = state.sheet != DesignSheet.NONE) { viewModel.onAction(FormDesignerAction.CloseSheet) }
 
-                DesignerStatus.FAILED -> Text(
-                    text = stringResource(errorRes(state.errorKey.orEmpty())),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OsTheme.colors.error,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                )
-
-                DesignerStatus.READY -> Workspace(
-                    state = state,
-                    onAction = viewModel::onAction,
-                    onImport = { importPicker.launch(IMPORT_MIME_TYPES) },
-                    onExportFdf = { fdfSaver.launch("$exportName.fdf") },
-                    onExportXfdf = { xfdfSaver.launch("$exportName.xfdf") },
-                )
-            }
-        }
-    }
-}
-
-/** The designer's working area: the actions, the page with its fields, the tools, and the panel for the field that is open. */
-@Composable
-private fun Workspace(
-    state: FormDesignerUiState,
-    onAction: (FormDesignerAction) -> Unit,
-    onImport: () -> Unit,
-    onExportFdf: () -> Unit,
-    onExportXfdf: () -> Unit,
-) {
-    Column(Modifier.fillMaxSize()) {
-        ActionRow(state = state, onAction = onAction, onImport = onImport, onExportFdf = onExportFdf, onExportXfdf = onExportXfdf)
-        state.notice?.let { NoticeLine(notice = it, onDismiss = { onAction(FormDesignerAction.DismissNotice) }) }
-        PageBar(state = state, onAction = onAction)
-        if (state.sheet == DesignSheet.NONE) {
-            PageCanvas(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp))
+    // Leaving with unsaved edits asks first: the edits are only in the open document, so leaving drops them.
+    val leave: () -> Unit = {
+        if (state.dirty) {
+            confirmLeave = true
         } else {
-            SheetContent(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth())
+            onBack()
         }
-        state.draft?.let { draft ->
-            FieldPanel(
-                draft = draft,
-                problems = state.problems,
-                warnings = state.warnings,
-                onEdit = { onAction(FormDesignerAction.EditDraft(it)) },
-                onAction = onAction,
+    }
+    val leaveWithEdits = state.status == DesignerStatus.READY && state.dirty && state.sheet == DesignSheet.NONE
+    BackHandler(enabled = leaveWithEdits) { confirmLeave = true }
+
+    if (confirmDiscard) {
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_formdesigner_impl_discard_title),
+            consequence = stringResource(R.string.os_feature_formdesigner_impl_discard_body),
+            confirmLabel = stringResource(R.string.os_feature_formdesigner_impl_action_discard),
+            keepLabel = stringResource(R.string.os_feature_formdesigner_impl_keep_editing),
+            onConfirm = {
+                confirmDiscard = false
+                viewModel.onAction(FormDesignerAction.Discard)
+            },
+            onDismiss = { confirmDiscard = false },
+        )
+    }
+    if (confirmLeave) {
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_formdesigner_impl_discard_title),
+            consequence = stringResource(R.string.os_feature_formdesigner_impl_discard_body),
+            confirmLabel = stringResource(R.string.os_feature_formdesigner_impl_action_discard),
+            keepLabel = stringResource(R.string.os_feature_formdesigner_impl_keep_editing),
+            onConfirm = {
+                confirmLeave = false
+                onBack()
+            },
+            onDismiss = { confirmLeave = false },
+        )
+    }
+    if (showFieldTypes) {
+        FieldTypeSheet(
+            selected = state.tool,
+            onSelect = { viewModel.onAction(FormDesignerAction.SelectTool(it)) },
+            onFind = { viewModel.onAction(FormDesignerAction.Detect) },
+            onDismiss = { showFieldTypes = false },
+        )
+    }
+
+    val onImport = { importPicker.launch(IMPORT_MIME_TYPES) }
+    val onExportFdf = { fdfSaver.launch("$exportName.fdf") }
+    val onExportXfdf = { xfdfSaver.launch("$exportName.xfdf") }
+
+    // The sheet's Save changes and the job state: a saved edit reads as Done naming where it went; other notices sit under the page.
+    val savedTitle = stringResource(R.string.os_feature_formdesigner_impl_notice_saved)
+    val savedWhere = stringResource(R.string.os_feature_formdesigner_impl_done_where)
+    val job: WorkbenchJob = if (state.notice == DesignNotice.Saved) {
+        WorkbenchJob.Done(title = savedTitle, whereItWent = savedWhere)
+    } else {
+        WorkbenchJob.Ready
+    }
+
+    when (state.status) {
+        DesignerStatus.LOADING -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
+            OsLoadingGate(
+                loading = true,
+                skeleton = { OsSkeletonPageStack(Modifier.fillMaxWidth().padding(OsSpacing.md)) },
+                modifier = contentModifier,
+            ) { }
+        }
+
+        DesignerStatus.PASSWORD_REQUIRED, DesignerStatus.WRONG_PASSWORD -> OsWorkbenchListFrame(
+            title = title,
+            onBack = onBack,
+            modifier = modifier,
+            meta = state.title.ifEmpty { null },
+        ) { contentModifier ->
+            PasswordGate(
+                wrong = state.status == DesignerStatus.WRONG_PASSWORD,
+                onOpen = { viewModel.onAction(FormDesignerAction.Unlock(it)) },
+                modifier = contentModifier,
             )
         }
-        Text(
-            text = when {
-                state.busy -> stringResource(R.string.os_feature_formdesigner_impl_busy)
-                state.tool == DesignTool.SELECT -> stringResource(R.string.os_feature_formdesigner_impl_hint_select)
-                state.tool == DesignTool.RADIO -> stringResource(R.string.os_feature_formdesigner_impl_hint_radio)
-                else -> stringResource(R.string.os_feature_formdesigner_impl_hint_draw)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = OsTheme.colors.inkMuted,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
-        ToolRow(state = state, onAction = onAction)
-        if (state.tool == DesignTool.RADIO && state.pendingOptions.size >= 2 && state.draft == null) {
-            OsPrimaryButton(
-                text = stringResource(R.string.os_feature_formdesigner_impl_finish_group, state.pendingOptions.size),
-                onClick = { onAction(FormDesignerAction.FinishRadioGroup) },
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth(),
+
+        DesignerStatus.FAILED -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
+            OsFailure(
+                title = stringResource(R.string.os_feature_formdesigner_impl_failed_title),
+                reason = stringResource(errorRes(state.errorKey.orEmpty())),
+                fixLabel = stringResource(R.string.os_feature_formdesigner_impl_action_back),
+                onFix = onBack,
+                modifier = contentModifier,
+            )
+        }
+
+        DesignerStatus.READY -> if (state.sheet != DesignSheet.NONE) {
+            OsWorkbenchListFrame(
+                title = stringResource(sheetTitleRes(state.sheet)),
+                onBack = { viewModel.onAction(FormDesignerAction.CloseSheet) },
+                modifier = modifier,
+                meta = state.title.ifEmpty { null },
+                job = job,
+            ) { contentModifier ->
+                SheetContent(state = state, onAction = viewModel::onAction, modifier = contentModifier)
+            }
+        } else {
+            FormWorkbench(
+                state = state,
+                title = title,
+                job = job,
+                sheetState = sheetState,
+                modifier = modifier,
+                onBack = leave,
+                onAction = viewModel::onAction,
+                onImport = onImport,
+                onExportFdf = onExportFdf,
+                onExportXfdf = onExportXfdf,
+                onConfirmDiscard = { confirmDiscard = true },
+                onOpenFieldTypes = { showFieldTypes = true },
             )
         }
     }
 }
 
+/** The designer's workbench: the page on the desk, the field's properties or the everyday choices on the glass sheet. */
 @Composable
-private fun ActionRow(
+private fun FormWorkbench(
     state: FormDesignerUiState,
+    title: String,
+    job: WorkbenchJob,
+    sheetState: WorkbenchSheetState,
+    modifier: Modifier,
+    onBack: () -> Unit,
     onAction: (FormDesignerAction) -> Unit,
     onImport: () -> Unit,
     onExportFdf: () -> Unit,
     onExportXfdf: () -> Unit,
+    onConfirmDiscard: () -> Unit,
+    onOpenFieldTypes: () -> Unit,
 ) {
-    val actions = listOf(
-        ActionChip(R.string.os_feature_formdesigner_impl_action_save, enabled = state.dirty && !state.busy) {
-            onAction(FormDesignerAction.Save)
-        },
-        ActionChip(R.string.os_feature_formdesigner_impl_action_discard, enabled = state.dirty && !state.busy) {
-            onAction(FormDesignerAction.Discard)
-        },
-        ActionChip(R.string.os_feature_formdesigner_impl_action_find, enabled = !state.busy) { onAction(FormDesignerAction.Detect) },
-        ActionChip(R.string.os_feature_formdesigner_impl_action_tab_order, enabled = !state.busy) {
-            onAction(FormDesignerAction.OpenSheet(DesignSheet.TAB_ORDER))
-        },
-        ActionChip(R.string.os_feature_formdesigner_impl_action_calc_order, enabled = !state.busy) {
-            onAction(FormDesignerAction.OpenSheet(DesignSheet.CALCULATION))
-        },
-        ActionChip(R.string.os_feature_formdesigner_impl_action_import, enabled = !state.busy, onClick = onImport),
-        ActionChip(R.string.os_feature_formdesigner_impl_action_export_fdf, enabled = !state.busy, onClick = onExportFdf),
-        ActionChip(R.string.os_feature_formdesigner_impl_action_export_xfdf, enabled = !state.busy, onClick = onExportXfdf),
+    val draft = state.draft
+    val hint = when (state.tool) {
+        DesignTool.SELECT -> stringResource(R.string.os_feature_formdesigner_impl_hint_select)
+        DesignTool.RADIO -> stringResource(R.string.os_feature_formdesigner_impl_hint_radio)
+        else -> stringResource(R.string.os_feature_formdesigner_impl_hint_draw)
+    }
+    val primaryLabel = when {
+        draft != null && draft.id == 0 -> stringResource(R.string.os_feature_formdesigner_impl_panel_add)
+        draft != null -> stringResource(R.string.os_feature_formdesigner_impl_panel_save)
+        else -> stringResource(R.string.os_feature_formdesigner_impl_action_save_changes)
+    }
+    val pageSize = state.pageSize
+    val pageAspect = pageAspectOf(pageSize)
+    val pictureLabel = stringResource(R.string.os_feature_formdesigner_impl_page_picture, state.page + 1)
+    val advancedNames = listOf(
+        stringResource(R.string.os_feature_formdesigner_impl_tab_order_title),
+        stringResource(R.string.os_feature_formdesigner_impl_calc_title),
+        stringResource(R.string.os_feature_formdesigner_impl_advanced_share_data),
     )
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+    val advancedBlock: @Composable ColumnScope.() -> Unit = {
+        AdvancedOptionRow(
+            name = stringResource(R.string.os_feature_formdesigner_impl_tab_order_title),
+            onClick = { onAction(FormDesignerAction.OpenSheet(DesignSheet.TAB_ORDER)) },
+        )
+        AdvancedOptionRow(
+            name = stringResource(R.string.os_feature_formdesigner_impl_calc_title),
+            onClick = { onAction(FormDesignerAction.OpenSheet(DesignSheet.CALCULATION)) },
+        )
+        AdvancedOptionRow(
+            name = stringResource(R.string.os_feature_formdesigner_impl_advanced_share_data),
+            term = stringResource(R.string.os_feature_formdesigner_impl_term_xfdf),
+            onClick = onExportXfdf,
+        )
+    }
+
+    OsWorkbench(
+        title = title,
+        meta = state.title.ifEmpty { null },
+        onBack = onBack,
+        primaryLabel = primaryLabel,
+        primaryEnabled = !state.busy && (draft != null || state.dirty),
+        onPrimary = { if (draft != null) onAction(FormDesignerAction.ApplyDraft) else onAction(FormDesignerAction.Save) },
+        page = {
+            if (pageSize != null) PageCanvas(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
+        },
+        options = {
+            if (draft != null) {
+                FieldPanel(
+                    draft = draft,
+                    problems = state.problems,
+                    warnings = state.warnings,
+                    onEdit = { onAction(FormDesignerAction.EditDraft(it)) },
+                    onAction = onAction,
+                )
+            } else {
+                OsListRow(
+                    title = stringResource(R.string.os_feature_formdesigner_impl_field_type_row),
+                    onClick = onOpenFieldTypes,
+                    trailing = {
+                        Text(
+                            text = stringResource(toolRes(state.tool)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = OsTheme.colors.inkMuted,
+                        )
+                    },
+                )
+                OsListRow(
+                    title = stringResource(R.string.os_feature_formdesigner_impl_action_fill),
+                    onClick = onImport,
+                )
+                OsListRow(
+                    title = stringResource(R.string.os_feature_formdesigner_impl_action_share_filled),
+                    onClick = onExportFdf,
+                )
+                // A radio group is made from its boxes: the group is named and added only when the person finishes it.
+                if (state.tool == DesignTool.RADIO && state.pendingOptions.size >= 2) {
+                    OsSecondaryButton(
+                        text = stringResource(R.string.os_feature_formdesigner_impl_finish_group, state.pendingOptions.size),
+                        onClick = { onAction(FormDesignerAction.FinishRadioGroup) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (state.dirty) {
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_formdesigner_impl_action_discard),
+                        onClick = onConfirmDiscard,
+                    )
+                }
+            }
+        },
+        modifier = modifier,
+        job = job,
+        sheetState = sheetState,
+        advancedInside = if (draft == null) advancedNames else emptyList(),
+        advanced = if (draft == null) advancedBlock else null,
+        belowPage = { FormBelowPage(state = state, hint = hint, onAction = onAction) },
+        pageAspect = pageAspect,
+        pageDescription = pictureLabel,
+    )
+}
+
+/** The notice (when it is not a saved edit, which is the job's Done card), the page pager and the hint for the tool. */
+@Composable
+private fun FormBelowPage(state: FormDesignerUiState, hint: String, onAction: (FormDesignerAction) -> Unit) {
+    val notice = state.notice
+    if (notice != null && notice != DesignNotice.Saved) {
+        NoticeLine(notice = notice, onDismiss = { onAction(FormDesignerAction.DismissNotice) })
+    }
+    if (state.pageCount > 1) {
+        OsPagePager(
+            page = state.page + 1,
+            pageCount = state.pageCount,
+            onPageChange = { onAction(FormDesignerAction.GoToPage(it - 1)) },
+        )
+    }
+    Text(
+        text = hint,
+        style = MaterialTheme.typography.bodySmall,
+        color = OsTheme.colors.inkMuted,
+        modifier = Modifier.padding(horizontal = OsSpacing.md, vertical = OsSpacing.xxs),
+    )
+}
+
+/** The field types, one row each with the chosen one marked, and Find fields on this page. Choosing a type closes the sheet. */
+@Composable
+private fun FieldTypeSheet(
+    selected: DesignTool,
+    onSelect: (DesignTool) -> Unit,
+    onFind: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val chosen: @Composable () -> Unit = {
+        Icon(imageVector = OsIcons.Check, contentDescription = null, tint = OsTheme.colors.accent)
+    }
+    OsBottomSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.os_feature_formdesigner_impl_field_type_title),
     ) {
-        items(actions) { action ->
-            OsChip(
-                text = stringResource(action.labelRes),
-                onClick = action.onClick,
-                enabled = action.enabled,
+        DesignTool.entries.forEach { tool ->
+            OsListRow(
+                title = stringResource(toolRes(tool)),
+                onClick = {
+                    onSelect(tool)
+                    onDismiss()
+                },
+                trailing = if (tool == selected) chosen else null,
             )
         }
+        OsTextButton(
+            text = stringResource(R.string.os_feature_formdesigner_impl_action_find),
+            onClick = {
+                onFind()
+                onDismiss()
+            },
+        )
     }
 }
 
-/** One chip of the action row: its label, whether it can be taken now, and what it does. */
-private class ActionChip(val labelRes: Int, val enabled: Boolean, val onClick: () -> Unit)
-
+/** The one-line notice after an action, in the error colour when it is a failure. */
 @Composable
 private fun NoticeLine(notice: DesignNotice, onDismiss: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = OsSpacing.md, vertical = OsSpacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -256,53 +435,10 @@ private fun NoticeLine(notice: DesignNotice, onDismiss: () -> Unit) {
     }
 }
 
-@Composable
-private fun PageBar(state: FormDesignerUiState, onAction: (FormDesignerAction) -> Unit) {
-    if (state.pageCount <= 1) return
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        OsIconButton(
-            icon = OsIcons.Back,
-            contentDescription = stringResource(R.string.os_feature_formdesigner_impl_cd_previous_page),
-            onClick = { onAction(FormDesignerAction.GoToPage(state.page - 1)) },
-            enabled = state.page > 0 && !state.busy,
-        )
-        Text(
-            text = stringResource(R.string.os_feature_formdesigner_impl_page_of, state.page + 1, state.pageCount),
-            style = MaterialTheme.typography.labelLarge,
-            color = OsTheme.colors.ink,
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        OsIconButton(
-            icon = OsIcons.ChevronRight,
-            contentDescription = stringResource(R.string.os_feature_formdesigner_impl_cd_next_page),
-            onClick = { onAction(FormDesignerAction.GoToPage(state.page + 1)) },
-            enabled = state.page < state.pageCount - 1 && !state.busy,
-        )
-    }
-}
-
-@Composable
-private fun ToolRow(state: FormDesignerUiState, onAction: (FormDesignerAction) -> Unit) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        items(DesignTool.entries) { tool ->
-            OsChip(
-                text = stringResource(toolRes(tool)),
-                onClick = { onAction(FormDesignerAction.SelectTool(tool)) },
-                selected = state.tool == tool,
-                enabled = !state.busy,
-            )
-        }
-    }
-}
-
-/** The page drawn at the largest size that fits, with its fields over it. Taps and drags are read in the page's own points. */
+/**
+ * The page drawn at the page's size, with its fields over it. Taps and drags are read in the page's own points. The page's
+ * aspect is the workbench's, so the picture fills it.
+ */
 @Composable
 private fun PageCanvas(
     state: FormDesignerUiState,
@@ -311,7 +447,6 @@ private fun PageCanvas(
 ) {
     val size = state.pageSize ?: return
     val bitmap = remember(state.pageImage) { state.pageImage?.toImageBitmap() }
-    val pictureLabel = stringResource(R.string.os_feature_formdesigner_impl_page_picture, state.page + 1)
     var canvas by remember { mutableStateOf(IntSize.Zero) }
     var dragFrom by remember { mutableStateOf<Offset?>(null) }
     var dragTo by remember { mutableStateOf<Offset?>(null) }
@@ -323,67 +458,59 @@ private fun PageCanvas(
         return (offset.x / canvas.width * size.width) to (offset.y / canvas.height * size.height)
     }
 
-    BoxWithConstraints(modifier) {
-        val ratio = size.width / size.height
-        val pageWidth = minOf(maxWidth, maxHeight * ratio)
-        val pageHeight = pageWidth / ratio
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .size(pageWidth, pageHeight)
-                .onSizeChanged { canvas = it }
-                .pointerInput(state.tool, size, canvas) {
-                    detectTapGestures(
-                        onTap = { offset ->
-                            val (x, y) = toPoints(offset)
-                            onAction(FormDesignerAction.Tapped(x, y))
-                        },
-                    )
-                }
-                .pointerInput(state.tool, size, canvas) {
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            dragFrom = offset
-                            dragTo = offset
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            dragTo = change.position
-                        },
-                        onDragEnd = {
-                            val from = dragFrom
-                            val to = dragTo
-                            dragFrom = null
-                            dragTo = null
-                            if (from != null && to != null) {
-                                val (startX, startY) = toPoints(from)
-                                val (endX, endY) = toPoints(to)
-                                onAction(FormDesignerAction.Dragged(startX, startY, endX, endY))
-                            }
-                        },
-                        onDragCancel = {
-                            dragFrom = null
-                            dragTo = null
-                        },
-                    )
-                }
-                .semantics { contentDescription = pictureLabel },
-        ) {
-            if (bitmap != null) {
-                Image(bitmap = bitmap, contentDescription = null, modifier = Modifier.fillMaxSize())
-            } else {
-                Spacer(Modifier.fillMaxSize().background(OsTheme.colors.field))
-            }
-            Canvas(Modifier.fillMaxSize()) {
-                drawDesign(
-                    state = state,
-                    page = size,
-                    accent = accent,
-                    muted = muted,
-                    dragFrom = dragFrom,
-                    dragTo = dragTo,
+    Box(
+        modifier
+            .onSizeChanged { canvas = it }
+            .pointerInput(state.tool, size, canvas) {
+                detectTapGestures(
+                    onTap = { offset ->
+                        val (x, y) = toPoints(offset)
+                        onAction(FormDesignerAction.Tapped(x, y))
+                    },
                 )
             }
+            .pointerInput(state.tool, size, canvas) {
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        dragFrom = offset
+                        dragTo = offset
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        dragTo = change.position
+                    },
+                    onDragEnd = {
+                        val from = dragFrom
+                        val to = dragTo
+                        dragFrom = null
+                        dragTo = null
+                        if (from != null && to != null) {
+                            val (startX, startY) = toPoints(from)
+                            val (endX, endY) = toPoints(to)
+                            onAction(FormDesignerAction.Dragged(startX, startY, endX, endY))
+                        }
+                    },
+                    onDragCancel = {
+                        dragFrom = null
+                        dragTo = null
+                    },
+                )
+            },
+    ) {
+        if (bitmap != null) {
+            Image(bitmap = bitmap, contentDescription = null, modifier = Modifier.fillMaxSize())
+        } else {
+            Spacer(Modifier.fillMaxSize().background(OsTheme.colors.field))
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            drawDesign(
+                state = state,
+                page = size,
+                accent = accent,
+                muted = muted,
+                dragFrom = dragFrom,
+                dragTo = dragTo,
+            )
         }
     }
 }
@@ -428,16 +555,16 @@ private fun DrawScope.drawDesign(
 
 /** The password gate for an encrypted PDF. The password is held only while the screen is open, and is never stored. */
 @Composable
-private fun PasswordGate(wrong: Boolean, onOpen: (String) -> Unit) {
+private fun PasswordGate(wrong: Boolean, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     var password by remember { mutableStateOf("") }
     val passwordLabel = stringResource(R.string.os_feature_formdesigner_impl_password_label)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = OsSpacing.md, vertical = OsSpacing.sm)) {
         Text(
             text = stringResource(R.string.os_feature_formdesigner_impl_password_title),
             style = MaterialTheme.typography.titleMedium,
             color = OsTheme.colors.ink,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(OsSpacing.sm))
         BasicTextField(
             value = password,
             onValueChange = { password = it },
@@ -454,14 +581,14 @@ private fun PasswordGate(wrong: Boolean, onOpen: (String) -> Unit) {
                 .semantics { contentDescription = passwordLabel },
         )
         if (wrong) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(OsSpacing.xs))
             Text(
                 text = stringResource(R.string.os_feature_formdesigner_impl_password_wrong),
                 style = MaterialTheme.typography.bodySmall,
                 color = OsTheme.colors.error,
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(OsSpacing.sm))
         OsPrimaryButton(
             text = stringResource(R.string.os_feature_formdesigner_impl_action_unlock),
             onClick = { onOpen(password) },
@@ -493,6 +620,17 @@ private fun noticeText(notice: DesignNotice): String = when (notice) {
     DesignNotice.NothingFound -> stringResource(R.string.os_feature_formdesigner_impl_notice_nothing_found)
     is DesignNotice.Failed -> stringResource(errorRes(notice.reasonKey))
 }
+
+/** The title of a sheet that replaces the page: the tab order, the calculation order, or the proposed fields. */
+private fun sheetTitleRes(sheet: DesignSheet): Int = when (sheet) {
+    DesignSheet.NONE, DesignSheet.PROPOSALS -> R.string.os_feature_formdesigner_impl_proposals_title
+    DesignSheet.TAB_ORDER -> R.string.os_feature_formdesigner_impl_tab_order_title
+    DesignSheet.CALCULATION -> R.string.os_feature_formdesigner_impl_calc_title
+}
+
+/** The page's width over its height, so the workbench's page is the PDF's own shape; A4 until the page size is known. */
+internal fun pageAspectOf(size: PdfSize?): Float =
+    if (size != null && size.height > 0f) size.width / size.height else A4_ASPECT
 
 /** The string for a reason the domain gives. An unknown key reads as the generic failure, never as nothing. */
 internal fun errorRes(reasonKey: String): Int = when (reasonKey) {

@@ -12,9 +12,13 @@ import app.openscanner.core.security.secrets.SecretStore
 import app.openscanner.feature.applock.api.AppLock
 import app.openscanner.feature.applock.api.AppLockState
 import app.openscanner.feature.applock.api.LockTimeout
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,16 +57,36 @@ class AppLockController(
     /** Serialises writes to the settings and the PIN, so two taps cannot both count as the first wrong PIN. */
     private val writes = Mutex()
 
-    override val state: StateFlow<AppLockState> = published.asStateFlow()
+    /** The timer that raises the lock while the app is away, so collectors see it without a read. Main thread only. */
+    private var awayTimer: Job? = null
+
+    /**
+     * The published state, brought up to date on every read of [StateFlow.value].
+     *
+     * The DocumentsProvider and the automation API read `state.value` while the app is in the background, where no
+     * foreground event comes to apply the timeout. Each read applies it first ([AppLockMachine.timedOut]), from the time the
+     * app left and the clock, so a reader never sees Open after the timeout has run out. The timer started in
+     * [onBackgrounded] does the same for collectors, but a timer can run late while the device sleeps; this read cannot.
+     */
+    override val state: StateFlow<AppLockState> = CurrentState()
 
     /** The switches as stored. The screens read these; only this class writes them. */
     val securitySettings: StateFlow<SecuritySettings> = current.asStateFlow()
 
     /** Reads the stored settings and decides the first state. Called once, at process start. */
     fun start(): Job = scope.launch {
-        val stored = settings.get()
+        // A settings file that cannot be read must not read as "no lock": the default has the lock off. It starts locked
+        // instead, and a PIN check that later reads the settings and finds no lock set opens it (see [verifyPin]).
+        val read = settings.getOrNull()
+        var stored = read ?: SecuritySettings.Default
+        if (read != null && !stored.lockEnabled && pinRecordPresent()) {
+            // A disable that died after clearing the switch and before removing the PIN leaves the lock enforced by its
+            // PIN. The switch is set to say so, which is the safe way round, so the Settings switch and the lock agree.
+            settings.update { it.copy(lockEnabled = true) }
+            stored = settings.get()
+        }
         current.value = stored
-        val enabled = stored.lockEnabled || pinRecordPresent()
+        val enabled = read == null || stored.lockEnabled || pinRecordPresent()
         machine.update { if (it.known) it else AppLockMachine.coldStart(enabled) }
         publish()
         settings.flow.collect { latest ->
@@ -74,11 +98,27 @@ class AppLockController(
     /** Whether a strong biometric can be used on this device now. */
     fun canUseBiometric(): Boolean = biometricAvailable()
 
-    /** The app left the foreground. Starts the timeout, if the app is unlocked. */
-    fun onBackgrounded() = transition { AppLockMachine.backgrounded(it, clock.elapsedMillis()) }
+    /**
+     * The app left the foreground. Starts the timeout, if the app is unlocked, and a timer that raises the lock when it
+     * runs out, so the lock is up while the app is still away (an `Immediately` timeout raises it at once).
+     */
+    fun onBackgrounded() {
+        transition { AppLockMachine.backgrounded(it, clock.elapsedMillis()) }
+        awayTimer?.cancel()
+        val since = machine.value.backgroundedAtMillis ?: return
+        val left = (since + timeoutMillis() - clock.elapsedMillis()).coerceAtLeast(0L)
+        awayTimer = scope.launch {
+            delay(left)
+            applyTimeout()
+        }
+    }
 
     /** The app is in front again. Locks it if it was away for at least the timeout. */
-    fun onForegrounded() = transition { AppLockMachine.foregrounded(it, clock.elapsedMillis(), timeoutMillis()) }
+    fun onForegrounded() {
+        awayTimer?.cancel()
+        awayTimer = null
+        transition { AppLockMachine.foregrounded(it, clock.elapsedMillis(), timeoutMillis()) }
+    }
 
     override fun lockNow() = transition { AppLockMachine.lockNow(it) }
 
@@ -92,24 +132,27 @@ class AppLockController(
      * and may start a wait ([AttemptBackoff]).
      */
     suspend fun verifyPin(pin: String): PinCheck = writes.withLock {
-        val stored = settings.get()
-        if (!isEnabled(stored)) return@withLock PinCheck.NotSet
-        val now = clock.wallMillis()
-        if (stored.lockedUntilEpochMillis > now) {
-            return@withLock PinCheck.BackingOff(waitMillis = stored.lockedUntilEpochMillis - now)
+        val stored = settings.getOrNull() ?: return@withLock PinCheck.Unavailable
+        if (!isEnabled(stored)) {
+            // The settings read and no PIN is on record: there is no lock. A lock raised because an earlier read failed is
+            // taken down, so the person is not kept out of an app with no lock.
+            transition { if (it.locked) AppLockMachine.disabled(it) else it }
+            return@withLock PinCheck.NotSet
         }
+        val waiting = waitRemainingMillis(stored.failedAttempts)
+        if (waiting > 0) return@withLock PinCheck.BackingOff(waitMillis = waiting)
         val record = readRecord() ?: return@withLock PinCheck.Unavailable
         val matches = withContext(Dispatchers.Default) { hasher.verify(pin, record) }
         if (matches) {
             settings.update { it.copy(failedAttempts = 0, lockedUntilEpochMillis = 0L) }
+            clearWait()
             transition { AppLockMachine.unlocked(it) }
             PinCheck.Accepted(newAuthorization())
         } else {
             val failures = stored.failedAttempts + 1
             val delay = AttemptBackoff.delayAfter(failures)
-            settings.update {
-                it.copy(failedAttempts = failures, lockedUntilEpochMillis = if (delay > 0) now + delay else 0L)
-            }
+            settings.update { it.copy(failedAttempts = failures, lockedUntilEpochMillis = 0L) }
+            if (delay > 0) writeWait(WaitRecord(failures, clock.elapsedMillis(), clock.bootWallMillis(), delay))
             PinCheck.Wrong(
                 freeAttemptsLeft = (AttemptBackoff.FREE_ATTEMPTS - failures).coerceAtLeast(0),
                 waitMillis = delay,
@@ -167,6 +210,7 @@ class AppLockController(
         val record = withContext(Dispatchers.Default) { hasher.hash(newPin) }
         secrets.put(PIN_NAME, record.encodeToByteArray())
         settings.update { it.copy(failedAttempts = 0, lockedUntilEpochMillis = 0L) }
+        clearWait()
         true
     }
 
@@ -197,7 +241,11 @@ class AppLockController(
         publish()
     }
 
-    private fun publish() {
+    /**
+     * Writes the machine's state out. Synchronised, because the timer, a background reader and the main thread can all
+     * publish, and two interleaved publishes must not leave an older state on top of a newer one.
+     */
+    private fun publish() = synchronized(published) {
         val now = machine.value
         published.value = when {
             !now.known -> AppLockState.Unknown
@@ -206,15 +254,84 @@ class AppLockController(
         }
     }
 
+    /** Raises the lock if the app has been away for the timeout. Cheap when it is not away, which is the usual read. */
+    private fun applyTimeout() {
+        if (machine.value.backgroundedAtMillis == null) return
+        transition { AppLockMachine.timedOut(it, clock.elapsedMillis(), timeoutMillis()) }
+    }
+
+    /** [published], with the timeout applied before each read of [value] (see [state]). */
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    private inner class CurrentState : StateFlow<AppLockState> {
+        override val value: AppLockState
+            get() {
+                applyTimeout()
+                return published.value
+            }
+
+        override val replayCache: List<AppLockState> get() = listOf(value)
+
+        override suspend fun collect(collector: FlowCollector<AppLockState>): Nothing {
+            applyTimeout()
+            published.collect(collector)
+        }
+    }
+
     private fun timeoutMillis(): Long = LockTimeout.fromName(current.value.lockTimeout).millis
 
     private suspend fun isEnabled(stored: SecuritySettings): Boolean = stored.lockEnabled || pinRecordPresent()
 
-    private suspend fun pinRecordPresent(): Boolean = runCatching { secrets.contains(PIN_NAME) }.getOrDefault(false)
+    /**
+     * Whether a PIN is on record. Fails closed: a store that cannot be read, but may hold a PIN, counts as holding one, so a
+     * damaged file starts the app locked rather than open ([SecretStore.mayContain]).
+     */
+    private suspend fun pinRecordPresent(): Boolean =
+        try {
+            secrets.mayContain(PIN_NAME)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            true
+        }
 
     /** The stored hash, or null when it cannot be read (absent, tampered, or the Keystore is unavailable). */
     private suspend fun readRecord(): String? =
         runCatching { secrets.get(PIN_NAME)?.decodeToString() }.getOrNull()
+
+    /**
+     * How much of the wrong-PIN wait is left, in milliseconds; zero when none is running.
+     *
+     * The wait is measured on the monotonic clock, so moving the wall clock cannot shorten it. The monotonic clock
+     * restarts at a reboot, so a wait begun in an earlier boot cannot be measured from here: it starts again at its full
+     * length in this boot. A wait record that cannot be read, or that belongs to another number of wrong PINs, gets the
+     * same treatment. Each of these lengthens the wait and none shortens it, and the attempt count is persisted, so a
+     * reboot does not bring the wait back to its first length.
+     */
+    private suspend fun waitRemainingMillis(failures: Int): Long {
+        val full = AttemptBackoff.delayAfter(failures)
+        if (full == 0L) return 0L
+        val now = clock.elapsedMillis()
+        val record = readWait()
+        val usable = record != null && record.failures == failures &&
+            record.isFromThisBoot(clock.bootWallMillis()) && now >= record.startedAt
+        if (record != null && usable) {
+            return (record.startedAt + record.waitMillis - now).coerceIn(0L, full)
+        }
+        writeWait(WaitRecord(failures, now, clock.bootWallMillis(), full))
+        return full
+    }
+
+    private suspend fun readWait(): WaitRecord? =
+        runCatching { secrets.get(WAIT_NAME)?.decodeToString()?.let { WaitRecord.decode(it) } }.getOrNull()
+
+    /** Stores the wait. A failure to store it leaves no record, which the next check treats as a full wait. */
+    private suspend fun writeWait(record: WaitRecord) {
+        runCatching { secrets.put(WAIT_NAME, record.encode()) }
+    }
+
+    private suspend fun clearWait() {
+        runCatching { secrets.remove(WAIT_NAME) }
+    }
 
     private fun newAuthorization(): Authorization = Authorization(clock.elapsedMillis() + AUTHORIZATION_MILLIS)
 
@@ -225,8 +342,44 @@ class AppLockController(
         /** The secret-store entry that holds the PIN's hash record. */
         const val PIN_NAME = "app_lock.pin"
 
+        /** The secret-store entry that holds the running wrong-PIN wait. Sealed, so it cannot be edited to end the wait early. */
+        const val WAIT_NAME = "app_lock.wait"
+
         /** How long a PIN or biometric check allows the sensitive changes that follow it. Two minutes. */
         const val AUTHORIZATION_MILLIS = 2 * 60_000L
+
+        /**
+         * How far the boot's wall-clock origin may move and still be the same boot: a few seconds of network time
+         * correction, not a reboot and not a deliberate change of the clock. A move beyond this restarts the wait at its
+         * full length, which is the safe side.
+         */
+        const val BOOT_TOLERANCE_MILLIS = 5_000L
+    }
+}
+
+/**
+ * A wrong-PIN wait as it is stored: after [failures] wrong PINs it began at [startedAt] on the monotonic clock, in the boot whose
+ * wall-clock origin was [bootWall], and lasts [waitMillis].
+ */
+private class WaitRecord(
+    val failures: Int,
+    val startedAt: Long,
+    val bootWall: Long,
+    val waitMillis: Long,
+) {
+    /** True when the wall clock still puts this boot where the record put it: the monotonic times then mean the same. */
+    fun isFromThisBoot(bootWallNow: Long): Boolean =
+        kotlin.math.abs(bootWallNow - bootWall) <= AppLockController.BOOT_TOLERANCE_MILLIS
+
+    fun encode(): ByteArray = listOf(failures, startedAt, bootWall, waitMillis).joinToString(",").encodeToByteArray()
+
+    companion object {
+        fun decode(text: String): WaitRecord? {
+            val parts = text.split(",")
+            if (parts.size != 4) return null
+            val values = parts.map { it.toLongOrNull() ?: return null }
+            return WaitRecord(values[0].toInt(), values[1], values[2], values[3])
+        }
     }
 }
 

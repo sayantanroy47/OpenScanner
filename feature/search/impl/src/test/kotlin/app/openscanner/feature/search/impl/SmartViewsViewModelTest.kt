@@ -184,6 +184,7 @@ class SmartViewsViewModelTest {
                 OsResult.success(Unit)
             },
             onDelete = { OsResult.success(Unit) },
+            onRestore = { OsResult.success(Unit) },
             onOpen = { _, _, _ -> },
         )
         return Harness(viewModel, saved, removed, folderFlow, changes, words)

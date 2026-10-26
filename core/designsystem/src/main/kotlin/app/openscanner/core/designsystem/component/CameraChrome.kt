@@ -3,12 +3,27 @@ package app.openscanner.core.designsystem.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.glass.rememberGlassState
+import app.openscanner.core.designsystem.theme.OsTheme
 
 /**
  * The camera's chrome material (`.cam` on the board): the camera is always dark, whatever the app's theme, so these
@@ -40,3 +55,39 @@ fun Modifier.cameraChrome(shape: Shape): Modifier = this
     .clip(shape)
     .background(CameraChrome.fill)
     .border(1.dp, CameraChrome.rim, shape)
+
+/**
+ * The one-time note after the first saved page (Milestone R, R.12): a glass note that says where the page is, with Keep it
+ * and Scan another page. The words are the caller's, because the note is shown by the screen that saves the page, and each
+ * module names its own strings.
+ *
+ * The message is a live region, so a screen reader says it once when the note appears.
+ */
+@Composable
+fun FirstSaveNote(
+    message: String,
+    keepLabel: String,
+    scanAnotherLabel: String,
+    onKeep: () -> Unit,
+    onScanAnother: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val glass = rememberGlassState()
+    GlassSurface(
+        state = glass,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(OsTheme.shape.card),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                text = message,
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            Spacer(Modifier.height(12.dp))
+            OsPrimaryButton(text = keepLabel, onClick = onKeep, modifier = Modifier.fillMaxWidth())
+            OsTextButton(text = scanAnotherLabel, onClick = onScanAnother)
+        }
+    }
+}

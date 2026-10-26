@@ -135,7 +135,9 @@ class NotionDestinationTest {
         assertThat(children.first().jsonObject["type"]!!.jsonPrimitive.content).isEqualTo("file")
         assertThat(fileUploadId(children.first().jsonObject)).isEqualTo(upload.id)
         assertThat(paragraphText(children[1].jsonObject)).isEqualTo("Type: receipt · 3 pages · Tags: tax, home")
-        assertThat(paragraphText(children[2].jsonObject)).isEqualTo("Total 12.00")
+        // Under the facts, the short footer that lets a retry recognise this page as its own.
+        assertThat(paragraphText(children[2].jsonObject)).startsWith("Scanned with OpenScanner · ")
+        assertThat(paragraphText(children[3].jsonObject)).isEqualTo("Total 12.00")
     }
 
     @Test
@@ -180,6 +182,17 @@ class NotionDestinationTest {
 
         assertThat(second.remoteId).isEqualTo(first.remoteId)
         assertThat(server.pagesUnder(FakeNotionServer.PAGE_ID)).hasSize(1)
+    }
+
+    @Test
+    fun aSecondDocumentWithTheSameTitleAndOtherContentMakesItsOwnPage() = runTest {
+        val destination = connect()
+
+        val first = destination.upload(request(file("a.pdf", ByteArray(100)))) as UploadResult.Stored
+        val second = destination.upload(request(file("b.pdf", ByteArray(101)))) as UploadResult.Stored
+
+        assertThat(second.remoteId).isNotEqualTo(first.remoteId)
+        assertThat(server.pagesUnder(FakeNotionServer.PAGE_ID)).hasSize(2)
     }
 
     @Test

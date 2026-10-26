@@ -7,6 +7,7 @@ import android.os.Messenger
 import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfLinkTarget
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
+import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
@@ -149,5 +150,32 @@ class PdfWireTest {
         message.arg2 = 0
 
         assertThat(PdfWire.decodeRequest(message)).isNull()
+    }
+
+    @Test
+    fun `page text keeps its picture boxes and bold flags across the wire`() {
+        val text = PdfPageText(
+            codePoints = intArrayOf('H'.code, 'i'.code),
+            boxes = floatArrayOf(1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f),
+            images = listOf(PdfRect(10f, 20f, 30f, 40f)),
+            bold = booleanArrayOf(true, false),
+        )
+
+        val read = PdfWire.textFrom(PdfWire.textBytes(text), text.size)
+
+        assertThat(read.codePoints.toList()).isEqualTo(text.codePoints.toList())
+        assertThat(read.boxes.toList()).isEqualTo(text.boxes.toList())
+        assertThat(read.images).containsExactly(PdfRect(10f, 20f, 30f, 40f))
+        assertThat(read.bold.toList()).containsExactly(true, false).inOrder()
+    }
+
+    @Test
+    fun `a page with only a picture keeps the picture`() {
+        val text = PdfPageText(IntArray(0), FloatArray(0), images = listOf(PdfRect(0f, 0f, 100f, 50f)))
+
+        val read = PdfWire.textFrom(PdfWire.textBytes(text), 0)
+
+        assertThat(read.images).containsExactly(PdfRect(0f, 0f, 100f, 50f))
+        assertThat(read.isBold(0)).isFalse()
     }
 }

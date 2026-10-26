@@ -4,8 +4,11 @@ package app.openscanner.core.domain.rules
 import app.openscanner.core.domain.extract.MetadataField
 import app.openscanner.core.domain.naming.NamingFacts
 import app.openscanner.core.domain.naming.NamingTemplate
+import app.openscanner.core.model.AutomationConversion
+import app.openscanner.core.model.AutomationStep
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.ExpenseCategoryId
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.RuleAction
 import app.openscanner.core.model.TagId
@@ -25,6 +28,18 @@ enum class SkipReason {
 
     /** The destination is not turned on in this build or was turned off. */
     DESTINATION_UNAVAILABLE,
+
+    /** A file step needs a PDF, and this document is a scan of pages (R.7). */
+    NOT_A_PDF,
+
+    /** The receipt reader or the ledger is not part of this build's graph (R.7). */
+    MONEY_UNAVAILABLE,
+
+    /** Read totals found no total in the document's text (R.7). */
+    NOTHING_TO_READ,
+
+    /** Add to expenses had no total to file: an entry without an amount is not a ledger line (R.7). */
+    NO_TOTAL,
 }
 
 /** What one action would do to one document, decided from the facts without touching anything (FR-WFL-001 dry run). */
@@ -42,6 +57,18 @@ sealed interface PlannedStep {
 
     /** The action cannot run for this document. */
     data class Skipped(val action: RuleAction, val reason: SkipReason) : PlannedStep
+
+    /** Reads the receipt's totals (R.7). */
+    data object ReadTotals : PlannedStep
+
+    /** Files the receipt's totals as an Expenses entry in [categoryId], or uncategorised (R.7). */
+    data class AddToExpenses(val categoryId: ExpenseCategoryId?) : PlannedStep
+
+    /** Makes a new PDF with the file steps [fileTypes] and the steps after them; the original stays as it is (R.7). */
+    data class MakeCopy(val fileTypes: List<String>) : PlannedStep
+
+    /** A step that cannot run for this document, for [reason] (R.7). */
+    data class StepSkipped(val step: AutomationStep, val reason: SkipReason) : PlannedStep
 }
 
 /**
@@ -64,6 +91,24 @@ data class PlanContext(
 object RulePlanner {
     fun plan(actions: List<RuleAction>, facts: DocumentFacts, context: PlanContext): List<PlannedStep> =
         actions.map { plan(it, facts, context) }
+
+    /**
+     * What an automation's [steps] would do to one document in place (R.7). The shared steps plan as the rule actions they are;
+     * the money steps plan as themselves, since what they find is known only when they read. An automation with a file step is
+     * planned by the engine as one copy, not step by step.
+     */
+    fun planSteps(steps: List<AutomationStep>, facts: DocumentFacts, context: PlanContext): List<PlannedStep> =
+        steps.map { step -> planStep(step, facts, context) }
+
+    fun planStep(step: AutomationStep, facts: DocumentFacts, context: PlanContext): PlannedStep {
+        val action = AutomationConversion.ruleActionOf(step)
+        if (action != null) return plan(action, facts, context)
+        return when (step) {
+            is AutomationStep.AddToExpenses -> PlannedStep.AddToExpenses(step.categoryId)
+            is AutomationStep.FileStep -> PlannedStep.MakeCopy(listOf(step.type))
+            else -> PlannedStep.ReadTotals
+        }
+    }
 
     fun plan(action: RuleAction, facts: DocumentFacts, context: PlanContext): PlannedStep = when (action) {
         is RuleAction.MoveToFolder -> when {

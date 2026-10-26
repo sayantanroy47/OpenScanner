@@ -82,21 +82,27 @@ object AnswerComposer {
         return Answer(direct = direct, citations = citations)
     }
 
-    /** The question's words, folded for comparison and without the very short ones that match everything. */
+    /**
+     * The question's content words, folded for comparison: without the very short ones and without the words every question has
+     * ("when", "does", "my"), which match almost any sentence and so would answer with one that is about nothing the person asked.
+     */
     internal fun termsOf(question: String): List<String> = fold(question)
         .split(NON_WORD)
-        .filter { it.length >= MIN_TERM_LENGTH }
+        .filter { it.length >= MIN_TERM_LENGTH && it !in STOP_WORDS }
         .distinct()
 
     private class Found(val sentence: String, val score: Int)
 
-    /** The sentence holding the most distinct question words, or null when it holds none. The earliest wins a tie. */
+    /**
+     * The sentence holding the most distinct question words, or null when it holds none. A word counts only as a whole word of the
+     * sentence: "does" must not match "dozen", or "the" match "their". The earliest sentence wins a tie.
+     */
     private fun bestSentence(terms: List<String>, text: String): Found? {
         if (terms.isEmpty()) return null
         var best: Found? = null
         for (sentence in sentencesOf(text)) {
-            val folded = fold(sentence)
-            val score = terms.count { folded.contains(it) }
+            val words = fold(sentence).split(NON_WORD).toHashSet()
+            val score = terms.count { it in words }
             if (score > 0 && (best == null || score > best.score)) best = Found(sentence, score)
         }
         return best
@@ -123,6 +129,15 @@ object AnswerComposer {
 
     private const val DEFAULT_CITATIONS = 3
     private const val MIN_TERM_LENGTH = 2
+
+    /** The folded words a question is made of without saying what it is about. */
+    private val STOP_WORDS = setOf(
+        "all", "am", "an", "and", "any", "are", "as", "at", "be", "been", "being", "but", "by", "can", "could", "did", "do", "does",
+        "doing", "done", "from", "had", "has", "have", "how", "if", "in", "into", "is", "it", "its", "may", "me", "more", "most",
+        "my", "not", "of", "on", "or", "our", "should", "so", "than", "that", "the", "their", "them", "then", "there", "these",
+        "they", "this", "those", "to", "us", "was", "we", "were", "what", "when", "where", "which", "who", "whom", "whose", "why",
+        "will", "with", "would", "you", "your",
+    )
     private val MARKS = Regex("\\p{M}+")
     private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val SENTENCE_BREAK = Regex("(?<=[.!?])\\s+|\\n+")

@@ -3,6 +3,7 @@ package app.openscanner.core.domain.recipe.steps
 
 import app.openscanner.core.domain.naming.NamingFacts
 import app.openscanner.core.domain.naming.NamingTemplate
+import app.openscanner.core.domain.pdf.PdfPasswords
 import app.openscanner.core.domain.recipe.RecipeParameter
 import app.openscanner.core.domain.recipe.RecipeParameterKind
 import app.openscanner.core.domain.recipe.RecipeStepExecutor
@@ -114,7 +115,8 @@ class CompressStepExecutor(
 
 /**
  * Protects the working file with AES-256 (FR-PDF-007), using the password the person typed when the batch started. That password is the
- * user and the owner password, and it is held in memory for the run only: it is never written to the recipe, the store or a log. A run
+ * user password, and the owner password too when nothing is restricted (a restricted file gets an owner password nobody is shown, see
+ * [PdfPasswords.ownerFor]). It is held in memory for the run only: it is never written to the recipe, the store or a log. A run
  * with no password, such as one resumed by a new process, fails this step with [REASON_PASSWORD_MISSING].
  *
  * The permissions are the optional `print`, `copy`, `modify` and `annotate` booleans (print and copy allowed, modify and annotate not, by
@@ -160,7 +162,14 @@ class ProtectStepExecutor(
                 ),
             ),
             bookmarks = info.bookmarks.filter { it.pageIndex in 0 until info.pageCount },
-            protection = PdfProtection(userPassword = secret, ownerPassword = secret, permissions = permissions),
+            // The owner password is the typed one only when nothing is restricted. Whoever opens a file with its owner password is
+            // granted every permission, so with both the same the restrictions would bind no one; a restricted file gets a
+            // random owner password that nobody is shown.
+            protection = PdfProtection(
+                userPassword = secret,
+                ownerPassword = PdfPasswords.ownerFor(secret, "", restricted = permissions != PdfPermissions.ALL),
+                permissions = permissions,
+            ),
         )
         return when (editor.assemble(assembly)) {
             is PdfWriteResult.Written -> StepOutcome.Succeeded()
@@ -200,7 +209,10 @@ class RenameStepExecutor : RecipeStepExecutor {
     override suspend fun run(context: StepContext, params: JsonObject): StepOutcome {
         val template = (params["template"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?: return StepOutcome.Failed(REASON_BAD_TEMPLATE)
-        val name = NamingTemplate.render(template, NamingFacts(title = context.title), Locale.getDefault())
+        // The running title is the document's title here; the date, issuer, type and first line come from the library when the
+        // engine has them, so `{date}` and the others expand as they do when a document is named.
+        val facts = (context.naming ?: NamingFacts()).copy(title = context.title)
+        val name = NamingTemplate.render(template, facts, Locale.getDefault(), context.takenTitles)
             ?: return StepOutcome.Failed(REASON_NO_NAME)
         return StepOutcome.Succeeded(title = name)
     }

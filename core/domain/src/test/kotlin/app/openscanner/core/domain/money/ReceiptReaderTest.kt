@@ -390,6 +390,22 @@ class ReceiptReaderTest {
     }
 
     @Test
+    fun a_unit_price_written_after_the_quantity_is_the_unit_and_stays_out_of_the_name() {
+        val lines = listOf(
+            "Corner Shop",
+            "Lobby Box 12.50",
+            "2 x 1,79 Butter 3,58",
+            "Total 16.08",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.lines.map { it.description }).containsExactly("Lobby Box", "Butter").inOrder()
+        assertThat(read.lines[1].quantityText).isEqualTo("2")
+        assertThat(read.lines[1].unitMinor).isEqualTo(179L)
+        assertThat(read.lines[1].amountMinor).isEqualTo(358L)
+    }
+
+    @Test
     fun a_receipt_whose_items_add_up_passes_the_line_sum_check() {
         val read = readOf(corpus.first { it.id == "uk-supermarket" })
 
@@ -484,6 +500,32 @@ class ReceiptReaderTest {
         assertThat(read.total).isNull()
         assertThat(read.lines).isEmpty()
         assertThat(read.flagged).isTrue()
+    }
+
+    @Test
+    fun a_total_with_an_included_tax_figure_after_it_is_the_total_not_the_tax() {
+        val lines = listOf(
+            "Corner Shop",
+            "Lobby Box 12.50",
+            "Summe 12,50 EUR inkl. 19% MwSt. 1,99",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("de-DE"), today)
+
+        assertThat(read.total?.minor).isEqualTo(1250L)
+        assertThat(read.total?.literal).isEqualTo("12,50")
+    }
+
+    @Test
+    fun a_subtotal_with_a_vat_figure_after_it_is_the_subtotal() {
+        val lines = listOf(
+            "Corner Shop",
+            "Lobby Box 10.00",
+            "Subtotal 10,00 19% VAT 1,90",
+            "Total 11,90",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.subtotal?.minor).isEqualTo(1000L)
     }
 
     private fun ReadBox.toPageBox(): PageBox = PageBox(left, top, right, bottom)

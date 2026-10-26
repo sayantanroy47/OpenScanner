@@ -120,7 +120,8 @@ class TagRepository(
             runCatching {
                 val wanted = tagIds.map { it.value }.toSet()
                 val removed = tags.linksOf(documents.map { it.value }).filter { it.tagId in wanted }
-                removed.forEach { tags.unlink(it.documentId, it.tagId) }
+                // One transaction: a failure part-way leaves every link in place, not some removed with no undo for them.
+                tags.changeLinks(remove = removed, add = emptyList())
                 TagChange(emptyList(), removed)
             }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_tag_unassign", it)) })
         }
@@ -128,8 +129,7 @@ class TagRepository(
     /** Takes back an [assign] or an [unassign]: the links it added are removed and the links it removed are put back. */
     suspend fun undo(change: TagChange): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
-            change.added.forEach { tags.unlink(it.documentId, it.tagId) }
-            if (change.removed.isNotEmpty()) tags.link(change.removed)
+            tags.changeLinks(remove = change.added, add = change.removed)
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_tag_undo", it)) })
     }
 }

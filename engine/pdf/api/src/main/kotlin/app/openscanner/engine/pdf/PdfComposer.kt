@@ -92,6 +92,8 @@ data class PdfComposition(
     val sources: List<PdfCompositionSource>,
     val pieces: List<PdfPiece>,
     val pages: List<ComposedPage>,
+    /** Called after each page is composed, with how many are done of how many, for real progress (Milestone R, R.14). */
+    val onPage: ((done: Int, total: Int) -> Unit)? = null,
 )
 
 /** One image read by [PdfComposer.extractImages]: where it was, what it is, and its bytes. */

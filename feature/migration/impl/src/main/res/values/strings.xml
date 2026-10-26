@@ -15,7 +15,7 @@
     <!-- The tools in the Tools hub. -->
     <string name="os_feature_migration_impl_tool_import_title">Import from another app</string>
     <string name="os_feature_migration_impl_tool_import_subtitle">Scans from CamScanner, Adobe Scan, Genius Scan or Lens, in a folder or a ZIP</string>
-    <string name="os_feature_migration_impl_tool_export_title">Export library</string>
+    <string name="os_feature_migration_impl_tool_export_title">Copy library to a folder</string>
     <string name="os_feature_migration_impl_tool_export_subtitle">Every document as PDF, pictures, text and JSON, readable without this app</string>
 
     <!-- Names the import gives to what it makes. -->
@@ -41,6 +41,7 @@
     <string name="os_feature_migration_impl_problem_zip_large">This ZIP file would unpack to more than the import can hold.</string>
     <string name="os_feature_migration_impl_problem_zip_entry_large">One file in this ZIP file is too large to import.</string>
     <string name="os_feature_migration_impl_problem_zip_ratio">This ZIP file is far smaller than what it holds, which is how a ZIP bomb looks. It was not opened.</string>
+    <string name="os_feature_migration_impl_problem_no_space">There is not enough free space on this phone to unpack this ZIP file. Free some space, then try again.</string>
     <string name="os_feature_migration_impl_summary_title">What was found</string>
     <string name="os_feature_migration_impl_summary_app">Exported from %1$s</string>
     <string name="os_feature_migration_impl_summary_apps">Exported from several apps: %1$s</string>
@@ -80,19 +81,19 @@
     </plurals>
 
     <!-- The export screen. -->
-    <string name="os_feature_migration_impl_export_title">Export library</string>
+    <string name="os_feature_migration_impl_export_title">Share library</string>
     <string name="os_feature_migration_impl_export_subtitle">Save every document where any app can read it, without this one.</string>
     <string name="os_feature_migration_impl_export_choose_title">Choose a folder</string>
     <string name="os_feature_migration_impl_export_choose_hint">The library is written into the folder you pick, with one folder per document and a library.json, a library.csv and a README.</string>
     <string name="os_feature_migration_impl_export_choose_folder">Choose a folder</string>
     <string name="os_feature_migration_impl_export_choose_other">Choose another folder</string>
-    <string name="os_feature_migration_impl_export_summary_title">Ready to export</string>
-    <string name="os_feature_migration_impl_export_what">Each document gets its own folder with its PDF, its page pictures, its text and a document.json. Trashed documents are not exported.</string>
-    <string name="os_feature_migration_impl_export_start">Export library</string>
+    <string name="os_feature_migration_impl_export_summary_title">Ready to share</string>
+    <string name="os_feature_migration_impl_export_what">Each document gets its own folder with its PDF, its page pictures, its text and a document.json. Documents in Trash are not included. Notes, voice notes, links, due dates, amounts, people, kits and signatures are not included either.</string>
+    <string name="os_feature_migration_impl_export_start">Share library</string>
     <string name="os_feature_migration_impl_export_progress">%1$d of %2$d documents</string>
     <string name="os_feature_migration_impl_export_starting">Starting</string>
-    <string name="os_feature_migration_impl_export_running">The library is being written. You can leave this screen; the export goes on in the background.</string>
-    <string name="os_feature_migration_impl_export_failed">The export could not be completed. Nothing was deleted; a partial export can be removed in the folder you chose.</string>
+    <string name="os_feature_migration_impl_export_running">The library is being written. You can leave this screen; the copy goes on in the background.</string>
+    <string name="os_feature_migration_impl_export_failed">The copy could not be made. Nothing was deleted; a partial copy can be removed in the folder you chose.</string>
     <plurals name="os_feature_migration_impl_export_summary">
         <item quantity="one">%d document will be exported</item>
         <item quantity="other">%d documents will be exported</item>
@@ -107,10 +108,10 @@
     </plurals>
 
     <!-- The foreground notice and its channel. -->
-    <string name="os_feature_migration_impl_channel_name">Imports and exports</string>
-    <string name="os_feature_migration_impl_channel_desc">Progress of an import from another app, and of a library export</string>
+    <string name="os_feature_migration_impl_channel_name">Imports and shares</string>
+    <string name="os_feature_migration_impl_channel_desc">Progress of an import from another app, and of a library copy</string>
     <string name="os_feature_migration_impl_notify_import">Importing scans</string>
-    <string name="os_feature_migration_impl_notify_export">Exporting the library</string>
+    <string name="os_feature_migration_impl_notify_export">Sharing the library</string>
     <string name="os_feature_migration_impl_notify_progress">%1$d of %2$d</string>
     <string name="os_feature_migration_impl_notify_starting">Starting</string>
 
@@ -128,6 +129,8 @@ Each document is a folder named after its title and a short id. Inside it:
 At the top of this folder:
   library.json    the details of every document, as one JSON array
   library.csv     one row per document: id, title, created, updated, folder, tags, color, pages, fields (RFC 4180)
+
+Not in this export: notes and voice notes, links between documents, due dates and amounts, warranties, people, kits, and signatures placed on pages. They stay in OpenScanner and in its backups.
 
 Any PDF viewer opens the PDFs. Any text editor reads the .txt files and the CSV. The JSON is plain UTF-8. Nothing here needs OpenScanner to read it.</string>
 </resources>

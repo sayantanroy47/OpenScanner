@@ -40,7 +40,8 @@ internal class BarcodeReadTracker(
         seen.forEach { (key, entry) -> if (key !in keys && !entry.reported) entry.consecutive = 0 }
 
         var report: BarcodeValue? = null
-        for (code in codes) {
+        // A code printed twice in one picture is one sighting: counting each copy made two in one frame a confirmed read.
+        for (code in codes.distinctBy(::keyOf)) {
             val entry = seen.getOrPut(keyOf(code)) { Seen(0, now, false) }
             entry.lastSeen = now
             if (entry.reported) continue
@@ -53,7 +54,10 @@ internal class BarcodeReadTracker(
         return report
     }
 
-    /** Forgets everything, as when the viewfinder restarts or another mode is chosen. */
+    /**
+     * Forgets everything, as when the viewfinder restarts or another mode is chosen. The tracker is not thread-safe: the
+     * camera calls this on the analysis lane, where [onFrame] runs, never from the UI thread.
+     */
     fun reset() = seen.clear()
 
     private fun keyOf(code: BarcodeValue): String = "${code.symbology}:${code.text}"

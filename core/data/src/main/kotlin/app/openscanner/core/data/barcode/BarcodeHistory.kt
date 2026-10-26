@@ -11,6 +11,9 @@ import app.openscanner.core.security.secrets.SecretTamperedException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 
 /**
@@ -58,7 +61,9 @@ class BarcodeHistory(
      */
     suspend fun sealPlainRows(): Int = withContext(dispatchers.io) {
         var sealed = 0
-        scans.all().filterNot { sealer.isSealed(it.text) }.forEach { row ->
+        // A row counts as sealed only when it opens under its own id: a plain barcode that happens to begin with the
+        // sealed prefix is still plain, and is sealed here rather than left in the clear.
+        scans.all().filterNot { sealer.isSealed(it.text, it.id) }.forEach { row ->
             scans.upsert(row.copy(text = sealer.seal(row.text, row.id)))
             sealed++
         }
@@ -66,6 +71,40 @@ class BarcodeHistory(
     }
 
     suspend fun delete(id: String) = withContext(dispatchers.io) { scans.delete(id) }
+
+    /**
+     * The rows [ids] (every row when null) as a Trash payload (Milestone R D3), written before they are deleted. The text
+     * stays **sealed** under its row's id, so a scanned network key is not written into Trash in the clear (FR-SEC-005).
+     * Null when none of them exists.
+     */
+    suspend fun trashPayload(ids: List<String>?): String? = withContext(dispatchers.io) {
+        val rows = scans.all().filter { ids == null || it.id in ids }.sortedByDescending { it.scannedAt }
+        if (rows.isEmpty()) {
+            null
+        } else {
+            trashJson.encodeToString(
+                ListSerializer(TrashedScan.serializer()),
+                rows.map { TrashedScan(it.id, it.text, it.symbology, it.scannedAt) },
+            )
+        }
+    }
+
+    /** How many entries a Trash payload holds, for its row's name. */
+    fun trashCount(payload: String): Int = decode(payload)?.size ?: 0
+
+    /** Puts the rows of a Trash payload back, as they were. False when the payload cannot be read. */
+    suspend fun putBack(payload: String): Boolean = withContext(dispatchers.io) {
+        val rows = decode(payload) ?: return@withContext false
+        rows.forEach { scans.upsert(BarcodeScanEntity(it.id, it.text, it.symbology, it.scannedAt)) }
+        true
+    }
+
+    private fun decode(payload: String): List<TrashedScan>? =
+        runCatching { trashJson.decodeFromString(ListSerializer(TrashedScan.serializer()), payload) }.getOrNull()
+
+    /** One history row as Trash keeps it: its text still sealed. */
+    @Serializable
+    private data class TrashedScan(val id: String, val text: String, val symbology: String, val scannedAt: Long)
 
     suspend fun clear() = withContext(dispatchers.io) { scans.clear() }
 
@@ -86,5 +125,7 @@ class BarcodeHistory(
 
         /** A code read again within this long of the last read is the same scan. */
         const val REPEAT_MILLIS = 30_000L
+
+        private val trashJson = Json { ignoreUnknownKeys = true }
     }
 }

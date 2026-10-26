@@ -84,6 +84,14 @@ class MigrationImporter(
         }
 
     /**
+     * Removes what the job [jobId] left, its manifest and its extracted files, for an import that will not be resumed. The
+     * documents it already made stay in the library.
+     */
+    fun discard(jobId: String) {
+        runCatching { store.delete(jobId) }
+    }
+
+    /**
      * Makes the "<App> import" folder once, when the person chose one. A name already taken gets a counter, and when no name
      * can be made the documents go to the top level rather than stopping the import.
      */
@@ -238,7 +246,16 @@ class MigrationImporter(
     private suspend fun trimPages(document: DocumentId?, keep: Int) {
         if (document == null || keep < 0) return
         val pages = repository.pages(document).sortedBy { it.index }
-        if (pages.size > keep) repository.deletePages(pages.drop(keep).map { it.id })
+        if (pages.size <= keep) return
+        val removed = repository.deletePages(pages.drop(keep).map { it.id }).getOrNull().orEmpty()
+        // The rows are gone and nothing can bring these pages back, so their files go too: deletePages leaves them, for an Undo
+        // this path does not offer, and no sweep reclaims a page folder later.
+        withContext(dispatchers.io) {
+            removed.forEach { page ->
+                val folder = File(page.originalPath).parentFile
+                if (folder != null && folder.name == page.id.value) folder.deleteRecursively()
+            }
+        }
     }
 
     /**

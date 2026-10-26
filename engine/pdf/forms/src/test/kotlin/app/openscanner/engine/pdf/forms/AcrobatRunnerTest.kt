@@ -92,7 +92,7 @@ class AcrobatRunnerTest {
         assertThat(AcrobatRunner.commit("AFDate_KeystrokeEx(\"mm/dd/yyyy\");", "3/4/2026")).isEqualTo(ScriptOutcome.Ran(true))
         assertThat(AcrobatRunner.commit("AFDate_KeystrokeEx(\"mm/dd/yyyy\");", "3/4")).isEqualTo(ScriptOutcome.Ran(false))
         assertThat(AcrobatRunner.commit("AFDate_Keystroke(0);", "3/4")).isEqualTo(ScriptOutcome.Ran(true))
-        assertThat(AcrobatRunner.commit("AFDate_Keystroke(99);", "3/4")).isEqualTo(ScriptOutcome.Ran(false))
+        assertThat(AcrobatRunner.commit("AFDate_Keystroke(99);", "3/4")).isEqualTo(ScriptOutcome.Ran(true))
         assertThat(AcrobatRunner.commit("AFTime_Keystroke(0);", "14:30")).isEqualTo(ScriptOutcome.Ran(true))
         assertThat(AcrobatRunner.commit("AFNumber_Keystroke(2, 0, 0, 0, \"\", true);", "12.5")).isEqualTo(ScriptOutcome.Ran(true))
         assertThat(AcrobatRunner.commit("AFNumber_Keystroke(2, 0, 0, 0, \"\", true);", "a")).isEqualTo(ScriptOutcome.Ran(false))

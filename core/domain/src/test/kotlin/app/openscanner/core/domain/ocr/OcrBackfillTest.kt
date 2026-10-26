@@ -57,6 +57,7 @@ class OcrBackfillTest {
 
     private val recogniser = Scripted()
     private var languages = emptyList<String>()
+    private var switchedOn = true
     private val job by lazy {
         OcrJob(
             RecognizerRegistry(listOf(recogniser)),
@@ -69,6 +70,7 @@ class OcrBackfillTest {
             },
             dispatchers,
             languageTags = { languages },
+            enabled = { switchedOn },
         )
     }
     private val backfill by lazy { OcrBackfill(repository, job, dispatchers) }
@@ -100,6 +102,20 @@ class OcrBackfillTest {
         assertThat(backfill.pending()).isEqualTo(0)
         assertThat(backfill.run()).isEqualTo(0)
         assertThat(recogniser.reads).hasSize(4)
+    }
+
+    @Test
+    fun switched_off_the_backfill_reads_nothing_and_the_pages_wait_for_the_switch() = runTest {
+        pages(3)
+        switchedOn = false
+
+        assertThat(backfill.pending()).isEqualTo(0)
+        assertThat(backfill.run()).isEqualTo(0)
+        assertThat(recogniser.reads).isEmpty()
+
+        switchedOn = true
+        assertThat(backfill.pending()).isEqualTo(3)
+        assertThat(backfill.run()).isEqualTo(3)
     }
 
     @Test

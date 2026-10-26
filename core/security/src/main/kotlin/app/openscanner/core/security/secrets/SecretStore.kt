@@ -10,6 +10,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -60,6 +61,9 @@ class SecretStore(
                 aead.decrypt(decode(sealed), aadFor(name))
             } catch (failure: GeneralSecurityException) {
                 throw SecretTamperedException(name, failure)
+            } catch (failure: IllegalArgumentException) {
+                // An entry that is valid JSON but not base64 is damaged in the same way, and must not escape as a crash.
+                throw SecretTamperedException(name, failure)
             }
         }
     }
@@ -67,6 +71,21 @@ class SecretStore(
     /** True when an entry exists under [name]. Does not decrypt it. */
     suspend fun contains(name: String): Boolean = withContext(Dispatchers.IO) {
         lock.withLock { read().containsKey(name) }
+    }
+
+    /**
+     * True when [name] may have an entry: it has one, or the file cannot be parsed but its text still names it, or the file
+     * cannot be read at all. For a caller that must fail closed, such as the app lock, where a damaged store must not read
+     * as "no PIN" and open the app.
+     */
+    suspend fun mayContain(name: String): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            try {
+                read().containsKey(name)
+            } catch (unreadable: IOException) {
+                runCatching { file.readText(Charsets.UTF_8).contains("\"$name\"") }.getOrDefault(true)
+            }
+        }
     }
 
     /** Removes the entry under [name]; removing one that is absent does nothing. */
@@ -96,7 +115,13 @@ class SecretStore(
     private fun write(entries: Map<String, String>) {
         file.parentFile?.mkdirs()
         val staging = File(file.parentFile, "${file.name}.tmp")
-        staging.writeText(Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), entries), Charsets.UTF_8)
+        val text = Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), entries)
+        // Synced before the rename: without it a power cut can leave the renamed file empty, which reads as a store with no
+        // entries, and the PIN record with it would be gone for good.
+        FileOutputStream(staging).use { out ->
+            out.write(text.toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
         // A rename within one directory is atomic on Android (rename(2)); REPLACE_EXISTING is what lets it land on the old file.
         Files.move(staging.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }

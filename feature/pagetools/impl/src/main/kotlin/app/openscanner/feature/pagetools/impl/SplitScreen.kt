@@ -1,32 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.pagetools.impl
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.openscanner.core.designsystem.component.OsChip
-import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.component.OsPrimaryButton
-import app.openscanner.core.designsystem.icon.OsIcons
-import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.component.OsFailure
+import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsSegmentedControl
+import app.openscanner.core.designsystem.component.OsSkeletonPageStack
+import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.model.DocumentId
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbench
+import app.openscanner.core.ui.WorkbenchJob
+import app.openscanner.core.ui.WorkbenchSheetState
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.core.ui.rememberWorkbenchSheetState
 
-/** Splits one PDF document into new documents (FR-PDF-003): by page ranges, every N pages, by target size, or by bookmarks. */
+/** The three everyday ways to split; the size mode is under Advanced, because it needs its own number. */
+private val EVERYDAY_SPLITS = listOf(SplitChoice.RANGES, SplitChoice.EVERY, SplitChoice.BOOKMARKS)
+
+/**
+ * Splits one PDF document into new documents (FR-PDF-003, R.14a): the pages on the desk, each shaded by the part it goes into; a
+ * segmented choice of page ranges, every N pages or bookmarks; the size mode under Advanced; and one primary that names the parts.
+ */
 @Composable
 fun SplitScreen(
     documentId: DocumentId,
@@ -39,108 +43,187 @@ fun SplitScreen(
         extras = documentId.asPdfExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val closeLabel = stringResource(R.string.os_feature_pagetools_impl_cd_close)
-
-    OsScreen(
-        title = stringResource(R.string.os_feature_pagetools_impl_split_title),
-        subtitle = state.title.ifEmpty { null },
+    SplitContent(
+        state = state,
+        onAction = viewModel::onAction,
+        onBack = onBack,
+        onDone = onDone,
         modifier = modifier,
-        trailing = { OsIconButton(icon = OsIcons.Close, contentDescription = closeLabel, onClick = onBack) },
-    ) { contentModifier ->
-        Column(contentModifier.fillMaxSize()) {
-            when (state.status) {
-                OrganizeStatus.LOADING -> PdfIntro(stringResource(R.string.os_feature_pagetools_impl_busy))
-
-                OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> PasswordGate(
-                    status = state.status,
-                    onOpen = { viewModel.onAction(SplitAction.Unlock(it)) },
-                )
-
-                OrganizeStatus.FAILED -> PdfErrorLine(state.errorKey.orEmpty())
-
-                OrganizeStatus.READY, OrganizeStatus.SAVING -> {
-                    if (state.resultDocumentIds.isNotEmpty()) {
-                        PdfIntro(
-                            pluralStringResource(
-                                R.plurals.os_feature_pagetools_impl_split_done,
-                                state.resultDocumentIds.size,
-                                state.resultDocumentIds.size,
-                            ),
-                        )
-                        if (state.oversizedPages.isNotEmpty()) {
-                            val oversized = state.oversizedPages.size
-                            PdfIntro(pluralStringResource(R.plurals.os_feature_pagetools_impl_split_oversized, oversized, oversized))
-                        }
-                        OsPrimaryButton(
-                            text = stringResource(R.string.os_feature_pagetools_impl_done),
-                            onClick = onDone,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth(),
-                        )
-                    } else {
-                        SplitForm(state = state, onAction = viewModel::onAction)
-                    }
-                }
-            }
-            state.errorKey?.let { PdfErrorLine(it) }
-        }
-    }
-}
-
-@Composable
-private fun SplitForm(state: SplitUiState, onAction: (SplitAction) -> Unit) {
-    PdfIntro(pluralStringResource(R.plurals.os_feature_pagetools_impl_split_intro, state.pageCount, state.pageCount))
-    LazyRow(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(SplitChoice.entries, key = { it.name }) { choice ->
-            OsChip(
-                text = stringResource(choice.labelRes()),
-                onClick = { onAction(SplitAction.Choose(choice)) },
-                selected = state.choice == choice,
-            )
-        }
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        when (state.choice) {
-            SplitChoice.RANGES -> PdfTextField(
-                value = state.rangesText,
-                onValueChange = { onAction(SplitAction.SetRanges(it)) },
-                label = stringResource(R.string.os_feature_pagetools_impl_split_ranges_label),
-            )
-
-            SplitChoice.EVERY -> PdfTextField(
-                value = state.everyText,
-                onValueChange = { onAction(SplitAction.SetEvery(it)) },
-                label = stringResource(R.string.os_feature_pagetools_impl_split_every_label),
-            )
-
-            SplitChoice.SIZE -> PdfTextField(
-                value = state.targetMbText,
-                onValueChange = { onAction(SplitAction.SetTargetMb(it)) },
-                label = stringResource(R.string.os_feature_pagetools_impl_split_size_label),
-            )
-
-            SplitChoice.BOOKMARKS -> PdfIntro(stringResource(R.string.os_feature_pagetools_impl_split_bookmarks_hint))
-        }
-        state.previewParts?.let { parts ->
-            Text(
-                text = stringResource(R.string.os_feature_pagetools_impl_split_parts, parts),
-                style = MaterialTheme.typography.bodySmall,
-                color = OsTheme.colors.inkMuted,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-    }
-    OsPrimaryButton(
-        text = stringResource(R.string.os_feature_pagetools_impl_split_run),
-        onClick = { onAction(SplitAction.Split) },
-        enabled = !state.busy,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth(),
     )
 }
 
-/** The label of each split choice, as a string resource. */
+@Composable
+private fun SplitContent(
+    state: SplitUiState,
+    onAction: (SplitAction) -> Unit,
+    onBack: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier,
+) {
+    val title = stringResource(R.string.os_feature_pagetools_impl_split_title)
+    val sheet = rememberWorkbenchSheetState()
+    val ready = state.status == OrganizeStatus.READY || state.status == OrganizeStatus.SAVING
+    val finished = state.resultDocumentIds.isNotEmpty()
+    val parts = state.previewParts
+    val working = workingJobOrNull(
+        title = stringResource(R.string.os_feature_pagetools_impl_split_working),
+        busy = state.busy,
+        done = state.progressDone,
+        total = state.progressTotal,
+    )
+    val made = state.resultDocumentIds.size
+    val job: WorkbenchJob = when {
+        finished -> WorkbenchJob.Done(
+            title = pluralStringResource(R.plurals.os_feature_pagetools_impl_split_done, made, made),
+            whereItWent = if (state.oversizedPages.isEmpty()) {
+                stringResource(R.string.os_feature_pagetools_impl_split_unchanged)
+            } else {
+                val oversized = state.oversizedPages.size
+                pluralStringResource(R.plurals.os_feature_pagetools_impl_split_oversized, oversized, oversized)
+            },
+            nextStep = stringResource(R.string.os_feature_pagetools_impl_done),
+            onNextStep = onDone,
+        )
+
+        state.failedWrite -> WorkbenchJob.Failed(
+            reason = stringResource(errorTextRes(state.errorKey.orEmpty())),
+            onTryAgain = { onAction(SplitAction.Split) },
+        )
+
+        working != null -> working
+        else -> WorkbenchJob.Ready
+    }
+    // A size is named only when it reads as a positive number of megabytes; an empty or wrong field names no size.
+    val sizeOk = state.choice == SplitChoice.SIZE && SplitViewModel.targetBytesOf(state.targetMbText) > 0L
+    val primaryLabel = when {
+        finished -> stringResource(R.string.os_feature_pagetools_impl_done)
+        parts != null -> pluralStringResource(R.plurals.os_feature_pagetools_impl_split_run_to, parts, parts)
+        sizeOk -> stringResource(R.string.os_feature_pagetools_impl_split_run_size, state.targetMbText)
+
+        else -> stringResource(R.string.os_feature_pagetools_impl_split_run)
+    }
+    // Only a choice that names parts can be run: an empty range or an empty size is not a split yet, and the button says so.
+    val canRun = parts != null || sizeOk
+
+    OsWorkbench(
+        title = title,
+        onBack = onBack,
+        primaryLabel = primaryLabel,
+        onPrimary = { if (finished) onDone() else onAction(SplitAction.Split) },
+        primaryEnabled = finished || (ready && !state.busy && canRun),
+        page = { SplitDesk(state = state, onBack = onBack) },
+        options = { SplitOptions(state = state, onAction = onAction) },
+        modifier = modifier,
+        meta = state.title.ifEmpty { null },
+        job = job,
+        sheetState = sheet,
+        sheetHeading = parts?.let { stringResource(R.string.os_feature_pagetools_impl_split_parts, it) },
+        advancedInside = if (ready) listOf(stringResource(R.string.os_feature_pagetools_impl_split_mode_size)) else emptyList(),
+        advanced = if (ready) ({ SizeAdvanced(state = state, onAction = onAction, sheet = sheet) }) else null,
+    )
+}
+
+/**
+ * The desk: the pages of the document, each shaded by its part. A document that will not open says so on the desk, and one that is
+ * still opening is a skeleton page.
+ */
+@Composable
+private fun SplitDesk(state: SplitUiState, onBack: () -> Unit) {
+    when (state.status) {
+        OrganizeStatus.FAILED -> OsFailure(
+            title = stringResource(R.string.os_feature_pagetools_impl_compress_open_failed),
+            reason = stringResource(errorTextRes(state.errorKey.orEmpty())),
+            fixLabel = stringResource(R.string.os_feature_pagetools_impl_back),
+            onFix = onBack,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        OrganizeStatus.LOADING, OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> OsSkeletonPageStack(
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        OrganizeStatus.READY, OrganizeStatus.SAVING -> PartsDesk(
+            pageCount = state.pageCount,
+            parts = state.pageParts,
+            description = stringResource(R.string.os_feature_pagetools_impl_split_desk_description),
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** The options sheet: the password while the document is locked, otherwise the everyday ways to split. */
+@Composable
+private fun ColumnScope.SplitOptions(state: SplitUiState, onAction: (SplitAction) -> Unit) {
+    when (state.status) {
+        OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> PasswordGate(
+            status = state.status,
+            onOpen = { onAction(SplitAction.Unlock(it)) },
+        )
+
+        OrganizeStatus.READY, OrganizeStatus.SAVING -> {
+            PdfIntro(pluralStringResource(R.plurals.os_feature_pagetools_impl_split_intro, state.pageCount, state.pageCount))
+            if (state.choice == SplitChoice.SIZE) {
+                if (SplitViewModel.targetBytesOf(state.targetMbText) > 0L) {
+                    PdfIntro(stringResource(R.string.os_feature_pagetools_impl_split_size_summary, state.targetMbText))
+                }
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_pagetools_impl_split_back_to_ranges),
+                    onClick = { onAction(SplitAction.Choose(SplitChoice.RANGES)) },
+                )
+            } else {
+                OsSegmentedControl(
+                    options = EVERYDAY_SPLITS,
+                    selected = state.choice,
+                    onSelect = { onAction(SplitAction.Choose(it)) },
+                    label = { stringResource(it.labelRes()) },
+                )
+                when (state.choice) {
+                    SplitChoice.RANGES -> PdfTextField(
+                        value = state.rangesText,
+                        onValueChange = { onAction(SplitAction.SetRanges(it)) },
+                        label = stringResource(R.string.os_feature_pagetools_impl_split_ranges_label),
+                    )
+
+                    SplitChoice.EVERY -> PdfTextField(
+                        value = state.everyText,
+                        onValueChange = { onAction(SplitAction.SetEvery(it)) },
+                        label = stringResource(R.string.os_feature_pagetools_impl_split_every_label),
+                    )
+
+                    else -> PdfIntro(stringResource(R.string.os_feature_pagetools_impl_split_bookmarks_hint))
+                }
+            }
+            if (!state.failedWrite) state.errorKey?.let { PdfErrorLine(it) }
+        }
+
+        OrganizeStatus.LOADING, OrganizeStatus.FAILED -> Unit
+    }
+}
+
+/** Advanced: the size mode. Its number is typed here, and "Split by size" makes it the choice the desk shows. */
+@Composable
+private fun ColumnScope.SizeAdvanced(state: SplitUiState, onAction: (SplitAction) -> Unit, sheet: WorkbenchSheetState) {
+    PdfTextField(
+        value = state.targetMbText,
+        onValueChange = { onAction(SplitAction.SetTargetMb(it)) },
+        label = stringResource(R.string.os_feature_pagetools_impl_split_size_label),
+    )
+    Text(
+        text = stringResource(R.string.os_feature_pagetools_impl_split_mode_size),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OsSecondaryButton(
+        text = stringResource(R.string.os_feature_pagetools_impl_split_size_button),
+        onClick = {
+            onAction(SplitAction.Choose(SplitChoice.SIZE))
+            sheet.showOptions()
+        },
+        enabled = !state.busy,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** The label of each everyday split choice, as a string resource. */
 private fun SplitChoice.labelRes(): Int = when (this) {
     SplitChoice.RANGES -> R.string.os_feature_pagetools_impl_split_mode_ranges
     SplitChoice.EVERY -> R.string.os_feature_pagetools_impl_split_mode_every

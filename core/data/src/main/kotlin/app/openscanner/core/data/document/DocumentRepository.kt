@@ -3,6 +3,7 @@ package app.openscanner.core.data.document
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.files.isThumbName
@@ -13,6 +14,7 @@ import app.openscanner.core.data.versions.VersionFiles
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.OcrResultDao
+import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageDao
 import app.openscanner.core.database.PageEntity
 import app.openscanner.core.database.SearchDao
@@ -35,8 +37,14 @@ import app.openscanner.core.model.RecipeCodec
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.TagId
 import app.openscanner.core.model.VersionId
+import app.openscanner.engine.ocr.OcrDocumentCodec
+import app.openscanner.engine.ocr.OcrText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -90,22 +98,39 @@ class DocumentRepository(
     fun observeRecent(limit: Int = 100): Flow<List<Document>> =
         documents.observeRecent(limit).map { list -> list.map(DocumentEntity::toDomain) }
 
+    /**
+     * Every live document. The rows are mapped on the default dispatcher: this flow is collected by screens that
+     * recompute on every library change, and mapping the whole list on the main thread would stall them.
+     */
     fun observeLive(): Flow<List<Document>> =
-        documents.observeLive().map { list -> list.map(DocumentEntity::toDomain) }
+        documents.observeLive()
+            .map { list -> list.map(DocumentEntity::toDomain) }
+            .flowOn(dispatchers.default)
 
     /**
      * The trash as a person sees it. A document whose pages all went into another one by a merge is trashed only so the merge can be
      * undone; with nothing in it there is nothing to restore, so it is not listed (and [DocumentActions.purgeExpired] removes it).
      */
     fun observeTrash(): Flow<List<Document>> =
-        documents.observeTrash().map { list -> list.map(DocumentEntity::toDomain).filter { it.pageCount > 0 } }
+        documents.observeTrash()
+            .map { list -> list.map(DocumentEntity::toDomain).filter { it.pageCount > 0 } }
+            // Mapped off the main thread, as observeLive is: the library collects this for its Trash count.
+            .flowOn(dispatchers.default)
 
-    /** Unfinished capture sessions, offered for recovery (FR-CAP-011). */
+    /** Unfinished capture sessions, offered for recovery (FR-CAP-011). A discarded one is in Trash and not listed here. */
     fun observeDrafts(): Flow<List<Document>> =
         documents.observeDrafts().map { list -> list.map(DocumentEntity::toDomain) }
 
+    /** The discarded camera sessions in Trash (drafts that were trashed), so Trash can call them scans (Milestone R D3). */
+    fun observeTrashedDraftIds(): Flow<Set<DocumentId>> =
+        documents.observeTrashedDraftIds().map { ids -> ids.map(::DocumentId).toSet() }
+
     fun observeDocument(id: DocumentId): Flow<Document?> =
         documents.observeById(id.value).map { it?.toDomain() }
+
+    /** The live scan taken with the camera that changed most recently (not a PDF, not an import), or null when there is none. */
+    fun observeNewestCameraScan(): Flow<Document?> =
+        documents.observeNewestCameraScan().map { it?.toDomain() }
 
     fun observePages(id: DocumentId): Flow<List<Page>> =
         pages.observeForDocument(id.value).map { list -> list.map(PageEntity::toDomain) }
@@ -202,6 +227,8 @@ class DocumentRepository(
         id: DocumentId = Ids.document(),
         /** True when [title] was chosen by the person or taken from a file name: automatic naming then leaves it alone. */
         lockTitle: Boolean = false,
+        /** The label of the app the pages were shared in from, or null for a document made here (Milestone R, R.5). */
+        sourceApp: String? = null,
     ): Document = withContext(dispatchers.io) {
         val now = now()
         val entity = DocumentEntity(
@@ -221,6 +248,7 @@ class DocumentRepository(
             trashedAt = null,
             isDraft = isDraft,
             titleLocked = lockTitle,
+            sourceApp = sourceApp,
         )
         documents.insert(entity)
         fileStore.documentDir(id).mkdirs()
@@ -241,8 +269,10 @@ class DocumentRepository(
         pageCount: Int,
         cover: ByteArray?,
         id: DocumentId = Ids.document(),
+        /** The label of the app the file was shared in from, or null (Milestone R, R.5). */
+        sourceApp: String? = null,
     ): Document? = withContext(dispatchers.io) {
-        create(title = title, kind = DocumentKind.PDF, sourceMode = SourceMode.IMPORT, id = id)
+        create(title = title, kind = DocumentKind.PDF, sourceMode = SourceMode.IMPORT, id = id, sourceApp = sourceApp)
         val original = fileStore.pdfOriginal(id)
         val copied = runCatching { source.inputStream().use { input -> fileStore.writeAtomically(original, input) } }
             .getOrNull()
@@ -332,10 +362,8 @@ class DocumentRepository(
     }
 
     suspend fun setPinned(id: DocumentId, pinned: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            val current = documents.byId(id.value) ?: return@runCatching
-            documents.update(current.copy(pinned = pinned, updatedAt = now()))
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pin", it)) })
+        runCatching { documents.setPinned(id.value, pinned) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pin", it)) })
     }
 
     /** Sets when a document was made, for an import of files that carry their own dates (M7 7.3, FR-LIB-018). */
@@ -345,22 +373,17 @@ class DocumentRepository(
     }
 
     suspend fun setColor(id: DocumentId, color: DocumentColor?): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            val current = documents.byId(id.value) ?: return@runCatching
-            documents.update(
-                current.copy(color = color?.name, updatedAt = now()),
-            )
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_color", it)) })
+        runCatching { documents.setColor(id.value, color?.name) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_color", it)) })
     }
 
     /** Records the number and the code read off the paper (M1 1.16-03); either may be null. */
     suspend fun setLabels(id: DocumentId, asn: Long?, barcode: String?, barcodeFormat: String? = null): OsResult<Unit> =
         withContext(dispatchers.io) {
             runCatching {
-                val current = documents.byId(id.value) ?: return@runCatching
                 // A format is only kept with the code it was read from: without a code there is no symbology to keep (FR-LIB-016).
                 val format = if (barcode == null) null else barcodeFormat
-                documents.update(current.copy(asn = asn, barcode = barcode, barcodeFormat = format, updatedAt = now()))
+                documents.setLabels(id.value, asn, barcode, format, now())
             }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_labels", it)) })
         }
 
@@ -373,6 +396,7 @@ class DocumentRepository(
      * they are now, in the order given; a page already in [to] is left where it is.
      */
     suspend fun movePages(pageIds: List<PageId>, to: DocumentId): OsResult<List<Page>> = withContext(dispatchers.io) {
+        val done = ArrayList<MovedPage>()
         runCatching {
             val touched = linkedSetOf<DocumentId>()
             val moved = ArrayList<Page>()
@@ -381,36 +405,14 @@ class DocumentRepository(
                 val entity = pages.byId(pageId.value) ?: continue
                 val from = DocumentId(entity.documentId)
                 if (from == to) continue
-                val oldDir = fileStore.pageDir(from, pageId)
-                val newDir = fileStore.pageDir(to, pageId)
-                newDir.parentFile?.mkdirs()
-                if (oldDir.exists() && !oldDir.renameTo(newDir)) {
-                    oldDir.copyRecursively(newDir, overwrite = true)
-                    oldDir.deleteRecursively()
-                }
-                val oldRoot = oldDir.absolutePath
-
-                fun rebase(path: String?): String? = path?.let {
-                    if (it.startsWith(oldRoot)) newDir.absolutePath + it.removePrefix(oldRoot) else it
-                }
-                val row = entity.copy(
-                    documentId = to.value,
-                    pageIndex = pages.count(to.value),
-                    originalPath = rebase(entity.originalPath) ?: entity.originalPath,
-                    renderPath = rebase(entity.renderPath),
-                    thumbPath = rebase(entity.thumbPath),
-                )
-                pages.upsert(row)
-                ocrResults?.forPage(pageId.value)?.let { record ->
-                    ocrResults.upsert(record.copy(resultPath = rebase(record.resultPath) ?: record.resultPath))
-                }
+                val step = movePage(entity, from, to)
+                done += step
                 search?.let { index ->
-                    val text = index.indexedTextOf(pageId.value)
                     index.unindexPage(pageId.value)
-                    if (text != null) index.addPage(pageId.value, to.value, text, title, now())
+                    step.indexedText?.let { text -> index.addPage(pageId.value, to.value, text, title, now()) }
                 }
                 touched += from
-                moved += row.toDomain()
+                moved += step.row.toDomain()
             }
             touched.forEach { source ->
                 resequence(source)
@@ -418,8 +420,102 @@ class DocumentRepository(
             }
             if (moved.isNotEmpty()) refreshCounters(to)
             moved.toList()
-        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_move_pages", it)) })
+        }.fold(
+            { OsResult.success(it) },
+            { failure ->
+                // All or nothing: the pages already moved by this call go back, so a failure part-way leaves every page where it
+                // was and the caller's "could not move" is the whole truth, with nothing half-done to undo.
+                withContext(NonCancellable) {
+                    done.asReversed().forEach { step -> moveBack(step) }
+                    if (done.isNotEmpty()) {
+                        val sources = done.map { DocumentId(it.entity.documentId) }.distinct()
+                        runCatching { (sources + to).forEach { refreshCounters(it) } }
+                    }
+                }
+                if (failure is CancellationException) throw failure
+                OsResult.failure(OsError.Failed("error_move_pages", failure))
+            },
+        )
     }
+
+    /**
+     * Moves one page's row, its recognised-text record and its folder into [to]. The rows are written first and the folder is
+     * renamed last; a rename that fails puts the rows back where the files still are, so the row never names a folder the files
+     * are not in after an error. (A death between the two is the one window left: the row then names the new folder.)
+     */
+    private suspend fun movePage(entity: PageEntity, from: DocumentId, to: DocumentId): MovedPage {
+        val pageId = PageId(entity.id)
+        val oldDir = fileStore.pageDir(from, pageId)
+        val newDir = fileStore.pageDir(to, pageId)
+        val oldRoot = oldDir.absolutePath
+
+        fun rebase(path: String?): String? = path?.let {
+            if (it.startsWith(oldRoot)) newDir.absolutePath + it.removePrefix(oldRoot) else it
+        }
+        val record = ocrResults?.forPage(pageId.value)
+        val indexedText = search?.indexedTextOf(pageId.value)
+        val row = pages.moveToEnd(
+            entity.copy(
+                documentId = to.value,
+                originalPath = rebase(entity.originalPath) ?: entity.originalPath,
+                renderPath = rebase(entity.renderPath),
+                thumbPath = rebase(entity.thumbPath),
+            ),
+        )
+        try {
+            record?.let { ocrResults?.upsert(it.copy(resultPath = rebase(it.resultPath) ?: it.resultPath)) }
+            if (oldDir.exists()) {
+                newDir.parentFile?.mkdirs()
+                if (!oldDir.renameTo(newDir)) {
+                    try {
+                        oldDir.copyRecursively(newDir, overwrite = true)
+                    } catch (copyFailed: Exception) {
+                        // The old folder is whole; a half-made copy is removed so the page has one folder.
+                        newDir.deleteRecursively()
+                        throw copyFailed
+                    }
+                    oldDir.deleteRecursively()
+                }
+            }
+        } catch (failed: Exception) {
+            withContext(NonCancellable) {
+                pages.upsert(entity)
+                record?.let { ocrResults?.upsert(it) }
+            }
+            throw failed
+        }
+        return MovedPage(entity, row, record, oldDir, newDir, indexedText)
+    }
+
+    /** Takes back one [movePage], for a move that failed part-way. Each part is tried on its own, so one failing does not stop the rest. */
+    private suspend fun moveBack(step: MovedPage) {
+        runCatching {
+            if (step.newDir.exists() && !step.newDir.renameTo(step.oldDir)) {
+                step.newDir.copyRecursively(step.oldDir, overwrite = true)
+                step.newDir.deleteRecursively()
+            }
+        }.onFailure { OsLog.w(TAG, "move back of a page's files failed (${it::class.simpleName})") }
+        runCatching {
+            pages.upsert(step.entity)
+            step.record?.let { ocrResults?.upsert(it) }
+            val index = search
+            if (index != null && step.indexedText != null) {
+                val sourceTitle = documents.byId(step.entity.documentId)?.title.orEmpty()
+                index.unindexPage(step.entity.id)
+                index.addPage(step.entity.id, step.entity.documentId, step.indexedText, sourceTitle, now())
+            }
+        }.onFailure { OsLog.w(TAG, "move back of a page's row failed (${it::class.simpleName})") }
+    }
+
+    /** What one page's move changed, so a move that fails later can be taken back. */
+    private class MovedPage(
+        val entity: PageEntity,
+        val row: PageEntity,
+        val record: OcrResultEntity?,
+        val oldDir: File,
+        val newDir: File,
+        val indexedText: String?,
+    )
 
     /**
      * Moves a document to the trash. The files stay on disk until the purge, so restore is instant
@@ -441,12 +537,17 @@ class DocumentRepository(
      * Removes a document for good: rows first (so no query can see a document whose files are gone),
      * then the files. A crash between the two leaves orphan files, which the reconciliation sweeps
      * (ARD 7.5).
+     *
+     * [deleteExports] also removes the document's cached exports, which live outside its folder and would otherwise stay readable
+     * in the cache after the document is gone. It is off by default because a caller that has just handed an export to another
+     * app (a scan returned to its caller) must not delete the file that app is still reading.
      */
-    suspend fun purge(id: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
+    suspend fun purge(id: DocumentId, deleteExports: Boolean = false): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
             documents.delete(id.value)
             search?.unindexDocument(id.value)
             fileStore.deleteDocument(id)
+            if (deleteExports) fileStore.deleteExportsOf(id)
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_purge", it)) })
     }
 
@@ -463,24 +564,14 @@ class DocumentRepository(
         docType: DocumentType,
         confidence: Float?,
     ): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            val current = documents.byId(id.value) ?: return@runCatching
-            documents.update(
-                current.copy(
-                    docType = docType.id,
-                    typeConfidence = confidence,
-                    updatedAt = now(),
-                ),
-            )
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_doc_type", it)) })
+        runCatching { documents.setDocumentType(id.value, docType.id, confidence, now()) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_doc_type", it)) })
     }
 
     /** Records the capture mode a document was made in; a draft changes it while its first page is still to come. */
     suspend fun setSourceMode(id: DocumentId, mode: SourceMode): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            val current = documents.byId(id.value) ?: return@runCatching
-            documents.update(current.copy(sourceMode = mode.id, updatedAt = now()))
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_source_mode", it)) })
+        runCatching { documents.setSourceMode(id.value, mode.id, now()) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_source_mode", it)) })
     }
 
     suspend fun setDraft(id: DocumentId, isDraft: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
@@ -492,45 +583,107 @@ class DocumentRepository(
     // ---------------------------------------------------------------- organised library (M2 2.1)
 
     /** The pinned documents the filter lets through, in the order asked for (FR-LIB-002, FR-LIB-003). */
-    fun observeLibraryPinned(sort: LibrarySort, filter: LibraryFilter): Flow<List<Document>> =
-        documents.observeLibraryPinned(
-            scopeAll = filter.isFiltering,
-            folderId = filter.folder?.value,
-            tagId = filter.tag?.value,
-            color = filter.color?.name,
-            docType = filter.type?.id,
-            ocrStatus = filter.ocr?.name,
-            sortKey = sort.key.name,
-            descending = sort.descending,
-        ).map { list -> list.map(DocumentEntity::toDomain) }
+    fun observeLibraryPinned(sort: LibrarySort, filter: LibraryFilter): Flow<List<Document>> {
+        // Without an OCR filter the query that leaves out the OCR clause is used: it is not re-run on every page and OCR write.
+        val rows = if (filter.ocr == null) {
+            documents.observeLibraryPinnedAnyOcr(
+                scopeAll = filter.isFiltering,
+                folderId = filter.folder?.value,
+                tagId = filter.tag?.value,
+                color = filter.color?.name,
+                docType = filter.type?.id,
+                sortKey = sort.key.name,
+                descending = sort.descending,
+            )
+        } else {
+            documents.observeLibraryPinned(
+                scopeAll = filter.isFiltering,
+                folderId = filter.folder?.value,
+                tagId = filter.tag?.value,
+                color = filter.color?.name,
+                docType = filter.type?.id,
+                ocrStatus = filter.ocr?.name,
+                sortKey = sort.key.name,
+                descending = sort.descending,
+            )
+        }
+        // A write that changes no listed row still re-runs the query; an unchanged result is not passed on to the grid.
+        return rows.distinctUntilChanged().map { list -> list.map(DocumentEntity::toDomain) }
+    }
 
     /**
      * One window of the grid: [limit] unpinned documents from [offset]. The library asks for windows as the person scrolls, so
      * it never holds the whole list (FR-LIB-003, the 1,000-document budget).
      */
-    fun observeLibraryWindow(sort: LibrarySort, filter: LibraryFilter, limit: Int, offset: Int): Flow<List<Document>> =
-        documents.observeLibraryWindow(
-            scopeAll = filter.isFiltering,
-            folderId = filter.folder?.value,
-            tagId = filter.tag?.value,
-            color = filter.color?.name,
-            docType = filter.type?.id,
-            ocrStatus = filter.ocr?.name,
-            sortKey = sort.key.name,
-            descending = sort.descending,
-            limit = limit,
-            offset = offset,
-        ).map { list -> list.map(DocumentEntity::toDomain) }
+    fun observeLibraryWindow(sort: LibrarySort, filter: LibraryFilter, limit: Int, offset: Int): Flow<List<Document>> {
+        val rows = if (filter.ocr == null) {
+            documents.observeLibraryWindowAnyOcr(
+                scopeAll = filter.isFiltering,
+                folderId = filter.folder?.value,
+                tagId = filter.tag?.value,
+                color = filter.color?.name,
+                docType = filter.type?.id,
+                sortKey = sort.key.name,
+                descending = sort.descending,
+                limit = limit,
+                offset = offset,
+            )
+        } else {
+            documents.observeLibraryWindow(
+                scopeAll = filter.isFiltering,
+                folderId = filter.folder?.value,
+                tagId = filter.tag?.value,
+                color = filter.color?.name,
+                docType = filter.type?.id,
+                ocrStatus = filter.ocr?.name,
+                sortKey = sort.key.name,
+                descending = sort.descending,
+                limit = limit,
+                offset = offset,
+            )
+        }
+        return rows.distinctUntilChanged().map { list -> list.map(DocumentEntity::toDomain) }
+    }
+
+    /**
+     * How many live documents carry each type (Milestone R, R.5): the library's type chips show these counts. A type the library
+     * has none of is absent, so a chip for it is not offered.
+     */
+    fun observeTypeCounts(): Flow<Map<DocumentType, Int>> = documents.observeTypeCounts().map { rows -> typeCountsOf(rows) }
+
+    /**
+     * Fills in the first line of up to [batch] live documents that have recognised text but no first line yet (Milestone R, R.5).
+     * The library calls it when it opens and again until it returns 0, so a library read before this build gets its lines in
+     * batches, not all at once. Returns how many documents it looked at.
+     */
+    suspend fun backfillFirstLines(batch: Int = FIRST_LINE_BATCH): Int = withContext(dispatchers.io) {
+        val ids = documents.idsNeedingFirstLine(batch)
+        ids.forEach { id -> documents.setFirstLine(id, firstLineOfDocument(documents, id).orEmpty()) }
+        ids.size
+    }
 
     /** How many unpinned documents the grid holds for [filter], for the header and the end of the windows. */
-    fun observeLibraryCount(filter: LibraryFilter): Flow<Int> = documents.observeLibraryCount(
-        scopeAll = filter.isFiltering,
-        folderId = filter.folder?.value,
-        tagId = filter.tag?.value,
-        color = filter.color?.name,
-        docType = filter.type?.id,
-        ocrStatus = filter.ocr?.name,
-    )
+    fun observeLibraryCount(filter: LibraryFilter): Flow<Int> {
+        val count = if (filter.ocr == null) {
+            documents.observeLibraryCountAnyOcr(
+                scopeAll = filter.isFiltering,
+                folderId = filter.folder?.value,
+                tagId = filter.tag?.value,
+                color = filter.color?.name,
+                docType = filter.type?.id,
+            )
+        } else {
+            documents.observeLibraryCount(
+                scopeAll = filter.isFiltering,
+                folderId = filter.folder?.value,
+                tagId = filter.tag?.value,
+                color = filter.color?.name,
+                docType = filter.type?.id,
+                ocrStatus = filter.ocr?.name,
+            )
+        }
+        return count.distinctUntilChanged()
+    }
 
     /** The organising state of [ids] as it is now, read before a bulk action so that action can be taken back. */
     suspend fun labelsOf(ids: List<DocumentId>): List<DocumentLabels> = withContext(dispatchers.io) {
@@ -620,11 +773,11 @@ class DocumentRepository(
         height: Int = 0,
         pageId: PageId = Ids.page(),
     ): Page = withContext(dispatchers.io) {
-        val index = pages.count(documentId.value)
         val entity = PageEntity(
             id = pageId.value,
             documentId = documentId.value,
-            pageIndex = index,
+            // The index is chosen inside the insert's transaction (insertAtEnd), so two adds at once cannot take the same one.
+            pageIndex = 0,
             originalPath = originalPath,
             recipeJson = RecipeCodec.encode(recipe),
             recipeVersion = recipe.recipeVersion,
@@ -635,9 +788,11 @@ class DocumentRepository(
             height = height,
             originalHash = originalHash,
         )
-        pages.upsert(entity)
-        refreshCounters(documentId)
-        entity.toDomain()
+        // An insert, not an upsert: a clash must fail the add, not turn into an update of nothing that loses the page.
+        val placed = pages.insertAtEnd(entity)
+        // The new original is the only file this adds, so its size is added rather than the whole folder walked again.
+        refreshCounters(documentId, sizeDelta = File(originalPath).length())
+        placed.toDomain()
     }
 
     /** Writes [jpeg] as a new page's original and adds the page at the end of [documentId] (M1 1.18-02: a stitched page). */
@@ -659,7 +814,10 @@ class DocumentRepository(
             val entity = pages.byId(pageId.value) ?: return@runCatching
             pages.delete(pageId.value)
             search?.unindexPage(pageId.value)
-            fileStore.deletePage(DocumentId(entity.documentId), pageId)
+            // A version that lists the page (the snapshot a page delete takes first) keeps its files for a restore.
+            if (pageId.value !in manifestPageIds(DocumentId(entity.documentId))) {
+                fileStore.deletePage(DocumentId(entity.documentId), pageId)
+            }
             resequence(DocumentId(entity.documentId))
             refreshCounters(DocumentId(entity.documentId))
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_delete_page", it)) })
@@ -673,6 +831,9 @@ class DocumentRepository(
         runCatching {
             val removed = pageIds.mapNotNull { id ->
                 pages.byId(id.value)?.let { entity ->
+                    // The words leave the index with the page, or Find would still return a page that is no longer in its
+                    // document. The page's `ocr.json` keeps them, and putting the page back indexes them again.
+                    search?.unindexPage(id.value)
                     pages.delete(id.value)
                     entity
                 }
@@ -680,28 +841,73 @@ class DocumentRepository(
             removed.map { DocumentId(it.documentId) }.distinct().forEach { documentId ->
                 resequence(documentId)
                 refreshCounters(documentId)
+                refreshFirstLine(documentId)
             }
             removed.map(PageEntity::toDomain)
         }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_delete_pages", it)) })
     }
 
     /**
-     * Re-inserts a page at its old index, which is what the undo of a page deletion needs. The file
-     * is still on disk (the trash model keeps it until a purge), so only the row comes back.
+     * Deletes the files of a page whose row is already gone: what Delete forever and the 30-day purge do to a page in Trash
+     * (Milestone R D3). Does nothing while the page has a row, so a page put back in the meantime keeps its files.
+     */
+    suspend fun deletePageFiles(documentId: DocumentId, pageId: PageId) = withContext(dispatchers.io) {
+        if (pages.byId(pageId.value) == null) {
+            search?.unindexPage(pageId.value)
+            // A version of the document that still lists the page keeps its files, so restoring that version brings the page back
+            // with its picture; the startup sweep removes them once no version names the page.
+            if (pageId.value !in manifestPageIds(documentId)) fileStore.deletePage(documentId, pageId)
+        }
+    }
+
+    /**
+     * Deletes the page folders inside [documentId]'s folder that nothing points at any more: no page row, no version of the
+     * document, and no id in [keep] (the pages in Trash, whose files wait there for Put back). A folder changed in the last few
+     * minutes is left alone, because a capture writes its file a moment before its row. Run by the startup reconciliation (ARD 7.5);
+     * returns how many folders went.
+     */
+    suspend fun sweepOrphanPages(documentId: DocumentId, keep: Set<String>): Int = withContext(dispatchers.io) {
+        val folders = fileStore.pageDirectories(documentId)
+        if (folders.isEmpty()) return@withContext 0
+        val rows = pages.forDocument(documentId.value).mapTo(HashSet()) { it.id }
+        val named = manifestPageIds(documentId)
+        val cutoff = now() - ORPHAN_PAGE_GRACE_MILLIS
+        folders.count { dir ->
+            val orphan = dir.name !in rows && dir.name !in keep && dir.name !in named && dir.lastModified() < cutoff &&
+                // Read again just before the delete: a page moved in from another document since the rows were read has its row.
+                pages.byId(dir.name) == null
+            if (orphan) {
+                search?.unindexPage(dir.name)
+                fileStore.deletePage(documentId, PageId(dir.name))
+            }
+            orphan
+        }
+    }
+
+    /** The ids of the pages the document's kept versions list: their files must stay while a version can bring them back. */
+    private fun manifestPageIds(documentId: DocumentId): Set<String> =
+        fileStore.versionManifests(documentId).flatMapTo(HashSet()) { file ->
+            runCatching {
+                Json.parseToJsonElement(file.readText()).jsonObject["pages"]?.jsonArray
+                    ?.map { element -> element.jsonObject.text("id") }
+            }.getOrNull().orEmpty()
+        }
+
+    /**
+     * Re-inserts a page at its old index, which is what the undo of a page deletion and Put back from Trash need. The file
+     * is still on disk (the trash model keeps it until a purge), so only the row comes back, with its quality check and its
+     * recognised text.
      */
     suspend fun reinsertPage(page: Page): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
             val documentId = page.documentId
-            val target = page.index.coerceAtLeast(0)
-            pages.forDocument(documentId.value)
-                .filter { it.pageIndex >= target }
-                .sortedByDescending { it.pageIndex }
-                .forEach { existing -> pages.setIndex(existing.id, existing.pageIndex + 1) }
-            pages.upsert(
+            // insertAt shifts the later pages and writes the row in one transaction, clamps an index past the end to the end, and
+            // throws on a page id that has a row elsewhere rather than taking that row over.
+            pages.insertAt(
                 PageEntity(
                     id = page.id.value,
                     documentId = documentId.value,
-                    pageIndex = target,
+                    pageIndex = page.index.coerceAtLeast(0),
                     originalPath = page.originalPath,
                     recipeJson = RecipeCodec.encode(page.recipe),
                     recipeVersion = page.recipe.recipeVersion,
@@ -711,10 +917,49 @@ class DocumentRepository(
                     width = page.width,
                     height = page.height,
                     originalHash = fileStore.hashOf(File(page.originalPath)),
+                    qualityFlags = page.qualityFlags,
+                    qualityDismissed = page.qualityDismissed,
                 ),
             )
+            restoreRecognition(documentId, page.id)
             refreshCounters(documentId)
+            refreshFirstLine(documentId)
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_restore_page", it)) })
+    }
+
+    /**
+     * Writes a page's recognised text back when the page returns: its record row and its words in the search index, both read
+     * from its `ocr.json`. That file was kept while the page was out, and it holds the person's corrections and the flag that
+     * stops the next OCR pass overwriting them, so a corrected page comes back corrected. A page with no file was never read,
+     * and there is nothing to restore.
+     */
+    private suspend fun restoreRecognition(documentId: DocumentId, pageId: PageId) {
+        val file = fileStore.ocrFile(documentId, pageId)
+        val result = runCatching { file.readText() }.getOrNull()?.let { OcrDocumentCodec.decode(it) } ?: return
+        ocrResults?.upsert(
+            OcrResultEntity(
+                pageId = pageId.value,
+                engine = result.engine,
+                engineVersion = result.engineVersion,
+                lang = result.languageTag,
+                resultPath = file.absolutePath,
+                meanConfidence = result.meanConfidence,
+                userEdited = result.userEdited,
+                createdAt = now(),
+            ),
+        )
+        search?.let { index ->
+            val text = OcrText.of(result)
+            val title = documents.byId(documentId.value)?.title.orEmpty()
+            index.unindexPage(pageId.value)
+            // Indexed whenever there is text or a title, as the OCR path does: a title alone still finds the page.
+            if (text.isNotBlank() || title.isNotBlank()) index.addPage(pageId.value, documentId.value, text, title, now())
+        }
+    }
+
+    /** Works the document's first line out of its pages' text again, after pages came or went (Milestone R, R.5). */
+    private suspend fun refreshFirstLine(documentId: DocumentId) {
+        documents.setFirstLine(documentId.value, firstLineOfDocument(documents, documentId.value).orEmpty())
     }
 
     /** Duplicates a page, including its original file, so the copy is independently editable. */
@@ -729,23 +974,18 @@ class DocumentRepository(
             target.parentFile?.mkdirs()
             sourceFile.copyTo(target, overwrite = true)
 
-            val insertAt = source.pageIndex + 1
-            // Make room, then insert: the unique (documentId, pageIndex) index would reject an
-            // insert that reuses the source index.
-            pages.forDocument(documentId.value)
-                .filter { it.pageIndex >= insertAt }
-                .sortedByDescending { it.pageIndex }
-                .forEach { existing -> pages.setIndex(existing.id, existing.pageIndex + 1) }
-
-            val copy = source.copy(
-                id = newId.value,
-                pageIndex = insertAt,
-                originalPath = target.absolutePath,
-                renderPath = null,
-                thumbPath = null,
+            // Made room for and inserted in one transaction: the unique (documentId, pageIndex) index would reject an insert
+            // that reuses the source index, and a death between the two must not leave a gap.
+            val copy = pages.insertAt(
+                source.copy(
+                    id = newId.value,
+                    pageIndex = source.pageIndex + 1,
+                    originalPath = target.absolutePath,
+                    renderPath = null,
+                    thumbPath = null,
+                ),
             )
-            pages.upsert(copy)
-            refreshCounters(documentId)
+            refreshCounters(documentId, sizeDelta = target.length())
             copy.toDomain()
         }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_duplicate_page", it)) })
     }
@@ -756,12 +996,44 @@ class DocumentRepository(
                 .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_reorder", it)) })
         }
 
-    suspend fun updateRecipe(pageId: PageId, recipe: Recipe): OsResult<Unit> = withContext(dispatchers.io) {
+    /**
+     * Writes a page's recipe. [touch] stamps the document as changed now, which is right for an edit the person made; the pipeline
+     * passes false for a recipe it settles on its own (an orientation it read), so a re-run does not move an old document to the
+     * top of the library as if it had just been edited.
+     */
+    suspend fun updateRecipe(pageId: PageId, recipe: Recipe, touch: Boolean = true): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
+            // A recipe this build cannot read is not written over: it would read as empty here, and the crop, turn and filter
+            // a newer build saved would be lost. The page still shows; the edit is refused.
+            val stored = pages.byId(pageId.value)
+            if (stored != null && RecipeCodec.decodeOrNull(stored.recipeJson) == null) {
+                throw IllegalStateException("The stored recipe of ${pageId.value} cannot be read by this build")
+            }
             pages.setRecipe(pageId.value, RecipeCodec.encode(recipe), recipe.recipeVersion)
-            pages.byId(pageId.value)?.let { refreshCounters(DocumentId(it.documentId)) }
+            // A recipe is a row, not a file: nothing on disk changed, so the size is kept and the folder is not walked again.
+            if (touch && stored != null) refreshCounters(DocumentId(stored.documentId), sizeDelta = 0L)
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_recipe", it)) })
     }
+
+    /**
+     * Writes several pages' recipes (a look applied to all pages) and refreshes each document's counters once, not once per page.
+     * Stops at the first failure, which it returns; the recipes written before it stay written, as with one [updateRecipe] each.
+     */
+    suspend fun updateRecipes(changes: List<Pair<PageId, Recipe>>, touch: Boolean = true): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            runCatching {
+                val touched = linkedSetOf<DocumentId>()
+                changes.forEach { (pageId, recipe) ->
+                    val stored = pages.byId(pageId.value)
+                    if (stored != null && RecipeCodec.decodeOrNull(stored.recipeJson) == null) {
+                        throw IllegalStateException("The stored recipe of ${pageId.value} cannot be read by this build")
+                    }
+                    pages.setRecipe(pageId.value, RecipeCodec.encode(recipe), recipe.recipeVersion)
+                    if (stored != null) touched += DocumentId(stored.documentId)
+                }
+                if (touch) touched.forEach { refreshCounters(it, sizeDelta = 0L) }
+            }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_recipe", it)) })
+        }
 
     suspend fun setRender(pageId: PageId, path: String, width: Int, height: Int, engineVersion: String) {
         withContext(dispatchers.io) { pages.setRender(pageId.value, path, width, height, engineVersion) }
@@ -785,9 +1057,11 @@ class DocumentRepository(
         val file = fileStore.thumbFile(DocumentId(page.documentId), pageId, revision)
         fileStore.writeAtomically(file, jpeg).getOrNull() ?: return@withContext null
         pages.setThumbnail(pageId.value, file.absolutePath)
-        file.parentFile?.listFiles()?.filter { it != file && isThumbName(it.name) }?.forEach { it.delete() }
-        // The library card shows the first page's thumbnail, so the document's cover follows it.
-        refreshCounters(DocumentId(page.documentId))
+        val freed = file.parentFile?.listFiles()?.filter { it != file && isThumbName(it.name) }
+            ?.sumOf { old -> old.length().takeIf { old.delete() } ?: 0L } ?: 0L
+        // The library card shows the first page's thumbnail, so the document's cover follows it. A thumbnail is a cache, not a
+        // change the person made, so the document's time is kept, and the size moves by the files written and removed.
+        refreshCounters(DocumentId(page.documentId), sizeDelta = file.length() - freed, touch = false)
         file.absolutePath
     }
 
@@ -870,10 +1144,18 @@ class DocumentRepository(
             }
         }.getOrNull() ?: return false
         val current = pages(documentId)
-        val keep = wanted.map { it.id }.toSet()
+        // A page the manifest names can come back only while its picture is still on disk and its id is not a page of another
+        // document now (a page moved away since): re-inserting it would bring back a page with no picture, or take the other
+        // document's page. Such a page is left out of the restore; the rest of the version comes back.
+        val restorable = wanted.filter { page ->
+            current.any { it.id == page.id } || withContext(dispatchers.io) {
+                File(page.originalPath).isFile && pages.byId(page.id.value) == null
+            }
+        }
+        val keep = restorable.map { it.id }.toSet()
         val added = current.map { it.id }.filter { it !in keep }
         if (added.isNotEmpty() && !deletePages(added.map { PageId(it.value) }).isSuccess) return false
-        val ordered = wanted.sortedBy { it.index }
+        val ordered = restorable.sortedBy { it.index }
         for (page in ordered) {
             val present = current.any { it.id == page.id }
             val changed = if (present) updateRecipe(page.id, page.recipe) else reinsertPage(page)
@@ -932,9 +1214,15 @@ class DocumentRepository(
      * [createPdfDocument], which the viewer also uses, so a tool and the viewer read the same file. The scratch copy is removed
      * once the library has its own.
      */
-    suspend fun createToolDocument(title: String, source: File, pageCount: Int): OsResult<Document> =
+    suspend fun createToolDocument(
+        title: String,
+        source: File,
+        pageCount: Int,
+        /** The id the new document takes. A caller that may repeat the publish (a resumed recipe run) gives a derived id. */
+        id: DocumentId = Ids.document(),
+    ): OsResult<Document> =
         withContext(dispatchers.io) {
-            val created = createPdfDocument(title = title, source = source, pageCount = pageCount, cover = null)
+            val created = createPdfDocument(title = title, source = source, pageCount = pageCount, cover = null, id = id)
                 ?: return@withContext OsResult.failure<Document>(OsError.Failed("error_pdf_create"))
             source.delete()
             OsResult.success(created)
@@ -980,12 +1268,17 @@ class DocumentRepository(
         if (!alreadyDense) pages.reorder(documentId.value, remaining.map { it.id })
     }
 
-    private suspend fun refreshCounters(documentId: DocumentId) {
-        val size = fileStore.documentSize(documentId)
-        documents.refreshCounters(
+    /**
+     * Recounts a document's pages and cover and records its size. With [sizeDelta] the size moves by that many bytes from what the
+     * row holds, for a write that knows what it added; without it the folder is walked, for a change (a delete, a move) whose
+     * bytes are not known here. [touch] false keeps the document's time, for a cache write that is not a change to the content.
+     */
+    private suspend fun refreshCounters(documentId: DocumentId, sizeDelta: Long? = null, touch: Boolean = true) {
+        documents.refreshCountersWith(
             id = documentId.value,
-            sizeBytes = size,
-            updatedAt = now(),
+            sizeBytes = if (sizeDelta == null) fileStore.documentSize(documentId) else null,
+            sizeDelta = sizeDelta ?: 0L,
+            updatedAt = if (touch) now() else null,
         )
     }
 }
@@ -1015,6 +1308,9 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     folder = folderId?.let(::FolderId),
     sensitive = sensitive,
     barcodeFormat = barcodeFormat,
+    // An empty first line is "read, and no line in it", which the card treats as none.
+    firstLine = firstLine?.takeIf { it.isNotEmpty() },
+    sourceApp = sourceApp,
 )
 
 internal fun PageEntity.toDomain(): Page = Page(
@@ -1042,3 +1338,8 @@ fun pdfIndexId(id: DocumentId): String = "$PDF_INDEX_PREFIX${id.value}"
 fun isPdfIndexId(pageId: String): Boolean = pageId.startsWith(PDF_INDEX_PREFIX)
 
 private const val PDF_INDEX_PREFIX = "pdf:"
+
+private const val TAG = "DocumentRepository"
+
+/** How long a page folder with no row is left alone by the sweep: a capture writes its file a moment before its row. */
+private const val ORPHAN_PAGE_GRACE_MILLIS = 10L * 60 * 1000

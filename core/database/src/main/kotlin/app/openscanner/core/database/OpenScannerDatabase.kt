@@ -102,6 +102,11 @@ import kotlinx.coroutines.Dispatchers
         // The destination profiles: a named way of sending to a destination, with its own folder, format and naming (M7 7.1,
         // FR-SND-008). Schema 25, by MIGRATION_24_25. The password is a vault secret, never a column.
         DestinationProfileEntity::class,
+        // The generic Trash: everything removable that is not a document (Milestone R D3, schema 26, by MIGRATION_25_26).
+        // Documents keep their own `trashedAt`. See TrashItems.kt.
+        TrashItemEntity::class,
+        // One automation model: rules and recipes as one shape (Milestone R, R.7, D10). Schema 28, by MIGRATION_27_28.
+        AutomationEntity::class,
     ],
     version = OpenScannerDatabase.VERSION,
     exportSchema = true,
@@ -194,6 +199,11 @@ abstract class OpenScannerDatabase : RoomDatabase() {
 
     abstract fun destinationProfileDao(): DestinationProfileDao
 
+    abstract fun trashItemDao(): TrashItemDao
+
+    /** The automations (R.7): rules and recipes converted into one table. */
+    abstract fun automationDao(): AutomationDao
+
     companion object {
         /**
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
@@ -212,8 +222,8 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        /** Schema 25: the destination profiles (M7 7.1, FR-SND-008). Schema 24 was the recipe tables (FR-LIB-012, FR-WFL-003). */
-        const val VERSION: Int = 25
+        /** Schema 26: the generic Trash (Milestone R D3). Schema 25 was the destination profiles (M7 7.1, FR-SND-008). */
+        const val VERSION: Int = 28
 
         const val NAME: String = "openscanner.db"
 
@@ -289,6 +299,12 @@ object DatabaseFactory {
                 MIGRATION_23_24,
                 // 24 -> 25 (M7 7.1): the destination profiles table. Hand-written, see MigrationProfiles.kt.
                 MIGRATION_24_25,
+                // 25 -> 26 (Milestone R, R.2): the generic Trash's `trash_item` table. Hand-written, see MigrationTrash.kt.
+                MIGRATION_25_26,
+                // 26 -> 27 (Milestone R, R.5): `documents.first_line` and `documents.source_app`. See MigrationFirstLine.kt.
+                MIGRATION_26_27,
+                // 27 -> 28 (Milestone R, R.7): the `automation` table, converted from rules and recipes. See MigrationAutomation.kt.
+                MIGRATION_27_28,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

@@ -43,6 +43,12 @@
     native <methods>;
 }
 
+# ONNX Runtime's JNI goes the other way too: its C++ finds Java classes and constructors by name
+# (TensorInfo, OnnxTensor, OrtException, ...) to hand results back, and the AAR ships no rule for it.
+# Renamed, the first detector run aborts the process ("JNI DETECTED ERROR: java_class == null" in
+# OrtSession.run), which is the camera closing a second after it opens.
+-keep class ai.onnxruntime.** { *; }
+
 # ---------------------------------------------------------------------------------------------
 # WorkManager (1.1-17)
 #

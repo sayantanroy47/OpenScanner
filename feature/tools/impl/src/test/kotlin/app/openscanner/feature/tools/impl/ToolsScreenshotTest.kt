@@ -20,7 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.time.Instant
 
 /**
- * The Tools hub in every variant of the matrix (M1 plan 1.1-11): the grouped list with its Recent and Recommended rows, the
+ * The Tools stop in every variant of the matrix (M1 plan 1.1-11, R.6): the jobs, the grouped list with its Recent row, the
  * search with no match, and the document chooser.
  *
  * The screen is drawn from a plain [ToolsUiState] built from the real descriptors, so the baseline shows what the person sees.
@@ -42,7 +42,6 @@ class ToolsScreenshotTest(
         DocumentScanTool(),
         ReceiptScanTool(),
         ImportTool(),
-        SearchTool(),
         ExportTool(),
         ImagesToPdfPlaceholderTool(),
     )
@@ -50,28 +49,30 @@ class ToolsScreenshotTest(
     private fun state(query: String = "", choosing: ToolDescriptor? = null) = ToolsUiState(
         query = query,
         sections = ToolsCatalog.sectionsOf(tools),
-        recommended = ToolsCatalog.recommendedOf(tools),
-        recent = ToolsCatalog.recentOf(listOf("scan.receipt", "organize.search"), tools),
+        jobs = ToolsCatalog.jobsOf(tools),
+        advanced = ToolsCatalog.advancedOf(tools),
+        everything = ToolsCatalog.searchable(tools),
+        recent = ToolsCatalog.recentOf(listOf("scan.receipt"), tools),
         choosing = choosing,
         documents = if (choosing == null) emptyList() else listOf(sampleDocument()),
     )
 
     @Test
     fun toolsGrouped() {
-        screenshot.setContent { ToolsContent(state = state(), onAction = {}, onBack = {}) }
+        screenshot.setContent { ToolsContent(state = state(), onAction = {}, onBack = null, onOpenRoute = {}) }
         screenshot.capture("tools_grouped")
     }
 
     @Test
     fun toolsNoMatch() {
-        screenshot.setContent { ToolsContent(state = state(query = "zzz"), onAction = {}, onBack = {}) }
+        screenshot.setContent { ToolsContent(state = state(query = "zzz"), onAction = {}, onBack = null, onOpenRoute = {}) }
         screenshot.capture("tools_no_match")
     }
 
     @Test
     fun toolsChooseDocument() {
         screenshot.setContent {
-            ToolsContent(state = state(choosing = ExportTool()), onAction = {}, onBack = {})
+            ToolsContent(state = state(choosing = ExportTool()), onAction = {}, onBack = null, onOpenRoute = {})
         }
         screenshot.capture("tools_choose_document")
     }
@@ -92,17 +93,16 @@ class ToolsScreenshotTest(
 }
 
 /**
- * A tool in the Convert group, so the screenshot shows a second group. The real Images to PDF descriptor lives in
+ * A tool in the Start a PDF group, so the screenshot shows a second group. The real Images to PDF descriptor lives in
  * `feature:convert:impl`, which this module may not depend on, so the stand-in has the same shape and no behaviour. Its
  * words are this module's own, which is why the hub's Convert heading is what it names.
  */
 private class ImagesToPdfPlaceholderTool : ToolDescriptor {
     override val id: String = "convert.images-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
-    override val titleRes: Int = R.string.os_feature_tools_impl_group_convert
-    override val subtitleRes: Int = R.string.os_feature_tools_impl_subtitle
+    override val group: ToolGroup = ToolGroup.START
+    override val titleRes: Int = R.string.os_feature_tools_impl_group_start
+    override val subtitleRes: Int = R.string.os_feature_tools_impl_stop_subtitle
     override val icon: ImageVector = OsIcons.Pages
-    override val recommended: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey? = null
 }

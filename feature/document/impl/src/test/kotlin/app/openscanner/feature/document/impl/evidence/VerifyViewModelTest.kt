@@ -19,6 +19,7 @@ import app.openscanner.core.testing.TestDispatchers
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -146,19 +147,33 @@ class VerifyViewModelTest {
 
         viewModel.onAction(VerifyAction.CheckExport { File(artifact.path).inputStream() })
 
-        val checked = viewModel.uiState.value
+        // The chosen file is opened off the main thread, so the verdict is waited for.
+        val checked = viewModel.uiState.first { !it.checking }
         assertThat(checked.ofExport).isTrue()
         assertThat(checked.valid).isTrue()
         assertThat(checked.signedByThisPhone).isTrue()
 
         viewModel.onAction(VerifyAction.CheckExport { null })
+        val unopened = viewModel.uiState.first { !it.checking }
 
-        assertThat(viewModel.uiState.value.hasRecord).isFalse()
-        assertThat(viewModel.uiState.value.ofExport).isTrue()
+        assertThat(unopened.hasRecord).isFalse()
+        assertThat(unopened.ofExport).isTrue()
 
         viewModel.onAction(VerifyAction.Recheck)
 
         assertThat(viewModel.uiState.value.ofExport).isFalse()
         assertThat(viewModel.uiState.value.valid).isTrue()
+    }
+
+    @Test
+    fun a_damaged_file_chosen_as_an_export_is_no_record_and_does_not_crash_the_screen() = runTest {
+        val doc = evidenceDocument()
+        val viewModel = VerifyViewModel(doc.id, service)
+
+        viewModel.onAction(VerifyAction.CheckExport { "PK\u0003\u0004 cut short".byteInputStream() })
+        val damaged = viewModel.uiState.first { !it.checking }
+
+        assertThat(damaged.hasRecord).isFalse()
+        assertThat(damaged.ofExport).isTrue()
     }
 }

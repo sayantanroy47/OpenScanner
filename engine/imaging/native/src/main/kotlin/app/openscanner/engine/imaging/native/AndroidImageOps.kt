@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -58,8 +59,16 @@ class AndroidImageOps(
      * made a 40-megapixel render and the filter after it took 300 MB.
      */
     private val maxWarpPixels: Long = DEFAULT_MAX_WARP_PIXELS,
+    /**
+     * How many pixel operations may run at once. Each holds 100 MB or more of bitmaps, and on the unbounded IO pool a grid of
+     * thumbnails, the swatches and an export ran together; the app passes the tier's worker parallelism.
+     */
+    pixelParallelism: Int = DEFAULT_PIXEL_PARALLELISM,
 ) : ImageOps {
     override val engineVersion: String = EngineVersions.WARP
+
+    /** Where the decode, draw and encode of every operation but [analyse] and [bilevel] run; bounded by `pixelParallelism`. */
+    private val pixels = dispatchers.limited("imaging", pixelParallelism)
 
     /**
      * Straightens the page.
@@ -69,8 +78,13 @@ class AndroidImageOps(
      * homography for us, which is the one piece of this that is worth not writing by hand.
      */
     override suspend fun warp(jpeg: ByteArray, quad: Quad, outWidthPx: Int): WarpResult =
-        withContext(dispatchers.io) {
-            val source = decode(jpeg, maxEdge = DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
+        withContext(pixels) {
+            val decoded = decode(jpeg, maxEdge = DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
+            // The draw below samples bilinearly with no mipmaps, so a page drawn much smaller than it was photographed (the
+            // review's preview is 0.4 of a full render) skipped pixels and its print came out jagged and broken. The picture
+            // is first halved, with filtering, until the draw shrinks it by no more than about one and a half.
+            val source = shrunkForWarp(decoded, quad, outWidthPx)
+            if (source !== decoded) decoded.recycle()
             try {
                 val sourceWidth = source.width.toFloat()
                 val sourceHeight = source.height.toFloat()
@@ -129,6 +143,22 @@ class AndroidImageOps(
             }
         }
 
+    /** [source] halved until the quad's width in it is under 1.5 times [outWidthPx]; the same bitmap when it already is. */
+    private fun shrunkForWarp(source: Bitmap, quad: Quad, outWidthPx: Int): Bitmap {
+        val corners = quad.scaledTo(source.width.toFloat(), source.height.toFloat())
+        val quadWidth = max(distance(corners.topLeft, corners.topRight), distance(corners.bottomLeft, corners.bottomRight))
+        var current = source
+        var width = quadWidth
+        val smallest = MIN_EDGE_PX * 2
+        while (width > outWidthPx * MAX_WARP_MINIFICATION && current.width > smallest && current.height > smallest) {
+            val half = Bitmap.createScaledBitmap(current, current.width / 2, current.height / 2, true)
+            if (current !== source) current.recycle()
+            current = half
+            width /= 2f
+        }
+        return current
+    }
+
     /**
      * Applies the filter and the slider adjustments (FR-EDT-004, FR-EDT-005).
      *
@@ -142,16 +172,35 @@ class AndroidImageOps(
         jpeg: ByteArray,
         filter: FilterRef,
         adjust: Adjustments,
-    ): WarpResult = withContext(dispatchers.io) {
-        val source = decode(jpeg, maxEdge = DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
+    ): WarpResult = withContext(pixels) {
+        val plan = FilterPlan.of(filter, adjust)
+        val linear = FilterPlan.needsLinear(adjust, plan)
+        // Nothing to do ("Original" with neutral sliders): the bytes go back as they are, with their own size, and the page
+        // is not decoded at all.
+        if (plan.isEmpty() && !linear) return@withContext fallback(jpeg)
+        var source = decode(jpeg, maxEdge = DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
         try {
-            val plan = FilterPlan.of(filter, adjust)
-            val linear = FilterPlan.needsLinear(adjust, plan)
-            if (plan.isEmpty() && !linear) {
-                return@withContext WarpResult(jpeg, source.width, source.height)
+            var work = source.copy(Bitmap.Config.ARGB_8888, true) ?: return@withContext fallback(jpeg)
+            var ran = runCatching { plan.forEach { op -> run(work, op) } }
+            if (ran.isFailure) {
+                // The native filters need float working planes the size of the page, and a refused allocation is the usual
+                // failure. Half the size needs a quarter of the memory, and a filtered page at half size is closer to what
+                // was asked for than the unfiltered one.
+                work.recycle()
+                val half = runCatching {
+                    Bitmap.createScaledBitmap(source, max(1, source.width / 2), max(1, source.height / 2), true)
+                }.getOrNull() ?: return@withContext fallback(jpeg)
+                if (half !== source) source.recycle()
+                source = half
+                work = source.copy(Bitmap.Config.ARGB_8888, true) ?: return@withContext fallback(jpeg)
+                ran = runCatching { plan.forEach { op -> run(work, op) } }
             }
-            val work = source.copy(Bitmap.Config.ARGB_8888, true) ?: return@withContext fallback(jpeg)
-            plan.forEach { op -> run(work, op) }
+            if (ran.isFailure) {
+                // Still out of memory: the page is left as it was rather than failing the render, since an unfiltered
+                // page is still the page. The size is the original's own, not the reduced working size.
+                work.recycle()
+                return@withContext fallback(jpeg)
+            }
 
             var result = work
             if (linear) {
@@ -197,13 +246,16 @@ class AndroidImageOps(
 
     /** Draws each piece into its rectangle of a white sheet (M1 1.7-03); a piece that cannot be decoded is left blank. */
     override suspend fun composeSheet(widthPx: Int, heightPx: Int, pieces: List<SheetPiece>): WarpResult =
-        withContext(dispatchers.io) {
+        withContext(pixels) {
             val output = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
             output.eraseColor(android.graphics.Color.WHITE)
             val canvas = Canvas(output)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG)
             pieces.forEach { piece ->
-                val source = decode(piece.jpeg, DECODE_LONG_EDGE) ?: return@forEach
+                // Decoded no larger than twice the rectangle it is drawn into: the draw throws the rest away, and twice keeps
+                // the filtered shrink from aliasing. A sheet of four card-sized pieces decoded each at 3508 px before.
+                val pieceEdge = (max(piece.width, piece.height) * 2).coerceIn(MIN_EDGE_PX, DECODE_LONG_EDGE)
+                val source = decode(piece.jpeg, pieceEdge) ?: return@forEach
                 try {
                     canvas.drawBitmap(
                         source,
@@ -227,13 +279,9 @@ class AndroidImageOps(
 
     /** Composes the page onto paper, or leaves it alone for `AUTO` (FR-EDT-006). */
     override suspend fun compose(jpeg: ByteArray, pageSize: PageSize): WarpResult =
-        withContext(dispatchers.io) {
-            if (!pageSize.hasSheet && pageSize.marginMm == 0f) {
-                val decoded = decode(jpeg, DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
-                val result = WarpResult(jpeg, decoded.width, decoded.height)
-                decoded.recycle()
-                return@withContext result
-            }
+        withContext(pixels) {
+            // No sheet and no margin: the page is unchanged, so it goes back with its own size and without a decode.
+            if (!pageSize.hasSheet && pageSize.marginMm == 0f) return@withContext fallback(jpeg)
             val source = decode(jpeg, DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
             try {
                 if (!pageSize.hasSheet) {
@@ -296,7 +344,7 @@ class AndroidImageOps(
 
     /** Turns the page a few degrees to level its lines, filling the uncovered corners with paper white (FR-EDT-003). */
     override suspend fun straighten(jpeg: ByteArray, degrees: Float): WarpResult =
-        withContext(dispatchers.io) {
+        withContext(pixels) {
             val source = decode(jpeg, DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
             try {
                 val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
@@ -341,11 +389,11 @@ class AndroidImageOps(
 
     /** Turns the picture a multiple of 90 degrees clockwise; the page's rotation in the recipe (FR-EDT-003). */
     override suspend fun rotate(jpeg: ByteArray, degrees: Int): WarpResult =
-        withContext(dispatchers.io) {
+        withContext(pixels) {
             val turn = ((degrees % FULL_TURN) + FULL_TURN) % FULL_TURN
+            if (turn == 0) return@withContext fallback(jpeg)
             val source = decode(jpeg, DECODE_LONG_EDGE) ?: return@withContext fallback(jpeg)
             try {
-                if (turn == 0) return@withContext WarpResult(jpeg, source.width, source.height)
                 val matrix = Matrix().apply { postRotate(turn.toFloat()) }
                 val turned = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
                 val encoded = encode(turned, RENDER_QUALITY)
@@ -362,7 +410,7 @@ class AndroidImageOps(
         }
 
     override suspend fun reencode(jpeg: ByteArray, maxLongEdgePx: Int, quality: Int): WarpResult =
-        withContext(dispatchers.io) {
+        withContext(pixels) {
             val source = decode(jpeg, maxEdge = maxLongEdgePx) ?: return@withContext fallback(jpeg)
             try {
                 val sized = scaledToLongEdge(source, maxLongEdgePx)
@@ -388,14 +436,32 @@ class AndroidImageOps(
             }
             if (sized !== decoded && sized !== page) sized.recycle()
             if (decoded !== page) decoded.recycle()
+            var current = page
             try {
-                NativeFilters.gray(page)
-                NativeFilters.binarize(page, NativeFilters.windowFor(page.width, page.height))
-                packBits(page)
+                val first = runCatching { thresholded(current) }
+                if (first.isSuccess) return@withContext first.getOrThrow()
+                // The threshold's float working planes were refused: half the size needs a quarter of the memory, and a
+                // fax page at half resolution beats an export that fails. A second failure is reported to the caller.
+                val half = Bitmap.createScaledBitmap(current, max(1, current.width / 2), max(1, current.height / 2), true)
+                val halfPage = if (half.isMutable && half.config == Bitmap.Config.ARGB_8888) {
+                    half
+                } else {
+                    half.copy(Bitmap.Config.ARGB_8888, true).also { if (it !== half) half.recycle() }
+                }
+                if (halfPage !== current) current.recycle()
+                current = halfPage
+                thresholded(current)
             } finally {
-                page.recycle()
+                if (!current.isRecycled) current.recycle()
             }
         }
+
+    /** Grey, threshold and pack [page] in place; throws when the native filters cannot get their working memory. */
+    private fun thresholded(page: Bitmap): BilevelResult {
+        NativeFilters.gray(page)
+        NativeFilters.binarize(page, NativeFilters.windowFor(page.width, page.height))
+        return packBits(page)
+    }
 
     /** One bit per pixel from a black-and-white bitmap: most significant bit first, white is 1. */
     private fun packBits(page: Bitmap): BilevelResult {
@@ -432,7 +498,7 @@ class AndroidImageOps(
 
     /** A bounded thumbnail for the tray and the library (ARD 7.4: a thumbnail is its own cache). */
     override suspend fun thumbnail(jpeg: ByteArray, maxEdgePx: Int): WarpResult =
-        withContext(dispatchers.io) {
+        withContext(pixels) {
             val source = decode(jpeg, maxEdge = maxEdgePx) ?: return@withContext fallback(jpeg)
             val encoded = encode(source, THUMBNAIL_QUALITY)
             val width = source.width
@@ -449,7 +515,7 @@ class AndroidImageOps(
      * caller asked to hide.
      */
     override suspend fun redact(jpeg: ByteArray, regions: List<RedactRegion>): WarpResult =
-        withContext(dispatchers.io) {
+        withContext(pixels) {
             require(regions.all { it.isValid }) { "redact: every region must lie inside the page" }
             val decoded = decode(jpeg, maxEdge = DECODE_LONG_EDGE)
                 ?: throw IllegalStateException("redact: the page cannot be decoded")
@@ -466,11 +532,13 @@ class AndroidImageOps(
                 val width = picture.width.toFloat()
                 val height = picture.height.toFloat()
                 regions.forEach { region ->
+                    // Rounded outward to whole pixels: the paint is not anti-aliased, so a pixel the region only partly covers
+                    // would keep its share of the covered content if the edge were left fractional.
                     canvas.drawRect(
-                        region.left * width,
-                        region.top * height,
-                        region.right * width,
-                        region.bottom * height,
+                        floor(region.left * width),
+                        floor(region.top * height),
+                        ceil(region.right * width),
+                        ceil(region.bottom * height),
                         paint,
                     )
                 }
@@ -494,8 +562,12 @@ class AndroidImageOps(
      */
     private fun decode(jpeg: ByteArray, maxEdge: Int): Bitmap? = UprightBitmap.decode(jpeg, maxEdge)
 
+    /**
+     * The buffer starts at a sixteenth of the raw bitmap, about what a q92 page compresses to, and grows if it must: a quarter
+     * was an 8.7 MB empty array for every render of every page, all on the Java heap.
+     */
     private fun encode(bitmap: Bitmap, quality: Int): ByteArray? = runCatching {
-        ByteArrayOutputStream(bitmap.byteCount / 4).use { out ->
+        ByteArrayOutputStream((bitmap.byteCount / ENCODE_BUFFER_DIVISOR).coerceAtLeast(MIN_ENCODE_BUFFER)).use { out ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
             out.toByteArray()
         }
@@ -566,12 +638,18 @@ class AndroidImageOps(
         const val DECODE_LONG_EDGE = 3508
         const val MIN_EDGE_PX = 32
 
+        /** The most a warp draw may shrink the picture by before it is halved first (see shrunkForWarp). */
+        const val MAX_WARP_MINIFICATION = 1.5f
+
         /** An A4 page at 300 dpi is 8.7 million pixels; a long receipt is twice that. */
         const val DEFAULT_MAX_WARP_PIXELS = 24_000_000L
         const val RENDER_QUALITY = 92
         const val THUMBNAIL_QUALITY = 82
         const val RENDER_DPI = 200
         const val BRIGHTNESS_RANGE = 60f
+        const val DEFAULT_PIXEL_PARALLELISM = 2
+        const val ENCODE_BUFFER_DIVISOR = 16
+        const val MIN_ENCODE_BUFFER = 64 * 1024
     }
 }
 

@@ -36,7 +36,8 @@ interface ProactiveDao {
     @Query("UPDATE document_due SET state = :state, reminderAt = :reminderAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setDueState(id: Long, state: String, reminderAt: Long?, updatedAt: Long)
 
-    @Query("DELETE FROM document_due WHERE id IN (:ids)")
+    /** Only a plain suggestion is removed: a reminder or a dismissal set while the reading ran is the person's and is not lost to the merge. */
+    @Query("DELETE FROM document_due WHERE id IN (:ids) AND state = 'SUGGESTED'")
     suspend fun deleteDue(ids: List<Long>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -79,14 +80,16 @@ interface ProactiveDao {
     /** The other documents that carry any of [values] as a reference number. */
     @Query(
         "SELECT DISTINCT documentId FROM document_reference " +
-            "WHERE value IN (:values) AND documentId != :excludeId",
+            "WHERE value IN (:values) AND documentId != :excludeId " +
+            "AND documentId IN (SELECT id FROM document WHERE trashedAt IS NULL)",
     )
     suspend fun documentsWithReferences(values: List<String>, excludeId: String): List<String>
 
     /** The other documents whose issuer, read by the naming stage, is [issuer] (ignoring case). */
     @Query(
         "SELECT DISTINCT documentId FROM extracted_field " +
-            "WHERE field = 'ISSUER' AND lower(value) = lower(:issuer) AND documentId != :excludeId",
+            "WHERE field = 'ISSUER' AND lower(value) = lower(:issuer) AND documentId != :excludeId " +
+            "AND documentId IN (SELECT id FROM document WHERE trashedAt IS NULL)",
     )
     suspend fun documentsWithIssuer(issuer: String, excludeId: String): List<String>
 
@@ -109,7 +112,7 @@ interface ProactiveDao {
     @Query("UPDATE document_action SET state = :state, reminderAt = :reminderAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setActionState(id: Long, state: String, reminderAt: Long?, updatedAt: Long)
 
-    @Query("DELETE FROM document_action WHERE id IN (:ids)")
+    @Query("DELETE FROM document_action WHERE id IN (:ids) AND state = 'SUGGESTED'")
     suspend fun deleteActions(ids: List<Long>)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)

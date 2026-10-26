@@ -65,6 +65,9 @@ class FilterSwatches(
                 }
                 put(spec.id, file.absolutePath)
             }
+        }.also {
+            // Swatches of an earlier crop or turn are never shown again; without this each crop left a strip's worth behind.
+            files.values.firstOrNull()?.let { pruneOtherKeys(it, "render_swatch_", "render_swatch_${key.take(KEY_CHARS)}_") }
         }
     }
 
@@ -87,6 +90,8 @@ class FilterSwatches(
             val full = runCatching { File(rendered.path).readBytes() }.getOrNull() ?: return@withContext null
             val small = ops.thumbnail(full, PREVIEW_EDGE_PX).jpeg
             fileStore.writeAtomically(baseFile, small)
+            // A base for an earlier crop or turn is never read again.
+            pruneOtherKeys(baseFile, "render_livebase_", baseFile.name)
             small
         }
         val recipe = bare.recipe.copy(filter = filter, adjust = adjust)
@@ -95,9 +100,19 @@ class FilterSwatches(
         val stamp = "live_${key}_${recipe.contentHash().take(KEY_CHARS)}"
         val file = fileStore.renderFile(page.documentId, page.id, stamp, "jpg")
         if (fileStore.writeAtomically(file, jpeg).errorOrNull() != null) return@withContext null
+        // The newest few looks are kept, not only this one: the screen may still be drawing the one before (its state has not
+        // caught up yet), and an overlapping call may just have returned another. Older ones are not on screen any more.
         file.parentFile?.listFiles { other -> other.name.startsWith("render_live_") && other.name != file.name }
+            ?.sortedByDescending { it.lastModified() }
+            ?.drop(KEEP_LIVE - 1)
             ?.forEach { it.delete() }
         file.absolutePath
+    }
+
+    /** Deletes the files beside [file] whose names start with [family] but not with [keep]: derived pictures of an older crop. */
+    private fun pruneOtherKeys(file: File, family: String, keep: String) {
+        file.parentFile?.listFiles { other -> other.name.startsWith(family) && !other.name.startsWith(keep) }
+            ?.forEach { it.delete() }
     }
 
     private fun swatchFile(page: Page, key: String, filterId: String): File =
@@ -109,5 +124,8 @@ class FilterSwatches(
         /** Big enough to judge contrast on a phone screen, small enough to filter several times a second. */
         const val PREVIEW_EDGE_PX = 900
         const val KEY_CHARS = 16
+
+        /** How many live looks stay on disk, the newest included. */
+        const val KEEP_LIVE = 3
     }
 }

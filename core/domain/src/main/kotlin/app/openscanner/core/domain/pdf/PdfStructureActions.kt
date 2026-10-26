@@ -12,6 +12,7 @@ import app.openscanner.engine.ocr.export.HocrWriter
 import app.openscanner.engine.ocr.export.OcrExportPage
 import app.openscanner.engine.ocr.layout.HeuristicLayoutEngine
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfPageImage
 import app.openscanner.engine.pdf.PdfTextLayer
@@ -33,13 +34,17 @@ import app.openscanner.engine.pdf.text.TextLayerState
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfLinkTarget
+import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
 
 /** What each page's own text looks like, and that text page by page (the TXT export reads the texts). */
 data class PageTextReport(val states: List<TextLayerState>, val texts: List<String>) {
@@ -94,7 +99,9 @@ data class AutoBookmarkProposal(val eligible: Boolean, val entries: List<Outline
  *
  * Every write follows one path, so no edit can leave a half-written file: the document is copied to a working file, the edit
  * is made and saved incrementally into that copy, the original is copied to a backup, and the copy is moved over the original.
- * The backup is kept so the last edit can be undone with [undoLastEdit].
+ * The backup is kept so the last edit can be undone with [undoLastEdit]. Writes to one file run one at a time ([lockOf]), since
+ * they share the working file and the backup: two quick saves would otherwise write the copy together, and the second would
+ * back up the already edited file, losing the undo.
  */
 class PdfStructureActions(
     private val dispatchers: AppDispatchers,
@@ -132,18 +139,40 @@ class PdfStructureActions(
         sidecars: Set<SidecarFormat> = emptySet(),
         onPage: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): SearchableResult = withContext(dispatchers.io) {
-        val recognizer = recognizers.active() ?: return@withContext SearchableResult.Failed("ocr_unavailable")
-        val report = textReport(file)
+        lockOf(file).withLock { searchable(file, mode, languageTags, sidecars, onPage) }
+    }
+
+    private suspend fun searchable(
+        file: File,
+        mode: SearchableMode,
+        languageTags: List<String>,
+        sidecars: Set<SidecarFormat>,
+        onPage: (done: Int, total: Int) -> Unit,
+    ): SearchableResult {
+        val recognizer = recognizers.active() ?: return SearchableResult.Failed("ocr_unavailable")
+        // A file that will not open stays a PdfOpenException, which the screen explains; any other failure reading a damaged
+        // page's text is a failed edit, not a crash.
+        val report = try {
+            textReport(file)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (open: PdfOpenException) {
+            throw open
+        } catch (error: Exception) {
+            return SearchableResult.Failed("searchable_failed")
+        }
         val plan = SearchablePlanner.plan(mode, report.states)
-        if (plan.pages.isEmpty()) return@withContext SearchableResult.NothingToDo
+        if (plan.pages.isEmpty()) return SearchableResult.NothingToDo
         val work = workingCopy(file)
-        try {
+        return try {
             val reads = when (plan.strategy) {
                 SearchableStrategy.INCREMENTAL -> addLayers(file, work, plan, recognizer, languageTags, onPage)
                 SearchableStrategy.REWRITE -> drawAgain(file, work, plan, recognizer, languageTags, onPage)
             }
-            replaceFile(file, work)
+            // The sidecars are written before the file is replaced, so one that cannot be written fails the whole edit and the PDF is
+            // left as it was, rather than being replaced and reported as failed.
             val written = writeSidecars(file, sidecars, report, reads)
+            replaceFile(file, work)
             SearchableResult.Done(
                 pagesRead = reads.filter { !it.failed }.map { it.index },
                 pagesKept = report.states.size - plan.pages.size,
@@ -215,16 +244,21 @@ class PdfStructureActions(
 
     /** Puts back the file as it was before the last edit. False when there is no such backup. */
     suspend fun undoLastEdit(file: File): Boolean = withContext(dispatchers.io) {
-        val backup = backupOf(file)
-        if (!backup.exists()) return@withContext false
-        Files.move(backup.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        true
+        lockOf(file).withLock {
+            val backup = backupOf(file)
+            if (!backup.exists()) return@withLock false
+            Files.move(backup.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            true
+        }
     }
 
     // ------------------------------------------------------------------ making it searchable
 
-    /** One page as it was read: its picture, its recognised text, and whether reading it failed. */
-    private class PageRead(val index: Int, val picture: RasterizedPage?, val result: OcrPageResult?, val failed: Boolean)
+    /** The size of a page's picture in pixels: all a read keeps of the picture, which is written out as soon as it is made. */
+    private class PictureSize(val widthPx: Int, val heightPx: Int)
+
+    /** One page as it was read: the size of its picture, its recognised text, and whether reading it failed. */
+    private class PageRead(val index: Int, val picture: PictureSize?, val result: OcrPageResult?, val failed: Boolean)
 
     /** Appends a text layer to each planned page of the working copy and saves it incrementally. */
     private suspend fun addLayers(
@@ -239,12 +273,14 @@ class PdfStructureActions(
         val reads = ArrayList<PageRead>(plan.pages.size)
         val editor = editEngine.open(work)
         try {
-            plan.pages.forEachIndexed { step, index ->
-                onPage(step, plan.pages.size)
-                val read = read(file, index, recognizer, languageTags)
-                reads += read
-                val words = read.result?.let { PdfTextLayer.of(it) }.orEmpty()
-                if (words.isNotEmpty()) editor.addTextLayer(index, words, sizes[index])
+            rasterizer.withPages(file) { pages ->
+                plan.pages.forEachIndexed { step, index ->
+                    onPage(step, plan.pages.size)
+                    val read = read(pages, index, recognizer, languageTags)
+                    reads += read
+                    val words = read.result?.let { PdfTextLayer.of(it) }.orEmpty()
+                    if (words.isNotEmpty()) editor.addTextLayer(index, words, sizes[index])
+                }
             }
             editor.saveIncrementally()
         } finally {
@@ -269,20 +305,25 @@ class PdfStructureActions(
         val folder = File(work.parentFile, "${work.name}.pages").apply { mkdirs() }
         try {
             val reads = ArrayList<PageRead>(plan.pages.size)
-            plan.pages.forEachIndexed { step, index ->
-                onPage(step, plan.pages.size)
-                val read = read(file, index, recognizer, languageTags)
-                read.picture?.let { File(folder, "$index.jpg").writeBytes(it.jpeg) }
-                reads += read
+            rasterizer.withPages(file) { renderer ->
+                plan.pages.forEachIndexed { step, index ->
+                    onPage(step, plan.pages.size)
+                    reads += read(renderer, index, recognizer, languageTags) { picture ->
+                        File(folder, "$index.jpg").writeBytes(picture.jpeg)
+                    }
+                }
             }
             val byIndex = reads.associateBy { it.index }
             val layers = sizes.indices.map { index -> byIndex[index]?.result?.let { PdfTextLayer.of(it) }.orEmpty() }
-            val pages = sizes.indices.mapNotNull { index ->
-                val picture = byIndex[index]?.picture ?: return@mapNotNull null
+            // A page with no picture cannot be drawn again. Dropping it would delete the page and shift every later
+            // page's text layer, so the whole write fails instead and the original file is left as it was.
+            val pictures = sizes.indices.map { index -> byIndex[index]?.picture ?: throw IllegalStateException("page_without_picture") }
+            // Each picture is read from its folder as the writer takes it, so a long document does not hold every picture at once.
+            val pages = sizes.indices.asSequence().map { index ->
                 PdfPageImage.Jpeg(
                     bytes = File(folder, "$index.jpg").readBytes(),
-                    widthPx = picture.widthPx,
-                    heightPx = picture.heightPx,
+                    widthPx = pictures[index].widthPx,
+                    heightPx = pictures[index].heightPx,
                     widthPt = sizes[index].width,
                     heightPt = sizes[index].height,
                 )
@@ -290,7 +331,7 @@ class PdfStructureActions(
             val result = exporter.write(
                 destination = work.absolutePath,
                 title = file.nameWithoutExtension,
-                pages = pages.asSequence(),
+                pages = pages,
                 textFor = { index -> layers[index] },
             )
             if (result is PdfWriteResult.Failed) throw IllegalStateException(result.reasonKey)
@@ -300,14 +341,25 @@ class PdfStructureActions(
         }
     }
 
-    /** Renders one page and reads it. A page that will not render or read is reported as failed, not as empty. */
-    private suspend fun read(file: File, index: Int, recognizer: TextRecognizer, languageTags: List<String>): PageRead {
-        val picture = rasterizer.render(file, index, OCR_DPI, OCR_MAX_EDGE_PX)
+    /**
+     * Renders one page and reads it. [keep] is given the picture before it is read, so a caller can write it out and let it go.
+     * A page that will not render or read is reported as failed, not as empty.
+     */
+    private suspend fun read(
+        pages: PageRenderer,
+        index: Int,
+        recognizer: TextRecognizer,
+        languageTags: List<String>,
+        keep: (RasterizedPage) -> Unit = {},
+    ): PageRead {
+        val picture = pages.render(index, OCR_DPI, OCR_MAX_EDGE_PX)
             ?: return PageRead(index, picture = null, result = null, failed = true)
+        keep(picture)
+        val size = PictureSize(picture.widthPx, picture.heightPx)
         return when (val outcome = recognizer.recognize(OcrRequest(jpeg = picture.jpeg, pageId = index.toString(), languageTags = languageTags))) {
-            is OcrOutcome.Recognised -> PageRead(index, picture, outcome.result, failed = false)
-            OcrOutcome.NoText -> PageRead(index, picture, result = null, failed = false)
-            is OcrOutcome.Failed -> PageRead(index, picture, result = null, failed = true)
+            is OcrOutcome.Recognised -> PageRead(index, size, outcome.result, failed = false)
+            OcrOutcome.NoText -> PageRead(index, size, result = null, failed = false)
+            is OcrOutcome.Failed -> PageRead(index, size, result = null, failed = true)
         }
     }
 
@@ -341,6 +393,10 @@ class PdfStructureActions(
 
     /** Runs [block] on an editor over a working copy, saves it incrementally, and moves it over the original. */
     private suspend fun edit(file: File, block: suspend (PdfEditor) -> Unit): StructureResult = withContext(dispatchers.io) {
+        lockOf(file).withLock { editLocked(file, block) }
+    }
+
+    private suspend fun editLocked(file: File, block: suspend (PdfEditor) -> Unit): StructureResult {
         val work = workingCopy(file)
         try {
             val editor = editEngine.open(work)
@@ -351,15 +407,18 @@ class PdfStructureActions(
                 editor.close()
             }
             replaceFile(file, work)
-            StructureResult.Saved
+            return StructureResult.Saved
         } catch (error: CancellationException) {
             work.delete()
             throw error
         } catch (error: Exception) {
             work.delete()
-            StructureResult.Failed("pdf_edit_failed")
+            return StructureResult.Failed("pdf_edit_failed")
         }
     }
+
+    /** The lock for writes to [file], shared by every instance, keyed by its absolute path. */
+    private fun lockOf(file: File): Mutex = LOCKS.getOrPut(file.absolutePath) { Mutex() }
 
     private suspend fun <T> withDocument(file: File, block: suspend (PdfDocument) -> T): T {
         val document = pdfEngine.open(PdfSource.FilePath(file))
@@ -388,6 +447,9 @@ class PdfStructureActions(
     private fun PdfPageText.asString(): String = String(codePoints, 0, codePoints.size)
 
     private companion object {
+        /** One lock per file written, so the working file and backup beside it are used by one write at a time. */
+        val LOCKS = ConcurrentHashMap<String, Mutex>()
+
         /** The resolution a page is read at: what OCR reads well, and a bitmap a phone can hold for a letter-size page. */
         const val OCR_DPI = 300
 

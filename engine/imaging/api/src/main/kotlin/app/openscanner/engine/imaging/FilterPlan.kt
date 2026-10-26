@@ -73,25 +73,25 @@ object FilterPlan {
 
     private fun base(id: String): List<FilterOp> = when (id) {
         FilterIds.MAGIC_COLOR -> listOf(
-            FilterOp.WhiteBalance(1f), FilterOp.Shadows(0.8f), FilterOp.Whiten(0.9f),
-            FilterOp.Saturate(1.2f), FilterOp.Unsharp(0.5f, DEFAULT_RADIUS),
+            FilterOp.WhiteBalance(1f), FilterOp.Shadows(1f), FilterOp.Whiten(1f),
+            FilterOp.Saturate(1.15f), FilterOp.Unsharp(0.35f, 1),
         )
 
         FilterIds.GRAYSCALE -> listOf(FilterOp.Gray)
 
-        FilterIds.BLACK_AND_WHITE -> listOf(FilterOp.Shadows(0.8f), FilterOp.Gray, FilterOp.Binarize)
+        FilterIds.BLACK_AND_WHITE -> listOf(FilterOp.WhiteBalance(1f), FilterOp.Shadows(1f), FilterOp.Gray, FilterOp.Binarize)
 
-        FilterIds.LIGHTEN -> listOf(FilterOp.Shadows(0.5f), FilterOp.Whiten(1f))
+        FilterIds.LIGHTEN -> listOf(FilterOp.Shadows(0.7f), FilterOp.Whiten(0.7f))
 
         FilterIds.ECO -> listOf(FilterOp.Whiten(0.5f), FilterOp.Saturate(0.6f))
 
         FilterIds.WHITEBOARD -> listOf(
             FilterOp.WhiteBalance(1f), FilterOp.Shadows(1f), FilterOp.Whiten(1f),
-            FilterOp.Saturate(1.4f), FilterOp.Unsharp(0.6f, DEFAULT_RADIUS),
+            FilterOp.Saturate(1.3f), FilterOp.Unsharp(0.4f, 1),
         )
 
         FilterIds.RECEIPT -> listOf(
-            FilterOp.Shadows(0.9f), FilterOp.Whiten(1f), FilterOp.Gray, FilterOp.Unsharp(0.6f, 1),
+            FilterOp.Shadows(1f), FilterOp.Whiten(1f), FilterOp.Gray, FilterOp.Unsharp(0.4f, 1),
         )
 
         FilterIds.ID_CARD -> listOf(FilterOp.WhiteBalance(0.7f), FilterOp.Unsharp(0.4f, 1))

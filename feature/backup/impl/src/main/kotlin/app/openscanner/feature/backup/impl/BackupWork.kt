@@ -11,6 +11,10 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import app.openscanner.core.common.OsLog
+import app.openscanner.core.domain.work.WorkKind
+import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -38,6 +42,8 @@ class BackupScheduler(private val context: Context) {
         val request = PeriodicWorkRequestBuilder<BackupWorker>(schedule.days, TimeUnit.DAYS)
             .setConstraints(BackupConstraints.of(cloud = settings.destinationId != null))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_MINUTES, TimeUnit.MINUTES)
+            // Periodic: the work chip shows it only while it runs (Milestone R, P2).
+            .apply { WorkTags.tags(WorkKind.BACKUP, periodic = true).forEach { addTag(it) } }
             .build()
         work.enqueueUniquePeriodicWork(BackupWorker.UNIQUE_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
@@ -76,13 +82,24 @@ class BackupWorker(
     private val notifications: BackupNotifications,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        runCatching { setForeground(notifications.progress(null)) }
+        // Without the foreground (Android 12 refuses it to work started in the background), the run is ordinary work under
+        // WorkManager's time limit. It still runs, and a stop now ends the write at once rather than after the whole library;
+        // the log says why a long backup kept stopping.
+        try {
+            setForeground(notifications.progress(null))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (refused: Exception) {
+            OsLog.w(TAG, "scheduled backup runs without a foreground service: ${refused.javaClass.simpleName}")
+        }
         var shown = -1
         val run = backup.run(runAttemptCount) { done, total ->
             val percent = if (total > 0) (done * PERCENT / total).toInt().coerceIn(0, PERCENT) else null
             if (percent != null && percent != shown) {
                 shown = percent
                 runCatching { setForegroundAsync(notifications.progress(percent)) }
+                // The work chip's percentage, out of 100 (Milestone R, P2).
+                runCatching { setProgressAsync(workDataOf(*WorkTags.progress(percent, PERCENT))) }
             }
         }
         when (run) {
@@ -102,6 +119,7 @@ class BackupWorker(
 
     companion object {
         const val UNIQUE_NAME = "library-backup"
+        private const val TAG = "BackupWorker"
         private const val PERCENT = 100
 
         /** Builds the worker from the app's graph; null while the graph is not ready, which WorkManager treats as "try later". */

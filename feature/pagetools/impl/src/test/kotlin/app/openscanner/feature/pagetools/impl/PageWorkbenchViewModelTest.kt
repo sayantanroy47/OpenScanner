@@ -3,6 +3,7 @@ package app.openscanner.feature.pagetools.impl
 
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.domain.pdf.workbench.PageCell
 import app.openscanner.core.domain.pdf.workbench.PageKind
 import app.openscanner.core.domain.pdf.workbench.StampFont
@@ -45,7 +46,7 @@ class FakePdfWorkbenchApi : PdfWorkbenchApi {
 
     override suspend fun open(documentId: DocumentId, password: String?): WorkbenchOpen = openAnswer(documentId, password)
 
-    override suspend fun write(job: WorkbenchJob, destination: WorkbenchDestination): OsResult<WorkbenchOutcome> {
+    override suspend fun write(job: WorkbenchJob, destination: WorkbenchDestination, onProgress: PageProgress?): OsResult<WorkbenchOutcome> {
         written += Pair(job, destination)
         return writeAnswer
     }
@@ -56,13 +57,18 @@ class FakePdfWorkbenchApi : PdfWorkbenchApi {
         dpi: Int,
         deskew: Boolean,
         ocr: Boolean,
+        pictureLabel: String,
+        onProgress: PageProgress?,
     ): OsResult<WorkbenchOutcome> {
         rasterized += pages
+        rasterLabels += pictureLabel
         rasterOcr += ocr
         return writeAnswer
     }
 
     val rasterOcr = mutableListOf<Boolean>()
+    val rasterLabels = mutableListOf<String>()
+    val imageLabels = mutableListOf<String>()
     val classified = mutableListOf<Pair<List<Int>, Boolean>>()
     var kindsAnswer: (List<Int>) -> List<PageKind> = { pages -> pages.map { PageKind.CONTENT } }
     val imagesRemoved = mutableListOf<List<Int>>()
@@ -72,8 +78,9 @@ class FakePdfWorkbenchApi : PdfWorkbenchApi {
         return OsResult.success(kindsAnswer(pages))
     }
 
-    override suspend fun removeImages(source: WorkbenchSource, pages: List<Int>): OsResult<WorkbenchOutcome> {
+    override suspend fun removeImages(source: WorkbenchSource, pages: List<Int>, withoutImagesLabel: String): OsResult<WorkbenchOutcome> {
         imagesRemoved += pages
+        imageLabels += withoutImagesLabel
         return writeAnswer
     }
 
@@ -397,6 +404,7 @@ class PageWorkbenchViewModelTest {
     fun `running writes the grid as a new document with its footer`() {
         val model = model()
         model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
 
         model.onAction(PageWorkbenchAction.Run)
 
@@ -405,6 +413,16 @@ class PageWorkbenchViewModelTest {
         assertThat(job.pages).hasSize(3)
         assertThat(job.stamps.lines.map { it.template }).containsExactly("Page {page} of {pages}")
         assertThat(model.state.value.resultDocumentId).isEqualTo("out")
+    }
+
+    @Test
+    fun `the order tab writes the pages with no footer, which the numbers tab would stamp on them`() {
+        val model = model()
+        model.add("a")
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(api.written.single().first.stamps.lines).isEmpty()
     }
 
     @Test
@@ -456,6 +474,7 @@ class PageWorkbenchViewModelTest {
     fun `a bates number is drawn as a line that carries its token`() {
         val model = model()
         model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(
             PageWorkbenchAction.EditStamps(
                 StampForm(batesOn = true, batesPrefix = "ABC", batesStart = "1", batesDigits = "6", footerText = ""),
@@ -473,6 +492,7 @@ class PageWorkbenchViewModelTest {
     fun `a bates start that is not a number is a form error and nothing is written`() {
         val model = model()
         model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(PageWorkbenchAction.EditStamps(StampForm(batesOn = true, batesStart = "one")))
 
         model.onAction(PageWorkbenchAction.Run)
@@ -485,6 +505,7 @@ class PageWorkbenchViewModelTest {
     fun `a watermark opacity is read as a percentage`() {
         val model = model()
         model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(PageWorkbenchAction.EditStamps(StampForm(watermarkText = "DRAFT", watermarkOpacity = "40", footerText = "")))
 
         model.onAction(PageWorkbenchAction.Run)
@@ -513,6 +534,69 @@ class PageWorkbenchViewModelTest {
         model.onAction(PageWorkbenchAction.Run)
 
         assertThat(api.written.single().first.layout).isEqualTo(WorkbenchLayout.Booklet(8))
+    }
+
+    @Test
+    fun `a booklet signature that is not whole folded sheets is a form error, not a crash`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.EditLayout(LayoutForm(mode = WorkbenchLayoutMode.BOOKLET, pagesPerSignature = "6")))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(api.written).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(PageWorkbenchViewModel.REASON_FORM)
+        assertThat(model.state.value.busy).isFalse()
+    }
+
+    @Test
+    fun `an exhibit prefix longer than the stamp allows is a form error, not a crash`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
+        model.onAction(PageWorkbenchAction.EditStamps(StampForm(exhibitOn = true, exhibitPrefix = "Y".repeat(41))))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(api.written).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(PageWorkbenchViewModel.REASON_FORM)
+    }
+
+    @Test
+    fun `a header with a token the stamps do not have is refused before the run`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
+        model.onAction(PageWorkbenchAction.EditStamps(StampForm(headerText = "Ref {nmae}")))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(api.written).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(PageWorkbenchViewModel.REASON_UNKNOWN_TOKEN)
+    }
+
+    @Test
+    fun `undo after removing a file brings it back, so the result can still be written from it`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.RemoveFile(DocumentId("a")))
+
+        model.onAction(PageWorkbenchAction.Undo)
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(model.state.value.files.map { it.documentId.value }).containsExactly("a")
+        assertThat(api.written.single().first.sources.map { it.documentId.value }).containsExactly("a")
+    }
+
+    @Test
+    fun `a second start does not add a file the person removed`() {
+        val model = model()
+        model.onAction(PageWorkbenchAction.Start(DocumentId("a"), null))
+        model.onAction(PageWorkbenchAction.RemoveFile(DocumentId("a")))
+
+        model.onAction(PageWorkbenchAction.Start(DocumentId("a"), null))
+
+        assertThat(model.state.value.files).isEmpty()
     }
 
     @Test
@@ -799,6 +883,7 @@ class PageWorkbenchViewModelTest {
     fun `the font and the margin reach the stamps of the job`() {
         val model = model()
         model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(PageWorkbenchAction.EditStamps(StampForm(font = StampFont.TIMES, marginText = "20", footerText = "x")))
 
         model.onAction(PageWorkbenchAction.Run)
@@ -812,6 +897,7 @@ class PageWorkbenchViewModelTest {
     fun `a margin that is not a number is a form error`() {
         val model = model()
         model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(PageWorkbenchAction.EditStamps(StampForm(marginText = "wide")))
 
         model.onAction(PageWorkbenchAction.Run)
@@ -824,6 +910,7 @@ class PageWorkbenchViewModelTest {
     fun `exhibit numbering can be numbers instead of letters`() {
         val model = model()
         model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(PageWorkbenchAction.EditStamps(StampForm(exhibitOn = true, exhibitNumbers = true, footerText = "")))
 
         model.onAction(PageWorkbenchAction.Run)
@@ -862,7 +949,9 @@ class PageWorkbenchViewModelTest {
         val model = model()
         model.add("a")
         val image = WatermarkImageSource(jpeg = ByteArray(8), widthPx = 400, heightPx = 200)
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(PageWorkbenchAction.SetWatermarkImage(image))
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(PageWorkbenchAction.EditStamps(StampForm(watermarkImageWidth = "150", footerText = "")))
 
         model.onAction(PageWorkbenchAction.Run)
@@ -878,7 +967,9 @@ class PageWorkbenchViewModelTest {
     fun `clearing the image watermark leaves the text one, or none`() {
         val model = model()
         model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(PageWorkbenchAction.SetWatermarkImage(WatermarkImageSource(ByteArray(4), 2, 2)))
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
         model.onAction(PageWorkbenchAction.SetWatermarkImage(null))
 
         model.onAction(PageWorkbenchAction.Run)

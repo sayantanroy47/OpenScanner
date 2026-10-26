@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Where the edit screen is in its life: reading the file, asking for its password, ready to edit, or failed. */
@@ -169,6 +170,12 @@ class ContentEditViewModel(
 
         /** The scale the page is drawn at, in pixels per point: about 144 dpi, sharp on a phone at fit-to-width. */
         const val PAGE_SCALE: Float = 2f
+
+        /**
+         * The longest side of the page's picture, in pixels. A large-format page drawn at [PAGE_SCALE] is a bitmap too big for the heap,
+         * and its byte count does not fit an Int; past this edge the page is drawn at a smaller scale, which still reads on a screen.
+         */
+        const val MAX_PAGE_EDGE_PX: Float = 2048f
 
         /** The text size a new text starts at, and the range the size control allows, in points. */
         const val DEFAULT_TEXT_PT: Float = 12f
@@ -313,10 +320,11 @@ class ContentEditViewModel(
         val reader = document ?: return
         if (index !in 0 until reader.pageCount) return
         val size = reader.pageSize(index)
-        val width = (size.width * PAGE_SCALE).roundToInt().coerceAtLeast(1)
-        val height = (size.height * PAGE_SCALE).roundToInt().coerceAtLeast(1)
+        val scale = min(PAGE_SCALE, MAX_PAGE_EDGE_PX / max(max(size.width, size.height), 1f))
+        val width = (size.width * scale).roundToInt().coerceAtLeast(1)
+        val height = (size.height * scale).roundToInt().coerceAtLeast(1)
         val tile = reader.renderTile(
-            TileRequest(page = index, scale = PAGE_SCALE, left = 0, top = 0, width = width, height = height),
+            TileRequest(page = index, scale = scale, left = 0, top = 0, width = width, height = height),
         )
         val lines = when (val read = tools.textLines(documentId, password, index)) {
             is PdfReadResult.Read -> read.value

@@ -124,6 +124,7 @@ class TableViewModelTest {
 
         vm.onAction(TableAction.ShowTable(1))
         vm.onAction(TableAction.Select(CellRef(1, 1)))
+        vm.onAction(TableAction.Edit)
         vm.onAction(TableAction.SetText("40"))
 
         val record = tables.tablesOf(repository.page(id)!!)!!
@@ -152,6 +153,21 @@ class TableViewModelTest {
     }
 
     @Test
+    fun tapping_another_cell_while_editing_closes_the_editor_and_its_text_stays_out_of_that_cell() = runTest {
+        val (vm, _) = viewModel()
+        vm.onAction(TableAction.Select(CellRef(1, 1)))
+        vm.onAction(TableAction.Edit)
+        val before = vm.uiState.value.table!!.grid()
+
+        vm.onAction(TableAction.Select(CellRef(0, 1)))
+        assertThat(vm.uiState.value.editing).isNull()
+        vm.onAction(TableAction.SetText("typed for the other cell"))
+
+        assertThat(vm.uiState.value.table!!.grid()).isEqualTo(before)
+        assertThat(vm.uiState.value.userEdited).isFalse()
+    }
+
+    @Test
     fun rows_and_columns_are_added_after_the_selected_cell_and_taken_out_again() = runTest {
         val (vm, _) = viewModel()
         vm.onAction(TableAction.Select(CellRef(0, 0)))
@@ -175,6 +191,7 @@ class TableViewModelTest {
     fun reading_again_throws_the_edits_away_and_starts_from_the_page() = runTest {
         val (vm, id) = viewModel()
         vm.onAction(TableAction.Select(CellRef(0, 0)))
+        vm.onAction(TableAction.Edit)
         vm.onAction(TableAction.SetText("Changed"))
         assertThat(vm.uiState.value.userEdited).isTrue()
 

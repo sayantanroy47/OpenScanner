@@ -83,4 +83,12 @@ class SealedTextTest {
         val text = "Café — 東京 — ١٢٣"
         assertEquals(text, sealer.open(sealer.seal(text, "b_11"), "b_11"))
     }
+
+    @Test
+    fun `a barcode written before sealing that starts with the marker is not sealed, so it can be sealed now`() {
+        val legacy = "v1:12345670"
+        assertTrue(sealer.isSealed(legacy))
+        assertFalse(sealer.isSealed(legacy, "b_12"))
+        assertTrue(sealer.isSealed(sealer.seal("v1:12345670", "b_12"), "b_12"))
+    }
 }

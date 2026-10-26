@@ -13,10 +13,12 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.EngineVersions
 import app.openscanner.core.model.Ids
+import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.SourceMode
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import kotlin.time.Clock
@@ -39,6 +41,12 @@ class CapturePersistence(
     private val dispatchers: AppDispatchers,
     /** Told each document a finished session made: the automation API's "scan finished" event (M7 7.5, FR-WFL-004). */
     private val onFinished: (DocumentId) -> Unit = {},
+    /**
+     * The ids of the pages in Trash, whose files wait in their document's folder for Put back. The startup sweep of page folders
+     * keeps these; with no source given (a test, or a container that does not wire Trash) page folders are not swept at all,
+     * because a trashed page's folder would look like an orphan.
+     */
+    private val trashedPageIds: (suspend () -> Set<String>)? = null,
 ) {
     /** Starts a session: a draft document that the library can offer to resume. */
     suspend fun startSession(
@@ -174,6 +182,8 @@ class CapturePersistence(
      * code read off the paper are recorded on it, and the draft - now empty, unless it held pages from before the session -
      * is removed. [titleFor] names the document `index` of `count`, both counted from 1.
      *
+     * A split that fails part way puts the draft back as it was, and the documents made so far are removed.
+     *
      * @return the new documents in capture order; empty when every page was a separator.
      */
     suspend fun finishSessionSplit(
@@ -182,10 +192,16 @@ class CapturePersistence(
         groups: List<SplitGroup>,
         titleFor: (index: Int, count: Int) -> String,
     ): OsResult<List<DocumentId>> = withContext(dispatchers.io) {
+        // The order the draft has before anything moves, so a split that fails can put the draft back as it was.
+        val draftOrder = runCatching { repository.pages(draft).map { it.id } }
+            .getOrElse { return@withContext OsResult.failure(OsError.Failed("error_split_session", it)) }
+        val separators = mutableListOf<Page>()
+        val made = mutableListOf<Pair<DocumentId, List<PageId>>>()
         runCatching {
             val source = repository.document(draft) ?: error("No document ${draft.value}")
-            separatorPageIds.forEach { repository.deletePage(it).getOrThrow() }
-            val made = groups.mapIndexed { index, group ->
+            // The separator rows go now, but their files stay until the split is complete, so a failure can put them back.
+            separators += repository.deletePages(separatorPageIds).getOrThrow()
+            groups.forEachIndexed { index, group ->
                 val document = repository.create(
                     title = titleFor(index + 1, groups.size),
                     sourceMode = source.sourceMode,
@@ -194,39 +210,83 @@ class CapturePersistence(
                     // A part's title carries its number in the split; automatic naming leaves it as the split wrote it.
                     lockTitle = true,
                 )
+                made += (document.id to group.pageIds)
                 repository.movePages(group.pageIds, document.id).getOrThrow()
                 if (group.asn != null || group.barcode != null) {
                     repository.setLabels(document.id, group.asn, group.barcode, group.barcodeFormat).getOrThrow()
                 }
                 repository.setDraft(document.id, false).getOrThrow()
-                document.id
             }
             // Pages that were in the draft before the session began are not the session's to split; the draft keeps them.
+            // This is the last step that can fail: once it is done, the split is kept.
             if (repository.pages(draft).isEmpty()) {
-                repository.purge(draft).getOrThrow()
-                made
+                separators.forEach { repository.deletePageFiles(draft, it.id) }
+                if (fileStore.pageDirectories(draft).isEmpty()) {
+                    repository.purge(draft).getOrThrow()
+                } else {
+                    // Pages deleted from the tray to Trash keep their files in the draft's folder. Purging the draft would take
+                    // them while Trash still lists them, so the empty draft goes to Trash instead (it is not listed there with no
+                    // pages) and is purged with the rest of Trash.
+                    repository.trash(draft).getOrThrow()
+                }
+                made.map { it.first }
             } else {
                 repository.setDraft(draft, false).getOrThrow()
-                listOf(draft) + made
+                separators.forEach { repository.deletePageFiles(draft, it.id) }
+                listOf(draft) + made.map { it.first }
             }
         }.fold(
-            onSuccess = { made -> made.forEach(onFinished); OsResult.success(made) },
-            onFailure = { OsResult.failure(OsError.Failed("error_split_session", it)) },
+            onSuccess = { ids -> ids.forEach(onFinished); OsResult.success(ids) },
+            onFailure = {
+                withContext(NonCancellable) { undoSplit(draft, draftOrder, separators, made) }
+                OsResult.failure(OsError.Failed("error_split_session", it))
+            },
         )
     }
 
     /**
-     * Cleans up after a previous run: a `*.tmp` left by a kill, and any document folder whose row
-     * has vanished. Runs deferred and at low priority at startup (ARD 7.5).
+     * Puts a split that failed back as it was: each page moved into a made document goes back to the draft and the document
+     * is removed, the separator rows come back at their places, and the draft is put in its order. Each step is tried on its
+     * own, so a step that fails does not stop the others. A document is removed only once its pages are back, so no file is
+     * lost with it.
+     */
+    private suspend fun undoSplit(
+        draft: DocumentId,
+        draftOrder: List<PageId>,
+        separators: List<Page>,
+        made: List<Pair<DocumentId, List<PageId>>>,
+    ) {
+        made.forEach { (document, pageIds) ->
+            if (repository.movePages(pageIds, draft).isSuccess) repository.purge(document)
+        }
+        separators.sortedBy { it.index }.forEach { repository.reinsertPage(it) }
+        repository.reorderPages(draft, draftOrder)
+    }
+
+    /**
+     * Cleans up after a previous run: a `*.tmp` left by a kill, any document folder whose row
+     * has vanished, and, when [trashedPageIds] is given, any page folder inside a document that no page row, kept version or Trash
+     * item points at (a page deleted with an Undo that was never used, or a capture whose row was never written). Runs deferred and
+     * at low priority at startup (ARD 7.5).
      */
     suspend fun reconcileAtStartup(): OsResult<Int> = withContext(dispatchers.io) {
         runCatching {
             var cleaned = fileStore.sweepTempFiles()
+            // The folders are listed before the ids are read. A new document gets its row before its folder (create writes the
+            // row first), so a folder that exists at the listing has its row in the ids read after it; the reverse order could
+            // delete the folder of a scan started in the meantime.
+            val folders = fileStore.documentDirectories()
             val known = repository.allDocumentIds().map { documentId -> documentId.value }.toSet()
-            fileStore.documentDirectories().forEach { dir ->
+            folders.forEach { dir ->
                 if (dir.name !in known) {
                     fileStore.deleteDocument(DocumentId(dir.name))
                     cleaned++
+                }
+            }
+            val inTrash = trashedPageIds?.invoke()
+            if (inTrash != null) {
+                folders.filter { it.name in known }.forEach { dir ->
+                    cleaned += repository.sweepOrphanPages(DocumentId(dir.name), keep = inTrash)
                 }
             }
             cleaned

@@ -14,8 +14,13 @@ import app.openscanner.core.domain.recipe.steps.PageNumbersStepExecutor
 import app.openscanner.core.domain.recipe.steps.ProtectStepExecutor
 import app.openscanner.core.domain.recipe.steps.RenameStepExecutor
 import app.openscanner.core.domain.recipe.steps.WatermarkStepExecutor
+import app.openscanner.core.data.rules.RuleStore
+import app.openscanner.core.model.Automation
+import app.openscanner.core.model.AutomationId
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.RuleId
+import app.openscanner.core.model.RuleLogEntry
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfContentEdit
@@ -136,6 +141,63 @@ class FakeRecipeDocuments(
     }
 
     override suspend fun pdfFile(id: DocumentId): File? = files[id.value]
+
+    override suspend fun recent(limit: Int): List<Document> = titles.keys.mapNotNull { document(DocumentId(it)) }.take(limit)
+}
+
+/** The automations kept in memory, in the order saved; the log is not used by the run tests. */
+class InMemoryRuleStore : RuleStore {
+    private val automations = MutableStateFlow<List<Automation>>(emptyList())
+
+    override fun observeAutomations(): Flow<List<Automation>> = automations
+
+    override suspend fun automations(): List<Automation> = automations.value
+
+    override suspend fun automation(id: AutomationId): Automation? = automations.value.firstOrNull { it.id == id }
+
+    override suspend fun save(automation: Automation) {
+        val current = automations.value
+        automations.value = if (current.any { it.id == automation.id }) {
+            current.map { if (it.id == automation.id) automation else it }
+        } else {
+            current + automation
+        }
+    }
+
+    override suspend fun delete(id: AutomationId) {
+        automations.value = automations.value.filterNot { it.id == id }
+    }
+
+    override suspend fun reorder(ids: List<AutomationId>) {
+        val listed = ids.mapNotNull { id -> automations.value.firstOrNull { it.id == id } }
+        automations.value = listed + automations.value.filterNot { it in listed }
+    }
+
+    override suspend fun markRun(id: AutomationId, at: Long) {
+        automations.value = automations.value.map { if (it.id == id) it.copy(lastRunAt = at) else it }
+    }
+
+    override suspend fun append(entry: RuleLogEntry): Long = -1
+
+    override suspend fun updateEntry(entry: RuleLogEntry) = Unit
+
+    override suspend fun entry(id: Long): RuleLogEntry? = null
+
+    override suspend fun entries(limit: Int): List<RuleLogEntry> = emptyList()
+
+    override fun observeEntries(limit: Int): Flow<List<RuleLogEntry>> = MutableStateFlow(emptyList())
+
+    override suspend fun hasEntry(ruleId: RuleId, documentId: DocumentId, eventKey: String): Boolean = false
+}
+
+/** Records the in-place runs asked for, and says each acted on every document. */
+class RecordingInPlaceRuns : InPlaceRuns {
+    val ran = mutableListOf<Pair<AutomationId, List<DocumentId>>>()
+
+    override suspend fun run(automation: Automation, documentIds: List<DocumentId>): Int {
+        ran += automation.id to documentIds
+        return documentIds.size
+    }
 }
 
 /** A run host that records what it was asked to do, in order, and never runs anything. */

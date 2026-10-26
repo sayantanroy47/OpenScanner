@@ -75,6 +75,7 @@ class MuPdfComposer(
                         placement.f,
                     )
                 }
+                composition.onPage?.invoke(pageIndex + 1, composition.pages.size)
             }
 
             val protection = PdfEncryption.NONE

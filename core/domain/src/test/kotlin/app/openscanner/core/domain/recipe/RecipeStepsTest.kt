@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.recipe
 
+import app.openscanner.core.domain.naming.NamingFacts
 import app.openscanner.core.domain.recipe.steps.CompressStepExecutor
 import app.openscanner.core.domain.recipe.steps.ProtectStepExecutor
 import app.openscanner.core.domain.recipe.steps.RenameStepExecutor
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 import java.io.File
+import java.time.LocalDate
 import kotlin.io.path.createTempDirectory
 
 /** The two step executors the app ships with: compress (expert settings) and rename (naming template). */
@@ -155,6 +157,19 @@ class RecipeStepsTest {
     }
 
     @Test
+    fun `rename expands the date and issuer the library has for the document, not only its title`() = runTest {
+        val work = File(createTempDirectory("rename-facts").toFile(), "doc.pdf").apply { writeText("PDF") }
+        val naming = NamingFacts(date = LocalDate.of(2026, 10, 5), issuer = "Croma")
+
+        val outcome = rename.run(
+            StepContext("doc", "Scan", work, naming = naming),
+            params("template" to "{date:yyyy-MM-dd} {issuer}"),
+        )
+
+        assertThat(outcome).isEqualTo(StepOutcome.Succeeded(title = "2026-10-05 Croma"))
+    }
+
+    @Test
     fun `protect writes the file encrypted with the run's password, and the permissions the recipe names`() = runTest {
         val editor = ScriptedEditor(pages = 2)
         val work = File(createTempDirectory("protect").toFile(), "doc.pdf").apply { writeText("PDF") }
@@ -167,11 +182,26 @@ class RecipeStepsTest {
         assertThat(outcome).isEqualTo(StepOutcome.Succeeded())
         val protection = editor.assemblies.single().protection
         assertThat(protection?.userPassword).isEqualTo("correct horse")
-        assertThat(protection?.ownerPassword).isEqualTo("correct horse")
+        // Something is restricted, so the owner password is not the typed one: with both the same, the restrictions bind no one.
+        assertThat(protection?.ownerPassword).isNotEqualTo("correct horse")
+        assertThat(protection?.ownerPassword).isNotEmpty()
         assertThat(protection?.permissions?.print).isTrue()
         assertThat(protection?.permissions?.copy).isFalse()
         assertThat(protection?.permissions?.modify).isTrue()
         assertThat(protection?.permissions?.annotate).isFalse()
+    }
+
+    @Test
+    fun `protect with nothing restricted keeps the typed password as the owner password`() = runTest {
+        val editor = ScriptedEditor(pages = 1)
+        val work = File(createTempDirectory("protect-open").toFile(), "doc.pdf").apply { writeText("PDF") }
+
+        ProtectStepExecutor(editor).run(
+            StepContext("doc", "Doc", work, secret = "correct horse"),
+            params("print" to true, "copy" to true, "modify" to true, "annotate" to true),
+        )
+
+        assertThat(editor.assemblies.single().protection?.ownerPassword).isEqualTo("correct horse")
     }
 
     @Test

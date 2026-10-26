@@ -27,7 +27,7 @@ import dev.zacsweers.metro.binding
 @Inject
 class ShelfTool : ToolDescriptor {
     override val id: String = "shelves.cards"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.RECORDS
     override val titleRes: Int = R.string.os_feature_shelves_impl_shelf_title
     override val subtitleRes: Int = R.string.os_feature_shelves_impl_shelf_subtitle
     override val icon: ImageVector = OsIcons.IdCard
@@ -42,7 +42,7 @@ class ShelfTool : ToolDescriptor {
 @Inject
 class PeopleTool : ToolDescriptor {
     override val id: String = "shelves.people"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.RECORDS
     override val titleRes: Int = R.string.os_feature_shelves_impl_people_title
     override val subtitleRes: Int = R.string.os_feature_shelves_impl_people_subtitle
     override val icon: ImageVector = OsIcons.Folder
@@ -57,11 +57,12 @@ class PeopleTool : ToolDescriptor {
 @Inject
 class KitsTool : ToolDescriptor {
     override val id: String = "shelves.kits"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.RECORDS
     override val titleRes: Int = R.string.os_feature_shelves_impl_kits_title
     override val subtitleRes: Int = R.string.os_feature_shelves_impl_kits_subtitle
     override val icon: ImageVector = OsIcons.Pages
     override val order: Int = 52
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = KitsRoute
 }

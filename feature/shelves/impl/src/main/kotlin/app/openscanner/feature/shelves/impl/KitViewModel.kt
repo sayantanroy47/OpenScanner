@@ -4,10 +4,12 @@ package app.openscanner.feature.shelves.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.home.HomeTileRepository
 import app.openscanner.core.data.kit.KitRepository
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.domain.kit.KitExport
 import app.openscanner.core.domain.kit.KitExportMode
 import app.openscanner.core.domain.kit.KitExporter
@@ -18,6 +20,7 @@ import app.openscanner.core.model.Kit
 import app.openscanner.core.model.KitId
 import app.openscanner.core.model.KitItem
 import app.openscanner.core.model.KitItemId
+import app.openscanner.core.model.TrashItemId
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -50,6 +53,8 @@ data class KitUiState(
     /** The format the next export is made in: one PDF, unless the person chose separate files. */
     val exportMode: KitExportMode = KitExportMode.MERGED_PDF,
     val deleted: Boolean = false,
+    /** The kit's row in Trash after a delete, which the snackbar's Undo puts back; null otherwise. */
+    val trashed: TrashItemId? = null,
     val failed: Boolean = false,
 ) {
     /** The live document a line is answered with, or null when the line is empty or its document is gone. */
@@ -103,6 +108,8 @@ class KitViewModel(
     private val documents: DocumentRepository,
     private val tiles: HomeTileRepository,
     private val exporter: KitExporter,
+    /** The one Trash (Milestone R D3): a deleted kit waits there for 30 days. */
+    private val trash: TrashRepository,
 ) : ViewModel() {
     /** The extras key the kit's id travels under. */
     @AssistedFactory
@@ -120,6 +127,9 @@ class KitViewModel(
     private val export = MutableStateFlow<KitExport?>(null)
     private val exportMode = MutableStateFlow(KitExportMode.MERGED_PDF)
     private val deleted = MutableStateFlow(false)
+
+    /** The kit's row in Trash once deleted, read when [deleted] turns true, for the Undo the screen offers as it closes. */
+    private var trashedItem: TrashItemId? = null
 
     /** The flags that are about the screen's own work rather than the kit's contents. */
     private data class Flags(
@@ -152,6 +162,7 @@ class KitViewModel(
             export = own.export,
             exportMode = own.exportMode,
             deleted = own.deleted,
+            trashed = trashedItem.takeIf { own.deleted },
             failed = own.failed,
         )
     }.stateIn(
@@ -200,7 +211,13 @@ class KitViewModel(
                     tiles.pin(HomeTileKind.KIT, kitId.value)
                 }
 
-                KitAction.Delete -> kits.delete(kitId).also { if (it.isSuccess) deleted.value = true }
+                // To Trash at once (Y1 + Y2), with Undo: the documents in the kit stay where they are.
+                KitAction.Delete -> {
+                    val item = kits.deleteToTrash(kitId, trash)
+                    trashedItem = item?.id
+                    if (item != null) deleted.value = true
+                    if (item != null) OsResult.success(Unit) else OsResult.failure(OsError.NotFound)
+                }
                 KitAction.DismissError -> {
                     failed.value = false
                     return@launch
@@ -209,6 +226,9 @@ class KitViewModel(
             failed.value = !result.isSuccess
         }
     }
+
+    /** The snackbar's Undo after a delete: a plain suspend call, so it still puts the thing back after the screen has closed. */
+    suspend fun putBack(item: TrashItemId): Boolean = trash.putBack(item)
 
     companion object {
         /** The extras key the kit's id travels under. */

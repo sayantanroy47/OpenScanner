@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.OsError
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.trash.TrashRepository
+import app.openscanner.core.data.trash.addPages
+import app.openscanner.core.model.TrashItem
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.extract.DocumentFields
@@ -77,6 +80,11 @@ class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?
         NO_SEPARATORS,
         CUT_FAILED,
 
+        /** Pages were not deleted, moved or merged. The message says so, and no undo is offered for it. */
+        DELETE_FAILED,
+        MOVE_FAILED,
+        MERGE_FAILED,
+
         /** The document's colour label was set or cleared (M2 2.1, FR-LIB-002). */
         COLORED,
     }
@@ -143,7 +151,11 @@ sealed interface DocumentAction {
     data class ToggleSelection(val pageId: PageId) : DocumentAction
     data object ClearSelection : DocumentAction
     data object SelectAll : DocumentAction
-    data object DeleteSelected : DocumentAction
+    /**
+     * Deletes the selected pages to Trash (Milestone R D3). [titleFormat] names each page's Trash row from the document's
+     * title and the page's number ("Invoice March, page 3"), resolved by the screen from its strings.
+     */
+    data class DeleteSelected(val titleFormat: String) : DocumentAction
     data class DuplicateSelected(val pageIds: List<PageId>) : DocumentAction
     data class MovePage(val pageId: PageId, val delta: Int) : DocumentAction
     data class RotatePage(val pageId: PageId, val degrees: Int) : DocumentAction
@@ -162,8 +174,11 @@ sealed interface DocumentAction {
 
     data object DismissMove : DocumentAction
 
-    /** Moves the selected pages to [target], or into a new document when it is null. */
-    data class MoveSelected(val target: DocumentId?) : DocumentAction
+    /**
+     * Moves the selected pages to [target], or into a new document when it is null. [splitTitleFormat] names that new document
+     * from the document it was split off, with the title as its one argument.
+     */
+    data class MoveSelected(val target: DocumentId?, val splitTitleFormat: String) : DocumentAction
 
     /** Merges this whole document into [target]. */
     data class MergeInto(val target: DocumentId) : DocumentAction
@@ -218,6 +233,8 @@ class DocumentViewModel(
     private val customFields: CustomFieldRepository,
     /** Records the person's edits of a field, so each is in the history and can be undone (M6 6.1-05). */
     private val suggestionActions: SuggestionActions,
+    /** The one Trash (Milestone R D3): a deleted page waits there for 30 days, and Undo puts it back from there. */
+    private val trash: TrashRepository,
 ) : ViewModel() {
     /** The extras key the document id travels under. See this class's KDoc. */
     @AssistedFactory
@@ -256,6 +273,9 @@ class DocumentViewModel(
     /** Pages removed by the last delete, kept so one undo can put them all back (FR-UX-005). */
     private var lastDeleted: List<Page> = emptyList()
 
+    /** Their rows in Trash, which the undo puts back: from Trash, so a process death in the window leaves them there. */
+    private var lastTrashed: List<TrashItem> = emptyList()
+
     private val qualities = PageQualities(ocr)
 
     /**
@@ -263,9 +283,14 @@ class DocumentViewModel(
      * stored: the text is, and the grade follows from it.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val retake = repository.observePages(documentId).mapLatest { pages ->
-        pages.filter { !it.qualityDismissed && qualities.of(it)?.retakeSuggested == true }.mapTo(HashSet()) { it.id }
-    }
+    private val retake: StateFlow<Set<PageId>> = repository.observePages(documentId)
+        .mapLatest { pages ->
+            pages.filter { !it.qualityDismissed && qualities.of(it)?.retakeSuggested == true }.mapTo(HashSet()) { it.id }
+        }
+        // Only a change of the set reaches the screen. As a state flow it starts empty, so the grades still being worked out hold
+        // back nothing else on the screen; the suggestions appear once they are in.
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     /**
      * The notice for a field edit: a refusal, or the edit with the undo that takes it back. Null when the edit changed nothing.
@@ -367,11 +392,29 @@ class DocumentViewModel(
                 }
             }
 
-            DocumentAction.DeleteSelected -> {
+            is DocumentAction.DeleteSelected -> {
                 viewModelScope.launch {
                     val ids = screen.value.selected.toList()
                     if (ids.isEmpty()) return@launch
-                    lastDeleted = actions.deletePages(ids).getOrNull().orEmpty()
+                    // Into Trash first, then out of the document: a process death between the two leaves a page in both
+                    // places, never in neither. The rows go; the files stay until Trash lets them go.
+                    val chosen = repository.pages(documentId).filter { it.id in ids }
+                    val title = repository.document(documentId)?.title.orEmpty()
+                    val trashed = trash.addPages(chosen) { page -> String.format(action.titleFormat, title, page.index + 1) }
+                    val removed = actions.deletePages(ids).getOrNull()
+                    if (removed == null) {
+                        // The deletion did not finish, so the Trash rows written for it are taken back out: a page whose row is
+                        // still there only loses its Trash row, and one whose row went comes back. Undo must not re-insert it.
+                        trashed.forEach { item -> trash.putBack(item.id) }
+                        lastTrashed = emptyList()
+                        lastDeleted = emptyList()
+                        screen.update {
+                            it.copy(selected = emptySet(), notice = MoveNotice(MoveNotice.Kind.DELETE_FAILED, 0, null))
+                        }
+                        return@launch
+                    }
+                    lastTrashed = trashed
+                    lastDeleted = removed
                     screen.update { it.copy(selected = emptySet()) }
                 }
             }
@@ -405,9 +448,11 @@ class DocumentViewModel(
 
             DocumentAction.UndoDelete -> {
                 viewModelScope.launch {
-                    val removed = lastDeleted
+                    // Put back from Trash in page order, so each page lands at its old place among the ones before it.
+                    val trashed = lastTrashed
+                    lastTrashed = emptyList()
                     lastDeleted = emptyList()
-                    if (removed.isNotEmpty()) actions.restorePages(removed)
+                    trashed.forEach { item -> trash.putBack(item.id) }
                 }
             }
 
@@ -448,7 +493,8 @@ class DocumentViewModel(
                     screen.update { it.copy(moveSheet = null, selected = emptySet()) }
                     val target = action.target
                     val result = if (target == null) {
-                        moves.splitOff(ids, repository.document(documentId)?.title.orEmpty() + " (2)")
+                        val title = repository.document(documentId)?.title.orEmpty()
+                        moves.splitOff(ids, String.format(action.splitTitleFormat, title))
                     } else {
                         moves.move(ids, target)
                     }
@@ -461,7 +507,7 @@ class DocumentViewModel(
                                     done.pageCount,
                                     done.undo,
                                 )
-                            },
+                            } ?: MoveNotice(MoveNotice.Kind.MOVE_FAILED, 0, null),
                         )
                     }
                 }
@@ -491,7 +537,7 @@ class DocumentViewModel(
                     val moved = moves.merge(documentId, action.target).getOrNull()
                     screen.update {
                         val merged = moved?.let { MoveNotice(MoveNotice.Kind.MERGED, it.pageCount, it.undo) }
-                        it.copy(notice = merged)
+                        it.copy(notice = merged ?: MoveNotice(MoveNotice.Kind.MERGE_FAILED, 0, null))
                     }
                 }
             }

@@ -55,6 +55,11 @@ class FakeFillSignLibrary(
 
     override suspend fun flattenedCopyTarget(id: DocumentId): File? = File.createTempFile("flattened", ".pdf")
 
+    /** False makes the version of the file impossible to keep, so no change is written. */
+    var versionKept: Boolean = true
+
+    override suspend fun keepVersion(id: DocumentId): Boolean = versionKept
+
     override suspend fun drawOnFile(id: DocumentId, overlays: List<PdfOverlay>): Boolean {
         if (drawFails || overlays.isEmpty()) return false
         drawn += overlays

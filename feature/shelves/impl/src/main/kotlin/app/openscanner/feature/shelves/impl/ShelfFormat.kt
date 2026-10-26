@@ -4,6 +4,7 @@ package app.openscanner.feature.shelves.impl
 import app.openscanner.core.model.ExpiryState
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.time.Instant
@@ -18,6 +19,24 @@ internal fun formatDay(instant: Instant): String = DateTimeFormatter
 internal fun formatLocalDay(day: LocalDate): String = DateTimeFormatter
     .ofLocalizedDate(FormatStyle.MEDIUM)
     .format(day)
+
+/**
+ * The millis a date picker is seeded with for a stored expiry. The picker reads its selection as a UTC day, so this is UTC midnight of the
+ * calendar day the expiry falls on in the person's zone, which is the day [formatDay] shows for it.
+ */
+internal fun expiryPickerMillis(expiresAt: Instant): Long {
+    val day = java.time.Instant.ofEpochMilli(expiresAt.toEpochMilliseconds()).atZone(ZoneId.systemDefault()).toLocalDate()
+    return day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+}
+
+/**
+ * The expiry a date picker's selection stores: the start of the picked day in the person's zone. The picker gives UTC midnight of the
+ * day, so the day is read in UTC first, and then placed in the person's zone, so the day shown back is the day picked.
+ */
+internal fun pickedExpiry(pickedMillis: Long): Instant {
+    val day = java.time.Instant.ofEpochMilli(pickedMillis).atZone(ZoneOffset.UTC).toLocalDate()
+    return Instant.fromEpochMilliseconds(day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
+}
 
 /**
  * The line an assignment's expiry reads as, or null when it has no date. The words are chosen by [state], which [ExpiryState.of] judged

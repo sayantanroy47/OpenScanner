@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.CompressFit
@@ -60,6 +61,7 @@ internal class FakeContentTools : PdfToolApi {
         password: String?,
         info: PdfInfo,
         pages: List<OutputPage>,
+        onProgress: PageProgress?,
     ): OsResult<Unit> = error("not used by the content editor")
 
     override suspend fun extract(
@@ -69,7 +71,12 @@ internal class FakeContentTools : PdfToolApi {
         pages: List<OutputPage>,
     ): OsResult<Document> = error("not used by the content editor")
 
-    override suspend fun merge(requests: List<MergeRequest>, title: String, bookmarkEachFile: Boolean): OsResult<Document> =
+    override suspend fun merge(
+        requests: List<MergeRequest>,
+        title: String,
+        bookmarkEachFile: Boolean,
+        onProgress: PageProgress?,
+    ): OsResult<Document> =
         error("not used by the content editor")
 
     override suspend fun split(
@@ -77,6 +84,7 @@ internal class FakeContentTools : PdfToolApi {
         password: String?,
         info: PdfInfo,
         mode: SplitMode,
+        onProgress: PageProgress?,
     ): OsResult<SplitOutcome> = error("not used by the content editor")
 
     override suspend fun predictCompression(
@@ -120,6 +128,7 @@ internal class FakeContentTools : PdfToolApi {
         password: String?,
         info: PdfInfo,
         compression: PdfCompression,
+        onProgress: PageProgress?,
     ): OsResult<Document> = error("not used by the content editor")
 
     override suspend fun protect(
@@ -129,9 +138,10 @@ internal class FakeContentTools : PdfToolApi {
         userPassword: String,
         ownerPassword: String,
         permissions: PdfPermissions,
+        onProgress: PageProgress?,
     ): OsResult<Document> = error("not used by the content editor")
 
-    override suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo): OsResult<Document> =
+    override suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo, onProgress: PageProgress?): OsResult<Document> =
         error("not used by the content editor")
 }
 

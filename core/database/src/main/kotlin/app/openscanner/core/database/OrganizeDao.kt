@@ -5,6 +5,7 @@ import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.Transaction
 import androidx.room3.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -152,6 +153,16 @@ interface TagDao {
 
     @Query("DELETE FROM document_tag WHERE documentId = :documentId AND tagId = :tagId")
     suspend fun unlink(documentId: String, tagId: String)
+
+    /**
+     * Removes [remove] and adds [add] in one transaction: a bulk untag, or the undo of a tag change. A failure part-way leaves
+     * every link as it was, rather than some documents changed and an error with nothing to undo.
+     */
+    @Transaction
+    suspend fun changeLinks(remove: List<DocumentTagEntity>, add: List<DocumentTagEntity>) {
+        remove.forEach { unlink(it.documentId, it.tagId) }
+        if (add.isNotEmpty()) link(add)
+    }
 
     /** Every link for these documents, so a bulk tag can record which pairs it actually added. */
     @Query("SELECT * FROM document_tag WHERE documentId IN (:documentIds)")

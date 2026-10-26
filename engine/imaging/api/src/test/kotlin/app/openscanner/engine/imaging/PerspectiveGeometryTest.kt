@@ -91,4 +91,24 @@ class PerspectiveGeometryTest {
         val collapsed = Quad(Point(0.5f, 0.5f), Point(0.5f, 0.5f), Point(0.5f, 0.5f), Point(0.5f, 0.5f))
         assertThat(PerspectiveGeometry.estimateAspect(collapsed, width, height)).isEqualTo(1f)
     }
+
+    @Test
+    fun corners_a_little_off_do_not_stretch_the_page() {
+        // A detected outline is often a percent or so of the picture off. The recovered shape amplifies that error, so it
+        // may only correct the sides' own aspect a little: never 10 % or more.
+        val quad = project(210.0, 297.0, yawDeg = 10.0, pitchDeg = 15.0, rollDeg = 0.0)
+        val shaken = Quad(
+            Point(quad.topLeft.x + 0.012f, quad.topLeft.y - 0.01f),
+            Point(quad.topRight.x - 0.01f, quad.topRight.y + 0.012f),
+            Point(quad.bottomRight.x + 0.01f, quad.bottomRight.y - 0.012f),
+            Point(quad.bottomLeft.x - 0.012f, quad.bottomLeft.y + 0.01f),
+        )
+        fun d(a: Point, b: Point) = kotlin.math.hypot((a.x - b.x) * width.toDouble(), (a.y - b.y) * height.toDouble())
+        val sides = (
+            (d(shaken.topLeft, shaken.topRight) + d(shaken.bottomLeft, shaken.bottomRight)) /
+                (d(shaken.topLeft, shaken.bottomLeft) + d(shaken.topRight, shaken.bottomRight))
+        ).toFloat()
+        val estimated = PerspectiveGeometry.estimateAspect(shaken, width, height)
+        assertThat(estimated / sides).isWithin(0.081f).of(1f)
+    }
 }

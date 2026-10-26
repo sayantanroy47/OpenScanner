@@ -30,6 +30,7 @@ import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.fields.CustomFieldDef
+import app.openscanner.core.domain.fields.CustomFieldRules
 import app.openscanner.core.domain.fields.CustomFieldValue
 import app.openscanner.core.domain.fields.FieldKind
 
@@ -147,20 +148,38 @@ private fun PlainEditor(
     onCancel: () -> Unit,
 ) {
     var draft by remember(current, kind) { mutableStateOf(current.orEmpty()) }
+    // A value that does not parse as the field's kind is not saved: the editor stays open with the reason beside the input,
+    // so the typed text is not lost.
+    var refused by remember(current, kind) { mutableStateOf(false) }
     OutlinedTextField(
         value = draft,
-        onValueChange = { draft = it },
+        onValueChange = {
+            draft = it
+            refused = false
+        },
         singleLine = true,
         keyboardOptions = if (kind == FieldKind.NUMBER) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
         label = { Text(stringResource(R.string.os_feature_document_impl_fields_value)) },
-        supportingText = if (kind == FieldKind.DATE) {
+        isError = refused,
+        supportingText = if (refused) {
+            { Text(stringResource(R.string.os_feature_document_impl_notice_field_refused)) }
+        } else if (kind == FieldKind.DATE) {
             { Text(stringResource(R.string.os_feature_document_impl_fields_date_hint)) }
         } else {
             null
         },
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
     )
-    EditorButtons(onSave = { onSave(draft) }, onCancel = onCancel)
+    EditorButtons(
+        onSave = {
+            if (CustomFieldRules.normalise(kind, draft) == null) {
+                refused = true
+            } else {
+                onSave(draft)
+            }
+        },
+        onCancel = onCancel,
+    )
 }
 
 /** An amount and its currency, in two inputs; the saved value is the amount, then the currency, as one line. */
@@ -173,19 +192,33 @@ private fun MoneyEditor(
     val (startAmount, startCurrency) = splitMoney(current)
     var amount by remember(current) { mutableStateOf(startAmount) }
     var currency by remember(current) { mutableStateOf(startCurrency) }
+    // As for a plain field: an amount that does not parse is not saved, and the editor stays open with the reason shown.
+    var refused by remember(current) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         OutlinedTextField(
             value = amount,
-            onValueChange = { amount = it },
+            onValueChange = {
+                amount = it
+                refused = false
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             label = { Text(stringResource(R.string.os_feature_document_impl_fields_amount)) },
+            isError = refused,
+            supportingText = if (refused) {
+                { Text(stringResource(R.string.os_feature_document_impl_notice_field_refused)) }
+            } else {
+                null
+            },
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
         OutlinedTextField(
             value = currency,
-            onValueChange = { currency = it.take(MAX_CURRENCY) },
+            onValueChange = {
+                currency = it.take(MAX_CURRENCY)
+                refused = false
+            },
             singleLine = true,
             label = { Text(stringResource(R.string.os_feature_document_impl_fields_currency)) },
             modifier = Modifier.width(112.dp),
@@ -193,7 +226,12 @@ private fun MoneyEditor(
     }
     EditorButtons(
         onSave = {
-            onSave(listOf(amount.trim(), currency.trim()).filter { it.isNotEmpty() }.joinToString(" "))
+            val value = listOf(amount.trim(), currency.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+            if (CustomFieldRules.normalise(FieldKind.MONEY, value) == null) {
+                refused = true
+            } else {
+                onSave(value)
+            }
         },
         onCancel = onCancel,
     )

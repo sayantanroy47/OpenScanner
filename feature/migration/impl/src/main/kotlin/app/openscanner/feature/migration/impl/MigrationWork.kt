@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.migration.impl
 
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -20,6 +21,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.openscanner.core.common.OsLog
+import app.openscanner.core.domain.work.WorkKind
+import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -55,6 +58,9 @@ sealed interface WorkProgress<out T> {
 class MigrationScheduler(private val context: Context) {
     private val store = MigrationStore(File(context.filesDir, "migration"))
 
+    @Volatile
+    private var startedImport: UUID? = null
+
     /** Saves [job]'s plan as its manifest and queues the import. Returns the id to watch it by. */
     fun startImport(job: ScanJob, keepInNewFolder: Boolean): UUID {
         store.write(
@@ -68,13 +74,27 @@ class MigrationScheduler(private val context: Context) {
         )
         val request = OneTimeWorkRequestBuilder<MigrationImportWorker>()
             .setInputData(workDataOf(MigrationImportWorker.KEY_JOB to job.jobId))
+            // The work chip's job for an import (Milestone R, P2).
+            .apply { WorkTags.tags(WorkKind.IMPORT).forEach { addTag(it) } }
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             MigrationImportWorker.uniqueName(job.jobId),
             ExistingWorkPolicy.KEEP,
             request,
         )
+        startedImport = request.id
         return request.id
+    }
+
+    /**
+     * The import this process started and has not been asked to forget, or null. A screen that opens again watches it,
+     * so leaving the import screen does not show a second import of the same files as if nothing were running.
+     */
+    fun lastImport(): UUID? = startedImport
+
+    /** Forgets the import [lastImport] names, when the person starts a new choice of source. */
+    fun forgetImport() {
+        startedImport = null
     }
 
     /** The state of the import with [id], as it changes. */
@@ -86,8 +106,11 @@ class MigrationScheduler(private val context: Context) {
     /**
      * Queues the export of the whole library into the folder [treeUri] names. The grant to write there is kept, so a worker
      * started later can still write.
+     *
+     * The export is one unique work. While a copy is queued or running, a second start is not a second copy: it joins the one
+     * that is running, which is the one [watchExport] follows.
      */
-    fun startExport(treeUri: Uri): UUID {
+    fun startExport(treeUri: Uri) {
         runCatching {
             context.contentResolver.takePersistableUriPermission(
                 treeUri,
@@ -96,15 +119,19 @@ class MigrationScheduler(private val context: Context) {
         }
         val request = OneTimeWorkRequestBuilder<LibraryExportWorker>()
             .setInputData(workDataOf(LibraryExportWorker.KEY_TREE to treeUri.toString()))
+            // The work chip's job for a library export (Milestone R, P2).
+            .apply { WorkTags.tags(WorkKind.EXPORT).forEach { addTag(it) } }
             .build()
-        WorkManager.getInstance(context).enqueue(request)
-        return request.id
+        WorkManager.getInstance(context).enqueueUniqueWork(LibraryExportWorker.UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
     }
 
-    /** The state of the export with [id], as it changes. */
-    fun watchExport(id: UUID): Flow<WorkProgress<LibraryExportOutcome>> =
-        WorkManager.getInstance(context).getWorkInfoByIdFlow(id).map { info ->
-            info?.toProgress { output -> output.toExportOutcome() } ?: WorkProgress.Failed
+    /**
+     * The export as it changes: the copy that is running or queued, or the one that last finished. Null when there has been none.
+     * It follows the unique work, not an id, so a screen that opens while a copy runs can show it.
+     */
+    fun watchExport(): Flow<WorkProgress<LibraryExportOutcome>?> =
+        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(LibraryExportWorker.UNIQUE_NAME).map { infos ->
+            (infos.firstOrNull { !it.state.isFinished } ?: infos.firstOrNull())?.toProgress { output -> output.toExportOutcome() }
         }
 
     private fun <T> WorkInfo.toProgress(decode: (Data) -> T): WorkProgress<T> = when (state) {
@@ -133,6 +160,25 @@ class MigrationScheduler(private val context: Context) {
 }
 
 /**
+ * The names a finished job hands back in its output data. WorkManager caps that data at 10 KB, so the list is cut by its
+ * bytes, not its count: the counts travel separately, and a long list only loses the names past the budget.
+ */
+internal fun namesForOutput(names: List<String>): Array<String> {
+    val kept = ArrayList<String>()
+    var bytes = 0
+    for (name in names) {
+        val size = name.toByteArray(Charsets.UTF_8).size + NAME_OVERHEAD_BYTES
+        if (bytes + size > NAME_BUDGET_BYTES) break
+        kept += name
+        bytes += size
+    }
+    return kept.toTypedArray()
+}
+
+private const val NAME_BUDGET_BYTES = 6 * 1024
+private const val NAME_OVERHEAD_BYTES = 8
+
+/**
  * Runs one migration import as a foreground worker (FR-LIB-018). It shows its progress in the notification shade, and it can be
  * resumed: the manifest says what is done (see [MigrationImporter]).
  */
@@ -150,11 +196,19 @@ class MigrationImportWorker(
                 report(done, total, notifications.importProgress(done, total))
             }
         } catch (cancelled: CancellationException) {
+            // The person stopped it: nothing will resume it, so its manifest and extracted files (a ZIP can be gigabytes) go
+            // now. A stop by the system (a time limit, a constraint) is resumed by WorkManager, so its files stay.
+            if (stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) importer.discard(jobId)
             throw cancelled
         } catch (failure: Exception) {
             // Whatever the failure, the manifest holds the last batch that was saved, so trying again continues from it.
-            OsLog.w("Migration", "import stopped: ${failure::class.simpleName}; retrying")
-            return Result.retry()
+            // A source that has gone (a ZIP whose permission was lost) fails every time, so the tries are counted. After the
+            // last one the import is reported as failed and its files are removed: no code resumes a failed import, and the
+            // extracted copy would otherwise stay in the app's storage for good.
+            OsLog.w("Migration", "import stopped: ${failure::class.simpleName}; attempt ${runAttemptCount + 1} of $MAX_ATTEMPTS")
+            if (runAttemptCount + 1 < MAX_ATTEMPTS) return Result.retry()
+            importer.discard(jobId)
+            return Result.failure()
         }
         if (outcome == null) return Result.failure()
         return Result.success(
@@ -162,19 +216,23 @@ class MigrationImportWorker(
                 KEY_DOCUMENTS to outcome.documents,
                 KEY_IMPORTED to outcome.importedFiles,
                 KEY_SKIPPED to outcome.skipped,
-                KEY_NAMES to outcome.names.toTypedArray(),
+                KEY_NAMES to namesForOutput(outcome.names),
                 KEY_FOLDER to (outcome.folderName ?: ""),
             ),
         )
     }
 
     private fun report(done: Int, total: Int, notice: ForegroundInfo) {
-        setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total))
+        // The worker's own keys and the ledger's, in one write (setProgress replaces the whole data; Milestone R, P2).
+        setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total, *WorkTags.progress(done, total)))
         runCatching { setForegroundAsync(notice) }
     }
 
     companion object {
         const val KEY_JOB = "job"
+
+        /** Tries before an import that keeps failing is reported as failed, and its manifest and files are removed. */
+        const val MAX_ATTEMPTS = 4
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_DOCUMENTS = "documents"
@@ -205,7 +263,13 @@ class LibraryExportWorker(
         runCatching { setForeground(notifications.exportProgress(0, 0)) }
         val outcome: LibraryExportOutcome = try {
             exporter.export(tree) { done, total ->
-                setProgressAsync(workDataOf(MigrationImportWorker.KEY_DONE to done, MigrationImportWorker.KEY_TOTAL to total))
+                setProgressAsync(
+                    workDataOf(
+                        MigrationImportWorker.KEY_DONE to done,
+                        MigrationImportWorker.KEY_TOTAL to total,
+                        *WorkTags.progress(done, total),
+                    ),
+                )
                 runCatching { setForegroundAsync(notifications.exportProgress(done, total)) }
             }
         } catch (cancelled: CancellationException) {
@@ -218,12 +282,14 @@ class LibraryExportWorker(
             workDataOf(
                 KEY_DOCUMENTS to outcome.documents,
                 KEY_SKIPPED to outcome.skipped,
-                KEY_NAMES to outcome.names.toTypedArray(),
+                KEY_NAMES to namesForOutput(outcome.names),
             ),
         )
     }
 
     companion object {
+        /** The one export that may run at a time; see [MigrationScheduler.startExport]. */
+        const val UNIQUE_NAME = "library-export"
         const val KEY_TREE = "tree"
         const val KEY_DOCUMENTS = "documents"
         const val KEY_SKIPPED = "skipped"
@@ -248,6 +314,7 @@ class MigrationNotifications(private val context: Context) {
     fun exportProgress(done: Int, total: Int): ForegroundInfo =
         progress(EXPORT_NOTIFICATION_ID, context.getString(R.string.os_feature_migration_impl_notify_export), done, total)
 
+    @SuppressLint("SpecifyForegroundServiceType") // Pre-Q branch has no service type; the Q+ branch sets DATA_SYNC.
     private fun progress(id: Int, title: String, done: Int, total: Int): ForegroundInfo {
         ensureChannel()
         val text = if (total > 0) {

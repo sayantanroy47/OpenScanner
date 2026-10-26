@@ -41,8 +41,9 @@ internal class MicrosoftGraph(
     /** Sends the call [build] makes with the current access token. */
     suspend fun send(purpose: EgressPurpose, build: (accessToken: String) -> HttpCall): GraphExchange {
         var forceRefresh = false
+        var rejected: String? = null
         for (attempt in 1..2) {
-            val token = when (val granted = auth.token(forceRefresh)) {
+            val token = when (val granted = auth.token(forceRefresh, rejected)) {
                 is MicrosoftToken.Granted -> granted.value
                 is MicrosoftToken.Refused -> return GraphExchange.Stop(granted.result)
             }
@@ -54,6 +55,7 @@ internal class MicrosoftGraph(
                     if (result.value.code != HTTP_UNAUTHORIZED) return GraphExchange.Reply(result.value)
             }
             forceRefresh = true
+            rejected = token
         }
         return GraphExchange.Stop(UploadResult.NeedsSignIn)
     }

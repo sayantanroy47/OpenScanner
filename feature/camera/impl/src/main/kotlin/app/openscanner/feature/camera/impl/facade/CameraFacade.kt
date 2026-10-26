@@ -47,7 +47,11 @@ interface CameraFacade {
         previewView: PreviewView,
     ): CameraStartResult
 
-    suspend fun stop()
+    /**
+     * Unbinds the camera, so the viewfinder stops and the camera indicator goes off. It is a plain call on the main thread,
+     * because CameraX binds and unbinds there, and it can be made from a ViewModel that is already being cleared.
+     */
+    fun stop()
 
     /**
      * Asks for a larger analysis stream at the next [start] (M1 1.7-08): the barcode mode reads codes that are small or far away,
@@ -55,8 +59,14 @@ interface CameraFacade {
      */
     fun setHighDetailAnalysis(enabled: Boolean) {}
 
-    /** Takes a still. [onImage] receives the JPEG and what it needs to be understood, on the analysis thread. */
-    suspend fun takePicture(onImage: (CapturedStill) -> Unit): CaptureResult
+    /**
+     * Takes a still. [onImage] receives the JPEG and what it needs to be understood, on the camera's still thread.
+     *
+     * With [refocus] a focus that has not been set for a few seconds is set again in the middle of the frame first, which
+     * a press of the shutter wants. Auto-capture passes false for a frame it has already judged sharp: the refocus would
+     * delay the shot by up to half a second and photograph a later, possibly softer, moment than the one it chose.
+     */
+    suspend fun takePicture(refocus: Boolean = true, onImage: (CapturedStill) -> Unit): CaptureResult
 
     /**
      * Streams the viewfinder's picture to [listener] as upright, cropped luminance (M1 1.3-02).
@@ -167,6 +177,14 @@ class CameraXFacade(
         Thread(runnable, "os-analysis").apply { isDaemon = true }
     }
 
+    /**
+     * One thread for stills: copying a JPEG of several megabytes, and rewriting its orientation tag through a file when the
+     * device wrote the wrong one, must not hold up the viewfinder's frames, which the analysis thread copies.
+     */
+    private val stillExecutor: Executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "os-still").apply { isDaemon = true }
+    }
+
     override suspend fun start(
         lifecycleOwner: LifecycleOwner,
         previewView: PreviewView,
@@ -257,6 +275,9 @@ class CameraXFacade(
                 lenses = LensChoice.options(candidates),
                 activeLensId = chosenId,
             )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // A start that was superseded (a lens or mode change restarts it) is not a failure to report.
+            throw cancelled
         } catch (t: Throwable) {
             // Logged before being reported. The screen can only show a sentence, and without the throwable
             // in logcat "the camera could not start" is undiagnosable - which is exactly what it was: a
@@ -272,18 +293,16 @@ class CameraXFacade(
         highDetail = enabled
     }
 
-    override suspend fun stop() {
-        withContext(Dispatchers.Main) {
-            runCatching { provider?.unbindAll() }
-            camera = null
-            imageCapture = null
-            analysis = null
-            preview = null
-        }
+    override fun stop() {
+        runCatching { provider?.unbindAll() }
+        camera = null
+        imageCapture = null
+        analysis = null
+        preview = null
     }
 
-    override suspend fun takePicture(onImage: (CapturedStill) -> Unit): CaptureResult {
-        refocusIfStale()
+    override suspend fun takePicture(refocus: Boolean, onImage: (CapturedStill) -> Unit): CaptureResult {
+        if (refocus) refocusIfStale()
         return captureStill(onImage)
     }
 
@@ -354,29 +373,39 @@ class CameraXFacade(
                 return@suspendCancellableCoroutine
             }
             capture.takePicture(
-                analysisExecutor,
+                stillExecutor,
                 object : ImageCapture.OnImageCapturedCallback() {
                     override fun onCaptureSuccess(image: ImageProxy) {
                         // The JPEG bytes are read here and never retained: a 12 MP image is several
                         // megabytes and holding one per capture would exhaust the heap (ARD 8).
-                        val bytes = image.planes.first().buffer.let { buffer ->
-                            val array = ByteArray(buffer.remaining())
-                            buffer.get(array)
-                            array
+                        val still = try {
+                            val bytes = image.planes.first().buffer.let { buffer ->
+                                val array = ByteArray(buffer.remaining())
+                                buffer.get(array)
+                                array
+                            }
+                            val crop = image.cropRect
+                            val rotation = image.imageInfo.rotationDegrees
+                            CapturedStill(
+                                jpeg = ExifOrientation.ensure(bytes, rotation, context.cacheDir),
+                                width = image.width,
+                                height = image.height,
+                                rotationDegrees = rotation,
+                                cropLeft = crop.left,
+                                cropTop = crop.top,
+                                cropRight = crop.right,
+                                cropBottom = crop.bottom,
+                            )
+                        } catch (failure: Exception) {
+                            // A still that cannot be read is a failed shot. Left unresumed, the shutter would wait for it
+                            // for the rest of the session.
+                            if (continuation.isActive) {
+                                continuation.resume(CaptureResult.Failed("capture_failed", failure))
+                            }
+                            return
+                        } finally {
+                            image.close()
                         }
-                        val crop = image.cropRect
-                        val rotation = image.imageInfo.rotationDegrees
-                        val still = CapturedStill(
-                            jpeg = ExifOrientation.ensure(bytes, rotation, context.cacheDir),
-                            width = image.width,
-                            height = image.height,
-                            rotationDegrees = rotation,
-                            cropLeft = crop.left,
-                            cropTop = crop.top,
-                            cropRight = crop.right,
-                            cropBottom = crop.bottom,
-                        )
-                        image.close()
                         onImage(still)
                         if (continuation.isActive) continuation.resume(CaptureResult.Saved)
                     }
@@ -399,23 +428,31 @@ class CameraXFacade(
         useCase.setAnalyzer(analysisExecutor) { proxy ->
             try {
                 val buffer = pool.acquire() ?: return@setAnalyzer
-                val plane = proxy.planes[0]
-                val crop = proxy.cropRect
-                val frame = LumaFrames.copyUpright(
-                    plane = plane.buffer,
-                    width = proxy.width,
-                    height = proxy.height,
-                    rowStride = plane.rowStride,
-                    pixelStride = plane.pixelStride,
-                    crop = CropRect(
-                        crop.left.coerceIn(0, proxy.width - 1),
-                        crop.top.coerceIn(0, proxy.height - 1),
-                        crop.right.coerceIn(1, proxy.width),
-                        crop.bottom.coerceIn(1, proxy.height),
-                    ),
-                    rotationDegrees = proxy.imageInfo.rotationDegrees,
-                    out = buffer,
-                )
+                val frame = try {
+                    val plane = proxy.planes[0]
+                    val crop = proxy.cropRect
+                    LumaFrames.copyUpright(
+                        plane = plane.buffer,
+                        width = proxy.width,
+                        height = proxy.height,
+                        rowStride = plane.rowStride,
+                        pixelStride = plane.pixelStride,
+                        crop = CropRect(
+                            crop.left.coerceIn(0, proxy.width - 1),
+                            crop.top.coerceIn(0, proxy.height - 1),
+                            crop.right.coerceIn(1, proxy.width),
+                            crop.bottom.coerceIn(1, proxy.height),
+                        ),
+                        rotationDegrees = proxy.imageInfo.rotationDegrees,
+                        out = buffer,
+                    )
+                } catch (failure: RuntimeException) {
+                    // A frame that cannot be copied (an empty crop from a view port caught mid-rebind) is one frame skipped.
+                    // Its buffer goes back: three kept would leave the pool dry, and the outline and auto-capture gone for good.
+                    pool.release(buffer)
+                    app.openscanner.core.common.OsLog.w("Camera", "analysis frame not copied: ${failure::class.simpleName}")
+                    return@setAnalyzer
+                }
                 listener(frame)
             } finally {
                 proxy.close()

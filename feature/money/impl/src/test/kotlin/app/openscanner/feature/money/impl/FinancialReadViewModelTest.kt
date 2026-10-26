@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.money.impl
 
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.FinancialRead
 import app.openscanner.core.model.FinancialSource
+import app.openscanner.core.model.Page
+import app.openscanner.core.model.PageId
 import app.openscanner.core.model.ReadAmount
+import app.openscanner.core.model.ReadBox
 import app.openscanner.core.model.ReadText
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
@@ -47,6 +51,38 @@ class FinancialReadViewModelTest {
         assertThat(state.read).isEqualTo(sample)
         assertThat(state.filed).isNull()
         assertThat(state.fromFile).isFalse()
+    }
+
+    @Test
+    fun the_desk_gets_the_pages_and_opens_on_the_page_the_numbers_come_from() = runTest {
+        fake.documentRead = FinancialRead(
+            source = FinancialSource.OCR,
+            vendor = ReadText("Acme", 0.8f, pageIndex = 1, box = ReadBox(0.1f, 0.1f, 0.5f, 0.2f)),
+            total = ReadAmount(1250, 0.85f),
+        )
+        val pages = listOf(
+            Page(id = PageId("p0"), documentId = DocumentId("doc"), index = 0, originalPath = "p0.jpg", engineVersion = "1"),
+            Page(id = PageId("p1"), documentId = DocumentId("doc"), index = 1, originalPath = "p1.jpg", engineVersion = "1"),
+        )
+        val vm = FinancialReadViewModel(
+            documentId = "doc",
+            filePath = null,
+            actions = fake,
+            expenses = fixture.expenses,
+            documentList = flowOf(emptyList()),
+            defaultCurrency = "EUR",
+            pagesOf = { pages },
+            today = { fixture.today },
+        )
+
+        val state = vm.state.first { it.read != null }
+        assertThat(state.pages).hasSize(2)
+        assertThat(state.pageIndex).isEqualTo(1)
+
+        vm.showPage(0)
+        assertThat(vm.state.value.pageIndex).isEqualTo(0)
+        vm.showPage(9)
+        assertThat(vm.state.value.pageIndex).isEqualTo(1)
     }
 
     @Test

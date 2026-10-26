@@ -3,16 +3,23 @@ package app.openscanner.feature.sendto.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.data.trash.TrashKindHandler
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.pdf.PdfPasswords
 import app.openscanner.core.model.DestinationProfile
+import app.openscanner.core.model.TrashItem
+import app.openscanner.core.model.TrashItemId
+import app.openscanner.core.model.TrashKinds
 import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.feature.sendto.api.UploadDestination
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +74,8 @@ data class ProfileEditorState(
     /** True for a profile not yet saved. */
     val isNew: Boolean = true,
     val draft: ProfileDraft = ProfileDraft(),
+    /** The draft as it was read, or as a new profile starts; what [dirty] compares the draft with. */
+    val original: ProfileDraft = ProfileDraft(),
     /** The upload destinations this build offers and the policy allows: the only ones a profile may send to. */
     val destinations: List<UploadDestination> = emptyList(),
     /** The single-file formats a profile may write, the same ones a send writes. */
@@ -75,9 +84,16 @@ data class ProfileEditorState(
     val problems: Set<ProfileProblem> = emptySet(),
     /** True after a save was attempted, so the problems are shown as the person types. */
     val submitted: Boolean = false,
+    /** True from the moment a save starts until the screen closes, so a second tap while it runs saves nothing. */
+    val saving: Boolean = false,
     /** True once the profile is saved or deleted, and the screen should close. */
     val done: Boolean = false,
-)
+    /** The profile just deleted to Trash and its name, for the Undo the screen offers as it closes; null otherwise. */
+    val trashed: Pair<TrashItemId, String>? = null,
+) {
+    /** True when the person has changed something the screen would lose by closing: the editor asks before it discards it. */
+    val dirty: Boolean get() = loaded && !done && draft != original
+}
 
 /**
  * The profile editor (M7 phase 7.1, FR-SND-008): one profile's choices, checked before it is saved.
@@ -92,6 +108,8 @@ class ProfileEditorViewModel(
     private val uploads: Set<UploadDestination>,
     private val policy: DestinationPolicy,
     private val profiles: ProfileStore,
+    /** The one Trash (Milestone R D3): a deleted profile waits there for 30 days. */
+    private val trash: TrashRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ProfileEditorState())
     val state: StateFlow<ProfileEditorState> = _state.asStateFlow()
@@ -102,13 +120,23 @@ class ProfileEditorViewModel(
         viewModelScope.launch {
             val existing = profileId?.let { profiles.get(it) }
             val destinations = uploads.filter { it.isOffered() && policy.allows(it.id) }.sortedBy { it.order }
+            val start = existing?.let { draftOf(it) } ?: ProfileDraft(destinationId = destinations.firstOrNull()?.id)
             _state.value = ProfileEditorState(
                 loaded = true,
                 isNew = existing == null,
-                draft = existing?.let { draftOf(it) } ?: ProfileDraft(destinationId = destinations.firstOrNull()?.id),
+                draft = start,
+                original = start,
                 destinations = destinations,
             )
         }
+    }
+
+    /**
+     * Puts back a draft the screen kept in its saved state, after the process was ended while the editor was open. Only the screen calls
+     * it, and only while nothing has been typed into this ViewModel yet.
+     */
+    fun restoreDraft(draft: ProfileDraft) {
+        _state.update { it.copy(draft = draft) }
     }
 
     fun setName(value: String) = edit { it.copy(name = value) }
@@ -140,12 +168,15 @@ class ProfileEditorViewModel(
     /** Saves the profile, or records what is wrong with it. */
     fun save() {
         val current = _state.value
+        // A new profile has no id until it is written, so a second tap before the first write lands would write it again.
+        if (current.saving) return
         val problems = problemsOf(current.draft, current.destinations)
         if (problems.isNotEmpty()) {
             _state.update { it.copy(submitted = true, problems = problems) }
             return
         }
         val draft = current.draft
+        _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             val format = ExportFormat.fromId(draft.format)
             val presetId = draft.compressionPresetId?.takeIf { id -> ExportPresets.forFormat(format).any { it.id == id } }
@@ -176,15 +207,21 @@ class ProfileEditorViewModel(
         }
     }
 
-    /** Deletes the profile and its password. A profile not yet saved has nothing to delete. */
+    /**
+     * Deletes the profile to Trash at once (Y1 + Y2), and the screen closes with Undo. Its password stays in the vault until
+     * Trash lets the profile go. A profile not yet saved has nothing to delete.
+     */
     fun delete() {
         val id = _state.value.draft.id
         if (id == 0L) return
         viewModelScope.launch {
-            profiles.delete(id)
-            _state.update { it.copy(done = true) }
+            val item = profiles.deleteToTrash(id, trash)
+            _state.update { it.copy(done = true, trashed = item?.let { went -> went.id to went.title }) }
         }
     }
+
+    /** The snackbar's Undo: a plain suspend call, so it still puts the profile back after the editor has closed. */
+    suspend fun putBack(item: TrashItemId): Boolean = trash.putBack(item)
 
     private fun edit(change: (ProfileDraft) -> ProfileDraft) {
         _state.update { current ->
@@ -234,5 +271,23 @@ class ProfileEditorViewModel(
 
         /** The braces of a naming template come in pairs. The tokens themselves are left to the name, which keeps an unknown one as typed. */
         fun templateIsClosed(value: String): Boolean = value.isBlank() || value.count { it == '{' } == value.count { it == '}' }
+    }
+}
+
+/**
+ * Destination profiles in Trash (Milestone R D3). Put back returns the profile under its own id, so a rule or a queued send
+ * that names it works again; Delete forever removes its password from the vault.
+ */
+@ContributesIntoSet(AppScope::class, binding<TrashKindHandler>())
+@SingleIn(AppScope::class)
+@Inject
+class ProfileTrashHandler(private val profiles: ProfileStore) : TrashKindHandler {
+    override val kind: String = TrashKinds.DESTINATION_PROFILE
+    override val labelRes: Int = R.string.os_feature_sendto_impl_trash_kind_profile
+
+    override suspend fun putBack(item: TrashItem): Boolean = profiles.putBack(item)
+
+    override suspend fun deleteForever(item: TrashItem) {
+        profiles.deleteForever(item)
     }
 }

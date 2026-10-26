@@ -3,23 +3,28 @@
 <resources>
     <!-- The permission an automation app asks for (a dangerous permission the person grants). -->
     <string name="os_feature_automation_impl_permission_label">Automate OpenScanner</string>
-    <string name="os_feature_automation_impl_permission_description">Lets an automation app scan, export, upload and search your documents while Automation is on in OpenScanner.</string>
+    <string name="os_feature_automation_impl_permission_description">Lets an automation app scan, share, upload and search your documents while Automation is on in OpenScanner.</string>
 
-    <!-- The "Automation" settings section. -->
-    <string name="os_feature_automation_impl_section_title">Automation</string>
-    <string name="os_feature_automation_impl_section_subtitle">Scan, export, upload and search from Tasker, MacroDroid or Automate</string>
+    <!-- The "another app asks" trigger (Milestone R, R.7): its screen, reached from Automations. -->
+    <string name="os_feature_automation_impl_other_apps_title">Other apps</string>
+    <string name="os_feature_automation_impl_when_title">When another app asks</string>
+    <string name="os_feature_automation_impl_section_subtitle">Scan, share, upload and search from Tasker, MacroDroid or Automate</string>
     <string name="os_feature_automation_impl_switch_title">Allow automation apps</string>
     <string name="os_feature_automation_impl_switch_subtitle">Off: every command from another app is ignored</string>
     <string name="os_feature_automation_impl_switch_subtitle_on">On: apps with the key, or with the permission you granted, can send commands</string>
 
     <string name="os_feature_automation_impl_key_title">Automation key</string>
-    <string name="os_feature_automation_impl_key_subtitle">Send it in the extra app.openscanner.extra.KEY. Anyone with it can use the commands above, so keep it private.</string>
+    <string name="os_feature_automation_impl_key_subtitle">Apps you allow can scan and share with this key. Anyone with it can use the commands above, so keep it private.</string>
     <string name="os_feature_automation_impl_key_copy">Copy key</string>
     <string name="os_feature_automation_impl_key_copied">Key copied to the clipboard</string>
     <string name="os_feature_automation_impl_key_regenerate">Make a new key</string>
-    <string name="os_feature_automation_impl_key_regenerate_note">The old key stops working at once. Update every automation that uses it.</string>
+    <string name="os_feature_automation_impl_key_regenerate_note">The old key stops working at once and waits in Trash for 30 days. Putting it back makes it the key again, and the newer key takes its place in Trash.</string>
+    <!-- The old key goes to Trash (Milestone R, R.2). Putting it back makes the newer key the one in Trash. -->
+    <string name="os_feature_automation_impl_key_in_trash">Old key in Trash. Apps using it stop working until you put it back.</string>
+    <string name="os_feature_automation_impl_trash_old_key">Old automation key</string>
+    <string name="os_feature_automation_impl_trash_kind_key">Automation key</string>
 
-    <string name="os_feature_automation_impl_events_title">Send events to</string>
+    <string name="os_feature_automation_impl_events_title">Share events with</string>
     <string name="os_feature_automation_impl_events_subtitle">A scan has finished, or its text has been read. Only the apps you tick are told.</string>
     <string name="os_feature_automation_impl_events_none">None of the known automation apps is installed.</string>
     <string name="os_feature_automation_impl_app_tasker">Tasker</string>
@@ -30,8 +35,20 @@
     <string name="os_feature_automation_impl_text_subtitle">Events and search results carry the text, up to 10,000 characters. Off by default.</string>
 
     <string name="os_feature_automation_impl_folder_title">Output folder</string>
-    <string name="os_feature_automation_impl_folder_none">Not set. Exports go to the app that asked, as a file it may read once.</string>
-    <string name="os_feature_automation_impl_folder_set">Exports are saved here as well as sent back.</string>
-    <string name="os_feature_automation_impl_folder_choose">Choose a folder</string>
-    <string name="os_feature_automation_impl_folder_clear">Clear the folder</string>
+    <string name="os_feature_automation_impl_folder_none">Not set. Shares go to the app that asked, as a file it may read once.</string>
+    <string name="os_feature_automation_impl_folder_set">Shares are saved here as well as sent back.</string>
+    <string name="os_feature_automation_impl_folder_clear">Remove the folder</string>
+
+    <!-- Advanced (W2): the technical names an automation app types, the output folder, recognised text. -->
+    <string name="os_feature_automation_impl_advanced_names">technical names</string>
+    <string name="os_feature_automation_impl_advanced_folder">output folder</string>
+    <string name="os_feature_automation_impl_advanced_text">recognised text</string>
+    <string name="os_feature_automation_impl_advanced_intro">For setting up an automation app by hand. The usual choices are already set.</string>
+    <string name="os_feature_automation_impl_extra_name">Where the key goes</string>
+    <string name="os_feature_automation_impl_extra_description">The extra an app that does not hold the permission puts the key in, as text.</string>
+    <string name="os_feature_automation_impl_commands_name">Commands</string>
+
+    <!-- The quiet notice while an export another app asked for runs (Android 8 to 11 show one for expedited work). -->
+    <string name="os_feature_automation_impl_notify_channel_export">Automation exports</string>
+    <string name="os_feature_automation_impl_notify_exporting">Exporting a document for an automation app</string>
 </resources>

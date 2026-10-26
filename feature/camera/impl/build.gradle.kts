@@ -7,6 +7,8 @@ plugins {
 
 dependencies {
     implementation(project(":feature:camera:api"))
+    implementation(project(":feature:editor:api"))
+    implementation(project(":feature:onboarding:api"))
     implementation(project(":core:ui"))
     implementation(project(":core:domain"))
     implementation(project(":core:data"))

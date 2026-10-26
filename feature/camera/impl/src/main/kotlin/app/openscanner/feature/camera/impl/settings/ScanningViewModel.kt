@@ -61,6 +61,27 @@ class ScanningViewModel(
         viewModelScope.launch { store.flow.collect { _state.value = it } }
     }
 
+    /**
+     * Takes the next [count] ASN label numbers and returns the first, in one write to the store: the numbers come from the
+     * stored counter, not from [state], which still holds the defaults until the store has been read, and two taps in a
+     * row get two runs of numbers rather than the same run twice and a double advance.
+     */
+    suspend fun reserveAsnLabels(count: Int): Long {
+        var first = 0L
+        store.update { current ->
+            first = current.nextAsnLabel
+            current.copy(nextAsnLabel = current.nextAsnLabel + count)
+        }
+        return first
+    }
+
+    /** Gives back the run [reserveAsnLabels] took when its sheet was never made, unless later numbers were taken since. */
+    suspend fun releaseAsnLabels(first: Long, count: Int) {
+        store.update { current ->
+            if (current.nextAsnLabel == first + count) current.copy(nextAsnLabel = first) else current
+        }
+    }
+
     fun onAction(action: ScanningAction) {
         viewModelScope.launch {
             store.update { current ->

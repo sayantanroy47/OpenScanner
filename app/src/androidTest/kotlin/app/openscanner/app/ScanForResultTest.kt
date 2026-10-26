@@ -34,6 +34,7 @@ import app.openscanner.feature.camera.contract.ScanRequest
 import app.openscanner.feature.camera.contract.ScanResult
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -111,20 +112,18 @@ class ScanForResultTest {
     }
 
     @Test
-    fun aCallerThatNamedAnOutputGetsTheBytesThereAndNoSharedUri() = runBlocking {
+    fun aCallerThatNamedAFileOutputIsNotWrittenToAndGetsTheSharedAnswer() = runBlocking {
         val artifact = export(scannedDocument(), ExportSpec(ExportFormat.PDF))
         val target = File(context.cacheDir, "caller-output-${System.nanoTime()}.pdf")
+        val asked = ScanIntentRequest.from(
+            Intent(ScanIntents.ACTION_SCAN).putExtra(MediaStore.EXTRA_OUTPUT, Uri.fromFile(target)),
+        )!!
 
-        val answer = ScanResultDelivery(context).deliver(
-            request(output = Uri.fromFile(target)),
-            artifact,
-            pages = 2,
-            documentId = null,
-        )
+        val answer = ScanResultDelivery(context).deliver(asked, artifact, pages = 2, documentId = null)
 
-        assertEquals(File(artifact.path).readBytes().toList(), target.readBytes().toList())
-        assertEquals(Uri.fromFile(target), answer.data)
-        assertEquals(0, answer.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        assertFalse(target.exists())
+        assertEquals("content", answer.data!!.scheme)
+        assertTrue(answer.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 
     @Test
@@ -213,11 +212,11 @@ class ScanForResultTest {
 
         ActivityScenario.launchActivityForResult<ScanForResultActivity>(intent).use { scenario ->
             waitFor { container.scanRequests.request != null }
-            // The review has finished: the scan is a document, and the activity turns "open it" into "send it".
+            // The review has finished: the scan is a document, and the activity turns "open it" into "share it".
             scenario.onActivity { container.navigator.replaceAll(ReturnRoute(documentId.value)) }
-            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText("Send").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText("Share").fetchSemanticsNodes().isNotEmpty() }
             compose.waitUntil(TIMEOUT_MS) { sendIsEnabled() }
-            compose.onNodeWithText("Send").performClick()
+            compose.onNodeWithText("Share").performClick()
             waitFor("the activity to finish; on screen: ${screen()}") {
                 scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
             }
@@ -234,7 +233,7 @@ class ScanForResultTest {
     }
 
     private fun sendIsEnabled(): Boolean = runCatching {
-        compose.onNodeWithText("Send").assertIsEnabled()
+        compose.onNodeWithText("Share").assertIsEnabled()
         true
     }.getOrDefault(false)
 

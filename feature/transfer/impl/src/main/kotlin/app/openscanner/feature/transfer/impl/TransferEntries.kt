@@ -22,8 +22,8 @@ class TransferEntries
         override val order: Int = 130
 
         override fun EntryProviderScope<NavKey>.install() {
-            entry<TransferRoute> {
-                TransferScreen(onBack = { navigator.back() })
+            entry<TransferRoute> { route ->
+                TransferScreen(onBack = { navigator.back() }, documentId = route.documentId)
             }
         }
     }

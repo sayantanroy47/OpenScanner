@@ -16,9 +16,13 @@ import app.openscanner.core.domain.evidence.EvidenceStamp
 import app.openscanner.core.evidence.EvidenceManifest
 import app.openscanner.core.model.DocumentId
 import app.openscanner.feature.camera.contract.EvidenceCapture
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
@@ -49,11 +53,19 @@ class AndroidEvidenceCapture(
         granted(Manifest.permission.ACCESS_COARSE_LOCATION)
 
     override suspend fun begin(documentId: DocumentId, stamp: Boolean): String? {
-        val place = noted[documentId.value] ?: Place(locate()).also {
-            noted[documentId.value] = it
-            evidence.note(documentId, it.location, stamp)
+        val place = noted[documentId.value] ?: Place(locate()).also { found ->
+            // A note that did not reach the disk would sign a record without its place, so the capture fails instead. The place
+            // is kept only once it is written, so the next page asks again rather than taking a note that is not there.
+            if (!evidence.note(documentId, found.location, stamp).isSuccess) {
+                throw IOException("The evidence note for ${documentId.value} could not be written")
+            }
+            noted[documentId.value] = found
         }
         return if (stamp) EvidenceStamp.text(now(), place.location) else null
+    }
+
+    override fun end(documentId: DocumentId) {
+        noted.remove(documentId.value)
     }
 
     private fun granted(permission: String): Boolean =
@@ -68,8 +80,16 @@ class AndroidEvidenceCapture(
             .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
             .filter { now().toEpochMilli() - it.time <= FRESH_MILLIS }
             .minByOrNull { it.accuracy }
-        val fix = known ?: providers.firstNotNullOfOrNull { provider ->
-            withTimeoutOrNull(WAIT_MILLIS) { current(manager, provider) }
+        // Every provider is asked at once under one wait, so the longest a first page can be held is WAIT_MILLIS, not one wait per
+        // provider. The most accurate fix any of them gives is kept. When the wait ends, the fixes already in are kept too: a provider
+        // that stays silent must not discard a fix another one gave at once, and what is still pending is abandoned.
+        val fix = known ?: coroutineScope {
+            val asked = providers.map { provider -> async { current(manager, provider) } }
+            withTimeoutOrNull(WAIT_MILLIS) { asked.awaitAll() }
+            asked.forEach { it.cancel() }
+            asked.filter { it.isCompleted && !it.isCancelled }
+                .mapNotNull { it.getCompleted() }
+                .minByOrNull { it.accuracy }
         }
         fix?.let {
             EvidenceManifest.LocationInfo(

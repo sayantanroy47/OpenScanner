@@ -12,8 +12,10 @@ import app.openscanner.engine.imaging.tiff.TiffPage
 import app.openscanner.engine.imaging.tiff.TiffRgbPage
 import app.openscanner.engine.imaging.tiff.TiffWriter
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.RgbPage
 import app.openscanner.engine.pdf.RgbPageRasterizer
+import app.openscanner.engine.pdf.RgbPageRenderer
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStream
@@ -84,13 +86,16 @@ class ArchivalImages(
     ): Int = withContext(dispatchers.default) {
         require(options.format == ArchivalFormat.PNG) { "one file per page is for PNG" }
         val indices = selectedPages(file, options)
-        indices.forEachIndexed { position, index ->
-            val page = colourPage(file, index, options.dpi)
-            val bytes = page.pngBytes()
-            val out = sink.create(nameOf(baseName, index), ArchivalFormat.PNG.mimeType)
-                ?: throw ConversionException(ConversionFailure.WRITE_FAILED)
-            out.use { it.write(bytes) }
-            onProgress(position + 1, indices.size)
+        // The file is opened once for the whole loop rather than once a page.
+        pictures.withRgbPages(file) { pages ->
+            indices.forEachIndexed { position, index ->
+                val page = colourPage(pages, index, options.dpi)
+                val bytes = page.pngBytes()
+                val out = sink.create(nameOf(baseName, index), ArchivalFormat.PNG.mimeType)
+                    ?: throw ConversionException(ConversionFailure.WRITE_FAILED)
+                out.use { it.write(bytes) }
+                onProgress(position + 1, indices.size)
+            }
         }
         indices.size
     }
@@ -105,24 +110,28 @@ class ArchivalImages(
         output: OutputStream,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Int = withContext(dispatchers.default) {
-        require(options.format != ArchivalFormat.PNG) { "PNG is written one file per page" }
-        val indices = selectedPages(file, options)
-        val compression = if (options.format == ArchivalFormat.TIFF_G4) TiffCompression.CCITT_G4 else TiffCompression.LZW
-        val temporary = workspace.newFile(options.format.extension)
-        try {
-            RandomAccessFile(temporary, "rw").use { raf ->
-                val writer = TiffWriter(RandomAccessTiffSink(raf))
-                indices.forEachIndexed { position, index ->
-                    writer.addPage(tiffPage(file, index, options), compression)
-                    onProgress(position + 1, indices.size)
+        // The output is closed on every path, including a refusal before any page is drawn, so the destination is never left open.
+        output.use { sink ->
+            require(options.format != ArchivalFormat.PNG) { "PNG is written one file per page" }
+            val indices = selectedPages(file, options)
+            val compression = if (options.format == ArchivalFormat.TIFF_G4) TiffCompression.CCITT_G4 else TiffCompression.LZW
+            val temporary = workspace.newFile(options.format.extension)
+            try {
+                RandomAccessFile(temporary, "rw").use { raf ->
+                    val writer = TiffWriter(RandomAccessTiffSink(raf))
+                    withTiffPages(file, options) { draw ->
+                        indices.forEachIndexed { position, index ->
+                            writer.addPage(draw(index), compression)
+                            onProgress(position + 1, indices.size)
+                        }
+                    }
                 }
+                temporary.inputStream().use { input -> input.copyTo(sink) }
+            } finally {
+                temporary.delete()
             }
-            temporary.inputStream().use { input -> input.copyTo(output) }
-            output.close()
-        } finally {
-            temporary.delete()
+            indices.size
         }
-        indices.size
     }
 
     /** The 0-based indices of the pages the options select; throws when there is nothing to save. */
@@ -134,16 +143,34 @@ class ArchivalImages(
         return indices
     }
 
-    /** One page as raw pixels at [dpi], with no cap on its size. */
-    private suspend fun colourPage(file: File, index: Int, dpi: Int): RgbPage =
-        pictures.renderRgb(file, index, dpi, UNCAPPED) ?: throw ConversionException(ConversionFailure.RENDER_FAILED)
+    /**
+     * One page as raw pixels at [dpi], capped on its long side. Without the cap a large page at a high DPI asks for a raw RGB
+     * bitmap of unbounded size, which is the allocation the TIFF path must not make.
+     */
+    private suspend fun colourPage(pages: RgbPageRenderer, index: Int, dpi: Int): RgbPage =
+        pages.renderRgb(index, dpi, COLOUR_LONG_EDGE_PX) ?: throw ConversionException(ConversionFailure.RENDER_FAILED)
 
-    private suspend fun tiffPage(file: File, index: Int, options: ArchivalOptions): TiffPage {
-        if (options.format == ArchivalFormat.TIFF_LZW) {
-            val page = colourPage(file, index, options.dpi)
-            return TiffRgbPage(page.width, page.height, options.dpi, page.rgb)
+    /**
+     * Runs [block] with a drawer of TIFF pages over [file], held open by the engine the format needs for the whole loop, so a
+     * long document is parsed once rather than once a page.
+     */
+    private suspend fun <T> withTiffPages(
+        file: File,
+        options: ArchivalOptions,
+        block: suspend (draw: suspend (index: Int) -> TiffPage) -> T,
+    ): T = if (options.format == ArchivalFormat.TIFF_LZW) {
+        pictures.withRgbPages(file) { pages ->
+            block { index ->
+                val page = colourPage(pages, index, options.dpi)
+                TiffRgbPage(page.width, page.height, options.dpi, page.rgb)
+            }
         }
-        val rendered = scans.render(file, index, options.dpi, SCAN_LONG_EDGE_PX)
+    } else {
+        scans.withPages(file) { pages -> block { index -> bilevelPage(pages, index, options) } }
+    }
+
+    private suspend fun bilevelPage(pages: PageRenderer, index: Int, options: ArchivalOptions): TiffPage {
+        val rendered = pages.render(index, options.dpi, SCAN_LONG_EDGE_PX)
             ?: throw ConversionException(ConversionFailure.RENDER_FAILED)
         val bits = binariser.bilevel(rendered.jpeg, maxOf(rendered.widthPx, rendered.heightPx))
         if (bits.widthPx <= 0 || bits.heightPx <= 0) throw ConversionException(ConversionFailure.RENDER_FAILED)
@@ -158,6 +185,9 @@ class ArchivalImages(
     companion object {
         /** The long side of a scan page that is binarised. A page at 300 DPI on US Letter is 3300 pixels on its long side. */
         const val SCAN_LONG_EDGE_PX = 6000
+
+        /** The long side of a colour page drawn as raw pixels: the scan ceiling, so a large page cannot allocate unbounded. */
+        const val COLOUR_LONG_EDGE_PX = 6000
 
         /** No cap on the long side: the page is drawn at the resolution asked for. */
         const val UNCAPPED = 0

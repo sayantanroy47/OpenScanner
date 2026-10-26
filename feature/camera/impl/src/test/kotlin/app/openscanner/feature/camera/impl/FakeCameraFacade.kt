@@ -42,9 +42,14 @@ internal class FakeCameraFacade(
         )
     }
 
-    override suspend fun stop() = Unit
+    override fun stop() = Unit
 
-    override suspend fun takePicture(onImage: (CapturedStill) -> Unit): CaptureResult {
+    /** What the last shutter asked about refocusing: true for a press, false for a frame auto-capture judged sharp. */
+    var lastRefocus: Boolean? = null
+        private set
+
+    override suspend fun takePicture(refocus: Boolean, onImage: (CapturedStill) -> Unit): CaptureResult {
+        lastRefocus = refocus
         val still = stillToReturn ?: return CaptureResult.Failed("camera_not_started")
         onImage(still)
         return CaptureResult.Saved

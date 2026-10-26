@@ -74,8 +74,16 @@ class MuPdfDocumentTest {
             }
         }
 
+        /** Counted down when an open reaches the native library; [openGate], when set, holds the open there until released. */
+        val openEntered = CountDownLatch(1)
+        var openGate: CountDownLatch? = null
+
         // MuPDF hands back a handle even for a file it cannot parse; the caller asks `isOpen` and then `lastError`.
-        override fun open(path: String): Long = call { 1L }
+        override fun open(path: String): Long = call {
+            openEntered.countDown()
+            openGate?.await(5, TimeUnit.SECONDS)
+            1L
+        }
 
         /** The descriptors opened, so a test can see which source the engine read. */
         val descriptorsOpened = mutableListOf<Int>()
@@ -250,6 +258,19 @@ class MuPdfDocumentTest {
             MuPdfDocument.open(FakeNative(openable = false), PdfSource.Descriptor(fd = 7), null, dispatcher)
         }.exceptionOrNull() as PdfOpenException
         assertThat(damaged.reason).isEqualTo(PdfOpenFailure.UNREADABLE)
+    }
+
+    @Test
+    fun an_open_whose_caller_gave_up_during_the_native_open_closes_the_document() = runBlocking {
+        val native = FakeNative()
+        val gate = CountDownLatch(1)
+        native.openGate = gate
+        val job = launch(Dispatchers.Default) { open(native) }
+        withContext(Dispatchers.IO) { native.openEntered.await(5, TimeUnit.SECONDS) }
+        job.cancel()
+        gate.countDown()
+        job.join()
+        assertThat(native.closed).containsExactly(1L)
     }
 
     @Test

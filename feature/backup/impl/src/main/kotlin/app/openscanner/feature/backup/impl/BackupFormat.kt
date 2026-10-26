@@ -36,6 +36,13 @@ enum class BackupError {
 
     /** There is not enough free space to stage the restore (it needs twice the backup's size). */
     NO_SPACE,
+
+    /**
+     * The library has more files than a backup's manifest can list in the size a restore reads. Refused when the backup is
+     * made, so the
+     * person learns it then, not when they need the backup.
+     */
+    TOO_MANY_FILES,
 }
 
 /** A backup that cannot be read, and why. An [IOException], so it passes unchanged through the ZIP streams it is read under. */

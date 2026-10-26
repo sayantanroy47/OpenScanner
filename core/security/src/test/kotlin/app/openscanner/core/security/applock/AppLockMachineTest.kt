@@ -178,4 +178,20 @@ class AppLockMachineTest {
         val afterRestart = AppLockMachine.coldStart(enabled = true)
         assertTrue(afterRestart.locked)
     }
+
+    @Test
+    fun `staying away for the timeout locks without a return, and the return has nothing left to time`() {
+        val away = AppLockMachine.backgrounded(AppLockMachine.unlocked(AppLockMachine.coldStart(enabled = true)), 1_000L)
+        assertFalse(AppLockMachine.timedOut(away, 1_000L + oneMinute - 1, oneMinute).locked)
+        val timed = AppLockMachine.timedOut(away, 1_000L + oneMinute, oneMinute)
+        assertTrue(timed.locked)
+        assertNull(timed.backgroundedAtMillis)
+        assertTrue(AppLockMachine.foregrounded(timed, 1_000L + fifteenMinutes, oneMinute).locked)
+    }
+
+    @Test
+    fun `staying away with no lock set up never locks`() {
+        val open = AppLockMachine.coldStart(enabled = false)
+        assertFalse(AppLockMachine.timedOut(open, 10 * fifteenMinutes, 0L).locked)
+    }
 }

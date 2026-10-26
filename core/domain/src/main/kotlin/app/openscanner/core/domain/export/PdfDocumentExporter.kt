@@ -28,6 +28,13 @@ class PdfDocumentExporter(
     private val dispatchers: AppDispatchers,
     /** A page's recorded text, or null when it has none; the source of the invisible text layer (FR-OCR-004). */
     private val textOf: suspend (document: Document, pageIndex: Int) -> OcrPageResult? = { _, _ -> null },
+    /**
+     * The reader of one export's page texts, asked once per export. The app reads the document's page list here once, rather
+     * than once a page as [textOf] would; by default every page goes to [textOf].
+     */
+    private val textsOf: suspend (document: Document) -> (suspend (pageIndex: Int) -> OcrPageResult?) = { document ->
+        { pageIndex -> textOf(document, pageIndex) }
+    },
     /** The files an exported PDF carries: an evidence document's signed record (M1 1.23-03); none for any other. */
     private val attachmentsOf: suspend (document: Document) -> List<app.openscanner.engine.pdf.PdfAttachment> = {
         emptyList()
@@ -53,7 +60,8 @@ class PdfDocumentExporter(
         // The layer is one list of words per page: empty for a page with no text, so the file's structure does not depend on
         // whether OCR has run. With the switch off there is no layer and no text font at all.
         val textLayers: List<List<PdfWord>>? = if (spec.includeTextLayer) {
-            pages.map { page -> textOf(document, page.index)?.let { PdfTextLayer.of(it) }.orEmpty() }
+            val text = textsOf(document)
+            pages.map { page -> text(page.index)?.let { PdfTextLayer.of(it) }.orEmpty() }
         } else {
             null
         }

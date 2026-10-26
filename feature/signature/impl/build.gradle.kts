@@ -6,6 +6,8 @@ plugins {
 }
 
 dependencies {
+    // The maker contract other features call (R.14d2): Fill and sign draws or types a signature through it.
+    implementation(project(":feature:signature:api"))
     implementation(project(":core:ui"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))

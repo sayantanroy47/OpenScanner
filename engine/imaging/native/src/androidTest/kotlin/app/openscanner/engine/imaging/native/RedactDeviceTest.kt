@@ -51,6 +51,16 @@ class RedactDeviceTest {
     }
 
     @Test
+    fun a_pixel_the_region_only_partly_covers_is_painted_too() = runBlocking {
+        // The left edge is at 40.7 pixels, so pixel 40 is only 30 per cent inside the region and its centre lies outside it.
+        // Rounded outward the region starts at 40, so that pixel is black and none of the covered content survives.
+        val result = ops().redact(page(), listOf(RedactRegion(0.050875f, 0.05f, 0.4f, 0.2f)))
+
+        val decoded = BitmapFactory.decodeByteArray(result.jpeg, 0, result.jpeg.size)
+        assertTrue(Color.red(decoded.getPixel(40, 120)) < 40)
+    }
+
+    @Test
     fun a_region_over_white_paper_leaves_the_ink_beside_it_as_it_was() = runBlocking {
         // The region covers 640 to 760 by 800 to 950: white paper. The block at the top left is outside it.
         val result = ops().redact(page(), listOf(RedactRegion(0.8f, 0.8f, 0.95f, 0.95f)))

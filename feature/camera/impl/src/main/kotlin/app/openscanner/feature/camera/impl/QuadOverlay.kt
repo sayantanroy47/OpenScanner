@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -76,34 +76,37 @@ fun QuadOverlay(
             pulse.snapTo(0f)
         }
     }
-    val phase = if (quad != null && !locked && motion) {
+    // The phase is a State read only inside the Canvas, so the travelling light redraws the overlay each frame without
+    // recomposing it.
+    val phase: State<Float>? = if (quad != null && !locked && motion) {
         val transition = rememberInfiniteTransition(label = "lightTrace")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(TRACE_MILLIS, easing = LinearEasing), RepeatMode.Restart),
             label = "lightTracePhase",
         )
-        value
     } else {
-        0f
+        null
     }
+    // Reused from frame to frame: the outline, the measure that walks it and the light's run along it.
+    val scratch = remember { TraceScratch() }
 
     Box(modifier.fillMaxSize()) {
         if (quad == null) return@Box
         Canvas(Modifier.fillMaxSize()) {
+            val path = scratch.outline
             for (page in listOf(quad) + others) {
                 val corners = page.toPixels(size.width, size.height)
-                val path = Path().apply {
-                    moveTo(corners[0].x, corners[0].y)
-                    for (i in 1..3) lineTo(corners[i].x, corners[i].y)
-                    close()
-                }
+                path.reset()
+                path.moveTo(corners[0].x, corners[0].y)
+                for (i in 1..3) path.lineTo(corners[i].x, corners[i].y)
+                path.close()
                 drawPath(path, fill)
                 if (locked || !motion) {
                     closedEdge(path, accent, glow = pulse.value)
                 } else {
-                    tracedEdge(path, accent, phase)
+                    tracedEdge(path, accent, phase?.value ?: 0f, scratch)
                 }
                 if (locked) {
                     brackets(corners, ink)
@@ -127,16 +130,23 @@ private fun DrawScope.closedEdge(path: Path, accent: Color, glow: Float) {
     drawPath(path, accent, style = Stroke(width = width * (1f + 0.6f * glow), join = StrokeJoin.Round))
 }
 
+/** The paths and the measure the overlay draws with, kept across frames so the travelling light allocates none. */
+private class TraceScratch {
+    val outline = Path()
+    val segment = Path()
+    val measure = PathMeasure()
+}
+
 /** A faint outline with a short run of light travelling round it, [phase] of the way along. */
-private fun DrawScope.tracedEdge(path: Path, accent: Color, phase: Float) {
+private fun DrawScope.tracedEdge(path: Path, accent: Color, phase: Float, scratch: TraceScratch) {
     val width = EDGE_DP.dp.toPx()
     drawPath(path, accent.copy(alpha = 0.35f), style = Stroke(width = width * 0.6f, join = StrokeJoin.Round))
-    val measure = PathMeasure().apply { setPath(path, forceClosed = true) }
+    val measure = scratch.measure.apply { setPath(path, forceClosed = true) }
     val length = measure.length
     if (length <= 0f) return
     val run = length * TRACE_FRACTION
     val start = phase * length
-    val segment = Path()
+    val segment = scratch.segment.apply { reset() }
     measure.getSegment(start, minOf(start + run, length), segment, startWithMoveTo = true)
     if (start + run > length) measure.getSegment(0f, start + run - length, segment, startWithMoveTo = true)
     val round = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)

@@ -14,8 +14,14 @@ import java.io.File
 class JpegStreamWriter private constructor(private val handle: Long, private val file: File) : Closeable {
     private var open = true
 
-    /** Writes [rows] rows from [rgb]; false when the encoder failed, after which the writer is unusable. */
-    fun write(rgb: ByteArray, rows: Int): Boolean = open && nativeWrite(handle, rgb, rows)
+    /** Writes [rows] rows from [rgb]; false when the encoder failed, and then the writer is closed and no file is left. */
+    fun write(rgb: ByteArray, rows: Int): Boolean {
+        if (!open) return false
+        if (nativeWrite(handle, rgb, rows)) return true
+        // libjpeg's state is undefined after its error handler has fired, so a later write or finish must not reach it.
+        close()
+        return false
+    }
 
     /** Ends the file; false when it could not be completed (too few rows, a write error), and then no file is left. */
     fun finish(): Boolean {

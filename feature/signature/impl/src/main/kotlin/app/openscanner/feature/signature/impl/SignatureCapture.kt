@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.signature.impl
 
-import android.graphics.BitmapFactory
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.UprightBitmap
 import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.signature.InkExtraction
 import app.openscanner.engine.signature.InkStroke
@@ -10,6 +10,7 @@ import app.openscanner.engine.signature.SignatureBitmap
 import app.openscanner.engine.signature.StrokeRenderer
 import app.openscanner.engine.signature.StrokeStyle
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -39,9 +40,16 @@ class SignatureCapture(
 ) {
     /** The cleaned signature in a picture file. Never throws for a bad picture; a bad picture is [PictureSignature.Unreadable]. */
     suspend fun fromPicture(file: File): PictureSignature = withContext(dispatchers.default) {
-        val imported = runCatching { importer.import(file, MAX_PICTURE_EDGE_PX) }.getOrNull()
-            ?: return@withContext PictureSignature.Unreadable
-        val bitmap = BitmapFactory.decodeByteArray(imported.jpeg, 0, imported.jpeg.size)
+        // A cancelled import is a cancelled signature, not an unreadable picture: the cancellation goes up to the caller.
+        val imported = try {
+            importer.import(file, MAX_PICTURE_EDGE_PX)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            null
+        } ?: return@withContext PictureSignature.Unreadable
+        // A phone photo carries its rotation in an EXIF tag that BitmapFactory ignores, so the picture is turned upright here.
+        val bitmap = UprightBitmap.decode(imported.jpeg, MAX_PICTURE_EDGE_PX)
             ?: return@withContext PictureSignature.Unreadable
         val picture = try {
             SignatureImaging.fromBitmap(bitmap)

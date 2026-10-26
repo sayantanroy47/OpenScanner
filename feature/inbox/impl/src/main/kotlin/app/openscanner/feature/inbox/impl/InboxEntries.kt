@@ -22,8 +22,12 @@ import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.InboxRoute
 import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.SettingEntry
+import app.openscanner.core.ui.SettingKind
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osScreenViewModel
+import app.openscanner.core.ui.settingsRowHighlight
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -94,11 +98,31 @@ class InboxSettingsSection(
     override val searchKeywords: List<String> =
         listOf("suggestions", "inbox", "review", "history", "undo", "correspondent", "custom field", "waiting")
 
+    /** The Library and naming room (R.13): the suggestions waiting for a tap, and the way into the review inbox. */
+    override val group: SettingsGroup = SettingsGroup.LIBRARY
+
     @Composable
     override fun title(): String = stringResource(R.string.os_feature_inbox_impl_settings_title)
 
     @Composable
-    override fun Content(modifier: Modifier) {
+    override fun entries(): List<SettingEntry> = listOf(
+        SettingEntry(
+            id = "suggestions.open",
+            title = stringResource(R.string.os_feature_inbox_impl_settings_open),
+            kind = SettingKind.LINK,
+            keywords = listOf("suggestions", "inbox", "review", "history", "undo", "correspondent", "custom field", "ai"),
+        ),
+    )
+
+    /** How many suggestions are waiting now, read from the same store the inbox reads. */
+    @Composable
+    override fun summary(): String? {
+        val waiting by pendingCount.collectAsStateWithLifecycle(initialValue = 0)
+        return stringResource(R.string.os_feature_inbox_impl_settings_waiting, waiting)
+    }
+
+    @Composable
+    override fun Content(modifier: Modifier, highlightEntryId: String?) {
         val waiting by pendingCount.collectAsStateWithLifecycle(initialValue = 0)
         OsSettingsSectionFrame(
             title = title(),
@@ -110,6 +134,7 @@ class InboxSettingsSection(
                 title = stringResource(R.string.os_feature_inbox_impl_settings_open),
                 subtitle = stringResource(R.string.os_feature_inbox_impl_settings_waiting, waiting),
                 onClick = onOpen,
+                modifier = Modifier.settingsRowHighlight("suggestions.open", highlightEntryId),
             )
         }
     }

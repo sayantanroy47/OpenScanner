@@ -7,8 +7,10 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
+import app.openscanner.core.model.DocumentId
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
+import java.time.LocalDate
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -27,14 +29,14 @@ class DueReminderWorkerTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val shown = mutableListOf<ReminderData>()
 
-    private fun run(input: Data): ListenableWorker.Result {
+    private fun run(input: Data, store: ProactiveStore? = null): ListenableWorker.Result {
         val notifier = DueReminderNotifier { shown += it }
         val factory = object : WorkerFactory() {
             override fun createWorker(
                 appContext: Context,
                 workerClassName: String,
                 workerParameters: WorkerParameters,
-            ): ListenableWorker = DueReminderWorker(appContext, workerParameters, notifier)
+            ): ListenableWorker = DueReminderWorker(appContext, workerParameters, notifier, store)
         }
         val worker = TestListenableWorkerBuilder.from(context, DueReminderWorker::class.java)
             .setInputData(input)
@@ -76,6 +78,28 @@ class DueReminderWorkerTest {
 
         assertThat(result).isInstanceOf(ListenableWorker.Result.Failure::class.java)
         assertThat(shown).isEmpty()
+    }
+
+    @Test
+    fun a_shown_date_reminder_is_marked_fired_so_the_list_does_not_read_it_as_still_set() {
+        // Without this the date would stay "reminder set" after it had gone off, and a second tap would be refused.
+        val store = FakeProactiveStore()
+        store.due += DueRecord(
+            id = 7L,
+            documentId = DocumentId("d1"),
+            kind = DueKind.DUE,
+            date = LocalDate.of(2026, 11, 1),
+            literal = "1 Nov",
+            pageIndex = 0,
+            confidence = 1f,
+            state = DueState.REMINDER_SET,
+            reminderAt = 1L,
+        )
+
+        run(input(), store)
+
+        assertThat(store.due.single().state).isEqualTo(DueState.FIRED)
+        assertThat(store.due.single().reminderAt).isNull()
     }
 
     @Test

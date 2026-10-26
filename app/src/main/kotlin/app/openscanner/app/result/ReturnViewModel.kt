@@ -13,12 +13,14 @@ import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.model.DocumentId
 import app.openscanner.feature.camera.contract.ScanFormat
 import app.openscanner.feature.camera.contract.ScanIntents
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ReturnUiState(
     val pages: Int = 0,
@@ -79,17 +81,32 @@ class ReturnViewModel(
         val artifact = current.artifact ?: return
         state.update { it.copy(sending = true, failed = false) }
         viewModelScope.launch {
+            // The copy into the caller's output and the thumbnail decode read whole files, so they run off the main thread.
             val answer = runCatching {
-                delivery.deliver(request, artifact, current.pages, documentId.value.takeIf { current.keepCopy })
+                withContext(Dispatchers.IO) {
+                    delivery.deliver(request, artifact, current.pages, documentId.value.takeIf { current.keepCopy })
+                }
             }
             if (answer.isFailure) {
                 state.update { it.copy(sending = false, failed = true) }
                 return@launch
             }
-            if (!current.keepCopy) repository.purge(documentId)
+            if (!current.keepCopy) {
+                // The exports of a scan the person did not keep must not outlive it in cache, the Fit-under candidates included.
+                // A file the caller reads through a URI grant is left for now: the caller may still be reading it, and deleting it
+                // here would fail that read. The startup sweep of exports whose document is gone removes it later.
+                repository.purge(documentId, deleteExports = !sharesByUri)
+            }
             state.update { it.copy(sending = false, result = answer.getOrNull()) }
         }
     }
+
+    /**
+     * True when the answer hands the caller the export file itself through a URI grant (the share path of [ScanResultDelivery]),
+     * rather than copying its bytes out or sending a thumbnail.
+     */
+    private val sharesByUri: Boolean
+        get() = request.output == null && request.kind != ScanIntentRequest.Kind.IMAGE_CAPTURE
 
     /** The error answer, for a caller that must be told rather than left waiting. */
     fun failureResult(): Intent = Intent().putExtra(ScanIntents.EXTRA_ERROR, "export_failed")
@@ -98,7 +115,11 @@ class ReturnViewModel(
         building?.cancel()
         state.update { it.copy(estimating = true, failed = false) }
         building = viewModelScope.launch {
-            val document = repository.document(documentId) ?: return@launch
+            // A document that vanished (purged or trashed meanwhile) cannot be estimated: say so, rather than leave the spinner.
+            val document = repository.document(documentId) ?: run {
+                state.update { it.copy(estimating = false, failed = true) }
+                return@launch
+            }
             val spec = specFor(state.value.maxBytes)
             val exported = exportDocument.export(document, spec)
             state.update {

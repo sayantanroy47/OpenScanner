@@ -26,6 +26,7 @@ import app.openscanner.core.navigation.SendingLaunch
  */
 class UploadNotifications(private val context: Context) {
     /** The foreground notice for a send in progress, for WorkManager to hold while the file goes. */
+    @SuppressLint("SpecifyForegroundServiceType") // Pre-Q branch has no service type; the Q+ branch sets DATA_SYNC.
     fun progress(notice: UploadNotice.Sending): ForegroundInfo {
         ensureChannels()
         val text = notice.percent?.let {

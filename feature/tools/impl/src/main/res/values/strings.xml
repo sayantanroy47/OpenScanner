@@ -4,13 +4,9 @@
   a tool contributed by another module keeps its own strings there.
 -->
 <resources>
-    <string name="os_feature_tools_impl_title">Tools</string>
-    <string name="os_feature_tools_impl_subtitle">Every tool in one place</string>
-    <string name="os_feature_tools_impl_search_placeholder">Search tools</string>
     <string name="os_feature_tools_impl_cd_back">Back</string>
     <string name="os_feature_tools_impl_cd_clear">Clear search</string>
     <string name="os_feature_tools_impl_recent">Recent</string>
-    <string name="os_feature_tools_impl_recommended">Recommended</string>
     <string name="os_feature_tools_impl_no_results_title">No tools match</string>
     <string name="os_feature_tools_impl_no_results_message">Try a shorter word, or clear the search.</string>
 
@@ -23,13 +19,6 @@
 
     <!-- Group headings, in the order the hub shows them. -->
     <string name="os_feature_tools_impl_group_scan">Scan</string>
-    <string name="os_feature_tools_impl_group_organize">Organize</string>
-    <string name="os_feature_tools_impl_group_optimize">Optimize</string>
-    <string name="os_feature_tools_impl_group_convert">Convert</string>
-    <string name="os_feature_tools_impl_group_edit">Edit</string>
-    <string name="os_feature_tools_impl_group_sign">Sign</string>
-    <string name="os_feature_tools_impl_group_secure">Secure</string>
-    <string name="os_feature_tools_impl_group_ai">AI</string>
 
     <!-- Scan: the camera's modes, each opening the camera in that mode. -->
     <string name="os_feature_tools_impl_tool_scan_document_title">Scan a document</string>
@@ -64,13 +53,11 @@
     <string name="os_feature_tools_impl_tool_barcode_history_subtitle">What the barcode mode has read</string>
 
     <!-- Organize -->
-    <string name="os_feature_tools_impl_tool_search_title">Search</string>
-    <string name="os_feature_tools_impl_tool_search_subtitle">Find words in titles and in text</string>
 
     <!-- Convert -->
-    <string name="os_feature_tools_impl_tool_export_title">Share or save</string>
+    <string name="os_feature_tools_impl_tool_export_title">Share</string>
     <string name="os_feature_tools_impl_tool_export_subtitle">PDF, JPG, ZIP and more, to any app or folder</string>
-    <string name="os_feature_tools_impl_tool_text_title">Recognized text</string>
+    <string name="os_feature_tools_impl_tool_text_title">Copy or correct text</string>
     <string name="os_feature_tools_impl_tool_text_subtitle">Copy or correct the text on each page</string>
 
     <!-- Secure -->
@@ -78,4 +65,26 @@
     <string name="os_feature_tools_impl_tool_secure_evidence_subtitle">Pages with a signed record that proves them</string>
     <string name="os_feature_tools_impl_tool_verify_title">Check evidence</string>
     <string name="os_feature_tools_impl_tool_verify_subtitle">Check a document\'s record against its pages</string>
+    <!-- The Tools stop, All tools, and the six groups (R.6). -->
+    <string name="os_feature_tools_impl_stop_title">Tools</string>
+    <string name="os_feature_tools_impl_stop_subtitle">Start something new. To work on a document, open it and tap Do more.</string>
+    <string name="os_feature_tools_impl_search_all">Search all %1$d tools</string>
+    <string name="os_feature_tools_impl_jobs_heading">Start from nothing</string>
+    <string name="os_feature_tools_impl_more_heading">More</string>
+    <string name="os_feature_tools_impl_suggestions_title">Suggestions</string>
+    <string name="os_feature_tools_impl_suggestions_subtitle">Things OpenScanner found in your documents, to review</string>
+    <string name="os_feature_tools_impl_all_title">All tools</string>
+    <string name="os_feature_tools_impl_all_subtitle">Every tool, grouped by what it is for.</string>
+    <string name="os_feature_tools_impl_all_stop_subtitle">%1$d tools, grouped by what they are for</string>
+    <string name="os_feature_tools_impl_advanced_heading">Advanced</string>
+    <string name="os_feature_tools_impl_results_heading">Results</string>
+    <string name="os_feature_tools_impl_group_start">Start a PDF</string>
+    <string name="os_feature_tools_impl_group_pages">Pages</string>
+    <string name="os_feature_tools_impl_group_share">Share and save</string>
+    <string name="os_feature_tools_impl_group_protect">Sign and protect</string>
+    <string name="os_feature_tools_impl_group_records">Money and records</string>
+    <!-- R.7: the one automation model, reached from the Tools stop. -->
+    <string name="os_feature_tools_impl_automations_heading">Automations</string>
+    <string name="os_feature_tools_impl_automations_title">Your automations</string>
+    <string name="os_feature_tools_impl_automations_subtitle">When something happens, do these steps</string>
 </resources>

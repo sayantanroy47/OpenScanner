@@ -8,10 +8,9 @@
     <string name="os_feature_library_impl_library_title">Library</string>
     <string name="os_feature_library_impl_search_hint">Search titles and page text</string>
     <string name="os_feature_library_impl_empty_title">No documents yet</string>
-    <string name="os_feature_library_impl_empty_message">Tap Scan to capture your first document. Everything stays on this device.</string>
-    <string name="os_feature_library_impl_trash_action">Trash</string>
-    <string name="os_feature_library_impl_cd_search">Search documents</string>
-    <string name="os_feature_library_impl_trashed_message">Document moved to trash</string>
+    <string name="os_feature_library_impl_empty_message">Scan your first page with the button below. Everything stays on this phone.</string>
+    <string name="os_feature_library_impl_trash_action">Delete</string>
+    <string name="os_feature_library_impl_trashed_message">Document in Trash</string>
     <!-- Home tiles (M2 6.6, FR-UX-013) -->
     <string name="os_feature_library_impl_home_cards">IDs and cards</string>
     <string name="os_feature_library_impl_home_smart_count">%1$s · %2$d</string>
@@ -20,6 +19,7 @@
     <string name="os_feature_library_impl_home_move_earlier">Move %1$s earlier</string>
     <string name="os_feature_library_impl_home_move_later">Move %1$s later</string>
     <string name="os_feature_library_impl_home_unpin">Remove %1$s from Home</string>
+    <string name="os_feature_library_impl_home_removed">%1$s removed from Home</string>
     <string name="os_feature_library_impl_home_pin_folder">Pin this folder to Home</string>
     <string name="os_feature_library_impl_home_unpin_folder">Unpin this folder from Home</string>
     <string name="os_feature_library_impl_resume_title">Unfinished scan</string>
@@ -30,25 +30,6 @@
     <string name="os_feature_library_impl_size_and_pages">%1$s · %2$s</string>
     <string name="os_feature_library_impl_scan_action">Scan a document</string>
 
-    <!--
-      The trash (FR-LIB-006). These live here rather than in the shell because the screen does: a screen's
-      strings belong with the screen, and the module prefix is what keeps them from colliding with another
-      module's. They arrive in the same change as the screen, because lint's `UnusedResources` fails a
-      string no screen uses.
-    -->
-    <string name="os_feature_library_impl_trash_title">Trash</string>
-    <string name="os_feature_library_impl_trash_empty_title">The trash is empty</string>
-    <string name="os_feature_library_impl_trash_empty_message">Deleted documents stay here for 30 days, then they are removed for good.</string>
-    <string name="os_feature_library_impl_trash_intro">Deleted documents stay here for 30 days, then they are removed for good.</string>
-    <string name="os_feature_library_impl_restore_action">Restore</string>
-    <string name="os_feature_library_impl_delete_forever_action">Delete forever</string>
-    <string name="os_feature_library_impl_restored_message">Document restored</string>
-    <string name="os_feature_library_impl_deleted_forever_message">Document deleted for good</string>
-    <string name="os_feature_library_impl_cd_back">Back</string>
-    <plurals name="os_feature_library_impl_days_left">
-        <item quantity="one">Deleted %1$s · %2$d day left</item>
-        <item quantity="other">Deleted %1$s · %2$d days left</item>
-    </plurals>
     <string name="os_feature_library_impl_retry_action">Retry</string>
     <string name="os_feature_library_impl_import_action">Import</string>
     <string name="os_feature_library_impl_tools_action">Tools</string>
@@ -69,6 +50,7 @@
     </plurals>
     <string name="os_feature_library_impl_import_failed">Nothing could be imported from those files.</string>
     <string name="os_feature_library_impl_import_left_out">Left out</string>
+    <string name="os_feature_library_impl_import_phone_full">The phone is full, so the rest could not be copied. Free some space and import them again.</string>
     <plurals name="os_feature_library_impl_import_and_more">
         <item quantity="one">and 1 more</item>
         <item quantity="other">and %1$d more</item>
@@ -89,7 +71,7 @@
     <string name="os_feature_library_impl_cd_discard_draft">Discard the unfinished scan</string>
     <string name="os_feature_library_impl_select_action">Select</string>
     <string name="os_feature_library_impl_clear_selection">Clear selection</string>
-    <string name="os_feature_library_impl_merge_action">Merge</string>
+    <string name="os_feature_library_impl_merge_action">Merge documents</string>
     <plurals name="os_feature_library_impl_selected_count">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>
@@ -99,8 +81,12 @@
         <item quantity="other">%1$d documents merged into one</item>
     </plurals>
     <plurals name="os_feature_library_impl_trashed_several">
-        <item quantity="one">%1$d document moved to the trash</item>
-        <item quantity="other">%1$d documents moved to the trash</item>
+        <item quantity="one">%1$d document in Trash</item>
+        <item quantity="other">%1$d documents in Trash</item>
+    </plurals>
+    <plurals name="os_feature_library_impl_scan_discarded">
+        <item quantity="one">Scan of %1$d page in Trash</item>
+        <item quantity="other">Scan of %1$d pages in Trash</item>
     </plurals>
     <string name="os_feature_library_impl_continue_eyebrow">Just scanned</string>
     <string name="os_feature_library_impl_continue_action">Continue</string>
@@ -154,9 +140,12 @@
     <string name="os_feature_library_impl_rename_folder">Rename</string>
     <string name="os_feature_library_impl_rename_folder_title">Rename folder</string>
     <string name="os_feature_library_impl_delete_folder">Delete folder</string>
+    <string name="os_feature_library_impl_cd_rename_folder">Rename folder %1$s</string>
+    <string name="os_feature_library_impl_cd_delete_folder">Delete folder %1$s</string>
     <string name="os_feature_library_impl_delete_folder_title">Delete %1$s?</string>
     <string name="os_feature_library_impl_delete_folder_keep">Keep the documents: move them up one level</string>
-    <string name="os_feature_library_impl_delete_folder_trash">Move the documents to the trash</string>
+    <string name="os_feature_library_impl_delete_folder_trash">Put the documents in Trash</string>
+    <string name="os_feature_library_impl_delete_folder_cancel">Keep the folder</string>
     <plurals name="os_feature_library_impl_delete_folder_body">
         <item quantity="one">This folder holds one document. Choose what happens to it.</item>
         <item quantity="other">This folder holds %1$d documents. Choose what happens to them.</item>
@@ -188,7 +177,8 @@
     <string name="os_feature_library_impl_tag_new_hint">New tag</string>
     <string name="os_feature_library_impl_tag_add">Add</string>
     <string name="os_feature_library_impl_tag_apply">Apply</string>
-    <string name="os_feature_library_impl_cancel">Cancel</string>
+    <string name="os_feature_library_impl_tag_delete_label">Delete a tag</string>
+    <string name="os_feature_library_impl_tag_delete">Delete tag %1$s</string>
     <plurals name="os_feature_library_impl_notice_moved">
         <item quantity="one">Moved %1$d document</item>
         <item quantity="other">Moved %1$d documents</item>
@@ -227,7 +217,53 @@
     <string name="os_feature_library_impl_outside_title">Opened from other apps</string>
     <string name="os_feature_library_impl_outside_last_opened">Last opened %1$s</string>
     <string name="os_feature_library_impl_outside_kept">Still available to open</string>
-    <string name="os_feature_library_impl_outside_not_kept">Open it again from the app that sent it</string>
+    <string name="os_feature_library_impl_outside_not_kept">Ask the other app to send it again</string>
     <string name="os_feature_library_impl_outside_remove">Remove from this list</string>
-    <string name="os_feature_library_impl_recipe_action">Run a recipe</string>
+    <string name="os_feature_library_impl_recipe_action">Run an automation</string>
+    <!-- The desk (Milestone R, R.5): the library as a contact sheet of real pages. -->
+    <string name="os_feature_library_impl_menu_title">Library menu</string>
+    <string name="os_feature_library_impl_menu_import_subtitle">Photos or files</string>
+    <string name="os_feature_library_impl_menu_trash">Trash</string>
+    <plurals name="os_feature_library_impl_menu_trash_count">
+        <item quantity="one">%1$d in Trash</item>
+        <item quantity="other">%1$d in Trash</item>
+    </plurals>
+    <string name="os_feature_library_impl_menu_outside">From other apps</string>
+    <plurals name="os_feature_library_impl_menu_outside_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="os_feature_library_impl_menu_folders">Folders</string>
+    <string name="os_feature_library_impl_menu_select">Select</string>
+    <string name="os_feature_library_impl_menu_show_list">Show as a list</string>
+    <string name="os_feature_library_impl_menu_show_grid">Show as a grid</string>
+    <string name="os_feature_library_impl_outside_none">Nothing has been opened from other apps yet.</string>
+    <string name="os_feature_library_impl_outside_sheet_title">Opened from other apps</string>
+    <string name="os_feature_library_impl_sort_newest">Newest</string>
+    <string name="os_feature_library_impl_sort_oldest">Oldest</string>
+    <string name="os_feature_library_impl_chip_count">%1$s %2$d</string>
+    <string name="os_feature_library_impl_chip_all">All %1$d</string>
+    <plurals name="os_feature_library_impl_suggestions_strip">
+        <item quantity="one">%1$d suggestion to review</item>
+        <item quantity="other">%1$d suggestions to review</item>
+    </plurals>
+    <string name="os_feature_library_impl_suggestions_cd">Open suggestions</string>
+    <string name="os_feature_library_impl_month_count">Library · %1$d of %2$d</string>
+    <string name="os_feature_library_impl_rail_jump">Jump to %1$s</string>
+    <string name="os_feature_library_impl_just_scanned">Just scanned · %1$s</string>
+    <string name="os_feature_library_impl_from_app">From %1$s</string>
+    <string name="os_feature_library_impl_continue_here">Continue</string>
+    <!-- The same-name line names the title it is about, so several such lines can sit together. -->
+    <plurals name="os_feature_library_impl_same_name_titled">
+        <item quantity="one">“%2$s”: %1$d shares this name</item>
+        <item quantity="other">“%2$s”: %1$d share this name</item>
+    </plurals>
+    <string name="os_feature_library_impl_rename_from_text">Rename</string>
+    <plurals name="os_feature_library_impl_renamed">
+        <item quantity="one">%1$d document renamed</item>
+        <item quantity="other">%1$d documents renamed</item>
+    </plurals>
+    <string name="os_feature_library_impl_loading">Loading your library</string>
+    <string name="os_feature_library_impl_camera_off">OpenScanner is not allowed to use the camera yet. Allow it in the phone\'s settings to scan, or import photos and files from the Library menu.</string>
+    <string name="os_feature_library_impl_camera_settings">Open settings</string>
 </resources>

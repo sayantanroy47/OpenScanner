@@ -6,12 +6,9 @@ import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -20,39 +17,40 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.data.versions.VersionRecord
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsEmptyState
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSnackbarHost
-import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.rememberUndoHost
-import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.osAssistedViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
 /**
- * The version history of one document (FR-LIB-012, phase 5.5): every saved version, newest first, with a preview of the one
- * selected, and restore and delete for it. Opened from the document's actions.
+ * The versions of one document (FR-LIB-012, phase 5.5, R.14a): every saved version, newest first, on the workbench list frame, with a
+ * preview of the one selected, and restore and delete for it. Opened from the document's actions.
  */
 @Composable
 fun HistoryScreen(
@@ -93,38 +91,13 @@ fun HistoryContent(
         }
     }
 
-    // Clear of the navigation bar: the app gives screens no insets, and the restore button sat under the system's buttons.
-    Box(modifier.fillMaxSize().navigationBarsPadding()) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(start = 6.dp, end = 18.dp, top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OsIconButton(
-                    icon = OsIcons.Back,
-                    contentDescription = stringResource(R.string.os_feature_history_impl_cd_back),
-                    onClick = onBack,
-                )
-                Column(Modifier.padding(start = 4.dp)) {
-                    Text(
-                        text = stringResource(R.string.os_feature_history_impl_title),
-                        color = OsTheme.colors.ink,
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    if (state.title.isNotBlank()) {
-                        Text(
-                            text = state.title,
-                            color = OsTheme.colors.inkFaint,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
-
+    OsWorkbenchListFrame(
+        title = stringResource(R.string.os_feature_history_impl_title),
+        onBack = onBack,
+        modifier = modifier,
+        meta = state.title.takeIf { it.isNotBlank() },
+    ) { listModifier ->
+        Box(listModifier) {
             if (state.missing) {
                 OsEmptyState(
                     title = stringResource(R.string.os_feature_history_impl_missing_title),
@@ -132,10 +105,10 @@ fun HistoryContent(
                     modifier = Modifier.padding(24.dp),
                 )
             } else {
-                HistoryBody(state = state, onAction = onAction, modifier = Modifier.weight(1f))
+                HistoryBody(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
             }
+            OsSnackbarHost(hostState = hostState, modifier = Modifier.align(Alignment.BottomCenter))
         }
-        OsSnackbarHost(hostState = hostState, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -226,41 +199,47 @@ private fun SelectedVersion(
         )
     }
 
+    OsPrimaryButton(
+        text = stringResource(R.string.os_feature_history_impl_restore),
+        onClick = { onAction(HistoryAction.Restore(version.id)) },
+        modifier = Modifier.padding(top = 12.dp),
+    )
+    OsSecondaryButton(
+        text = stringResource(R.string.os_feature_history_impl_delete),
+        onClick = { onAction(HistoryAction.AskDelete) },
+        modifier = Modifier.padding(top = 8.dp),
+    )
     if (confirming) {
-        Text(
-            text = stringResource(R.string.os_feature_history_impl_delete_confirm),
-            color = OsTheme.colors.ink,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OsPrimaryButton(
-                text = stringResource(R.string.os_feature_history_impl_delete_action),
-                onClick = { onAction(HistoryAction.ConfirmDelete(version.id)) },
-            )
-            OsTextButton(
-                text = stringResource(R.string.os_feature_history_impl_keep),
-                onClick = { onAction(HistoryAction.CancelDelete) },
-                modifier = Modifier.padding(start = 12.dp),
-            )
+        // A version has no Trash: deleting one is for good, so it asks, naming the version and the space it frees (Y1).
+        val context = LocalContext.current
+        val made = remember(version.createdAt) {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(version.createdAt))
         }
-    } else {
-        OsPrimaryButton(
-            text = stringResource(R.string.os_feature_history_impl_restore),
-            onClick = { onAction(HistoryAction.Restore(version.id)) },
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        OsSecondaryButton(
-            text = stringResource(R.string.os_feature_history_impl_delete),
-            onClick = { onAction(HistoryAction.AskDelete) },
-            modifier = Modifier.padding(top = 8.dp),
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_history_impl_delete_title, made),
+            consequence = stringResource(
+                R.string.os_feature_history_impl_delete_confirm,
+                Formatter.formatShortFileSize(context, version.sizeBytes),
+            ),
+            confirmLabel = stringResource(R.string.os_feature_history_impl_delete_action),
+            keepLabel = stringResource(R.string.os_feature_history_impl_keep),
+            onConfirm = { onAction(HistoryAction.ConfirmDelete(version.id)) },
+            onDismiss = { onAction(HistoryAction.CancelDelete) },
         )
     }
 }
 
 @Composable
 private fun PagePreview(page: HistoryPreview.Page) {
-    val bitmap = remember(page) { BitmapFactory.decodeByteArray(page.jpeg, 0, page.jpeg.size)?.asImageBitmap() }
+    // The JPEG is decoded off the main thread: a preview of up to 1024 px is too much to decode while the screen is being drawn.
+    // Nothing is drawn until the decode has finished, so an undecodable preview is the only case that shows the words below.
+    val decoded by produceState<DecodedPreview?>(initialValue = null, page) {
+        value = DecodedPreview(
+            withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(page.jpeg, 0, page.jpeg.size)?.asImageBitmap() },
+        )
+    }
+    val preview = decoded ?: return
+    val bitmap = preview.bitmap
     if (bitmap == null) {
         Text(
             text = stringResource(R.string.os_feature_history_impl_preview_unavailable),
@@ -279,3 +258,6 @@ private fun PagePreview(page: HistoryPreview.Page) {
         )
     }
 }
+
+/** A preview once it is decoded. [bitmap] is null when the bytes would not decode. */
+private class DecodedPreview(val bitmap: ImageBitmap?)

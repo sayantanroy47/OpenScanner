@@ -129,6 +129,16 @@ data class Document(
     val sensitive: Boolean = false,
     /** The `Symbology` name the reader reported for [barcode], or null when it did not say (schema 21, FR-LIB-016). */
     val barcodeFormat: String? = null,
+    /**
+     * The first non-empty line of the recognised text, trimmed to 48 characters, or null while no text has been read (schema 27).
+     * The library shows it under the title, so a document is recognised without opening it. Hidden on sensitive documents.
+     */
+    val firstLine: String? = null,
+    /**
+     * The label of the app a document was shared into OpenScanner from, or null for a document made here (schema 27). The
+     * library shows the day and time instead of a name the person never saw.
+     */
+    val sourceApp: String? = null,
 ) {
     val isTrashed: Boolean get() = trashedAt != null
 

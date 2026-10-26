@@ -10,5 +10,5 @@ package app.openscanner.engine.pdf
  */
 object PdfEngineVersion {
     /** MuPDF built from `third_party/mupdf` (ADR-0002), with the writer's own revision after the dash. */
-    const val MUPDF = "mupdf-1.28.5-1"
+    const val MUPDF = "mupdf-1.28.5-2"
 }

@@ -13,6 +13,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.work.WorkKind
+import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
 import app.openscanner.core.model.PageId
 import kotlinx.coroutines.flow.Flow
@@ -39,8 +41,9 @@ class OcrBackfill(
     private val ocr: OcrJob,
     private val dispatchers: AppDispatchers,
 ) {
-    /** How many pages are waiting to be read, or 0 when this build has no recogniser. */
+    /** How many pages are waiting to be read, or 0 when this build has no recogniser or text recognition is switched off. */
     suspend fun pending(): Int {
+        if (!ocr.isEnabled()) return 0
         val engine = ocr.engineVersion ?: return 0
         return repository.countPagesNeedingText(engine, ocr.languages())
     }
@@ -57,6 +60,8 @@ class OcrBackfill(
         shouldContinue: () -> Boolean = { true },
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Int = withContext(dispatchers.io) {
+        // Switched off in Settings, nothing is read: the pages stay in the list for when it is switched on again.
+        if (!ocr.isEnabled()) return@withContext 0
         val engine = ocr.engineVersion ?: return@withContext 0
         val languages = ocr.languages()
         val total = repository.countPagesNeedingText(engine, languages)
@@ -121,8 +126,13 @@ class OcrBackfillWorker(
         const val KEY_TOTAL = "total"
         private const val MAX_ATTEMPTS = 3
 
-        fun progress(done: Int, total: Int): Data =
-            Data.Builder().putInt(KEY_DONE, done).putInt(KEY_TOTAL, total).build()
+        fun progress(done: Int, total: Int): Data = Data.Builder()
+            .putInt(KEY_DONE, done)
+            .putInt(KEY_TOTAL, total)
+            // The same count under the ledger's keys, so the work chip shows a real number (Milestone R, P2).
+            .putInt(WorkTags.KEY_DONE, done)
+            .putInt(WorkTags.KEY_TOTAL, total)
+            .build()
 
         fun resolver(backfill: () -> OcrBackfill?, enabled: suspend () -> Boolean): WorkerResolver =
             WorkerResolver { context, params ->
@@ -149,12 +159,16 @@ class OcrBackfillScheduler(private val context: Context) {
         val request = OneTimeWorkRequestBuilder<OcrBackfillWorker>()
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_MINUTES, TimeUnit.MINUTES)
+            // The work chip's job for reading text (Milestone R, P2).
+            .addTag(WorkTags.kindTag(WorkKind.READING_TEXT))
             .build()
         // REPLACE when the charging rule changed is not needed: a queued run that has not started is replaced by the next ask.
         manager.enqueueUniqueWork(OcrBackfillWorker.UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
     }
 
-    /** Stops the work now (the setting was turned off); the pages stay as they are and the next run starts where this one stopped. */
+    /**
+     * Stops the work now (the setting was turned off); the pages stay as they are and the next run starts where this one stopped.
+     */
     fun cancel() {
         runCatching { WorkManager.getInstance(context).cancelUniqueWork(OcrBackfillWorker.UNIQUE_NAME) }
     }

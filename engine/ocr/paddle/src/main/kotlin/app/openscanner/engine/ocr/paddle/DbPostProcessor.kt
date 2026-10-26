@@ -27,60 +27,78 @@ internal class DbPostProcessor(
      */
     fun boxes(map: FloatArray, width: Int, height: Int): List<OrientedRect> {
         require(map.size >= width * height) { "A ${width}x$height map needs ${width * height} values, got ${map.size}" }
-        val labels = IntArray(width * height)
+        val visited = BooleanArray(width * height)
         val stack = IntArray(width * height)
-        val boxes = ArrayList<OrientedRect>()
-        var label = 0
-        var candidates = 0
+        val blobs = ArrayList<Blob>()
         for (start in 0 until width * height) {
-            if (labels[start] != 0 || map[start] <= threshold) continue
-            label++
-            // Flood fill, eight-connected, collecting the blob's boundary pixels as it goes.
-            var top = 0
-            stack[top++] = start
-            labels[start] = label
-            val boundary = ArrayList<Pt>()
-            var pixels = 0
-            while (top > 0) {
-                val index = stack[--top]
-                val x = index % width
-                val y = index / width
-                pixels++
-                var edge = false
-                for (dy in -1..1) {
-                    for (dx in -1..1) {
-                        if (dx == 0 && dy == 0) continue
-                        val nx = x + dx
-                        val ny = y + dy
-                        if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
-                            edge = true
-                            continue
-                        }
-                        val next = ny * width + nx
-                        if (map[next] <= threshold) {
-                            edge = true
-                        } else if (labels[next] == 0) {
-                            labels[next] = label
-                            stack[top++] = next
-                        }
-                    }
-                }
-                if (edge) boundary.add(Pt(x.toFloat(), y.toFloat()))
-            }
-            if (pixels < MIN_PIXELS) continue
-            if (++candidates > maxCandidates) break
-
-            // Pixel centres are at +0.5, so a one-pixel-wide blob still has a width.
-            val rect = Hulls.minAreaRect(boundary.map { Pt(it.x + 0.5f, it.y + 0.5f) }) ?: continue
-            val padded = OrientedRect(rect.center, rect.u, rect.v, rect.halfLength + 0.5f, rect.halfHeight + 0.5f)
-            if (minOf(padded.length, padded.height) < minSize) continue
-            if (meanInside(map, width, height, padded) < boxThreshold) continue
-
-            val grown = padded.grown(Hulls.area(padded) * unclipRatio / Hulls.perimeter(padded))
-            if (minOf(grown.length, grown.height) < minSize + 2f) continue
-            boxes.add(grown)
+            if (visited[start] || map[start] <= threshold) continue
+            val blob = flood(map, width, height, start, visited, stack)
+            if (blob.pixels >= MIN_PIXELS) blobs += blob
+        }
+        // The largest blobs first: when there are more than [maxCandidates] boxes to make, the lines of text are kept and the
+        // specks of noise are the ones left out. Blobs that the geometry rejects do not use up a place.
+        blobs.sortByDescending { it.pixels }
+        val boxes = ArrayList<OrientedRect>()
+        for (blob in blobs) {
+            if (boxes.size >= maxCandidates) break
+            boxFor(blob, map, width, height)?.let { boxes += it }
         }
         return boxes
+    }
+
+    /** One connected blob of text pixels: how many it has, and the pixels on its edge. */
+    private class Blob(val pixels: Int, val boundary: List<Pt>)
+
+    /**
+     * Flood fill of the blob that [start] is in, eight-connected, collecting its boundary pixels as it goes. [visited] is set for
+     * every pixel the blob takes, so the blob is found once.
+     */
+    private fun flood(map: FloatArray, width: Int, height: Int, start: Int, visited: BooleanArray, stack: IntArray): Blob {
+        var top = 0
+        stack[top++] = start
+        visited[start] = true
+        val boundary = ArrayList<Pt>()
+        var pixels = 0
+        while (top > 0) {
+            val index = stack[--top]
+            val x = index % width
+            val y = index / width
+            pixels++
+            var edge = false
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    if (dx == 0 && dy == 0) continue
+                    val nx = x + dx
+                    val ny = y + dy
+                    if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+                        edge = true
+                        continue
+                    }
+                    val next = ny * width + nx
+                    if (map[next] <= threshold) {
+                        edge = true
+                    } else if (!visited[next]) {
+                        visited[next] = true
+                        stack[top++] = next
+                    }
+                }
+            }
+            if (edge) boundary.add(Pt(x.toFloat(), y.toFloat()))
+        }
+        return Blob(pixels, boundary)
+    }
+
+    /** The grown box round [blob], or null when the geometry or the map's confidence says it is not a line of text. */
+    private fun boxFor(blob: Blob, map: FloatArray, width: Int, height: Int): OrientedRect? {
+        // Pixel centres are at +0.5, so a one-pixel-wide blob still has a width.
+        val rect = Hulls.minAreaRect(blob.boundary.map { Pt(it.x + 0.5f, it.y + 0.5f) }) ?: return null
+        val padded = OrientedRect(rect.center, rect.u, rect.v, rect.halfLength + 0.5f, rect.halfHeight + 0.5f)
+        if (minOf(padded.length, padded.height) < minSize) return null
+        if (meanInside(map, width, height, padded) < boxThreshold) return null
+
+        val grown = padded.grown(Hulls.area(padded) * unclipRatio / Hulls.perimeter(padded))
+        if (minOf(grown.length, grown.height) < minSize + 2f) return null
+        return grown
     }
 
     /** The mean probability over the pixels the rectangle covers: how sure the map is about the box as a whole. */

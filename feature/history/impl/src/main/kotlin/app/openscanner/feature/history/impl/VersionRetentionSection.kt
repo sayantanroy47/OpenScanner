@@ -18,8 +18,12 @@ import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.SettingEntry
+import app.openscanner.core.ui.SettingKind
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.settingsRowHighlight
 
 /**
  * Settings -> Version history (FR-LIB-012, phase 5.5): how many earlier versions of each document are kept, and whether versions
@@ -35,6 +39,37 @@ class VersionRetentionSection : SettingsSection {
     override val order: Int = 235
     override val searchKeywords: List<String> = listOf("versions", "history", "undo", "keep", "older", "remove", "space")
 
+    /** The Library and naming room (R.13): how many earlier versions of a document are kept. */
+    override val group: SettingsGroup = SettingsGroup.LIBRARY
+
+    @Composable
+    override fun entries(): List<SettingEntry> = listOf(
+        SettingEntry(
+            id = "versions.keep",
+            title = stringResource(R.string.os_feature_history_impl_keep_heading),
+            kind = SettingKind.CHOICE,
+            keywords = listOf("undo", "history", "older versions", "keep", "how many"),
+        ),
+        SettingEntry(
+            id = "versions.age",
+            title = stringResource(R.string.os_feature_history_impl_age_title, VersionSettings.AGE_LIMIT_DAYS),
+            keywords = listOf("older", "remove", "days", "age", "limit"),
+        ),
+    )
+
+    /** How many earlier versions are kept, from the same store the chips write. */
+    @Composable
+    override fun summary(): String? {
+        val viewModel = osViewModel<VersionRetentionViewModel>(key = "versions")
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        val keep = state.settings.keep
+        return if (keep == VersionSettings.KEEP_ALL) {
+            stringResource(R.string.os_feature_history_impl_summary_keep_all)
+        } else {
+            stringResource(R.string.os_feature_history_impl_summary_keep_count, keep)
+        }
+    }
+
     @Composable
     override fun title(): String = stringResource(R.string.os_feature_history_impl_section_title)
 
@@ -42,7 +77,7 @@ class VersionRetentionSection : SettingsSection {
     override fun subtitle(): String = stringResource(R.string.os_feature_history_impl_section_subtitle)
 
     @Composable
-    override fun Content(modifier: Modifier) {
+    override fun Content(modifier: Modifier, highlightEntryId: String?) {
         val viewModel = osViewModel<VersionRetentionViewModel>(key = "versions")
         val state by viewModel.state.collectAsStateWithLifecycle()
         val settings = state.settings
@@ -50,7 +85,10 @@ class VersionRetentionSection : SettingsSection {
         OsSettingsSectionFrame(title = title(), modifier = modifier, art = PaperCutArt.PAGE) {
             OsSectionHeader(text = stringResource(R.string.os_feature_history_impl_keep_heading))
             FlowRow(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .settingsRowHighlight("versions.keep", highlightEntryId),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -74,6 +112,7 @@ class VersionRetentionSection : SettingsSection {
                 subtitle = stringResource(R.string.os_feature_history_impl_age_subtitle),
                 checked = settings.removeOlderThanAgeLimit,
                 onCheckedChange = { viewModel.onAction(VersionRetentionAction.SetRemoveOlder(it)) },
+                modifier = Modifier.settingsRowHighlight("versions.age", highlightEntryId),
             )
         }
     }

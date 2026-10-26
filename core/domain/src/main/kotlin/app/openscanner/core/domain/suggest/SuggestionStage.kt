@@ -60,25 +60,37 @@ class SuggestionStage(
             customValues = actions.customValueIds(documentId),
             letterheadHash = letterheadHash,
         )
+        // A field the person cleared stays clear: the text would otherwise fill it again on every run (library-organise #4).
+        val clearedByPerson = store.clearedFieldKinds(documentId)
         val proposals = sources.flatMap { it.propose(facts) }
             .distinctBy { it.kind to (it.targetId ?: it.value) }
             // A kind the document already has a value for is not offered again, and a field that has one is left alone.
             .filterNot { it.kind in assigned }
             .filterNot { proposal -> SuggestionKinds.fieldIdOf(proposal.kind)?.let { it in facts.customValues } == true }
+            .filterNot { it.kind in clearedByPerson }
 
         val waiting = mutableListOf<Proposal>()
+        // A document is filed under one correspondent. Two held correspondents, each matched by an identifier, are a question for the
+        // person: the first is applied and the rest wait in the inbox, rather than the last one applied silently winning.
+        var correspondentApplied = false
         for (proposal in proposals) {
+            val isCorrespondent = proposal.kind == SuggestionKinds.CORRESPONDENT
             val applies = SuggestionPolicy.route(proposal) == Route.APPLY &&
-                (proposal.kind != SuggestionKinds.CORRESPONDENT || proposal.targetId != null)
-            if (applies && actions.applyAutomatically(documentId, proposal)) continue
+                (!isCorrespondent || (proposal.targetId != null && !correspondentApplied))
+            if (applies && actions.applyAutomatically(documentId, proposal)) {
+                if (isCorrespondent) correspondentApplied = true
+                continue
+            }
             waiting += proposal
         }
 
-        // The first IBAN or tax ID the document shows is kept on its correspondent when that correspondent has none yet, so the next
-        // document from it, or with the same IBAN, is recognised.
+        // The first IBAN or tax ID printed beside the issuer's name is kept on its correspondent when that correspondent has none yet,
+        // so the next document from it, or with the same IBAN, is recognised. Only the issuer's own identifiers qualify: an account
+        // number further down the page is the customer's, and keeping it would file every later document that carries it under this one.
         if (correspondentId != null) {
-            val iban = Iban.find(pageText).firstOrNull()?.value
-            val taxId = TaxIds.find(pageText).firstOrNull()?.value
+            val block = issuerBlock(pageText, fields[MetadataField.ISSUER]?.value)
+            val iban = Iban.find(block).firstOrNull()?.value
+            val taxId = TaxIds.find(block).firstOrNull()?.value
             if (iban != null || taxId != null) correspondents.attachIdentifiers(correspondentId, taxId = taxId, iban = iban)
             // The same for the letterhead: a correspondent that has none learns this one, so the next letterhead like it is recognised.
             if (letterheadHash != null) correspondents.attachLogo(correspondentId, letterheadHash)
@@ -86,5 +98,28 @@ class SuggestionStage(
 
         store.replacePendingExcept(documentId, SuggestionKinds.NAME, waiting.map { store.pendingFrom(documentId, it) })
         return waiting.size
+    }
+
+    /**
+     * The lines a few away from each line that names the issuer, joined. Nothing when the issuer is not known: an identifier with no
+     * name to be placed by is not kept.
+     */
+    private fun issuerBlock(pageText: String, issuer: String?): String {
+        val name = issuer?.trim()?.takeIf { it.length >= MIN_ISSUER_LENGTH } ?: return ""
+        val lines = pageText.lines()
+        return lines.indices
+            .filter { lines[it].contains(name, ignoreCase = true) }
+            .flatMap { named -> (named - ISSUER_BLOCK_LINES..named + ISSUER_BLOCK_LINES).filter { it in lines.indices } }
+            .distinct()
+            .sorted()
+            .joinToString("\n") { lines[it] }
+    }
+
+    private companion object {
+        /** How many lines either side of the issuer's name are read as its block. */
+        const val ISSUER_BLOCK_LINES = 3
+
+        /** Shorter names match too much of any text to say which lines belong to the issuer. */
+        const val MIN_ISSUER_LENGTH = 3
     }
 }

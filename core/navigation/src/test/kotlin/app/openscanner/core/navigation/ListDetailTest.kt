@@ -21,6 +21,9 @@ class ListDetailTest {
     fun the_document_and_the_settings_section_are_detail_routes_and_the_lists_are_not() {
         assertTrue(document.isDetailRoute())
         assertTrue(section.isDetailRoute())
+        // A Settings room opens beside the rooms' tiles, as a section did (R.13).
+        assertTrue(SettingsGroupRoute("SCANNING").isDetailRoute())
+        assertFalse(SettingsSearchRoute().isDetailRoute())
         assertFalse(library.isDetailRoute())
         assertFalse(settings.isDetailRoute())
         assertFalse(CameraRoute().isDetailRoute())

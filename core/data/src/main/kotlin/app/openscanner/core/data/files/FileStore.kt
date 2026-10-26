@@ -293,17 +293,79 @@ class FileStore(
         if (!docsRoot.exists()) emptyList() else docsRoot.listFiles().orEmpty().filter { it.isDirectory }
     }
 
-    /** Removes `*.tmp` leftovers from a previous crash; returns how many were removed. */
+    /**
+     * Removes `*.tmp` leftovers from a previous crash; returns how many were removed. A scratch file written in the last
+     * [TEMP_GRACE_MILLIS] is left alone: the sweep runs at startup, beside workers that may already be writing, and taking a live
+     * write's scratch file out from under it fails that write.
+     */
     suspend fun sweepTempFiles(): Int = withContext(dispatchers.io) {
         if (!docsRoot.exists()) return@withContext 0
-        val stale = docsRoot.walkTopDown().filter { it.isFile && it.name.endsWith(".tmp") }.toList()
-        stale.forEach { it.delete() }
-        stale.size
+        val cutoff = System.currentTimeMillis() - TEMP_GRACE_MILLIS
+        val stale = docsRoot.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".tmp") && it.lastModified() < cutoff }
+            .toList()
+        stale.count { it.delete() }
     }
 
-    /** Clears the disposable export cache. */
+    /**
+     * Clears the disposable export cache, folders included: a JPG export is a folder of pages, and share copies and transfer
+     * sessions are folders too. A plain delete leaves every non-empty folder in place while Storage still counts it.
+     */
     suspend fun clearExportCache(): Unit = withContext(dispatchers.io) {
-        exportRoot.listFiles()?.forEach { it.delete() }
+        exportRoot.listFiles()?.forEach { it.deleteRecursively() }
+    }
+
+    /**
+     * Removes the cached exports of one document: the files and folders under the export cache whose names start with its id, as
+     * export names do (`<documentId>_<key>`). A purged document's exports must not stay readable in the cache after it is gone.
+     */
+    suspend fun deleteExportsOf(documentId: DocumentId): Unit = withContext(dispatchers.io) {
+        val prefix = "${documentId.value.sanitised()}_"
+        exportRoot.listFiles { file -> file.name.startsWith(prefix) }?.forEach { it.deleteRecursively() }
+    }
+
+    /**
+     * Removes the cached exports of documents that no longer exist, and returns how many went. A scan returned to another app by
+     * URI is purged without its export, since the caller may still be reading it; this startup sweep is where that export goes.
+     * Only names that start with a document id (`d` and sixteen id characters, then `_`) are looked at, so kit exports, share
+     * copies and transfer sessions are left alone. The cache is listed before [knownIds] is read, so an export made in between
+     * belongs to a document that is in the ids.
+     */
+    suspend fun sweepOrphanExports(knownIds: suspend () -> Set<String>): Int = withContext(dispatchers.io) {
+        val candidates = exportRoot.listFiles().orEmpty().filter { file ->
+            '_' in file.name && DOCUMENT_ID.matches(file.name.substringBefore('_'))
+        }
+        if (candidates.isEmpty()) return@withContext 0
+        val known = knownIds()
+        candidates.filter { it.name.substringBefore('_') !in known }.count { it.deleteRecursively() }
+    }
+
+    /** The page folders inside a document's folder, for the sweep of folders no page row points at (ARD §7.5). */
+    suspend fun pageDirectories(documentId: DocumentId): List<File> = withContext(dispatchers.io) {
+        File(documentDir(documentId), "pages").listFiles().orEmpty().filter { it.isDirectory }
+    }
+
+    /** The version manifests a scan document keeps (the `.json` snapshots, not a PDF document's `.pdf` copies). */
+    fun versionManifests(documentId: DocumentId): List<File> =
+        File(documentDir(documentId), "versions").listFiles { file -> file.isFile && file.name.endsWith(".json") }.orEmpty().toList()
+
+    /**
+     * Deletes a page's cached full renders other than [keep], and returns the bytes freed. A render is named by its recipe, so each
+     * edit leaves the last one behind; only the current one is ever read again. The live preview, its base and the filter swatches
+     * (`render_live_*`, `render_livebase_*`, `render_swatch_*`) are kept: their owner prunes them by their own keys, and so is any
+     * sidecar named after [keep].
+     */
+    suspend fun pruneRenders(documentId: DocumentId, pageId: PageId, keep: File): Long = withContext(dispatchers.io) {
+        pageDir(documentId, pageId).listFiles().orEmpty()
+            .filter { file ->
+                // A file named after [keep] (its `.auto` label) belongs to it and stays.
+                file.isFile && file.name.startsWith("render_") && !file.name.startsWith(keep.name) &&
+                    KEPT_RENDER_FAMILIES.none { family -> file.name.startsWith(family) }
+            }
+            .sumOf { file ->
+                val size = file.length()
+                if (file.delete()) size else 0L
+            }
     }
 
     /** The file a voice note's recording is kept in, under its document's own folder (FR-LIB-014). */
@@ -352,6 +414,9 @@ class FileStore(
             } catch (_: UnsupportedOperationException) {
                 // The filesystem has no atomic move: the plain rename below is all there is.
                 return@repeat
+            } catch (_: java.nio.file.NoSuchFileException) {
+                // The scratch file is gone; no retry can bring it back. The check below fails the write without touching the target.
+                return@repeat
             } catch (_: IOException) {
                 // Another writer is replacing the same file at this instant (Windows refuses a second replace while the
                 // first is in flight). Android's rename does not, so this is a pause that is almost never taken.
@@ -359,6 +424,9 @@ class FileStore(
             }
         }
         if (temp.renameTo(target)) return
+        // The scratch file is gone (the startup sweep took it, or it was never written): there is nothing to put in place, and
+        // deleting the target below would destroy the good file it already holds.
+        if (!temp.exists()) throw IOException("The scratch file for ${target.name} is gone")
         // Some filesystems refuse a rename over an existing file; replace explicitly.
         target.delete()
         if (!temp.renameTo(target)) {
@@ -392,6 +460,15 @@ private const val UNIQUE_CHARS = 8
 
 private const val COMMIT_ATTEMPTS = 12
 private const val COMMIT_PAUSE_MILLIS = 3L
+
+/** How old a scratch file must be before the startup sweep removes it: a write in flight is far younger. */
+private const val TEMP_GRACE_MILLIS = 2L * 60 * 1000
+
+/** A document id as `Ids.document()` makes it, the first part of an export's name (`<documentId>_<key>`). */
+private val DOCUMENT_ID = Regex("d[0-9A-Z]{16}")
+
+/** The render-cache families [FileStore.pruneRenders] leaves to their owner. */
+private val KEPT_RENDER_FAMILIES = listOf("render_live_", "render_livebase_", "render_swatch_")
 
 /** True for a page's thumbnail file, whichever revision it carries (see [FileStore.thumbFile]). */
 fun isThumbName(name: String): Boolean = name == "thumb.webp" || (name.startsWith("thumb_") && name.endsWith(".webp"))

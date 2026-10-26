@@ -19,6 +19,11 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -34,7 +39,14 @@ class DocumentSeparatorSplitter(
     private val barcodes: BarcodeDecoder,
 ) : SeparatorSplitter {
     override suspend fun split(documentId: DocumentId, titleTemplate: String): OsResult<SeparatorCut> {
-        val readings = repository.pages(documentId).map { it.id to read(it) }
+        // Two pages are read at once: each is a decode of the original at 1600 px, which one after the other made a long
+        // document's split wait for every page in turn, and two keep the memory of the decodes bounded.
+        val gate = Semaphore(PARALLEL_READS)
+        val readings = coroutineScope {
+            repository.pages(documentId)
+                .map { page -> async { gate.withPermit { page.id to read(page) } } }
+                .awaitAll()
+        }
         // The cut is made of steps that each have an undo, so the document screen can offer to put it back (1.16-04).
         return SeparatorCutter(repository, moves, operations).cut(documentId, readings, titleTemplate)
     }
@@ -66,5 +78,8 @@ class DocumentSeparatorSplitter(
     private companion object {
         /** The size the camera reads separators at. */
         const val EDGE = 1600
+
+        /** How many pages are decoded at the same time. */
+        const val PARALLEL_READS = 2
     }
 }

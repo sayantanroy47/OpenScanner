@@ -67,14 +67,26 @@ internal class CtcRecogniser(
     private val dictionary: List<String>,
     private val batchSize: Int = DEFAULT_BATCH,
 ) {
-    /** The text of each of [lines], in the same order. A line the model cannot read comes back with no characters. */
-    fun recognise(image: PixelImage, lines: List<OrientedRect>): List<RecognisedLine> {
-        val strips = lines.map { strip(image, it) }
+    /**
+     * The text of each of [lines], in the same order. A line the model cannot read comes back with no characters.
+     *
+     * The strips are cut one batch at a time, so only a batch's pixels are held at once rather than every line of the page.
+     * [checkCancelled] is called before each batch and throws once the work has been cancelled, which is how a page that is
+     * no longer wanted stops using the CPU.
+     */
+    fun recognise(
+        image: PixelImage,
+        lines: List<OrientedRect>,
+        checkCancelled: () -> Unit = {},
+    ): List<RecognisedLine> {
+        val widths = lines.map { stripWidth(it) }
         val results = arrayOfNulls<RecognisedLine>(lines.size)
-        val order = strips.indices.sortedBy { strips[it].width }
+        val order = lines.indices.sortedBy { widths[it] }
         order.chunked(batchSize).forEach { batch ->
-            val width = batch.maxOf { strips[it].width }
-            val decoded = run(batch.map { strips[it] }, width)
+            checkCancelled()
+            val strips = batch.map { strip(image, lines[it], widths[it]) }
+            val width = strips.maxOf { it.width }
+            val decoded = run(strips, width)
             batch.forEachIndexed { slot, index -> results[index] = decoded[slot] }
         }
         return results.map { it ?: RecognisedLine(emptyList(), 0) }
@@ -82,8 +94,11 @@ internal class CtcRecogniser(
 
     private class Strip(val width: Int, val planes: FloatArray, val sharpness: Float?)
 
-    private fun strip(image: PixelImage, rect: OrientedRect): Strip {
-        val width = ceil(HEIGHT * rect.length / max(rect.height, 1f)).toInt().coerceIn(MIN_WIDTH, MAX_WIDTH)
+    /** The width of a line's strip: as wide as the line's shape asks, within [MIN_WIDTH] and [MAX_WIDTH]. */
+    private fun stripWidth(rect: OrientedRect): Int =
+        ceil(HEIGHT * rect.length / max(rect.height, 1f)).toInt().coerceIn(MIN_WIDTH, MAX_WIDTH)
+
+    private fun strip(image: PixelImage, rect: OrientedRect, width: Int): Strip {
         val planes = FloatArray(PixelImage.CHANNELS * HEIGHT * width)
         val plane = HEIGHT * width
         // A line much taller than the strip is shrunk, so each strip pixel averages a few source pixels (2 x 2 samples).
@@ -127,20 +142,21 @@ internal class CtcRecogniser(
                 }
             }
         }
-        val session = runtime.session(spec, modelBytes, variableShapes = true)
         val shape = longArrayOf(count.toLong(), PixelImage.CHANNELS.toLong(), HEIGHT.toLong(), width.toLong())
-        OnnxTensor.createTensor(runtime.env, FloatBuffer.wrap(input), shape).use { tensor ->
-            session.run(mapOf(session.inputNames.first() to tensor)).use { result ->
-                val output = result.get(0) as OnnxTensor
-                val dims = output.info.shape
-                val steps = dims[1].toInt()
-                val classes = dims[2].toInt()
-                val flat = FloatArray(count * steps * classes).also { output.floatBuffer.get(it) }
-                return batch.mapIndexed { n, strip ->
-                    // Steps past the strip's own pixels are padding; the model answers blank there, but not reading
-                    // them at all also saves a wrong guess from being decoded.
-                    val content = min(steps, ceil(steps.toFloat() * strip.width / width).toInt())
-                    decode(flat, n * steps * classes, content, classes).withSharpness(strip.sharpness)
+        return runtime.withSession(spec, modelBytes, variableShapes = true) { session ->
+            OnnxTensor.createTensor(runtime.env, FloatBuffer.wrap(input), shape).use { tensor ->
+                session.run(mapOf(session.inputNames.first() to tensor)).use { result ->
+                    val output = result.get(0) as OnnxTensor
+                    val dims = output.info.shape
+                    val steps = dims[1].toInt()
+                    val classes = dims[2].toInt()
+                    val flat = FloatArray(count * steps * classes).also { output.floatBuffer.get(it) }
+                    batch.mapIndexed { n, strip ->
+                        // Steps past the strip's own pixels are padding; the model answers blank there, but not reading
+                        // them at all also saves a wrong guess from being decoded.
+                        val content = min(steps, ceil(steps.toFloat() * strip.width / width).toInt())
+                        decode(flat, n * steps * classes, content, classes).withSharpness(strip.sharpness)
+                    }
                 }
             }
         }

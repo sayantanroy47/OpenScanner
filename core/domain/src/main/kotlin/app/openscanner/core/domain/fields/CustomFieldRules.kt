@@ -32,12 +32,39 @@ object CustomFieldRules {
         }
     }
 
-    /** A number with at most one decimal separator; a comma is read as the decimal point. */
+    /**
+     * A number with one decimal separator, a point or a comma. A separator followed by exactly three digits is a thousands
+     * separator instead, so `1,000` is 1000 and `1,5` is 1.5; `12 50` is not a number, and `1 250` is 1250.
+     */
     private fun number(text: String): String? {
-        val compact = text.replace(" ", "").replace(',', '.')
-        if (!Regex("""-?\d+(\.\d+)?""").matches(compact)) return null
-        return compact
+        val compact = ungroupSpaces(text)
+        val negative = compact.startsWith("-")
+        val digits = compact.removePrefix("-")
+        val (whole, fraction, decimal) = splitDecimal(digits) ?: return null
+        val wholeDigits = whole.filter { it.isDigit() }
+        return (if (negative) "-" else "") + wholeDigits + if (decimal) ".$fraction" else ""
     }
+
+    /**
+     * Splits an unsigned amount at its decimal separator, which is the last point or comma when one or two digits follow it
+     * (`1.234,50`, `12.5`) or when more than three do (`3,14159`). Any other separator is a thousands separator and stays in
+     * the whole part, which must then be digits in groups of three at most (`12..50` is not an amount). Null when it is not one.
+     */
+    private fun splitDecimal(digits: String): Triple<String, String, Boolean>? {
+        val separatorAt = digits.indexOfLast { it == '.' || it == ',' }
+        val decimal = separatorAt >= 0 && digits.length - separatorAt - 1 != THOUSANDS_GROUP
+        val whole = if (decimal) digits.substring(0, separatorAt) else digits
+        val fraction = if (decimal) digits.substring(separatorAt + 1) else ""
+        if (!WHOLE_AMOUNT.matches(whole)) return null
+        if (decimal && (fraction.isEmpty() || !fraction.all { it.isDigit() })) return null
+        return Triple(whole, fraction, decimal)
+    }
+
+    /** A space between digits is a thousands separator only when exactly three digits follow it, so `1 250` joins and `12 50` does not. */
+    private fun ungroupSpaces(text: String): String = text.replace(SPACE_BEFORE_GROUP, "")
+
+    private val SPACE_BEFORE_GROUP = Regex("""(?<=\d)\s(?=\d{3}(?!\d))""")
+    private const val THOUSANDS_GROUP = 3
 
     private val DATE_PATTERNS: List<Regex> = listOf(
         Regex("""(\d{4})-(\d{1,2})-(\d{1,2})"""),
@@ -72,7 +99,7 @@ object CustomFieldRules {
     private fun money(text: String): String? {
         val match = MONEY.matchEntire(text) ?: return null
         val symbol = match.groupValues[1].ifEmpty { match.groupValues[3] }
-        val number = match.groupValues[2].replace(" ", "")
+        val number = ungroupSpaces(match.groupValues[2].trim())
         val amount = amount(number) ?: return null
         val currency = symbol.takeIf { it.isNotEmpty() }?.let(::currencyCode)
         return if (currency == null) amount else "$amount $currency"
@@ -139,7 +166,17 @@ object LabelledValues {
                 val value = match.groupValues[1].trim().take(MAX_VALUE)
                 // A label followed by punctuation alone (`Policy no.`) has no value.
                 if (value.none { it.isLetterOrDigit() }) continue
-                val boxes = line.words.filter { it.hasUsableBox }.map { it.bounds }
+                // The box is the words the value covers, so the label and any other column on the line stay outside it. The
+                // offsets are those of `line.text`, which joins the words with one space each.
+                val valueStart = match.groups[1]?.range?.first ?: continue
+                var offset = 0
+                val starts = line.words.map { word -> offset.also { offset += word.text.length + 1 } }
+                val boxes = line.words.indices
+                    .filter { index ->
+                        val word = line.words[index]
+                        word.hasUsableBox && starts[index] + word.text.length > valueStart
+                    }
+                    .map { line.words[it].bounds }
                 if (boxes.isEmpty()) continue
                 val box = PageBox(
                     left = boxes.minOf { it[0] },

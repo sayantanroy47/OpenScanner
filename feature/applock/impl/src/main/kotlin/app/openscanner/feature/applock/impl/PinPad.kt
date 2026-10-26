@@ -64,12 +64,16 @@ internal class WaitCountdown(
 ) {
     private var job: Job? = null
 
-    /** Shows the wait until [untilEpochMillis], then clears the message. Replaces any countdown already running. */
-    fun start(untilEpochMillis: Long) {
+    /**
+     * Shows the wait until [untilElapsedMillis] on the monotonic clock, then clears the message. The wait is enforced on
+     * that clock, so the countdown reads the same one: a wall-clock change does not move the number the person sees.
+     * Replaces any countdown already running.
+     */
+    fun start(untilElapsedMillis: Long) {
         job?.cancel()
         job = scope.launch {
             while (true) {
-                val leftMillis = untilEpochMillis - clock.wallMillis()
+                val leftMillis = untilElapsedMillis - clock.elapsedMillis()
                 if (leftMillis <= 0) {
                     report(null)
                     return@launch

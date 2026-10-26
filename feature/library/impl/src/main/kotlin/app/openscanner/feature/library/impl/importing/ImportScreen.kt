@@ -37,7 +37,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.designsystem.component.OsChip
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
@@ -116,13 +115,7 @@ internal fun ImportContent(
     OsScreen(
         title = stringResource(R.string.os_feature_library_impl_import_title),
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
-                onClick = onBack,
-            )
-        },
+        onBack = onBack,
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
             when (state.phase) {
@@ -137,7 +130,7 @@ internal fun ImportContent(
                             .border(1.dp, OsTheme.colors.outline, RoundedCornerShape(20.dp)),
                     ) {
                         OsListRow(
-                            leading = OsIcons.Library,
+                            leading = OsIcons.Image,
                             trailing = { Chevron() },
                             title = stringResource(R.string.os_feature_library_impl_import_photos),
                             subtitle = stringResource(R.string.os_feature_library_impl_import_photos_subtitle),
@@ -188,6 +181,7 @@ internal fun ImportContent(
 
                 ImportPhase.FAILED -> {
                     Status(stringResource(R.string.os_feature_library_impl_import_failed))
+                    if (state.phoneFull) PhoneFull()
                     state.outcome?.failed?.takeIf { it.isNotEmpty() }?.let { Failures(it) }
                     OsTextButton(
                         text = stringResource(R.string.os_feature_library_impl_import_close),
@@ -281,6 +275,7 @@ private fun Done(state: ImportUiState, onBack: () -> Unit, onOpenDocument: (Docu
             outcome.pagesImported,
         ),
     )
+    if (state.phoneFull) PhoneFull()
     if (outcome.failed.isNotEmpty()) Failures(outcome.failed)
     val openable = state.openable
     if (openable != null) {
@@ -294,6 +289,17 @@ private fun Done(state: ImportUiState, onBack: () -> Unit, onOpenDocument: (Docu
         text = stringResource(R.string.os_feature_library_impl_import_close),
         onClick = onBack,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+    )
+}
+
+/** Said when copying stopped for want of space: the files left out are not named, since none of them is unreadable. */
+@Composable
+private fun PhoneFull() {
+    Text(
+        text = stringResource(R.string.os_feature_library_impl_import_phone_full),
+        color = OsTheme.colors.error,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
     )
 }
 

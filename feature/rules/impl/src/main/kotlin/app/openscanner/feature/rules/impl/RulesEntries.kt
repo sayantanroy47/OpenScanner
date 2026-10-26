@@ -1,62 +1,101 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.rules.impl
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModel
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.AutomationEditRoute
+import app.openscanner.core.navigation.AutomationLogRoute
+import app.openscanner.core.navigation.AutomationOtherAppsRoute
+import app.openscanner.core.navigation.AutomationsRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.RecipeEditRoute
+import app.openscanner.core.navigation.RecipesRoute
 import app.openscanner.core.navigation.RuleEditRoute
 import app.openscanner.core.navigation.RuleLogRoute
+import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.SettingEntry
+import app.openscanner.core.ui.SettingKind
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.settingsRowHighlight
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
 
 /**
- * The Rules section in Settings (FR-WFL-001): the rules in the order they run, with on/off, reorder and edit, and the way to the
- * rule log. It sits after Naming, because a rule may use the names and fields that section makes.
+ * The Automations link in Settings (Milestone R, R.7; D13: Settings keeps a link row to Automations). Rules, recipes and the other
+ * apps' key now live in Automations, under Tools; this row is how Settings still reaches them. R.13 moves it into "Library and
+ * naming"; until then it keeps the Rules section's place and id, so Settings search still finds it.
  */
 class RulesSection : SettingsSection {
     override val id: String = "rules"
 
-    // After the review inbox (175): the rules file what the inbox would otherwise ask about. Two sections on one order swapped places.
     override val order: Int = 177
 
-    override val searchKeywords: List<String> =
-        listOf("rules", "automation", "file", "filing", "tag", "send", "undo", "log", "receipt", "schedule")
+    override val searchKeywords: List<String> = listOf(
+        "automations", "automation", "rules", "recipes", "file", "filing", "tag", "share", "undo", "log", "receipt",
+        "schedule", "Tasker", "MacroDroid", "Automate", "key",
+    )
+
+    /** The Library and naming room (R.13): a link row to Automations, which own the rules, recipes and the log. */
+    override val group: SettingsGroup = SettingsGroup.LIBRARY
 
     @Composable
-    override fun title(): String = stringResource(R.string.os_feature_rules_impl_section_title)
+    override fun title(): String = stringResource(R.string.os_feature_rules_impl_automations_title)
+
+    /** The one row here leads to Automations (R.7 moved the rules and recipes there; search reaches them through it). */
+    @Composable
+    override fun entries(): List<SettingEntry> = listOf(
+        SettingEntry(
+            id = "automations.open",
+            title = stringResource(R.string.os_feature_rules_impl_automations_title),
+            kind = SettingKind.LINK,
+            keywords = listOf("rules", "recipes", "file", "filing", "tag", "share", "log", "receipt", "schedule", "undo"),
+        ),
+    )
 
     @Composable
-    override fun Content(modifier: Modifier) {
-        val viewModel = osViewModel<RulesListViewModel>()
-        val rules by viewModel.rules.collectAsStateWithLifecycle()
-        RulesListContent(
-            title = title(),
-            rules = rules,
-            onEnabled = viewModel::setEnabled,
-            onMove = viewModel::move,
-            onEdit = { viewModel.openRule(it.id) },
-            onDelete = viewModel::delete,
-            onNew = viewModel::openNew,
-            onLog = viewModel::openLog,
-            modifier = modifier,
-        )
+    override fun Content(modifier: Modifier, highlightEntryId: String?) {
+        val viewModel = osViewModel<AutomationsLinkViewModel>()
+        OsSettingsSectionFrame(title = title(), modifier = modifier) {
+            OsListRow(
+                title = stringResource(R.string.os_feature_rules_impl_automations_title),
+                subtitle = stringResource(R.string.os_feature_rules_impl_settings_link),
+                leading = OsIcons.Sliders,
+                onClick = viewModel::open,
+                modifier = Modifier.settingsRowHighlight("automations.open", highlightEntryId),
+            )
+        }
     }
 }
 
-/** The rule screens' destinations: the editor for one rule or a new one, and the log (ADR-0014). */
+/** Opens Automations from the Settings row. */
+@ViewModelKey
+@Inject
+@ContributesIntoMap(AppScope::class, binding<ViewModel>())
+class AutomationsLinkViewModel(private val navigator: AppNavigator) : ViewModel() {
+    fun open() {
+        navigator.goTo(AutomationsRoute())
+    }
+}
+
+/**
+ * The automation destinations (R.7): the list, the sentence builder and the one log. The routes of before R.7 answer here too, so
+ * every link that opened Rules, the rule editor, the rule log, Recipes or the recipe editor (the Library's "Run on…", a document's
+ * Share sheet, a shortcut) opens its part of Automations.
+ */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
 @Inject
@@ -66,48 +105,37 @@ class RulesEntries(
     override val order: Int = 215
 
     override fun EntryProviderScope<NavKey>.install() {
+        entry<AutomationsRoute> { route ->
+            AutomationsDestination(documentIds = route.documentIds, onBack = { navigator.back() })
+        }
+        entry<RecipesRoute> { route ->
+            AutomationsDestination(documentIds = route.documentIds, onBack = { navigator.back() })
+        }
+        entry<AutomationEditRoute> { route ->
+            AutomationEditorDestination(
+                automationId = route.automationId,
+                runByHand = route.runByHand,
+                onBack = { navigator.back() },
+                onOtherApps = { navigator.goTo(AutomationOtherAppsRoute) },
+            )
+        }
         entry<RuleEditRoute> { route ->
-            RuleEditorDestination(ruleId = route.ruleId, onBack = { navigator.back() })
+            AutomationEditorDestination(
+                automationId = route.ruleId,
+                runByHand = false,
+                onBack = { navigator.back() },
+                onOtherApps = { navigator.goTo(AutomationOtherAppsRoute) },
+            )
         }
-        entry<RuleLogRoute> {
-            RuleLogDestination(onBack = { navigator.back() })
+        entry<RecipeEditRoute> { route ->
+            AutomationEditorDestination(
+                automationId = route.recipeId,
+                runByHand = true,
+                onBack = { navigator.back() },
+                onOtherApps = { navigator.goTo(AutomationOtherAppsRoute) },
+            )
         }
-    }
-}
-
-/** The editor, bound to its view model. The draft is opened once for [ruleId]; recomposition never reopens it. */
-@Composable
-private fun RuleEditorDestination(ruleId: String?, onBack: () -> Unit) {
-    val viewModel = osViewModel<RuleEditorViewModel>()
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(ruleId) { viewModel.start(ruleId) }
-    if (!state.loaded) {
-        Text(text = stringResource(R.string.os_feature_rules_impl_editor_loading))
-        return
-    }
-    CompositionLocalProvider(LocalProfileNames provides state.profileNames) {
-        RuleEditorScreen(
-            ruleId = ruleId,
-            state = state,
-            onAction = viewModel::onAction,
-            onBack = onBack,
-        )
-    }
-}
-
-/** The log, bound to its view model. */
-@Composable
-private fun RuleLogDestination(onBack: () -> Unit) {
-    val viewModel = osViewModel<RuleLogViewModel>()
-    val entries by viewModel.entries.collectAsStateWithLifecycle()
-    val profileNames by viewModel.profileNames.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalProfileNames provides profileNames) {
-        RuleLogScreen(
-            entries = entries,
-            onUndo = { viewModel.undo(it) },
-            onApply = viewModel::apply,
-            onDismiss = viewModel::dismiss,
-            onBack = onBack,
-        )
+        entry<AutomationLogRoute> { AutomationLogDestination(onBack = { navigator.back() }) }
+        entry<RuleLogRoute> { AutomationLogDestination(onBack = { navigator.back() }) }
     }
 }

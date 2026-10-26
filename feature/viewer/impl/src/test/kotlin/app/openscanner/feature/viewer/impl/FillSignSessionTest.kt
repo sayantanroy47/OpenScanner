@@ -324,6 +324,35 @@ class FillSignSessionTest {
     }
 
     @Test
+    fun `a signature made in the signature step is read from the library, chosen, and placed by the next tap`() = runTest {
+        val library = FakeFillSignLibrary(
+            signatureRecords = listOf(picture("old", "SIGNATURE")),
+            pictures = mapOf("old" to byteArrayOf(1), "new" to byteArrayOf(2)),
+        )
+        val pdf = FakeFormPdf()
+        val session = session(pdf, library)
+        send(session, FillSignAction.SelectTool(FillTool.SIGNATURE))
+        // The maker kept a new signature in the library; the session is told its id.
+        library.signatureRecords = library.signatureRecords + picture("new", "SIGNATURE")
+        val made = send(session, FillSignAction.SignatureMade("new"))
+        assertThat(made.pictures.map { it.assetId }).containsExactly("old", "new")
+        assertThat(made.chosenPictureId).isEqualTo("new")
+        assertThat(made.message).isEqualTo(FillSignMessage.MADE_TAP_TO_PLACE)
+        val placed = send(session, FillSignAction.TapPage(page = 0, x = 300f, y = 400f))
+        assertThat(placed.pendingPictures.single().assetId).isEqualTo("new")
+    }
+
+    @Test
+    fun `a made signature the library no longer lists chooses nothing`() = runTest {
+        val library = FakeFillSignLibrary(signatureRecords = listOf(picture("old", "SIGNATURE")))
+        val session = session(FakeFormPdf(), library)
+        send(session, FillSignAction.ChoosePicture("old"))
+        val made = send(session, FillSignAction.SignatureMade("gone"))
+        assertThat(made.chosenPictureId).isEqualTo("old")
+        assertThat(made.message).isNull()
+    }
+
+    @Test
     fun `a stamp goes on every selected page with the date beside its words`() = runTest {
         val library = FakeFillSignLibrary()
         val pdf = FakeFormPdf(pages = 3)
@@ -375,6 +404,18 @@ class FillSignSessionTest {
         assertThat(pdf.saves).isEqualTo(1)
         val again = send(session, FillSignAction.Save)
         assertThat(again.message).isEqualTo(FillSignMessage.NOTHING_TO_SAVE)
+    }
+
+    @Test
+    fun `a save that cannot keep a version of the file writes nothing and says so`() = runTest {
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Name")))
+        val library = FakeFillSignLibrary().apply { versionKept = false }
+        val session = session(pdf, library)
+        send(session, FillSignAction.Focus(1))
+        send(session, FillSignAction.Draft("x"))
+        val saved = send(session, FillSignAction.Save)
+        assertThat(saved.message).isEqualTo(FillSignMessage.WRITE_FAILED)
+        assertThat(pdf.saves).isEqualTo(0)
     }
 
     @Test

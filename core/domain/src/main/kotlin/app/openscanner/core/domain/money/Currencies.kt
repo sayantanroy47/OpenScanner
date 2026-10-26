@@ -15,7 +15,7 @@ object Currencies {
         "SGD" to 2, "HKD" to 2, "ZAR" to 2, "AED" to 2, "SAR" to 2, "BRL" to 2, "MXN" to 2, "THB" to 2,
         "IDR" to 2, "TRY" to 2, "ILS" to 2, "PHP" to 2, "MYR" to 2, "TWD" to 2, "CLP" to 0, "ISK" to 0,
         "JPY" to 0, "KRW" to 0, "VND" to 0, "BHD" to 3, "KWD" to 3, "JOD" to 3, "OMR" to 3,
-        "TND" to 3, "IQD" to 0,
+        "TND" to 3, "IQD" to 3,
     )
 
     /** A symbol that names one currency without doubt. `$`, `¥` and `kr` name several, so they are not here. */
@@ -46,6 +46,9 @@ object Currencies {
         "Rs." to "INR",
     )
 
+    /** Every ISO code this table recognises, upper case. */
+    val codes: Set<String> get() = minorDigits.keys
+
     /** The ISO codes this table recognises as written, upper case. */
     fun isKnown(code: String): Boolean = minorDigits.containsKey(code.uppercase())
 
@@ -65,7 +68,9 @@ object Currencies {
             if (text.contains(symbol)) return Detected(code, CONFIDENT, symbol)
         }
         ambiguousSymbols.entries.sortedByDescending { it.key.length }.forEach { (symbol, code) ->
-            if (text.contains(symbol)) return Detected(code, UNSURE, symbol)
+            if (text.contains(symbol) && (symbol != FRANC_SYMBOL || FRANC_BEFORE_AMOUNT.containsMatchIn(text))) {
+                return Detected(code, UNSURE, symbol)
+            }
         }
         return null
     }
@@ -80,6 +85,13 @@ object Currencies {
     const val UNSURE: Float = 0.5f
 
     private const val DEFAULT_MINOR_DIGITS: Int = 2
+
+    /**
+     * `Fr.` is also the abbreviation of Friday, which a German receipt prints in its date (`Fr. 12.10.2026`), so it names francs only
+     * when an amount follows it. The lookahead keeps a date's last group from counting as one.
+     */
+    private const val FRANC_SYMBOL: String = "Fr."
+    private val FRANC_BEFORE_AMOUNT = Regex("""Fr\.\s?\d{1,3}(?:[.,' ]\d{3})*[.,]\d{2}(?![\d.,])""")
 
     private val ISO_CODE = Regex("""(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])""")
 }

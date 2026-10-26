@@ -4,9 +4,9 @@ package app.openscanner.core.common
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
-import android.graphics.Matrix
 import android.graphics.Rect
 import android.os.Build
+import androidx.exifinterface.media.ExifInterface
 import java.io.Closeable
 import java.io.File
 
@@ -23,7 +23,8 @@ import java.io.File
  */
 class UprightRegion private constructor(
     private val decoder: BitmapRegionDecoder,
-    private val rotation: Int,
+    /** The EXIF orientation tag: the turn and the mirror that make the raw picture upright. */
+    private val orientation: Int,
 ) : Closeable {
     /** The raw picture's size, which is the upright size swapped when the turn is a quarter. */
     private val rawWidth = decoder.width
@@ -49,25 +50,32 @@ class UprightRegion private constructor(
             inSampleSize = sample
         }
         val bitmap = runCatching { decoder.decodeRegion(rect, options) }.getOrNull() ?: return null
-        if (rotation == 0) return bitmap
+        val matrix = UprightBitmap.uprightMatrix(orientation) ?: return bitmap
         val turned = Bitmap.createBitmap(
             bitmap,
             0,
             0,
             bitmap.width,
             bitmap.height,
-            Matrix().apply { postRotate(rotation.toFloat()) },
+            matrix,
             true,
         )
         if (turned !== bitmap) bitmap.recycle()
         return turned
     }
 
-    /** An upright rectangle as a raw one: the inverse of the clockwise turn the EXIF tag asks for. */
-    private fun toRaw(l: Float, t: Float, r: Float, b: Float): FloatArray = when (rotation) {
-        90 -> floatArrayOf(t, 1f - r, b, 1f - l)
-        180 -> floatArrayOf(1f - r, 1f - b, 1f - l, 1f - t)
-        270 -> floatArrayOf(1f - b, l, 1f - t, r)
+    /**
+     * An upright rectangle as a raw one: the inverse of the turn and mirror the EXIF tag asks for. Each case maps the
+     * upright corners back through [UprightBitmap.uprightMatrix], so a mirrored picture is cut from the side it shows.
+     */
+    private fun toRaw(l: Float, t: Float, r: Float, b: Float): FloatArray = when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> floatArrayOf(t, 1f - r, b, 1f - l)
+        ExifInterface.ORIENTATION_ROTATE_180 -> floatArrayOf(1f - r, 1f - b, 1f - l, 1f - t)
+        ExifInterface.ORIENTATION_ROTATE_270 -> floatArrayOf(1f - b, l, 1f - t, r)
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> floatArrayOf(1f - r, t, 1f - l, b)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> floatArrayOf(l, 1f - b, r, 1f - t)
+        ExifInterface.ORIENTATION_TRANSPOSE -> floatArrayOf(t, l, b, r)
+        ExifInterface.ORIENTATION_TRANSVERSE -> floatArrayOf(1f - b, 1f - r, 1f - t, 1f - l)
         else -> floatArrayOf(l, t, r, b)
     }
 
@@ -78,9 +86,9 @@ class UprightRegion private constructor(
         fun open(path: String): UprightRegion? {
             val file = File(path)
             if (!file.isFile) return null
-            val rotation = file.inputStream().use { UprightBitmap.rotationOf(it) }
+            val orientation = file.inputStream().use { UprightBitmap.readOrientation(it) }
             val decoder = runCatching { newDecoder(path) }.getOrNull() ?: return null
-            return UprightRegion(decoder, rotation)
+            return UprightRegion(decoder, orientation)
         }
 
         /**

@@ -13,10 +13,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -28,9 +28,11 @@ data class LedgerUiState(
     val categoryFilter: ExpenseCategoryId? = null,
     val entries: List<ExpenseEntry> = emptyList(),
     val totalsByCurrency: Map<String, Long> = emptyMap(),
-    /** The entry the last delete removed, kept so the screen can offer an undo until it is dismissed. */
+    /** The oldest delete whose undo is still offered: the screen shows its undo, and the later ones wait behind it. */
     val lastDeleted: ExpenseEntry? = null,
     val loaded: Boolean = false,
+    /** True when an undo could not put its entry back; the screen says so once, then the view model clears it. */
+    val restoreFailed: Boolean = false,
 )
 
 /**
@@ -38,7 +40,8 @@ data class LedgerUiState(
  *
  * The entries are the period's, narrowed to one category when one is picked. The totals are summed with the same function the report
  * uses ([ExpenseReport.sumByCurrency]), so the ledger and a report over the same period show the same figures. A delete keeps the row it
- * removed, and [undoDelete] puts exactly that row back.
+ * removed, and [undoDelete] puts exactly that row back. Deletes queue: each keeps its undo until the screen shows and dismisses it,
+ * so a second delete never makes the first one permanent without an undo.
  */
 class LedgerViewModel(
     private val expenses: ExpenseRepository,
@@ -46,19 +49,20 @@ class LedgerViewModel(
 ) : ViewModel() {
     private val period = MutableStateFlow(MoneyPeriod.THIS_MONTH)
     private val categoryFilter = MutableStateFlow<ExpenseCategoryId?>(null)
-    private val lastDeleted = MutableStateFlow<ExpenseEntry?>(null)
+    private val pendingUndo = MutableStateFlow<List<ExpenseEntry>>(emptyList())
+    private val restoreFailed = MutableStateFlow(false)
 
     private fun entriesOf(p: MoneyPeriod): Flow<List<ExpenseEntry>> {
         val range = p.range(today())
         return expenses.observeEntries(range.from, range.to)
     }
 
-    val state: StateFlow<LedgerUiState> = combine(
+    private val content: Flow<LedgerUiState> = combine(
         period,
         categoryFilter,
         expenses.observeCategories(),
         period.flatMapLatest { entriesOf(it) },
-        lastDeleted,
+        pendingUndo,
     ) { p, filter, categories, entries, deleted ->
         val visible = entries.filter { filter == null || it.categoryId == filter }
         LedgerUiState(
@@ -68,9 +72,13 @@ class LedgerViewModel(
             categoryFilter = filter,
             entries = visible,
             totalsByCurrency = ExpenseReport.sumByCurrency(visible),
-            lastDeleted = deleted,
+            lastDeleted = deleted.firstOrNull(),
             loaded = true,
         )
+    }
+
+    val state: StateFlow<LedgerUiState> = combine(content, restoreFailed) { ledger, failed ->
+        ledger.copy(restoreFailed = failed)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -93,21 +101,33 @@ class LedgerViewModel(
 
     fun delete(entry: ExpenseEntry) {
         viewModelScope.launch {
-            expenses.delete(entry.id).onSuccess { lastDeleted.value = it }
+            expenses.delete(entry.id).onSuccess { row -> pendingUndo.update { it + row } }
         }
     }
 
+    /**
+     * Puts back the oldest delete whose undo is offered, and moves on to the next one. When the row cannot be written back the entry
+     * stays deleted, and [LedgerUiState.restoreFailed] tells the screen, so the person is not left believing it was restored.
+     */
     fun undoDelete() {
-        val entry = lastDeleted.value ?: return
+        val entry = pendingUndo.value.firstOrNull() ?: return
         viewModelScope.launch {
-            expenses.restore(entry)
-            lastDeleted.value = null
+            expenses.restore(entry).onFailure { restoreFailed.value = true }
+            pendingUndo.update { list -> list.filterNot { it.id == entry.id } }
         }
     }
 
-    /** The undo was not taken in time, or the screen has moved on: the delete stands and the undo is no longer offered. */
+    /** The screen has shown that an undo failed, so the notice is not shown again. */
+    fun acknowledgeRestoreFailure() {
+        restoreFailed.value = false
+    }
+
+    /**
+     * The undo of the oldest delete was not taken in time, or the screen has moved on: that delete stands and its undo is not
+     * offered any more. The next queued delete, if any, is offered next.
+     */
     fun dismissUndo() {
-        lastDeleted.value = null
+        pendingUndo.update { it.drop(1) }
     }
 
     private companion object {

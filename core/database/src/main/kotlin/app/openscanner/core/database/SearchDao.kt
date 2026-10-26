@@ -4,6 +4,7 @@ package app.openscanner.core.database
 import androidx.room3.Dao
 import androidx.room3.Query
 import androidx.room3.SkipQueryVerification
+import androidx.room3.Transaction
 
 /**
  * The search index's queries (FR-SRCH-001, M1 1.10-03).
@@ -40,6 +41,17 @@ interface SearchDao {
     /** Removes a page's row. */
     @Query("DELETE FROM page_text WHERE pageId = :pageId")
     suspend fun unindexPage(pageId: String)
+
+    /**
+     * Gives a page exactly one row with [text], whether or not it had one: the old row is removed and the new one added in one
+     * transaction. A writer that may meet a row another writer just added (the reindexer beside the pipeline) uses this rather
+     * than [addPage], which fails on the unique page id.
+     */
+    @Transaction
+    suspend fun reindexPage(pageId: String, documentId: String, text: String, title: String, updatedAt: Long) {
+        unindexPage(pageId)
+        addPage(pageId = pageId, documentId = documentId, text = text, title = title, updatedAt = updatedAt)
+    }
 
     /** Removes a whole document's rows, which is what a delete calls. */
     @Query("DELETE FROM page_text WHERE documentId = :documentId")

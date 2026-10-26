@@ -3,6 +3,7 @@ package app.openscanner.core.domain.pdf.workbench
 
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.BLANK_PAGE_INDEX
+import app.openscanner.engine.pdf.PdfBookmark
 import app.openscanner.engine.pdf.PdfCropRegion
 import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfPageInfo
@@ -187,6 +188,29 @@ class WorkbenchPlannerTest {
     @Test
     fun `a job with no stamps, layout or overlay is an assembly, so annotations and bookmarks are kept`() {
         assertThat(WorkbenchPlanner.plan(job(page(a, 0)))).isInstanceOf(WorkbenchPlan.Assembly::class.java)
+    }
+
+    @Test
+    fun `an assembly from one document keeps its outline, moved to where its pages now are`() {
+        val withOutline = file(a, 4).let { source ->
+            WorkbenchSource(
+                source.documentId,
+                source.path,
+                source.password,
+                source.info.copy(bookmarks = listOf(PdfBookmark("Intro", 2, 0), PdfBookmark("Appendix", 3, 0))),
+            )
+        }
+        // Page 3 comes first in the output, then page 0; page 2 is left out, so the intro's bookmark goes with it.
+        val plan = WorkbenchPlanner.plan(job(page(a, 3), page(a, 0), sources = listOf(withOutline))) as WorkbenchPlan.Assembly
+
+        assertThat(plan.bookmarks).containsExactly(PdfBookmark("Appendix", 0, 0)).inOrder()
+    }
+
+    @Test
+    fun `an assembly from several documents keeps no outline, as no one of them is the document's`() {
+        val plan = WorkbenchPlanner.plan(job(page(a, 0), page(b, 0))) as WorkbenchPlan.Assembly
+
+        assertThat(plan.bookmarks).isEmpty()
     }
 
     // ---------------------------------------------------------------- composition: layouts

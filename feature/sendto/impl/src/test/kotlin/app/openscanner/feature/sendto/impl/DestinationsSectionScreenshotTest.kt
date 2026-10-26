@@ -2,6 +2,8 @@
 package app.openscanner.feature.sendto.impl
 
 import app.openscanner.feature.sendto.api.DestinationPolicy
+import android.content.ComponentName
+import app.openscanner.feature.sendto.api.RecentShareControl
 import androidx.compose.ui.Modifier
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.datastore.TypedSettingsStore
@@ -47,7 +49,12 @@ class DestinationsSectionScreenshotTest(
             ScriptedDestination(id = DestinationIds.FOLDER, order = 10, labelText = "Save to a folder"),
             ScriptedDestination(id = DestinationIds.DRIVE, order = 30, labelText = "Google Drive"),
         )
+        val recentApps = object : RecentShareControl {
+            override suspend fun record(component: ComponentName) = Unit
+            override suspend fun clear() = Unit
+        }
         val factory = TestViewModelFactory(
+            RecentAppsSettingsViewModel::class to { RecentAppsSettingsViewModel(recent = recentApps) },
             DestinationsSettingsViewModel::class to {
                 DestinationsSettingsViewModel(
                     settings = settings,
@@ -57,13 +64,14 @@ class DestinationsSectionScreenshotTest(
                     navigator = RecordingNavigator(),
                     policy = DestinationPolicy.ALLOW_ALL,
                     profiles = profileStore(),
+                    folders = noFolders(),
                     setConsent = {},
                 )
             },
         )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {
-                DestinationsSection().Content(Modifier)
+                DestinationsSection().Content(Modifier, null)
             }
         }
         screenshot.capture("destinations_settings")

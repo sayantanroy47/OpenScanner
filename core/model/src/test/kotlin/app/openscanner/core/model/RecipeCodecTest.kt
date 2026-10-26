@@ -224,4 +224,14 @@ class RecipeCodecTest {
         assertThat(blurred.contentHash()).isNotEqualTo(added.contentHash())
         assertThat(added.copy().contentHash()).isEqualTo(added.contentHash())
     }
+
+    @Test
+    fun `text this build cannot read is unreadable to a write, though it still shows as an empty recipe`() {
+        // A write that read this as empty would store the empty recipe over the newer build's edits. decode keeps the
+        // page showing; decodeOrNull is what lets the write refuse.
+        assertThat(RecipeCodec.decodeOrNull("not json")).isNull()
+        assertThat(RecipeCodec.decodeOrNull("[1, 2]")).isNull()
+        assertThat(RecipeCodec.decodeOrNull(null)?.isPristine).isTrue()
+        assertThat(RecipeCodec.decode("not json").isPristine).isTrue()
+    }
 }

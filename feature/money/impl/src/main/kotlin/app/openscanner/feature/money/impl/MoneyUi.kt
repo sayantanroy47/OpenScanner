@@ -67,6 +67,8 @@ internal fun checkFieldRes(detail: String?): Int? = when (detail) {
     "grandTotal" -> R.string.os_feature_money_impl_check_required_grand_total
     "amountDue" -> R.string.os_feature_money_impl_check_required_amount_due
     "buyerReference" -> R.string.os_feature_money_impl_check_required_buyer_reference
+    // A payment code's check names the payee account, which the read screen shows under this label too.
+    "payee" -> R.string.os_feature_money_impl_read_field_payee
     else -> null
 }
 

@@ -4,6 +4,7 @@ package app.openscanner.core.data.kit
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.KitDao
 import app.openscanner.core.database.KitEntity
@@ -16,9 +17,13 @@ import app.openscanner.core.model.KitId
 import app.openscanner.core.model.KitItem
 import app.openscanner.core.model.KitItemId
 import app.openscanner.core.model.KitTemplate
+import app.openscanner.core.model.TrashItem
+import app.openscanner.core.model.TrashKinds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -62,7 +67,9 @@ class KitRepository(
             runCatching {
                 val stamp = now()
                 val id = Ids.kit()
-                kits.insert(
+                val keys = template?.itemKeys.orEmpty()
+                // The kit and its lines in one transaction: a kit is never left without the checklist its template gave it.
+                kits.insertWithItems(
                     KitEntity(
                         id = id.value,
                         name = clean,
@@ -71,23 +78,18 @@ class KitRepository(
                         createdAt = stamp,
                         updatedAt = stamp,
                     ),
+                    keys.mapIndexed { index, key ->
+                        KitItemEntity(
+                            id = Ids.kitItem().value,
+                            kitId = id.value,
+                            label = key,
+                            templateKey = key,
+                            documentId = null,
+                            position = index,
+                            capBytes = null,
+                        )
+                    },
                 )
-                val keys = template?.itemKeys.orEmpty()
-                if (keys.isNotEmpty()) {
-                    kits.insertItems(
-                        keys.mapIndexed { index, key ->
-                            KitItemEntity(
-                                id = Ids.kitItem().value,
-                                kitId = id.value,
-                                label = key,
-                                templateKey = key,
-                                documentId = null,
-                                position = index,
-                                capBytes = null,
-                            )
-                        },
-                    )
-                }
                 Kit(
                     id = id,
                     name = clean,
@@ -122,6 +124,58 @@ class KitRepository(
         if (kits.byId(id.value) == null) return@withContext OsResult.failure(OsError.NotFound)
         runCatching { kits.delete(id.value) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_kit_delete", it)) })
+    }
+
+    /**
+     * Deletes a kit to Trash (Milestone R, Y1 + Y2): its Trash row first (the kit and its checklist), then the kit. The documents
+     * in it are not touched. Returns the item for the snackbar's Undo, or null when there is no such kit.
+     */
+    suspend fun deleteToTrash(id: KitId, trash: TrashRepository): TrashItem? = withContext(dispatchers.io) {
+        val kit = kits.byId(id.value) ?: return@withContext null
+        val payload = TrashedKit(
+            id = kit.id,
+            name = kit.name,
+            template = kit.template,
+            sizeCapBytes = kit.sizeCapBytes,
+            createdAt = kit.createdAt,
+            updatedAt = kit.updatedAt,
+            items = kits.items(id.value).map { TrashedKitItem(it.id, it.label, it.templateKey, it.documentId, it.position, it.capBytes) },
+        )
+        val item = trash.add(
+            kind = TrashKinds.KIT,
+            ownerRef = kit.id,
+            title = kit.name,
+            payload = kitTrashJson.encodeToString(TrashedKit.serializer(), payload),
+        )
+        kits.delete(id.value)
+        item
+    }
+
+    /**
+     * Put back: the kit returns under its own id with its checklist. A line whose document was deleted forever in the meantime
+     * comes back empty, as it would have if the kit had stayed. True when it is back, or was already.
+     */
+    suspend fun putBack(item: TrashItem): Boolean = withContext(dispatchers.io) {
+        val trashed = runCatching { kitTrashJson.decodeFromString(TrashedKit.serializer(), item.payload) }.getOrNull()
+            ?: return@withContext false
+        if (kits.byId(trashed.id) != null) return@withContext true
+        // One transaction: a kit that came back without its lines would read as "already back" next time, and its Trash row,
+        // the only copy of the checklist, would be dropped.
+        kits.insertWithItems(
+            KitEntity(trashed.id, trashed.name, trashed.template, trashed.sizeCapBytes, trashed.createdAt, trashed.updatedAt),
+            trashed.items.map { line ->
+                KitItemEntity(
+                    id = line.id,
+                    kitId = trashed.id,
+                    label = line.label,
+                    templateKey = line.templateKey,
+                    documentId = line.documentId?.takeIf { documents.byId(it) != null },
+                    position = line.position,
+                    capBytes = line.capBytes,
+                )
+            },
+        )
+        true
     }
 
     /** Adds a line to the end of a kit's checklist. */
@@ -243,4 +297,28 @@ internal fun KitItemEntity.toDomain(): KitItem = KitItem(
     documentId = documentId?.let(::DocumentId),
     position = position,
     capBytes = capBytes,
+)
+
+private val kitTrashJson = Json { ignoreUnknownKeys = true }
+
+/** A kit as its Trash row keeps it (Milestone R D3): its row and its checklist. */
+@Serializable
+private data class TrashedKit(
+    val id: String,
+    val name: String,
+    val template: String?,
+    val sizeCapBytes: Long?,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val items: List<TrashedKitItem>,
+)
+
+@Serializable
+private data class TrashedKitItem(
+    val id: String,
+    val label: String,
+    val templateKey: String?,
+    val documentId: String?,
+    val position: Int,
+    val capBytes: Long?,
 )

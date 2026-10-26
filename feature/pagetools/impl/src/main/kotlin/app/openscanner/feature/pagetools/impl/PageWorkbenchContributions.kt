@@ -27,23 +27,24 @@ import dev.zacsweers.metro.binding
 @Inject
 class PageWorkbenchTool : ToolDescriptor {
     override val id: String = "organize.pdf-workbench"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.PAGES
     override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_workbench_title
     override val subtitleRes: Int = R.string.os_feature_pagetools_impl_tool_workbench_subtitle
     override val icon: ImageVector = OsIcons.Pages
-    override val order: Int = 70
+    override val order: Int = 10
 
     override fun routeFor(documentId: String?): NavKey = PdfWorkbenchRoute(documentId = documentId)
 }
 
-/** The page workbench on a PDF document's menu: the document opens in the grid. */
+/** The page workbench on the "Do more" sheet: the document opens in the grid, and Organize pages lives here (R.6). */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
 object WorkbenchPdfAction : DocumentAction {
     override val id: String = "pdf.workbench"
-    override val order: Int = 70
+    override val order: Int = 10
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_workbench
     override val icon: ImageVector get() = OsIcons.Pages
+    // The grid reads the document's PDF file, which a scan the app made does not have.
     override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
     override fun destination(document: Document): NavKey = PdfWorkbenchRoute(documentId = document.id.value)
 }

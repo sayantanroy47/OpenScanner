@@ -10,6 +10,9 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,13 +85,31 @@ class MigrationImportViewModel(
     private val mutable = MutableStateFlow(MigrationImportUiState())
     val state: StateFlow<MigrationImportUiState> = mutable.asStateFlow()
 
+    /** The coroutine that follows the import on the screen, so starting again stops following the old one. */
+    private var watching: Job? = null
+
+    init {
+        // A source that was looked through and left is removed when the screen opens, not only at the next look.
+        viewModelScope.launch { scanner.sweepAbandoned() }
+        // An import this process started is still running, or has just finished: the screen shows where it is, rather than
+        // the choice of source that would let the same files be imported twice.
+        scheduler.lastImport()?.let { id ->
+            mutable.update { it.copy(phase = MigrationPhase.RUNNING) }
+            watch(id)
+        }
+    }
+
     fun onAction(action: MigrationImportAction) {
         when (action) {
             is MigrationImportAction.PickedFolder -> scan { scanner.scanTree(action.uri) }
             is MigrationImportAction.PickedZip -> scan { scanner.scanZip(action.uri) }
             is MigrationImportAction.KeepInNewFolder -> mutable.update { it.copy(keepInNewFolder = action.keep) }
             MigrationImportAction.Start -> start()
-            MigrationImportAction.Reset -> mutable.update { MigrationImportUiState() }
+            MigrationImportAction.Reset -> {
+                watching?.cancel()
+                scheduler.forgetImport()
+                mutable.update { MigrationImportUiState() }
+            }
         }
     }
 
@@ -96,7 +117,17 @@ class MigrationImportViewModel(
         if (mutable.value.phase != MigrationPhase.CHOOSE) return
         mutable.update { it.copy(phase = MigrationPhase.SCANNING) }
         viewModelScope.launch {
-            when (val result = look()) {
+            // A source that cannot be read (a damaged ZIP, a full disk, a lost grant) is reported, not left on "Looking
+            // through" for
+            // the process to die on. Cancellation is still passed on.
+            val result = try {
+                look()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                ScanResult.Refused(ScanProblem.UNREADABLE)
+            }
+            when (result) {
                 is ScanResult.Found -> mutable.update {
                     it.copy(phase = MigrationPhase.SUMMARY, job = result.job, problem = null)
                 }
@@ -115,6 +146,13 @@ class MigrationImportViewModel(
         mutable.update { it.copy(phase = MigrationPhase.RUNNING) }
         viewModelScope.launch {
             val id = withContext(dispatchers.io) { scheduler.startImport(job, keep) }
+            watch(id)
+        }
+    }
+
+    private fun watch(id: UUID) {
+        watching?.cancel()
+        watching = viewModelScope.launch {
             scheduler.watchImport(id).collect { progress ->
                 mutable.update { current -> current.withProgress(progress) }
             }

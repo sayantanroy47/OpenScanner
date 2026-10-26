@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -70,22 +71,36 @@ import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Maps a pointer to the page it is on and where, in page points. Null when it is not over a page. */
+/**
+ * Maps a pointer to the page it is on and where, in page points. Null when it is not over a page. A trimmed page is laid out from the
+ * corner of its content box, so that corner is added back: the point is then in the page's own points, as the annotations are.
+ */
 private fun pageHit(state: PdfViewerState, x: Float, y: Float): Pair<Int, PdfPoint>? {
     val layout = state.layout ?: return null
     val contentX = x + state.scroll.x
     val contentY = y + state.scroll.y
     val frame = layout.frameAt(contentX, contentY) ?: return null
     val scale = layout.pixelsPerPoint
-    return frame.page to PdfPoint((contentX - frame.left) / scale, (contentY - frame.top) / scale)
+    val crop = state.cropOf(frame.page)
+    return frame.page to PdfPoint(
+        (contentX - frame.left) / scale + (crop?.left ?: 0f),
+        (contentY - frame.top) / scale + (crop?.top ?: 0f),
+    )
 }
 
-/** Where a screen point is on [page], in page points, even when it is off the page: a shape can be dragged past its edge. */
+/**
+ * Where a screen point is on [page], in page points, even when it is off the page: a shape can be dragged past its edge. The crop
+ * origin is added back for a trimmed page, as [pageHit] does.
+ */
 private fun pointOn(state: PdfViewerState, page: Int, x: Float, y: Float): PdfPoint? {
     val layout = state.layout ?: return null
     val frame = frameOf(state, page) ?: return null
     val scale = layout.pixelsPerPoint
-    return PdfPoint((x + state.scroll.x - frame.left) / scale, (y + state.scroll.y - frame.top) / scale)
+    val crop = state.cropOf(page)
+    return PdfPoint(
+        (x + state.scroll.x - frame.left) / scale + (crop?.left ?: 0f),
+        (y + state.scroll.y - frame.top) / scale + (crop?.top ?: 0f),
+    )
 }
 
 /** The on-screen frame of [page] while it is in view, or null when it is not. */
@@ -139,26 +154,35 @@ internal fun AnnotateOverlay(
                         onAction(PdfViewerAction.Annotate(AnnotateAction.Press(page, first, down.pressure, stylus)))
                         // A freehand stroke is drawn on the front buffer as the pen moves, when the device has one.
                         val wetStyle = if (wet.active && latest.annotate.tool.gesture == AnnotateGesture.FREEHAND) {
-                            wetStyleOf(latest.annotate, latest)
+                            wetStyleOf(latest.annotate, latest, stylus)
                         } else {
                             null
                         }
                         var previous = down.position
                         var last = first
+                        // The pressures the stroke has had so far, averaged as the stored stroke's are when it is released.
+                        var pressureSum = down.pressure
+                        var pressureCount = 1
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (change.positionChanged() || change.historical.isNotEmpty()) {
                                 for (past in change.historical) {
                                     pointOn(latest, page, past.position.x, past.position.y)?.let {
-                                        if (wetStyle != null) wet.draw(wetStyle.segment(previous, past.position))
+                                        pressureSum += change.pressure
+                                        pressureCount++
+                                        val mean = pressureSum / pressureCount
+                                        if (wetStyle != null) wet.draw(wetStyle.segment(previous, past.position, mean))
                                         previous = past.position
                                         onAction(PdfViewerAction.Annotate(AnnotateAction.Drag(page, it, change.pressure)))
                                     }
                                 }
                                 pointOn(latest, page, change.position.x, change.position.y)?.let {
                                     last = it
-                                    if (wetStyle != null) wet.draw(wetStyle.segment(previous, change.position))
+                                    pressureSum += change.pressure
+                                    pressureCount++
+                                    val mean = pressureSum / pressureCount
+                                    if (wetStyle != null) wet.draw(wetStyle.segment(previous, change.position, mean))
                                     previous = change.position
                                     onAction(PdfViewerAction.Annotate(AnnotateAction.Drag(page, it, change.pressure)))
                                 }
@@ -209,20 +233,25 @@ internal fun AnnotateOverlay(
     }
 }
 
-/** What a wet segment is drawn with: the colour and opacity as ARGB, and the width in screen pixels. */
-private class WetStyle(val argb: Int, val width: Float) {
-    fun segment(from: Offset, to: Offset): WetSegment = WetSegment(from.x, from.y, to.x, to.y, argb, width)
+/**
+ * What a wet segment is drawn with: the colour and opacity as ARGB, and the chosen width in screen pixels. The width a
+ * segment is drawn at follows the pressure of the stroke so far, as the stored stroke's width does, so the stroke does not
+ * change width when it is released.
+ */
+private class WetStyle(val argb: Int, val chosenPx: Float, val stylus: Boolean) {
+    fun segment(from: Offset, to: Offset, meanPressure: Float): WetSegment =
+        WetSegment(from.x, from.y, to.x, to.y, argb, penWidth(chosenPx, meanPressure, stylus))
 }
 
 /** The wet style of the stroke about to be drawn, or null when the layout is not ready. The highlighter is never thinner than its minimum. */
-private fun wetStyleOf(annotate: AnnotateUi, state: PdfViewerState): WetStyle? {
+private fun wetStyleOf(annotate: AnnotateUi, state: PdfViewerState, stylus: Boolean): WetStyle? {
     val scale = state.layout?.pixelsPerPoint ?: return null
     val points = if (annotate.tool == AnnotateTool.HIGHLIGHTER) {
         max(annotate.width, AnnotateTool.HIGHLIGHTER_MIN_WIDTH)
     } else {
         annotate.width
     }
-    return WetStyle(argbOf(annotate.color, annotate.opacity), points * scale)
+    return WetStyle(argbOf(annotate.color, annotate.opacity), points * scale, stylus)
 }
 
 private fun DrawScope.drawDraft(state: PdfViewerState, draft: AnnotateDraft, scale: Float) {
@@ -273,6 +302,7 @@ private fun DrawScope.drawShape(
 ) {
     val color = state.annotate.color.toColor()
     val width = state.annotate.width * scale
+    val dash = dashOf(state.annotate, width)
     val from = screenOf(state, frame, draft.from)
     val to = screenOf(state, frame, draft.to)
     when (draft.kind) {
@@ -283,7 +313,7 @@ private fun DrawScope.drawShape(
                 color = color,
                 topLeft = Offset(left, top),
                 size = Size(kotlin.math.abs(to.x - from.x), kotlin.math.abs(to.y - from.y)),
-                style = Stroke(width = width),
+                style = Stroke(width = width, pathEffect = dash),
             )
         }
         AnnotationKind.ELLIPSE -> {
@@ -293,12 +323,15 @@ private fun DrawScope.drawShape(
                 color = color,
                 topLeft = Offset(left, top),
                 size = Size(kotlin.math.abs(to.x - from.x), kotlin.math.abs(to.y - from.y)),
-                style = Stroke(width = width),
+                style = Stroke(width = width, pathEffect = dash),
             )
         }
         AnnotationKind.LINE -> {
-            drawLine(color = color, start = from, end = to, strokeWidth = width, cap = StrokeCap.Round)
-            if (state.annotate.tool.lineEnding == PdfLineEnding.OPEN_ARROW) drawArrowHead(from, to, color, width)
+            drawLine(color = color, start = from, end = to, strokeWidth = width, cap = StrokeCap.Round, pathEffect = dash)
+            // The ends are the ones the line is written with, so the preview shows what is saved: the finish at the tip,
+            // the start at the other end.
+            if (state.annotate.lineEnd == PdfLineEnding.OPEN_ARROW) drawArrowHead(from, to, color, width)
+            if (state.annotate.lineStart == PdfLineEnding.OPEN_ARROW) drawArrowHead(to, from, color, width)
         }
         AnnotationKind.FREE_TEXT -> {
             val left = minOf(from.x, to.x)
@@ -312,6 +345,13 @@ private fun DrawScope.drawShape(
         }
         else -> Unit
     }
+}
+
+/** The dash a chosen dashed border is drawn with, in screen pixels, or null for a solid one. It scales with the width. */
+private fun dashOf(annotate: AnnotateUi, width: Float): PathEffect? {
+    if (!annotate.dashed) return null
+    val unit = width.coerceAtLeast(1f) * DASH_PER_WIDTH
+    return PathEffect.dashPathEffect(floatArrayOf(unit, unit))
 }
 
 /** The two short strokes that make an arrow's head at [to], pointing away from [from]. */
@@ -454,11 +494,11 @@ internal fun AnnotateToolbar(
                         onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetColor(color))) },
                     )
                 }
-                ui.recent.widths.forEachIndexed { index, width ->
+                ui.recent.widths.forEach { width ->
                     WidthDot(
                         width = width,
                         selected = width == ui.width,
-                        label = stringResource(widthLabel(index)),
+                        label = stringResource(widthLabel(width)),
                         onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetWidth(width))) },
                     )
                 }
@@ -750,10 +790,14 @@ private fun toolLabel(tool: AnnotateTool): Int = when (tool) {
     AnnotateTool.VOICE -> ViewerR.string.os_feature_viewer_impl_annotate_tool_voice
 }
 
-private fun widthLabel(index: Int): Int = when (index) {
-    0 -> ViewerR.string.os_feature_viewer_impl_annotate_width_fine
-    1 -> ViewerR.string.os_feature_viewer_impl_annotate_width_regular
-    else -> ViewerR.string.os_feature_viewer_impl_annotate_width_bold
+/** The name of a width by its size: the preset it is nearest to, so a width picked from the recent ones keeps its name. */
+private fun widthLabel(width: Float): Int {
+    val presets = RecentStyles.DEFAULT_WIDTHS
+    return when (presets.indices.minBy { kotlin.math.abs(presets[it] - width) }) {
+        0 -> ViewerR.string.os_feature_viewer_impl_annotate_width_fine
+        1 -> ViewerR.string.os_feature_viewer_impl_annotate_width_regular
+        else -> ViewerR.string.os_feature_viewer_impl_annotate_width_bold
+    }
 }
 
 @Composable
@@ -795,6 +839,7 @@ private const val SELECTION_STROKE_PX = 2f
 private const val HANDLE_RADIUS_PX = 7f
 private const val ARROW_HEAD_PX = 14f
 private const val ARROW_HEAD_ANGLE = 0.5f
+private const val DASH_PER_WIDTH = 3f
 private const val VERTEX_RADIUS_PX = 4f
 private val TOOLBAR_SCROLL_MAX = 220.dp
 private val OPACITY_STEPS = listOf(0.25f, 0.5f, 0.75f, 1f)

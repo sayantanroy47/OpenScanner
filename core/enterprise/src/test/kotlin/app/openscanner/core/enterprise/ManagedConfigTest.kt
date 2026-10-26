@@ -72,8 +72,15 @@ class ManagedConfigTest {
     @Test
     fun `an empty destination selection is absent, so every destination is allowed`() {
         assertThat(ManagedConfig.parseDestinations(arrayOf<String>())).isNull()
-        assertThat(ManagedConfig.parseDestinations("  ")).isNull()
+        assertThat(ManagedConfig.parseDestinations(emptyList<String>())).isNull()
         assertThat(parse(emptyMap()).allowedDestinations).isNull()
+    }
+
+    @Test
+    fun `a blank destination value allows nothing rather than everything`() {
+        // A blank string is not a multi-select with nothing ticked, so it must not widen the allowlist to every destination.
+        assertThat(ManagedConfig.parseDestinations("  ")).isEmpty()
+        assertThat(ManagedConfig.parseDestinations(listOf(" ", ""))).isEmpty()
     }
 
     @Test

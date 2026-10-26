@@ -2,9 +2,12 @@
 package app.openscanner.engine.flow
 
 import org.xmlpull.v1.XmlPullParser
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 /** One chapter of an EPUB: the path of its XHTML file in the archive, and the XHTML itself. */
@@ -34,7 +37,7 @@ class EpubBook private constructor(
     /** The picture at [path] in the archive, decoded to fit [maxWidthPt] by [maxHeightPt]; null when there is none. */
     fun picture(path: String, maxWidthPt: Int, maxHeightPt: Int): FlowPicture? {
         val entry = zip.getEntry(path) ?: return null
-        val bytes = zip.getInputStream(entry).use { it.readBytes() }
+        val bytes = zip.readEntry(entry) ?: return null
         return decodePicture(bytes, maxWidthPt, maxHeightPt)
     }
 
@@ -80,7 +83,7 @@ class EpubBook private constructor(
         /** The path of the package document (the OPF), from `container.xml`. */
         internal fun packageDocumentPath(zip: ZipFile): String {
             val container = zip.getEntry(CONTAINER) ?: throw IOException("The EPUB has no $CONTAINER")
-            val parser = xmlPullParser(zip.getInputStream(container).use { it.readBytes() })
+            val parser = xmlPullParser(zip.readEntry(container) ?: throw IOException("The EPUB's container is too large"))
             forEachStart(parser) { name ->
                 if (name == "rootfile") {
                     parser.getAttributeValue(null, "full-path")?.let { return it }
@@ -92,7 +95,7 @@ class EpubBook private constructor(
         /** The XHTML chapters of the package at [packagePath], in spine order. */
         internal fun chaptersOf(zip: ZipFile, packagePath: String): List<EpubChapter> {
             val entry = zip.getEntry(packagePath) ?: throw IOException("The EPUB's package document is missing")
-            val parser = xmlPullParser(zip.getInputStream(entry).use { it.readBytes() })
+            val parser = xmlPullParser(zip.readEntry(entry) ?: throw IOException("The EPUB's package document is too large"))
             val manifest = HashMap<String, Pair<String, String>>() // id -> (href, media type)
             val spine = ArrayList<String>()
             forEachStart(parser) { name ->
@@ -114,7 +117,7 @@ class EpubBook private constructor(
                 val (href, mediaType) = manifest[idref] ?: return@mapNotNull null
                 val path = resolveEntry(if (base.isEmpty()) "" else "$base/", href)
                 if (!isXhtml(mediaType, path)) return@mapNotNull null
-                val bytes = zip.getEntry(path)?.let { zip.getInputStream(it).use { input -> input.readBytes() } } ?: return@mapNotNull null
+                val bytes = zip.getEntry(path)?.let { zip.readEntry(it) } ?: return@mapNotNull null
                 EpubChapter(path, HtmlFlow.bodyOf(decodeXml(bytes)))
             }
         }
@@ -126,7 +129,7 @@ class EpubBook private constructor(
          */
         internal fun navigationOf(zip: ZipFile, packagePath: String): List<EpubNavPoint> {
             val entry = zip.getEntry(packagePath) ?: return emptyList()
-            val parser = xmlPullParser(zip.getInputStream(entry).use { it.readBytes() })
+            val parser = xmlPullParser(zip.readEntry(entry) ?: return emptyList())
             val manifest = LinkedHashMap<String, ManifestItem>()
             var tocId: String? = null
             forEachStart(parser) { name ->
@@ -155,7 +158,7 @@ class EpubBook private constructor(
                 ncxItem != null -> pathOf(ncxItem.href) to false
                 else -> return emptyList()
             }
-            val bytes = zip.getEntry(documentPath)?.let { zip.getInputStream(it).use { input -> input.readBytes() } } ?: return emptyList()
+            val bytes = zip.getEntry(documentPath)?.let { zip.readEntry(it) } ?: return emptyList()
             val directory = if (documentPath.contains('/')) documentPath.substringBeforeLast('/') + "/" else ""
             val points = if (isNav) navPointsOfNav(bytes) else navPointsOfNcx(bytes)
             return points.map { EpubNavPoint(it.title, resolveEntry(directory, it.href), it.depth) }
@@ -293,6 +296,32 @@ internal fun resolveEntry(baseDirectory: String, href: String): String {
     return parts.joinToString("/")
 }
 
+/** The largest entry read whole. A chapter or picture past this is not one a reader shows, and reading it would exhaust the heap. */
+private const val MAX_ENTRY_BYTES = 32 * 1024 * 1024
+
+/**
+ * The bytes of [entry], or null when it is larger than [MAX_ENTRY_BYTES]. The archive's own size is not trusted (it can be
+ * missing, or understate a compressed entry), so the bytes are counted as they are read.
+ */
+private fun ZipFile.readEntry(entry: ZipEntry): ByteArray? {
+    if (entry.size > MAX_ENTRY_BYTES) return null
+    return getInputStream(entry).use { input ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(BUFFER_BYTES)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > MAX_ENTRY_BYTES) return null
+            out.write(buffer, 0, read)
+        }
+        out.toByteArray()
+    }
+}
+
+private const val BUFFER_BYTES = 8192
+
 /** The value of the first attribute whose local name (the part after any prefix) is [local], or null when there is none. */
 private fun XmlPullParser.attributeNamed(local: String): String? {
     for (index in 0 until attributeCount) {
@@ -301,8 +330,17 @@ private fun XmlPullParser.attributeNamed(local: String): String? {
     return null
 }
 
-private fun unescape(text: String): String = PERCENT.replace(text) { match ->
-    match.groupValues[1].toInt(16).toChar().toString()
+/**
+ * [text] with its percent-escapes decoded. The escapes are the bytes of a UTF-8 name, so a letter outside ASCII is two or
+ * more of them, and a run is decoded together (`%C3%B6` is one letter, not two). A run that is not valid UTF-8 keeps the
+ * one-byte-per-char reading.
+ */
+private fun unescape(text: String): String = PERCENT_RUN.replace(text) { match ->
+    val bytes = ByteArray(match.value.length / 3) { index ->
+        match.value.substring(index * 3 + 1, index * 3 + 3).toInt(16).toByte()
+    }
+    runCatching { Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString() }
+        .getOrElse { String(bytes, Charsets.ISO_8859_1) }
 }
 
-private val PERCENT = Regex("""%([0-9A-Fa-f]{2})""")
+private val PERCENT_RUN = Regex("""(?:%[0-9A-Fa-f]{2})+""")

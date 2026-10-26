@@ -3,6 +3,7 @@ package app.openscanner.app.shell
 
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.app.BuildConfig
 import app.openscanner.core.navigation.DesignGalleryRoute
 import app.openscanner.core.navigation.EntryInstaller
 import dev.zacsweers.metro.AppScope
@@ -41,8 +42,12 @@ object ShellEntries : EntryInstaller {
     override val order: Int = 10_000
 
     override fun EntryProviderScope<NavKey>.install() {
-        entry<DesignGalleryRoute> {
-            DesignGalleryScreen()
+        // The gallery is a developer's view of the design system. Nothing opens it, and most of its controls are placeholders, so a
+        // release build does not carry it.
+        if (BuildConfig.DEBUG) {
+            entry<DesignGalleryRoute> {
+                DesignGalleryScreen()
+            }
         }
     }
 }

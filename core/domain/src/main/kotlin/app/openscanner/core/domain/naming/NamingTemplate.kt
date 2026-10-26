@@ -18,7 +18,10 @@ data class NamingFacts(
     val date: LocalDate? = null,
     val issuer: String? = null,
     val title: String? = null,
-    /** The first line of the page's text, for documents with no title read from them. */
+    /**
+     * The first line of the page's text, for documents with no title read from them. A line that is not a usable name (see
+     * [NamingTemplate.isUsableFirstLine]) is left out by the template, so an OCR fragment never becomes the name.
+     */
     val firstLine: String? = null,
     val type: String? = null,
 )
@@ -49,6 +52,20 @@ object NamingTemplate {
 
     /** The highest number `{counter}` tries before it gives up on a name. */
     const val MAX_COUNTER: Int = 999
+
+    /** The fewest letters a first line needs to name a document, and the length of the run of letters it must contain. */
+    const val MIN_FIRST_LINE_LETTERS: Int = 3
+
+    private val LETTER_RUN = Regex("\\p{L}{${MIN_FIRST_LINE_LETTERS},}")
+
+    /**
+     * True when [line] can name a document: at least [MIN_FIRST_LINE_LETTERS] letters, and a run of that many letters somewhere in a
+     * row. A one-letter OCR fragment ("I"), a stray mark or digits with two letters are not names, so the template falls back to the
+     * next part (and, with no date or title either, the document keeps the title the app gave it), instead of renaming it "I"
+     * (Milestone R, R.5 fix).
+     */
+    fun isUsableFirstLine(line: String?): Boolean =
+        line != null && line.count { it.isLetter() } >= MIN_FIRST_LINE_LETTERS && LETTER_RUN.containsMatchIn(line)
 
     /** The token names the template knows. */
     val TOKENS: List<String> = listOf("date", "issuer", "title", "firstline", "type", "counter")
@@ -149,7 +166,7 @@ object NamingTemplate {
                 "date" -> facts.date?.let { formatDate(it, argument, locale) }
                 "issuer" -> facts.issuer
                 "title" -> facts.title
-                "firstline" -> facts.firstLine
+                "firstline" -> facts.firstLine?.takeIf { isUsableFirstLine(it) }
                 "type" -> facts.type
                 "counter" -> counter?.let { number ->
                     val width = argument.trim().toIntOrNull() ?: 0

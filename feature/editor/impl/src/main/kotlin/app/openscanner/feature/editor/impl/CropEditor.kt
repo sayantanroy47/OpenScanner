@@ -167,9 +167,15 @@ object CropEditor {
      * Moves one edge by [deltaX], [deltaY] (fractions of the image), carrying both of its corners, and keeps the
      * quad convex. The two corners keep their offset from each other, so the edge stays the length it was: pulling a
      * side outward widens the page without skewing it.
+     *
+     * Only the part of the drag across the edge moves it. A finger that drifts along a top or bottom edge must not slide
+     * it sideways, which would skew the page, so the sideways part of the drag is dropped; the same holds for a side.
      */
     fun moveEdge(quad: Quad, handle: CropHandle, deltaX: Float, deltaY: Float): Quad {
-        fun shifted(p: Point) = Point((p.x + deltaX).coerceIn(0f, 1f), (p.y + deltaY).coerceIn(0f, 1f))
+        val horizontalEdge = handle == CropHandle.TOP || handle == CropHandle.BOTTOM
+        val acrossX = if (horizontalEdge) 0f else deltaX
+        val acrossY = if (horizontalEdge) deltaY else 0f
+        fun shifted(p: Point) = Point((p.x + acrossX).coerceIn(0f, 1f), (p.y + acrossY).coerceIn(0f, 1f))
         val q = quad
         val moved = when (handle) {
             CropHandle.TOP -> q.copy(topLeft = shifted(q.topLeft), topRight = shifted(q.topRight))

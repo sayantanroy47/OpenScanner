@@ -350,6 +350,39 @@ class PageOrganizeViewModelTest {
     }
 
     @Test
+    fun `a picked page is dropped where the next tap puts it, and the other pages keep their order`() {
+        val model = organizer()
+
+        model.onAction(PageOrganizeAction.PickUp(0))
+        assertThat(model.state.value.picked).isEqualTo(0)
+        model.onAction(PageOrganizeAction.DropAt(2))
+
+        assertThat(model.indexes()).containsExactly(1, 2, 0).inOrder()
+        assertThat(model.state.value.picked).isNull()
+    }
+
+    @Test
+    fun `tapping the picked page again puts it back and takes no step`() {
+        val model = organizer()
+
+        model.onAction(PageOrganizeAction.PickUp(1))
+        model.onAction(PageOrganizeAction.DropAt(1))
+
+        assertThat(model.indexes()).containsExactly(0, 1, 2).inOrder()
+        assertThat(model.state.value.undoSteps).isEqualTo(0)
+        assertThat(model.state.value.picked).isNull()
+    }
+
+    @Test
+    fun `two copies of a page have tile keys of their own, and a turn keeps a tile key`() {
+        val copy = OutputPage(sourceIndex = 0, rotation = 0)
+        val keys = tileKeysOf(listOf(copy, copy, OutputPage(sourceIndex = 1, rotation = 0)))
+
+        assertThat(keys.distinct()).hasSize(3)
+        assertThat(tileKeysOf(listOf(OutputPage(sourceIndex = 0, rotation = 90)))).isEqualTo(tileKeysOf(listOf(copy)))
+    }
+
+    @Test
     fun `the pure helpers keep the order and the rotation rules`() {
         val pages = listOf(OutputPage(0, 0), OutputPage(1, 90), OutputPage(2, 0))
 

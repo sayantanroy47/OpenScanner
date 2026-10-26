@@ -28,10 +28,16 @@ data class SendToSettings(
     /** The format sends and auto-export write: `ExportFormat.id`. Single-file formats only; a folder-shaped export is not offered. */
     val sendFormat: String = "pdf",
     /**
-     * Inbox mode (FR-SND-003): once a document is verified in the folder, its local copy goes to the trash. The trash keeps it
-     * for 30 days, so the step is undoable, which is the PRD's rule for a destructive action.
+     * "Move to a folder after sending" (FR-SND-003, once called inbox mode): once a document is verified in the device folder, it
+     * moves to the library folder [inboxFolderId]. Nothing goes to Trash after sending (Milestone R, the owner's answer). The
+     * stored name is the old one, so a setting saved by an earlier build keeps its meaning: on still means "move it".
      */
     val inboxMode: Boolean = false,
+    /**
+     * The library folder sent documents move to, as a `FolderId` value; null for the default, a top-level folder called "Sent",
+     * made the first time a document moves. New in Milestone R, with a default, so older settings files read unchanged.
+     */
+    val inboxFolderId: String? = null,
     /** Uploads to a cloud destination wait for an unmetered connection (FR-SND-007). */
     val wifiOnly: Boolean = true,
     /** Uploads to a cloud destination wait until the phone is charging. */
@@ -51,6 +57,15 @@ data class SendToSettings(
      * On by default; the person can turn it off, and the choice is kept.
      */
     val shareSafeCheck: Boolean = true,
+    /** The apps the person has shared to from this app, newest first, one per app, at most [RecentShareRules.SHOWN] (R.9, D8). */
+    val recentShareTargets: List<RecentShareTarget> = emptyList(),
+    /**
+     * The format a saved place sends, by its destination id (`ExportFormat.id`), for a destination that is not a profile (R.9). A
+     * profile keeps its own format. An absent place sends [sendFormat].
+     */
+    val placeFormats: Map<String, String> = emptyMap(),
+    /** The size preset a saved place sends with, by its destination id, for a destination that is not a profile (R.9). */
+    val placePresets: Map<String, String> = emptyMap(),
 ) {
     /** True when the review card is due: enough files have gone out, and it has not been asked before. */
     val shouldAskForReview: Boolean get() = !reviewAsked && handedOff >= ASK_FOR_A_REVIEW_AFTER

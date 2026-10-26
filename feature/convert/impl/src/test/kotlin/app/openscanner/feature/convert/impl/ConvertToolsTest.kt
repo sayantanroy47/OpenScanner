@@ -13,14 +13,14 @@ import org.junit.Test
 /** The two conversion tools as the Tools hub lists them. */
 class ConvertToolsTest {
     @Test
-    fun `both conversion tools are under Convert and open their own screens`() {
+    fun `images to PDF starts a PDF and PDF to pictures shares, and both open their own screens`() {
         val images = ImagesToPdfTool()
         val pdf = PdfToImagesTool()
 
-        assertThat(images.group).isEqualTo(ToolGroup.CONVERT)
-        assertThat(pdf.group).isEqualTo(ToolGroup.CONVERT)
-        assertThat(images.routeFor(null)).isEqualTo(ImagesToPdfRoute)
-        assertThat(pdf.routeFor(null)).isEqualTo(PdfToImagesRoute)
+        assertThat(images.group).isEqualTo(ToolGroup.START)
+        assertThat(pdf.group).isEqualTo(ToolGroup.SHARE)
+        assertThat(images.routeFor(null)).isEqualTo(ImagesToPdfRoute())
+        assertThat(pdf.routeFor(null)).isEqualTo(PdfToImagesRoute())
     }
 
     @Test
@@ -30,9 +30,7 @@ class ConvertToolsTest {
     }
 
     @Test
-    fun `both conversion tools are recommended, and images to PDF leads`() {
-        assertThat(ImagesToPdfTool().recommended).isTrue()
-        assertThat(PdfToImagesTool().recommended).isTrue()
+    fun `images to PDF leads the start group, ahead of PDF to pictures`() {
         assertThat(ImagesToPdfTool().order).isLessThan(PdfToImagesTool().order)
     }
 
@@ -55,13 +53,14 @@ class ConvertToolsTest {
     }
 
     @Test
-    fun `the flowed text tools are under Convert, need no document and have distinct ids and orders`() {
+    fun `the flowed text tools are folded under Start a PDF, need no document and have distinct ids and orders`() {
         val tools = listOf(
             TextToPdfTool(), MarkdownToPdfTool(), HtmlToPdfTool(), EpubToPdfTool(),
             Fb2ToPdfTool(), WebToPdfTool(), ComicToPdfTool(), MobiToPdfTool(), XpsToPdfTool(),
         )
 
-        assertThat(tools.map { it.group }.distinct()).containsExactly(ToolGroup.CONVERT)
+        assertThat(tools.map { it.group }.distinct()).containsExactly(ToolGroup.START)
+        assertThat(tools.all { it.folded }).isTrue()
         assertThat(tools.any { it.needsDocument }).isFalse()
         assertThat(tools.map { it.id }.distinct()).hasSize(tools.size)
         assertThat(tools.map { it.order }.distinct()).hasSize(tools.size)
@@ -69,21 +68,21 @@ class ConvertToolsTest {
     }
 
     @Test
-    fun `the archival images tool is under Convert, opens its screen and needs no document`() {
+    fun `the archival images tool sits under PDF to pictures, opens its screen and needs no document`() {
         val archival = ArchivalImagesTool()
 
-        assertThat(archival.group).isEqualTo(ToolGroup.CONVERT)
-        assertThat(archival.routeFor(null)).isEqualTo(ArchivalImagesRoute)
+        assertThat(archival.group).isEqualTo(ToolGroup.SHARE)
+        assertThat(archival.advancedOf).isEqualTo("convert.pdf-to-images")
+        assertThat(archival.routeFor(null)).isEqualTo(ArchivalImagesRoute())
         assertThat(archival.needsDocument).isFalse()
     }
 
     @Test
-    fun `the archival images tool has an id of its own and is not recommended, so the hub keeps its Recommended row short`() {
+    fun `the archival images tool has an id of its own and is folded into PDF to pictures`() {
         val archival = ArchivalImagesTool()
 
         assertThat(archival.id).isNotEqualTo(PdfToImagesTool().id)
         assertThat(archival.id).isNotEqualTo(ImagesToPdfTool().id)
-        assertThat(archival.recommended).isFalse()
         assertThat(archival.order).isGreaterThan(PdfToImagesTool().order)
     }
 }

@@ -14,6 +14,7 @@ import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.designsystem.theme.ThemeRegistry
 import app.openscanner.core.security.InMemoryEgressAuditLog
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
 import org.junit.Rule
 import org.junit.Test
@@ -99,12 +100,44 @@ class SettingsSectionsTest {
                 "change when a module is added. Orders: ${all.map { "${it.id}=${it.order}" }}",
         )
         assertEquals(
-            listOf(100, 150, 170, 175, 177, 180, 190, 200, 210, 220, 230, 235, 240, 250, 900),
+            listOf(100, 150, 170, 175, 177, 180, 190, 200, 210, 220, 230, 235, 250, 900),
             orders.sorted(),
             "The board's own order (SettingsLight, `gen.js`) is Scanning, Text recognition, Appearance, Privacy, Privacy and security, " +
                 "This phone, About; M2-M6 add Naming (170), the review inbox (175), Rules (177), Destinations (180), Storage (230) " +
                 "and Versions (235) between them; M7 adds Backup (190) and Automation (240), and the managed-device section (205) " +
                 "shows only on a managed device. The shell reserves 0-99 for itself.",
+        )
+    }
+
+    @Test
+    fun `every section sits in the room the plan gives it, and every room has a section`() {
+        // The five rooms of Settings (R.13, D13): each section's group, as the Settings plan (06-settings.md) assigns it.
+        val expected = mapOf(
+            "appearance" to SettingsGroup.LOOK,
+            "performance" to SettingsGroup.LOOK,
+            "about" to SettingsGroup.LOOK,
+            "scanning" to SettingsGroup.SCANNING,
+            "recognition" to SettingsGroup.SCANNING,
+            "naming" to SettingsGroup.LIBRARY,
+            "suggestions" to SettingsGroup.LIBRARY,
+            "rules" to SettingsGroup.LIBRARY,
+            "storage" to SettingsGroup.LIBRARY,
+            "versions" to SettingsGroup.LIBRARY,
+            "destinations" to SettingsGroup.SENDING,
+            "backup" to SettingsGroup.SENDING,
+            "privacy" to SettingsGroup.PRIVACY,
+            "app_lock" to SettingsGroup.PRIVACY,
+            "enterprise" to SettingsGroup.PRIVACY,
+        )
+        val all = sections()
+        all.forEach { section ->
+            assertTrue(section.id in expected, "Section `${section.id}` is not in the Settings plan's list of rooms.")
+            assertEquals(expected[section.id], section.group, "Section `${section.id}` is in the wrong room.")
+        }
+        assertEquals(
+            SettingsGroup.entries.toSet(),
+            all.map { it.group }.toSet(),
+            "Every one of the five rooms needs at least one section, or its tile opens an empty page.",
         )
     }
 
@@ -151,7 +184,11 @@ class SettingsSectionsTest {
         // composition rather than at build time, so calling them is part of the check.
         section.title()
         section.subtitle()
-        section.Content(Modifier)
+        // The row entries (search) and the live status line (the room's tile) are read by the root and by search (R.13).
+        section.entries()
+        section.summary()
+        section.Content(Modifier, null)
+        section.AdvancedContent(Modifier, null)
     }
 }
 

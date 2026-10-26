@@ -69,6 +69,7 @@ class DestinationsSettingsViewModelTest {
             navigator = navigator,
             policy = DestinationPolicy.ALLOW_ALL,
             profiles = profileStore(),
+            folders = noFolders(),
             setConsent = { consentChanges += it },
         )
 
@@ -102,6 +103,17 @@ class DestinationsSettingsViewModelTest {
         assertEquals("zip", saved.sendFormat)
         assertFalse(saved.wifiOnly)
         assertTrue(saved.chargingOnly)
+    }
+
+    @Test
+    fun `the folder sent documents move to is saved, and clearing it goes back to the default`() = runBlocking {
+        val vm = viewModel(drive)
+        vm.setInboxMode(true)
+        vm.setInboxFolder("f-sent")
+        assertEquals("f-sent", settings.get().inboxFolderId)
+        vm.setInboxFolder(null)
+        assertEquals(null, settings.get().inboxFolderId)
+        assertTrue("the old switch still means move", settings.get().inboxMode)
     }
 
     @Test

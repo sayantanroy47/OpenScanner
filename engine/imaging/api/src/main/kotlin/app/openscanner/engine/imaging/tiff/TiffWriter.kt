@@ -12,7 +12,8 @@ package app.openscanner.engine.imaging.tiff
  * Group 4 page is one strip that starts from the imaginary white line, so a reader can start at any strip.
  */
 class TiffWriter(private val sink: TiffSink) {
-    private val lzw = LzwEncoder()
+    /** Built on the first LZW page: its tables are 8 MB, and a fax export of Group 4 pages never needs them. */
+    private val lzw by lazy { LzwEncoder() }
     private val g4 = CcittG4Encoder()
 
     /** Where the pointer to the next directory goes. The first directory is pointed at from the file header. */
@@ -57,7 +58,7 @@ class TiffWriter(private val sink: TiffSink) {
             entries += Entry(TAG_BITS_PER_SAMPLE, SHORT, shorts(1))
         }
         entries += Entry(TAG_COMPRESSION, SHORT, shorts(compression.tag))
-        entries += Entry(TAG_PHOTOMETRIC, SHORT, shorts(if (page is TiffRgbPage) PHOTOMETRIC_RGB else PHOTOMETRIC_BLACK_IS_ZERO))
+        entries += Entry(TAG_PHOTOMETRIC, SHORT, shorts(photometricOf(page, compression)))
         entries += Entry(TAG_STRIP_OFFSETS, LONG, longs(*stripOffsets))
         entries += Entry(TAG_SAMPLES_PER_PIXEL, SHORT, shorts(if (page is TiffRgbPage) 3 else 1))
         entries += Entry(TAG_ROWS_PER_STRIP, LONG, longs(rowsInStrip.toLong()))
@@ -69,6 +70,17 @@ class TiffWriter(private val sink: TiffSink) {
         entries += Entry(TAG_RESOLUTION_UNIT, SHORT, shorts(RESOLUTION_UNIT_INCH))
         writeDirectory(entries)
         pageCount++
+    }
+
+    /**
+     * How a reader maps a decoded sample to a shade. Uncompressed and LZW bilevel pages carry the page's own bits, where 1 is
+     * white (`BlackIsZero`). A Group 4 page carries runs of colours, not bits, and fax decoders such as libtiff's write a black
+     * run as 1 bits whatever the tag says, so the page must say `WhiteIsZero` or every such reader shows it inverted.
+     */
+    private fun photometricOf(page: TiffPage, compression: TiffCompression): Int = when {
+        page is TiffRgbPage -> PHOTOMETRIC_RGB
+        compression == TiffCompression.CCITT_G4 -> PHOTOMETRIC_WHITE_IS_ZERO
+        else -> PHOTOMETRIC_BLACK_IS_ZERO
     }
 
     /** The picture of [page] in strips, each of them compressed on its own. */
@@ -181,6 +193,7 @@ class TiffWriter(private val sink: TiffSink) {
         const val TAG_T6_OPTIONS = 293
         const val TAG_RESOLUTION_UNIT = 296
 
+        const val PHOTOMETRIC_WHITE_IS_ZERO = 0
         const val PHOTOMETRIC_BLACK_IS_ZERO = 1
         const val PHOTOMETRIC_RGB = 2
         const val RESOLUTION_UNIT_INCH = 2

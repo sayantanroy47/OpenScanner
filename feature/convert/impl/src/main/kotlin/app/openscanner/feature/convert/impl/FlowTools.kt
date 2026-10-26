@@ -20,11 +20,12 @@ import dev.zacsweers.metro.binding
 @Inject
 class TextToPdfTool : ToolDescriptor {
     override val id: String = "convert.text-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_convert_impl_tool_text_title
     override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_text_subtitle
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 40
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.PLAIN_TEXT)
 }
@@ -35,11 +36,12 @@ class TextToPdfTool : ToolDescriptor {
 @Inject
 class MarkdownToPdfTool : ToolDescriptor {
     override val id: String = "convert.markdown-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_convert_impl_tool_markdown_title
     override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_markdown_subtitle
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 50
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.MARKDOWN)
 }
@@ -50,11 +52,12 @@ class MarkdownToPdfTool : ToolDescriptor {
 @Inject
 class HtmlToPdfTool : ToolDescriptor {
     override val id: String = "convert.html-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_convert_impl_tool_html_title
     override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_html_subtitle
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 60
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.HTML)
 }
@@ -65,11 +68,12 @@ class HtmlToPdfTool : ToolDescriptor {
 @Inject
 class EpubToPdfTool : ToolDescriptor {
     override val id: String = "convert.epub-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_convert_impl_tool_epub_title
     override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_epub_subtitle
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 70
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.EPUB)
 }
@@ -80,11 +84,12 @@ class EpubToPdfTool : ToolDescriptor {
 @Inject
 class Fb2ToPdfTool : ToolDescriptor {
     override val id: String = "convert.fb2-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_convert_impl_tool_fb2_title
     override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_fb2_subtitle
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 80
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.FB2)
 }
@@ -95,11 +100,12 @@ class Fb2ToPdfTool : ToolDescriptor {
 @Inject
 class WebToPdfTool : ToolDescriptor {
     override val id: String = "convert.web-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_convert_impl_tool_web_title
     override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_web_subtitle
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 90
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.WEB)
 }
@@ -110,11 +116,12 @@ class WebToPdfTool : ToolDescriptor {
 @Inject
 class MobiToPdfTool : ToolDescriptor {
     override val id: String = "convert.mobi-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_convert_impl_tool_mobi_title
     override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_mobi_subtitle
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 75
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.MOBI)
 }
@@ -125,11 +132,12 @@ class MobiToPdfTool : ToolDescriptor {
 @Inject
 class XpsToPdfTool : ToolDescriptor {
     override val id: String = "convert.xps-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_convert_impl_tool_xps_title
     override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_xps_subtitle
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 105
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.XPS)
 }
@@ -140,11 +148,12 @@ class XpsToPdfTool : ToolDescriptor {
 @Inject
 class ComicToPdfTool : ToolDescriptor {
     override val id: String = "convert.comic-to-pdf"
-    override val group: ToolGroup = ToolGroup.CONVERT
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_convert_impl_tool_comic_title
     override val subtitleRes: Int = R.string.os_feature_convert_impl_tool_comic_subtitle
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 100
+    override val folded: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = FlowToPdfRoute(FlowKind.COMIC)
 }

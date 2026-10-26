@@ -33,7 +33,7 @@ class GoogleSheetsDestination @Inject constructor(
 
     override val icon: ImageVector get() = OsIcons.Share
 
-    override fun label(context: Context): String = context.getString(R.string.os_destinations_google_sheets_label)
+    override fun label(context: Context): String = context.getString(R.string.os_destinations_drive_google_sheets_label)
 
     override val convertedMimeType: String = SHEET_MIME
 

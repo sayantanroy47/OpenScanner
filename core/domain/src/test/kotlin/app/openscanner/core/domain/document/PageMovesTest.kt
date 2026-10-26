@@ -2,13 +2,19 @@
 package app.openscanner.core.domain.document
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.trash.PageTrash
+import app.openscanner.core.data.trash.TrashKindHandler
 import app.openscanner.core.domain.photo.GlareFusion
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.TrashItem
+import app.openscanner.core.model.TrashKinds
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeTrashItemDao
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.trashOver
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
 import com.google.common.truth.Truth.assertThat
@@ -206,6 +212,8 @@ class PageMovesTest {
         assertThat(after).hasSize(2)
         val bytes = File(after.first().originalPath).readBytes()
         assertThat(bytes.size).isGreaterThan(1000)
+        // The pieces were read from renders that already carry their filter, so the joined page is not filtered again.
+        assertThat(after.first().recipe.filter.id).isEqualTo(app.openscanner.core.model.FilterIds.ORIGINAL)
         val stitched = RawCodec.decode(bytes)!!
         assertThat(stitched.height).isIn(com.google.common.collect.Range.closed(1796, 1804))
         var error = 0L
@@ -235,6 +243,37 @@ class PageMovesTest {
 
         assertThat(result.isSuccess).isFalse()
         assertThat(repository.pages(doc).map { it.id }).containsExactly(pages[0], pages[1]).inOrder()
+    }
+
+    /** The Trash's handler for pages, as the document feature contributes it in the app. */
+    private fun pageHandler(): TrashKindHandler = object : TrashKindHandler {
+        private val pages = PageTrash(repository)
+        override val kind: String = TrashKinds.PAGE
+        override val labelRes: Int = 0
+
+        override suspend fun putBack(item: TrashItem): Boolean = pages.putBack(item)
+
+        override suspend fun deleteForever(item: TrashItem) = pages.deleteForever(item)
+    }
+
+    @Test
+    fun the_pieces_of_a_stitch_wait_in_trash_with_their_files_and_undo_takes_them_back_from_there() = runTest {
+        val whole = roll(1800, seed = 4)
+        val tops = listOf(0, 500, 1000)
+        val (doc, pages) = documentWith("Roll", 3) { piece(whole, tops[it], 800) }
+        val items = FakeTrashItemDao()
+        val trash = trashOver(repository, items = items, handlers = setOf(pageHandler()))
+        val moving = PageMoves(repository, codec = RawCodec, trash = trash)
+
+        val result = moving.stitch(pages).getOrThrow()
+
+        // The pieces left the document and are in Trash as rows, so their files stay there until the purge.
+        assertThat(repository.pages(doc).map { it.id }).doesNotContain(pages[0])
+        assertThat(items.snapshot.map { it.ownerRef }).containsExactlyElementsIn(pages.map { it.value })
+        // Undo takes the pieces back from Trash, in their order, and removes the joined page.
+        result.undo()
+        assertThat(repository.pages(doc).map { it.id }).containsExactly(pages[0], pages[1], pages[2]).inOrder()
+        assertThat(items.snapshot).isEmpty()
     }
 
     @Test

@@ -124,13 +124,50 @@ object TextMatch {
             TextMatcher.ALL_WORDS -> wanted.isNotEmpty() && wanted.all { phrase -> contains(haystack, words(phrase)) }
             TextMatcher.EXACT_PHRASE -> contains(haystack, words(terms))
             TextMatcher.REGEX -> terms.isNotBlank() && runCatching {
-                Regex(terms.trim(), RegexOption.IGNORE_CASE).containsMatchIn(text)
+                val bounded = DeadlineText(text.take(MAX_REGEX_CHARS), System.nanoTime() + REGEX_BUDGET_NANOS)
+                Regex(terms.trim(), RegexOption.IGNORE_CASE).containsMatchIn(bounded)
             }.getOrDefault(false)
             TextMatcher.FUZZY -> wanted.isNotEmpty() && wanted.all { phrase ->
                 words(phrase).isNotEmpty() && words(phrase).all { word -> haystack.any { near(it, word) } }
             }
         }
     }
+
+    /**
+     * The text a regular expression is run over, which gives up once [deadlineNanos] has passed.
+     *
+     * A pattern such as `(a+)+$` backtracks for longer than the age of the universe on some texts, and a regex match cannot be
+     * cancelled: it runs inside the rules engine's lock, under the processing pipeline, and would hold both for good. The
+     * matcher reads the text one character at a time, so reading it is where the time is checked; the throw ends the match,
+     * which then counts as no match.
+     */
+    private class DeadlineText(private val text: CharSequence, private val deadlineNanos: Long) : CharSequence {
+        private var reads = 0
+
+        override val length: Int get() = text.length
+
+        override fun get(index: Int): Char {
+            if (++reads and CHECK_EVERY_MASK == 0 && System.nanoTime() > deadlineNanos) throw RegexTimeout()
+            return text[index]
+        }
+
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+            DeadlineText(text.subSequence(startIndex, endIndex), deadlineNanos)
+
+        override fun toString(): String = text.toString()
+    }
+
+    /** A regular expression ran past its time. */
+    private class RegexTimeout : RuntimeException("the regular expression took too long")
+
+    /** At most this much of a document's text is searched by a regular expression. */
+    private const val MAX_REGEX_CHARS = 200_000
+
+    /** How long one regular expression may run over one document: far more than a sane pattern needs. */
+    private const val REGEX_BUDGET_NANOS = 250_000_000L
+
+    /** The clock is read once every 1,024 characters read, not on every one. */
+    private const val CHECK_EVERY_MASK = 1023
 
     /** True when [phrase] occurs as consecutive words in [haystack]. An empty phrase never occurs. */
     fun contains(haystack: List<String>, phrase: List<String>): Boolean {

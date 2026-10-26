@@ -66,12 +66,18 @@ class DiskRecipeFiles(private val root: File) : RecipeFiles {
         return true
     }
 
-    override suspend fun publish(documentId: String, title: String, workFile: File): String? {
+    /** The documents a publish has made, so a repeated publish of one makes nothing new, as the real one does. */
+    private val made: MutableSet<String> = mutableSetOf()
+
+    override suspend fun publish(runId: String, documentId: String, title: String, workFile: File): String? {
         if (documentId in failPublishFor) return null
-        published += documentId to title
+        if (made.add(documentId)) published += documentId to title
         workFile.delete()
         return "published-$documentId"
     }
+
+    override suspend fun publishedIdIfMade(runId: String, documentId: String): String? =
+        "published-$documentId".takeIf { documentId in made }
 
     override suspend fun discard(workFile: File) {
         workFile.delete()

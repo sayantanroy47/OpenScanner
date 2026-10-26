@@ -6,8 +6,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.data.card.CardRepository
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.model.CARD_SOURCE_MODES
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.SourceMode
 import app.openscanner.engine.barcode.BarcodeEncoder
 import app.openscanner.engine.barcode.BarcodeGrid
 import app.openscanner.engine.barcode.EncodableFormat
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -44,8 +48,11 @@ data class CardUiState(
     val codeText: String? = null,
     val failed: Boolean = false,
 ) {
-    /** True when the card's contents must stay hidden: it is sensitive and the lock has not been passed on this visit. */
-    val locked: Boolean get() = document?.sensitive == true && !revealed
+    /**
+     * True when the card's contents must stay hidden: it is sensitive, the lock has not been passed on this visit, and there is a
+     * lock to pass. With no lock set there is nothing to wait for, so the card is shown and its switch can clear the protection.
+     */
+    val locked: Boolean get() = document?.sensitive == true && !revealed && lockSet
 }
 
 /** What the person can do on a card. */
@@ -119,6 +126,14 @@ class CardViewModel(
     )
 
     init {
+        // The shelf lists documents by the mode they were captured in. "Add to IDs & cards" may open a document captured in another mode,
+        // so the card files it under the identity mode it was classified as, and it then appears on the shelf.
+        viewModelScope.launch {
+            val document = documents.observeDocument(documentId).first() ?: return@launch
+            if (document.sourceMode in CARD_SOURCE_MODES) return@launch
+            val mode = if (document.docType == DocumentType.PASSPORT) SourceMode.PASSPORT else SourceMode.ID_CARD
+            documents.setSourceMode(documentId, mode)
+        }
         viewModelScope.launch { lockSet.value = appLock.isLockSet() }
         viewModelScope.launch {
             var sawLock = false
@@ -160,7 +175,8 @@ class CardViewModel(
                         lockSet.value = false
                         return@launch
                     }
-                } else if (!state.value.revealed) {
+                } else if (state.value.lockSet && !state.value.revealed) {
+                    // With a lock set, a sensitive card can only be made ordinary after the lock has been passed.
                     return@launch
                 }
                 failed.value = !cards.setSensitive(document.id, !document.sensitive).isSuccess

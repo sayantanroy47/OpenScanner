@@ -45,7 +45,6 @@
 static _Thread_local struct {
     jmp_buf jump;
     char message[OS_ERROR_TEXT_MAX];
-    int set;
 } os_error;
 
 /**
@@ -66,22 +65,14 @@ static void os_output_message(j_common_ptr cinfo) {
 }
 
 /**
- * Installs the handlers and arms the jump.
- *
- * Returns 0 when armed and non-zero when a previous `setjmp` already fired — the caller must check that
- * before creating any libjpeg object, or a `longjmp` from a stale error would land in the wrong frame.
+ * Installs the handlers. It does not arm the jump: a `setjmp` only stays valid while its own frame is live, so
+ * each JNI function arms one in its own body, immediately before the first libjpeg call that can fail.
  */
-static int os_install_error_handlers(struct jpeg_error_mgr *mgr, j_common_ptr cinfo) {
+static void os_install_error_handlers(struct jpeg_error_mgr *mgr, j_common_ptr cinfo) {
     os_error.message[0] = '\0';
-    if (setjmp(os_error.jump)) {
-        os_error.set = 1;
-        return 1;
-    }
-    os_error.set = 0;
     cinfo->err = jpeg_std_error(mgr);
     mgr->error_exit = os_error_exit;
     mgr->output_message = os_output_message;
-    return 0;
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -145,9 +136,7 @@ Java_app_openscanner_engine_imaging_codec_JpegCodec_nativeEncode(
 
     struct jpeg_compress_struct cinfo;
     struct jpeg_error_mgr jerr;
-    if (os_install_error_handlers(&jerr, (j_common_ptr)&cinfo)) {
-        return (*env)->NewByteArray(env, 0);
-    }
+    os_install_error_handlers(&jerr, (j_common_ptr)&cinfo);
 
     jbyte *pixels = (*env)->GetByteArrayElements(env, rgb, NULL);
     if (pixels == NULL) {
@@ -156,6 +145,17 @@ Java_app_openscanner_engine_imaging_codec_JpegCodec_nativeEncode(
 
     unsigned char *out = NULL;
     unsigned long out_size = 0;
+
+    /*
+     * The jump is armed here, in the frame that calls libjpeg, so an encoder error (an allocation failure, a
+     * bad scanline) lands in a live frame. `pixels` is set before this point, so it is valid after a longjmp too.
+     */
+    if (setjmp(os_error.jump)) {
+        jpeg_destroy_compress(&cinfo);
+        free(out);
+        (*env)->ReleaseByteArrayElements(env, rgb, pixels, JNI_ABORT);
+        return (*env)->NewByteArray(env, 0);
+    }
 
     jpeg_create_compress(&cinfo);
     jpeg_mem_dest(&cinfo, &out, &out_size);
@@ -208,28 +208,26 @@ Java_app_openscanner_engine_imaging_codec_JpegCodec_nativeDecode(
 
     struct jpeg_decompress_struct cinfo;
     struct jpeg_error_mgr jerr;
-    unsigned char *out = NULL;
+    /* volatile: assigned after the jump is armed, and read again when a longjmp lands here (a truncated file). */
+    unsigned char *volatile out = NULL;
     jbyteArray result = NULL;
 
-    if (os_install_error_handlers(&jerr, (j_common_ptr)&cinfo)) {
+    os_install_error_handlers(&jerr, (j_common_ptr)&cinfo);
+
+    /*
+     * The one jump for the whole decode, armed in this frame before the first libjpeg call. libjpeg reports a
+     * truncated file from inside `jpeg_read_scanlines`, and the `longjmp` lands here, so the cleanup path releases
+     * every buffer and stays single.
+     */
+    if (setjmp(os_error.jump)) {
+        jpeg_destroy_decompress(&cinfo);
+        free(out);
         free(in);
         return (*env)->NewByteArray(env, 0);
     }
 
     jpeg_create_decompress(&cinfo);
     jpeg_mem_src(&cinfo, in, (unsigned long)in_length);
-
-    /*
-     * A second `setjmp` for the decode proper. libjpeg reports a truncated file from inside
-     * `jpeg_read_scanlines`, and without this the `longjmp` would return to the handler-arming frame —
-     * which is still on the stack, so it works, but it would then re-enter `jpeg_destroy_decompress` on a
-     * partially built object. Catching here keeps the cleanup path single.
-     */
-    if (setjmp(os_error.jump)) {
-        jpeg_destroy_decompress(&cinfo);
-        free(in);
-        return (*env)->NewByteArray(env, 0);
-    }
 
     if (jpeg_read_header(&cinfo, TRUE) != JPEG_HEADER_OK) {
         jpeg_destroy_decompress(&cinfo);

@@ -10,6 +10,8 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfReadingPosition
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.DocumentKind
+import app.openscanner.core.navigation.DoMoreOffer
+import app.openscanner.core.navigation.DoMoreRanking
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.DocumentRoute
 import com.google.common.truth.Truth.assertThat
@@ -133,5 +135,34 @@ class ViewerToolMenuTest {
         val menu = ViewerToolMenu(FakeLibrary(listOf(pdf)), emptySet())
 
         assertThat(menu.toolsFor(DocumentId("pdf"))).isEmpty()
+    }
+
+    @Test
+    fun `the Do more offer ranks a PDF's tools as the document screen's sheet does`() = runTest {
+        val menu = ViewerToolMenu(
+            library = FakeLibrary(listOf(pdf)),
+            actions = setOf(
+                PdfOnlyAction(DoMoreRanking.EXPERT_COMPRESS, order = 1),
+                PdfOnlyAction(DoMoreRanking.FILL_SIGN, order = 15),
+                PdfOnlyAction(DoMoreRanking.MAKE_FILLABLE, order = 70),
+                PdfOnlyAction("document.history", order = 80),
+            ),
+        )
+
+        val offer = menu.doMoreFor(DocumentId("pdf"))
+
+        assertThat(offer.top.map { it.action.id }).containsExactly(DoMoreRanking.FILL_SIGN, DoMoreRanking.MAKE_FILLABLE).inOrder()
+        assertThat(offer.rest.map { it.action.id }).containsExactly("document.history")
+        assertThat(offer.advanced.map { it.action.id }).containsExactly(DoMoreRanking.EXPERT_COMPRESS)
+        assertThat(offer.top.first().destination).isEqualTo(DocumentRoute(documentId = "for-${DoMoreRanking.FILL_SIGN}"))
+    }
+
+    @Test
+    fun `the Do more offer of an unknown or untooled document is empty, so the button is not shown`() = runTest {
+        val menu = ViewerToolMenu(FakeLibrary(listOf(pdf)), setOf(PdfOnlyAction("split", order = 1)))
+
+        assertThat(menu.doMoreFor(DocumentId("missing")).size).isEqualTo(0)
+        assertThat(menu.doMoreFor(DocumentId("missing"))).isEqualTo(DoMoreOffer.EMPTY)
+        assertThat(menu.doMoreFor(DocumentId("pdf")).size).isEqualTo(1)
     }
 }

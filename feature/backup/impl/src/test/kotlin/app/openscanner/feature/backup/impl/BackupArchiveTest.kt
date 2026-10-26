@@ -107,6 +107,35 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun `a stop is noticed part way, in the write and in the read`() {
+        class Stopped : RuntimeException()
+        var checks = 0
+        assertFailsWith<Stopped> {
+            BackupArchive.write(
+                ByteArrayOutputStream(),
+                passphrase.toCharArray(),
+                database,
+                filesRoot,
+                meta(),
+                TEST_ITERATIONS,
+                checkCancelled = { if (++checks > 3) throw Stopped() },
+            )
+        }
+        assertThat(checks).isEqualTo(4)
+        val bytes = backup()
+        checks = 0
+        assertFailsWith<Stopped> {
+            BackupArchive.read(
+                ByteArrayInputStream(bytes),
+                passphrase.toCharArray(),
+                staging,
+                SCHEMA,
+                checkCancelled = { if (++checks > 3) throw Stopped() },
+            )
+        }
+    }
+
+    @Test
     fun `an empty library is a backup of the database alone`() {
         File(filesRoot, "docs").deleteRecursively()
         assertThat(restore(backup()).entries.map { it.path }).containsExactly(BackupArchive.DATABASE_ENTRY)

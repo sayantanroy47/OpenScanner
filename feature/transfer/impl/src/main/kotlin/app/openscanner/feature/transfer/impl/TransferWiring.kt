@@ -3,6 +3,7 @@ package app.openscanner.feature.transfer.impl
 
 import android.content.Context
 import android.text.format.Formatter
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
@@ -15,12 +16,14 @@ import app.openscanner.core.security.lan.LanOffer
 import app.openscanner.core.security.lan.LanPageStrings
 import app.openscanner.core.security.lan.LanServerEvents
 import app.openscanner.core.security.lan.LanTransferServer
+import kotlinx.coroutines.CancellationException
 import java.io.File
 
 /**
- * Each chosen document as a PDF, made by the export pipeline the share sheet uses (ARD 13.1), moved into the session's folder
- * under the name the person would see in the share sheet. Moving rather than copying means the session's folder is the only
- * copy, so deleting it when the session ends leaves no PDF of the document behind in the cache.
+ * Each chosen document as a PDF, made by the export pipeline the share sheet uses (ARD 13.1), copied into the session's folder
+ * under the name the person would see in the share sheet. The export cache keeps its own copy: a build that is running at the same
+ * time finds the cached file, and a share that already holds its path still has the file. A copy that fails is removed, and only
+ * that copy: the cached export is never deleted here.
  */
 internal class ExportedTransferFiles(
     private val context: Context,
@@ -30,23 +33,33 @@ internal class ExportedTransferFiles(
     override suspend fun prepare(documents: List<DocumentId>, folder: File): List<LanOffer> {
         val used = mutableSetOf<String>()
         return documents.mapNotNull { id ->
-            val document = repository.document(id) ?: return@mapNotNull null
-            val artifact = export.export(document, ExportSpec(format = ExportFormat.PDF)).getOrNull() ?: return@mapNotNull null
-            val source = File(artifact.path)
-            if (!source.isFile) return@mapNotNull null
-            val name = uniqueName(artifact.displayName.ifBlank { "${document.id.value}.pdf" }, used)
-            val target = File(folder, name)
-            if (!source.renameTo(target)) {
+            // Each document stands alone: one that cannot be made into a file, or cannot be copied (a full disk), is left out, and the
+            // others still go. A stop removes the copy this document made, so the banner's "deleted" is true.
+            var copied: File? = null
+            try {
+                val document = repository.document(id) ?: return@mapNotNull null
+                val artifact = export.export(document, ExportSpec(format = ExportFormat.PDF)).getOrNull() ?: return@mapNotNull null
+                val source = File(artifact.path)
+                if (!source.isFile) return@mapNotNull null
+                val name = uniqueName(artifact.displayName.ifBlank { "${document.id.value}.pdf" }, used)
+                val target = File(folder, name)
                 source.copyTo(target, overwrite = true)
-                source.delete()
+                copied = target
+                LanOffer(
+                    title = document.title,
+                    fileName = name,
+                    mimeType = artifact.mimeType,
+                    file = target,
+                    sizeLabel = Formatter.formatShortFileSize(context, target.length()),
+                )
+            } catch (cancelled: CancellationException) {
+                copied?.delete()
+                throw cancelled
+            } catch (failure: Exception) {
+                OsLog.w("Transfer", "A document could not be made ready: ${failure.javaClass.simpleName}")
+                copied?.delete()
+                null
             }
-            LanOffer(
-                title = document.title,
-                fileName = name,
-                mimeType = artifact.mimeType,
-                file = target,
-                sizeLabel = Formatter.formatShortFileSize(context, target.length()),
-            )
         }
     }
 

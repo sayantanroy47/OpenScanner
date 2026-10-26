@@ -13,7 +13,9 @@ import java.util.Locale
  * The strings are `<hex>` UTF-16BE, two bytes per code, to match the font's `Identity-H` encoding ([GlyphlessFont]).
  *
  * Shared by the writer, which draws the text into a new page, and the editor, which adds it to an existing one, so both produce
- * the same runs for the same words.
+ * the same runs for the same words. The runs are in display space (the page as rendered, origin at the bottom-left of what is
+ * shown); the editor's native side prefixes the inverse of the page's display transform, so a page with /Rotate or a box that
+ * does not start at 0,0 still gets its text over the picture.
  */
 internal object InvisibleTextStream {
     /**

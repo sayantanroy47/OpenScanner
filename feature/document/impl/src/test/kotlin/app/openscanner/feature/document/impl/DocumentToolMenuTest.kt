@@ -66,4 +66,22 @@ class DocumentToolMenuTest {
     fun `no actions contributed offers nothing`() {
         assertThat(DocumentToolMenu.offerFor(scan, emptySet())).isEmpty()
     }
+
+    @Test
+    fun `an unknown document offers nothing through the ranked offer either`() {
+        val offer = DocumentToolMenu.rankedOfferFor(null, setOf(Action("pdf.compress", order = 1, appliesTo = DocumentKind.SCAN)))
+
+        assertThat(offer.size).isEqualTo(0)
+        assertThat(DocumentToolMenu.offerFor(null, setOf(Action("pdf.compress", order = 1, appliesTo = DocumentKind.SCAN)))).isEmpty()
+    }
+
+    @Test
+    fun `the ranked offer delegates to the ranking in core navigation`() {
+        val actions = setOf(Action("pdf.compress", order = 1, appliesTo = DocumentKind.SCAN))
+
+        val offer = DocumentToolMenu.rankedOfferFor(scan, actions)
+
+        assertThat(offer).isEqualTo(app.openscanner.core.navigation.rankedOfferFor(scan, actions))
+        assertThat(offer.rest.map { it.action.id }).containsExactly("pdf.compress")
+    }
 }

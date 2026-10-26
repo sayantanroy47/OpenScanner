@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -24,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -51,9 +52,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.designsystem.component.CameraChrome
@@ -61,7 +64,14 @@ import app.openscanner.core.designsystem.component.LevelNeedle
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsBottomSheet
+import app.openscanner.core.datastore.camera.CameraModeSettings
+import app.openscanner.feature.onboarding.api.FirstRunEvent
+import app.openscanner.feature.onboarding.api.FirstRunFlow
+import app.openscanner.feature.onboarding.api.FirstRunStep
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.component.cameraChrome
 import app.openscanner.core.designsystem.glass.glassSource
@@ -93,8 +103,6 @@ import app.openscanner.feature.camera.impl.barcode.BarcodeResultSheet
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.LensOption
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * The viewfinder (FR-CAP-007, FR-CAP-009, FR-CAP-010).
@@ -146,13 +154,24 @@ fun CameraScreen(
     /** A page the next capture replaces (FR-CAP-009). */
     retakePageId: PageId? = null,
     oneDocument: Boolean = false,
+    /** The one Trash (Milestone R D3): where a deleted page and a discarded scan wait, and where their Undo takes them from. */
+    trash: TrashRepository? = null,
+    /** The carousel's modes and their use counts (R.10); null keeps the defaults. */
+    cameraModes: TypedSettingsStore<CameraModeSettings>? = null,
+    /** The first run (R.12): the first scan opens in Document mode, with the modes and the settings out of sight. */
+    firstRun: Boolean = false,
+    /**
+     * Runs once when the first run opens, so the first-run flag is written and the screens are not shown again, and the
+     * privacy promise is due: the first save after this shows it, whether or not the session is finished (R.12).
+     */
+    onFirstRunStarted: suspend () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val sessionTitle = stringResource(
-        R.string.os_feature_camera_impl_session_title,
-        sessionStamp(),
-    )
+    // Read once: the title names the session's draft when it is made, and a formatter built on every recomposition (the
+    // screen recomposes with each analysed frame) was garbage for nothing.
+    val stamp = remember { sessionStamp() }
+    val sessionTitle = stringResource(R.string.os_feature_camera_impl_session_title, stamp)
 
     var hasPermission by remember {
         mutableStateOf(
@@ -160,12 +179,31 @@ fun CameraScreen(
                 PackageManager.PERMISSION_GRANTED,
         )
     }
+    // The first run's step (R.12): the intro until "Turn on the camera", the system prompt, then the live camera or the Library.
+    var firstRunStep by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(FirstRunFlow.next(FirstRunStep.INTRO, FirstRunEvent.Opened(cameraGranted = hasPermission)))
+    }
+    val dismissFirstRun by androidx.compose.runtime.rememberUpdatedState(onDismiss)
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted -> hasPermission = granted }
+    ) { granted ->
+        hasPermission = granted
+        firstRunStep = FirstRunFlow.next(firstRunStep, FirstRunEvent.Answered(granted = granted))
+    }
 
     LaunchedEffect(Unit) {
-        if (!hasPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
+        // After a refusal the system would show its prompt again on every entry; the explainer's button asks instead,
+        // once the person has read why.
+        val refusedBefore = (context as? android.app.Activity)
+            ?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == true
+        if (firstRun) {
+            onFirstRunStarted()
+        } else if (!hasPermission && !refusedBefore) {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+    LaunchedEffect(firstRunStep) {
+        if (FirstRunFlow.leavesFirstRun(firstRunStep)) dismissFirstRun()
     }
     // After a permanent denial the only way in is the system settings page; re-read the grant whenever
     // the screen comes back to the foreground, or the explainer would stay up after the user allowed it.
@@ -191,18 +229,42 @@ fun CameraScreen(
     }
     if (!hasPermission) {
         CameraTheme {
-            CameraPermissionExplainer(
-                onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                onOpenSettings = { openAppSettings(context) },
-                onDismiss = onDismiss,
-                modifier = modifier,
-            )
+            if (firstRun) {
+                // The first run asks only when the person says so; a refusal leads to the Library (R.12).
+                FirstRunIntro(
+                    onTurnOn = {
+                        firstRunStep = FirstRunFlow.next(firstRunStep, FirstRunEvent.TurnOn)
+                        permissionLauncher.launch(Manifest.permission.CAMERA)
+                    },
+                    onLookAround = {
+                        firstRunStep = FirstRunFlow.next(firstRunStep, FirstRunEvent.LookAround)
+                    },
+                    modifier = modifier,
+                )
+            } else {
+                CameraPermissionExplainer(
+                    onRequest = {
+                        // Once the system stops asking (a second refusal, or "don't ask again"), a request does nothing at
+                        // all, so the button goes to the app's settings, where the grant can be given.
+                        val permanentlyDenied = (context as? android.app.Activity)
+                            ?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false
+                        if (permanentlyDenied) {
+                            openAppSettings(context)
+                        } else {
+                            permissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    onOpenSettings = { openAppSettings(context) },
+                    onDismiss = onDismiss,
+                    modifier = modifier,
+                )
+            }
         }
         return
     }
 
     val splitTitleTemplate = stringResource(R.string.os_feature_camera_impl_split_title)
-    val facade = remember(facadeFactory, context) { facadeFactory(context) }
+    val pageTitleTemplate = stringResource(R.string.os_feature_camera_impl_trash_page_title)
     val viewModel = osScreenViewModel(key = "camera") {
         CameraViewModel(
             detectors = detectors,
@@ -217,7 +279,10 @@ fun CameraScreen(
             pageMoves = pageMoves,
             evidence = evidence,
             analysisIntervalMillis = analysisIntervalMillis,
-            facade = facade,
+            // Built with the view model and kept for its life: a facade made per composition was a second camera object
+            // after the screen came back from one pushed over it, with the viewfinder bound through one and the shutter
+            // taking pictures through the other.
+            facade = facadeFactory(context),
             requestedModeId = requestedModeId,
             resumeDocumentId = resumeDocumentId,
             retakePageId = retakePageId,
@@ -225,6 +290,10 @@ fun CameraScreen(
             scanning = scanning,
             sessionTitle = sessionTitle,
             splitTitleTemplate = splitTitleTemplate,
+            trash = trash,
+            pageTitleTemplate = pageTitleTemplate,
+            cameraModes = cameraModes,
+            firstRun = firstRun,
         )
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -259,7 +328,15 @@ fun CameraScreen(
                 undoHost?.showUndo(
                     message = resources.getQuantityString(dropped, count, count),
                     undoLabel = undoLabel,
-                ) { actions.restorePages(notice.droppedBlanks) }
+                ) {
+                    // With Trash the blanks come back from it, which also empties their Trash rows.
+                    // Without it they are re-inserted.
+                    if (notice.droppedBlankItems.isEmpty()) {
+                        actions.restorePages(notice.droppedBlanks)
+                    } else {
+                        notice.droppedBlankItems.forEach { trash?.putBack(it) }
+                    }
+                }
             }
             notice.stitched?.let { joined ->
                 val said = if (joined) {
@@ -301,21 +378,79 @@ fun CameraScreen(
         }
     }
 
-    DisposableEffect(facade) {
-        onDispose { /* the ViewModel stops the camera in onCleared */ }
+    // A page deleted from the tray is in Trash; Undo takes it from there and the tray shows it again where it was. The
+    // undo runs in the snackbar's scope, so it still puts the page back after the camera has closed.
+    val pageInTrash = stringResource(R.string.os_feature_camera_impl_page_in_trash)
+    LaunchedEffect(state.trashedPage?.token) {
+        val trashed = state.trashedPage ?: return@LaunchedEffect
+        val bin = trash ?: return@LaunchedEffect
+        undoHost?.showUndo(pageInTrash, undoLabel) {
+            if (bin.putBack(trashed.itemId)) viewModel.onAction(CameraAction.PageBack(trashed.itemId))
+        }
+    }
+    // Discard closes the camera at once; the scan is in Trash and the screen behind offers Undo (the ROADMAP's call).
+    val currentOnDismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
+    LaunchedEffect(state.discarded) {
+        val discarded = state.discarded ?: return@LaunchedEffect
+        val message = resources.getQuantityString(R.plurals.os_feature_camera_impl_discarded, discarded.pages, discarded.pages)
+        undoHost?.showUndo(message, undoLabel) {
+            discarded.documentId?.let { actions.restore(it) }
+            discarded.itemIds.forEach { trash?.putBack(it) }
+        }
+        currentOnDismiss()
+    }
+    // Closing with pages this session took asks first (C1): save them, or send them to Trash. Back asks the same.
+    var askClose by remember { mutableStateOf(false) }
+    val unsaved = state.addedCount > 0 && state.discarded == null && state.finishedDocumentId == null
+    // While the session is being finished or sent to Trash, closing waits for it: leaving then cancelled the save half-way,
+    // and the question's Save would do nothing, because a second finish is refused while the first runs.
+    val requestClose: () -> Unit = {
+        when {
+            state.busy -> {
+                Unit
+            }
+
+            unsaved -> {
+                askClose = true
+            }
+
+            else -> {
+                onDismiss()
+            }
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = unsaved || state.busy) { if (!state.busy) askClose = true }
+    if (askClose) {
+        CloseWithPagesSheet(
+            pages = state.addedCount,
+            onSave = {
+                askClose = false
+                viewModel.onAction(CameraAction.Finish)
+            },
+            onDiscard = {
+                askClose = false
+                viewModel.onAction(CameraAction.Discard)
+            },
+            onKeepScanning = { askClose = false },
+        )
     }
 
+    var settingsOpen by remember { mutableStateOf(false) }
+    var moreModesOpen by remember { mutableStateOf(false) }
+
     // The volume keys are a shutter while the camera is shown (M1 1.13-04), as they are in the platform camera; the
-    // system
-    // gets them back the moment the camera leaves the screen.
+    // system gets them back the moment the camera leaves the screen, and while a sheet or a question is over the
+    // viewfinder, where a press would take a picture the person is not looking at.
+    val sheetOver = askClose || settingsOpen || moreModesOpen || state.editingBookStart ||
+        state.textGrab != TextGrabState.None || state.barcodeResult != null
+    val currentSheetOver by androidx.compose.runtime.rememberUpdatedState(sheetOver)
     app.openscanner.core.ui.OnHardwareKey { keyCode ->
         val volume =
             keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
-        if (volume) viewModel.onAction(CameraAction.Shutter)
-        volume
+        val shutter = volume && !currentSheetOver
+        if (shutter) viewModel.onAction(CameraAction.Shutter)
+        shutter
     }
-
-    var moreOpen by remember { mutableStateOf(false) }
     // Where the tray's stack sits on the screen, for the page lift to land on.
     var trayBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
 
@@ -327,7 +462,7 @@ fun CameraScreen(
                 .background(androidx.compose.ui.graphics.Color.Black),
         ) {
             ViewFinder(
-                facade = facade,
+                facade = viewModel.cameraFacade,
                 lifecycleOwner = lifecycleOwner,
                 onState = viewModel::onCameraState,
                 framePool = viewModel.framePool,
@@ -335,7 +470,9 @@ fun CameraScreen(
                 onCapture = { viewModel.onAction(CameraAction.Shutter) },
                 onLenses = viewModel::onLenses,
                 onFocus = { x, y, lock -> viewModel.onAction(CameraAction.FocusAt(x, y, lock)) },
-                lensKey = state.activeLensId,
+                // The lens the person chose, not the one the start reported: the report changed the key on every open
+                // and bound the camera twice.
+                lensKey = state.requestedLensId,
                 // Codes and live text need the detail: a barcode's bars and a line's letters are lost at the usual
                 // size.
                 highDetail = state.readsBarcodes || state.readsTextLive,
@@ -351,8 +488,11 @@ fun CameraScreen(
             ShutterSound(capturing = state.capturing, userWants = state.session?.shutterSoundEnabled ?: true)
 
             if (state.session?.levelVisible == true) {
+                // The sensor listens only while the screen is started: the camera state stays Previewing in the background.
+                val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
+                val started = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                 LevelIndicator(
-                    tilt = rememberDeviceTilt(enabled = state.camera is CameraState.Previewing),
+                    tilt = rememberDeviceTilt(enabled = started && state.camera is CameraState.Previewing),
                     // Under the torch, in a chrome circle of its own: a bare needle in the middle of the picture read
                     // as a scratch on the preview.
                     modifier = Modifier
@@ -362,9 +502,11 @@ fun CameraScreen(
                 )
             }
 
+            val detectedQuads = state.detectedQuads
+            val otherQuads = remember(detectedQuads) { detectedQuads.drop(1) }
             QuadOverlay(
                 quad = state.detectedQuad,
-                others = state.detectedQuads.drop(1),
+                others = otherQuads,
                 // No travelling frame while nothing is found: it ran under the controls, and the hint already says
                 // the camera is looking. The outline appears with the page.
                 searching = false,
@@ -420,11 +562,10 @@ fun CameraScreen(
 
             CameraTopBar(
                 state = state,
-                glass = glass,
                 onAction = viewModel::onAction,
-                onClose = onDismiss,
-                moreOpen = moreOpen,
-                onToggleMore = { moreOpen = !moreOpen },
+                onClose = requestClose,
+                onOpenSettings = { settingsOpen = true },
+                settingsOpen = settingsOpen,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -486,7 +627,7 @@ fun CameraScreen(
                 thumbnails = state.thumbnails,
                 onAction = viewModel::onAction,
                 onOpenBarcodeHistory = onOpenBarcodeHistory,
-                moreOpen = moreOpen,
+                onOpenMoreModes = { moreModesOpen = true },
                 onTrayBounds = { trayBounds = it },
                 side = sideControls,
                 modifier = if (sideControls) {
@@ -500,6 +641,28 @@ fun CameraScreen(
                         .then(if (hingeTop != null) Modifier.padding(top = hingeTop) else Modifier)
                 },
             )
+
+            if (settingsOpen && !firstRun) {
+                CameraSettingsSheet(
+                    state = state,
+                    onAction = viewModel::onAction,
+                    onDismiss = { settingsOpen = false },
+                )
+            }
+            if (moreModesOpen && !firstRun) {
+                MoreModesSheet(
+                    state = state,
+                    onPick = {
+                        viewModel.onAction(CameraAction.SelectMode(it))
+                        moreModesOpen = false
+                    },
+                    onPin = {
+                        viewModel.onAction(CameraAction.PinMode(it))
+                        moreModesOpen = false
+                    },
+                    onDismiss = { moreModesOpen = false },
+                )
+            }
 
             // The page lift (idea board 19): the new page rises flat off the viewfinder, then drops onto the tray.
             PageLift(
@@ -595,8 +758,32 @@ private fun ViewFinder(
     // is the structure that actually runs.
     val holder = remember { PreviewViewHolder() }
 
+    // The activity turns without being recreated, so a turn that changes the view's shape restarts the camera: the use
+    // cases' rotation and the shared view port are fixed when they are bound, and the outline and the analysis crop
+    // would otherwise keep the shape the camera opened in. The first shape the view takes is the one it opened in.
+    var viewSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val wide: Boolean? = if (viewSize.width > 0 && viewSize.height > 0) viewSize.width > viewSize.height else null
+    var turns by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val boundShape = remember { arrayOfNulls<Boolean>(1) }
+    LaunchedEffect(wide) {
+        val shape = wide ?: return@LaunchedEffect
+        val before = boundShape[0]
+        boundShape[0] = shape
+        if (before != null && before != shape) turns++
+    }
+
+    // The camera is let go when the viewfinder leaves the screen (a screen pushed over the camera, a revoked grant), so it
+    // does not run and analyse under it; it starts again when the viewfinder comes back.
+    androidx.compose.runtime.DisposableEffect(facade) {
+        onDispose {
+            facade.setFrameListener(null, null)
+            facade.stop()
+            currentOnState(CameraState.Idle)
+        }
+    }
+
     // Keyed on the lens as well: choosing another lens rebinds the camera, which is a restart.
-    LaunchedEffect(holder, lensKey, highDetail) {
+    LaunchedEffect(holder, lensKey, highDetail, turns) {
         val view = holder.await() ?: return@LaunchedEffect
         facade.setHighDetailAnalysis(highDetail)
         currentOnState(CameraState.Starting)
@@ -620,7 +807,6 @@ private fun ViewFinder(
         }
     }
 
-    var viewSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     AndroidView(
         // The viewfinder carries a Capture action of its own, so a TalkBack user can take the picture from the
         // preview they are pointing without hunting for the shutter button beneath it (FR-CAP-005).
@@ -675,7 +861,7 @@ private class PreviewViewHolder {
 private fun GridOverlay(modifier: Modifier = Modifier) {
     Box(modifier) {
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val stroke = 1f
+            val stroke = GRID_STROKE.toPx()
             val color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.25f)
             for (i in 1..2) {
                 val x = size.width * i / 3f
@@ -788,9 +974,8 @@ private fun openAppSettings(context: android.content.Context) {
  * The pattern is resolved per call rather than cached in a field: the user can change the system
  * language while the app is running, and a session named in the previous locale would be wrong.
  */
-private fun sessionStamp(): String = DateTimeFormatter
-    .ofPattern("d MMM HH:mm", Locale.getDefault())
-    .format(java.time.LocalDateTime.now(ZoneId.systemDefault()))
+private fun sessionStamp(): String =
+    app.openscanner.core.common.OsDates.dayMonthClock(java.time.ZonedDateTime.now(ZoneId.systemDefault()))
 
 /** Unused import guard: the frosted tier is the camera's glass choice (ADR-0011). */
 internal val cameraGlassTier: GlassTier = GlassTier.FROSTED
@@ -860,8 +1045,13 @@ private fun GuidanceWords(
         if (added && armed[0]) {
             armed[0] = false
             gotIt = true
-            kotlinx.coroutines.delay(GOT_IT_MILLIS)
-            gotIt = false
+            // Reset in a finally: a count change within the delay (a page deleted from the tray) cancels this effect, and
+            // that must not leave "Got it" on the viewfinder.
+            try {
+                kotlinx.coroutines.delay(GOT_IT_MILLIS)
+            } finally {
+                gotIt = false
+            }
         }
     }
     // A mode with its own instruction keeps the chip; the big words then speak only for a problem with the picture.
@@ -910,12 +1100,18 @@ private fun GuidanceWords(
         },
     ) { (text, captured) ->
         if (text != null) {
+            // On a soft dark pill: over a white page or a bright window the pale words with only a glow could not be read (critique
+            // 2026-10-26). Half black keeps the large words above 3:1 on any scene and still lets the page show through.
             Text(
                 text = text,
                 color = if (captured) accent else ink,
                 style = style,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp),
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = GUIDANCE_SCRIM_ALPHA))
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
             )
         }
     }
@@ -934,6 +1130,9 @@ private fun hintWord(hint: Guidance.Hint): String? = when (hint) {
     Guidance.Hint.HOLD_STILL -> stringResource(R.string.os_feature_camera_impl_word_hold_still)
     Guidance.Hint.NEXT_PAGE -> stringResource(R.string.os_feature_camera_impl_word_next_page)
 }
+
+/** How dark the pill under the guidance words is. */
+private const val GUIDANCE_SCRIM_ALPHA = 0.5f
 
 /** How long "Got it" stays up after a page is taken. */
 private const val GOT_IT_MILLIS = 900L
@@ -1007,8 +1206,17 @@ private fun AccessibilityStatus(state: CameraUiState) {
         kotlinx.coroutines.delay(STATUS_SETTLE_MILLIS)
         message = if (hasPage) found else lost
     }
+    // Only a page a capture added is announced: a delete or a reopened draft's pages loading change the count too.
+    val lastCount = remember { intArrayOf(state.pageCount) }
+    val armed = remember { booleanArrayOf(false) }
+    if (state.capturing) armed[0] = true
     LaunchedEffect(state.pageCount) {
-        if (state.pageCount > 0) message = captured
+        val added = state.pageCount > lastCount[0]
+        lastCount[0] = state.pageCount
+        if (added && armed[0]) {
+            armed[0] = false
+            message = captured
+        }
     }
     Box(
         Modifier
@@ -1047,9 +1255,11 @@ private fun FocusRing(point: FocusPoint?, modifier: Modifier = Modifier) {
         val center = androidx.compose.ui.geometry.Offset(point.x * size.width, point.y * size.height)
         drawCircle(
             color = color,
-            radius = FOCUS_RADIUS_PX * scale.value,
+            radius = FOCUS_RADIUS.toPx() * scale.value,
             center = center,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (point.locked) 6f else 3f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = (if (point.locked) FOCUS_STROKE_LOCKED else FOCUS_STROKE).toPx(),
+            ),
         )
     }
 }
@@ -1080,7 +1290,14 @@ private fun LevelIndicator(tilt: Tilt, modifier: Modifier = Modifier) {
 
 private const val FOCUS_MILLIS = 220
 private const val FOCUS_VISIBLE_MILLIS = 1_200L
-private const val FOCUS_RADIUS_PX = 56f
+
+/** The focus ring's size, in density-independent units so it is the same size on every screen. */
+private val FOCUS_RADIUS = 22.dp
+private val FOCUS_STROKE = 1.25.dp
+private val FOCUS_STROKE_LOCKED = 2.5.dp
+
+/** The rule-of-thirds lines: a hairline on every screen. */
+private val GRID_STROKE = 0.5.dp
 
 /**
  * The camera is always dark (PRD 12), whatever the rest of the app is set to: a light viewfinder chrome over a live
@@ -1100,3 +1317,36 @@ private fun CameraTheme(content: @Composable () -> Unit) {
 /** Below this share of the glare gone, the person is told that some is left in every shot. */
 private const val GLARE_LEFT_BELOW = 0.6f
 private const val PERCENT = 100
+
+/**
+ * The question closing the camera asks when this session took pages (C1, D5): save them, or send them to Trash. Keep scanning
+ * is the safe answer, and Back, a drag or a scrim tap mean it too.
+ */
+@Composable
+private fun CloseWithPagesSheet(
+    pages: Int,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+    onKeepScanning: () -> Unit,
+) {
+    OsBottomSheet(
+        onDismiss = onKeepScanning,
+        title = stringResource(R.string.os_feature_camera_impl_close_title),
+        subtitle = pluralStringResource(R.plurals.os_feature_camera_impl_close_body, pages, pages),
+    ) {
+        OsPrimaryButton(
+            text = pluralStringResource(R.plurals.os_feature_camera_impl_close_save, pages, pages),
+            onClick = onSave,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OsSecondaryButton(
+            text = pluralStringResource(R.plurals.os_feature_camera_impl_close_discard, pages, pages),
+            onClick = onDiscard,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OsTextButton(
+            text = stringResource(R.string.os_feature_camera_impl_keep_scanning),
+            onClick = onKeepScanning,
+        )
+    }
+}

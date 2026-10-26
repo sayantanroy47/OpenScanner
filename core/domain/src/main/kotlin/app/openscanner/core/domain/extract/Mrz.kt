@@ -75,7 +75,8 @@ object MrzDates {
             // A card is valid for ten to fifteen years; one that expired up to fifty years ago is still this century's.
             Kind.EXPIRY -> if (century + yy > currentYear + EXPIRY_LOOKAHEAD) century - 100 + yy else century + yy
         }
-        return "%04d-%s-%s".format(year, month, day)
+        // Locale.ROOT keeps the digits ASCII: a device set to Arabic would otherwise print Arabic-Indic digits in the date.
+        return String.format(java.util.Locale.ROOT, "%04d-%s-%s", year, month, day)
     }
 
     private const val EXPIRY_LOOKAHEAD = 50

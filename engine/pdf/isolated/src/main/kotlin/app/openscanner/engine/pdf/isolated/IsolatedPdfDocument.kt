@@ -11,6 +11,8 @@ import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -105,14 +107,18 @@ internal class IsolatedPdfDocument(
     override suspend fun close() {
         if (closed) return
         closed = true
-        try {
-            connection.call(epoch, connection.watchdogs.query) { PdfWorkerRequest.Close(it, handle) }
-        } catch (lost: PdfWorkerLostException) {
-            // The worker that held the document is gone, and took the document with it.
-        } catch (died: PdfWorkerDiedException) {
-            // Likewise: a worker that died has released everything it held.
-        } catch (timeout: PdfWorkerTimeoutException) {
-            // The watchdog has already stopped the worker, which releases the document.
+        // The close must reach the worker even when the caller has been cancelled. The worker holds only a few documents, so one
+        // left open by a cancelled import would take a slot for good and make every later file fail to open.
+        withContext(NonCancellable) {
+            try {
+                connection.call(epoch, connection.watchdogs.query) { PdfWorkerRequest.Close(it, handle) }
+            } catch (lost: PdfWorkerLostException) {
+                // The worker that held the document is gone, and took the document with it.
+            } catch (died: PdfWorkerDiedException) {
+                // Likewise: a worker that died has released everything it held.
+            } catch (timeout: PdfWorkerTimeoutException) {
+                // The watchdog has already stopped the worker, which releases the document.
+            }
         }
     }
 

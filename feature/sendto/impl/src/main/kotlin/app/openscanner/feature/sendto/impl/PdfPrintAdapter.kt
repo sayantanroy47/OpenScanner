@@ -14,6 +14,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import kotlin.concurrent.thread
 
 /**
  * Prints an exported PDF by streaming it to the print service (M1 1.11-11, FR-SND-004).
@@ -41,11 +42,19 @@ class PdfPrintAdapter(
             callback.onLayoutCancelled()
             return
         }
-        val info = PrintDocumentInfo.Builder(name)
-            .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-            .setPageCount(pageCountOf(file))
-            .build()
-        callback.onLayoutFinished(info, newAttributes != oldAttributes)
+        // Opening the PDF for its page count is file I/O, so it is read on a thread of its own rather than on the one the framework calls from.
+        thread(name = "pdf-print-layout") {
+            val pages = pageCountOf(file)
+            if (cancellationSignal?.isCanceled == true) {
+                callback.onLayoutCancelled()
+                return@thread
+            }
+            val info = PrintDocumentInfo.Builder(name)
+                .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                .setPageCount(pages)
+                .build()
+            callback.onLayoutFinished(info, newAttributes != oldAttributes)
+        }
     }
 
     override fun onWrite(
@@ -54,17 +63,19 @@ class PdfPrintAdapter(
         cancellationSignal: CancellationSignal?,
         callback: WriteResultCallback,
     ) {
-        val finished = runCatching {
-            FileInputStream(file).use { input ->
-                FileOutputStream(destination.fileDescriptor).use { output ->
-                    PdfPrintCopy.copy(input, output) { cancellationSignal?.isCanceled == true }
+        // A PDF is copied block by block, which is file I/O, so it runs on a thread of its own rather than on the framework's.
+        thread(name = "pdf-print-write") {
+            val finished = runCatching {
+                FileInputStream(file).use { input ->
+                    // The descriptor belongs to the print framework, which closes it: this stream is flushed, never closed.
+                    PdfPrintCopy.copy(input, FileOutputStream(destination.fileDescriptor)) { cancellationSignal?.isCanceled == true }
                 }
+            }.getOrDefault(false)
+            when {
+                cancellationSignal?.isCanceled == true -> callback.onWriteCancelled()
+                finished -> callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                else -> callback.onWriteFailed(null)
             }
-        }
-        when {
-            cancellationSignal?.isCanceled == true -> callback.onWriteCancelled()
-            finished.getOrDefault(false) -> callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-            else -> callback.onWriteFailed(null)
         }
     }
 

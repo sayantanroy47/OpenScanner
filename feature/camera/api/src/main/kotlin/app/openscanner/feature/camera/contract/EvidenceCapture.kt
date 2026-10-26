@@ -21,4 +21,11 @@ interface EvidenceCapture {
      * known - or null when no stamp was asked for.
      */
     suspend fun begin(documentId: DocumentId, stamp: Boolean): String?
+
+    /**
+     * Lets go of what [begin] kept for [documentId] once its scan is finished or discarded, so the app does not hold a
+     * note for every evidence document for as long as the process lives. An implementation that keeps nothing need not
+     * override it.
+     */
+    fun end(documentId: DocumentId) {}
 }

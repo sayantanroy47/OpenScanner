@@ -2,6 +2,8 @@
 package app.openscanner.feature.library.impl
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.trash.TrashRepository
+import app.openscanner.core.testing.FakeTrashItemDao
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DocumentEntity
@@ -14,6 +16,8 @@ import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.PageSource
 import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeSuggestStore
+import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
@@ -93,6 +97,8 @@ class LibraryWindowScreenshotTest(
                     organize,
                     settings,
                     OutsidePdfFixtures.repository(),
+                    TrashRepository(FakeTrashItemDao(), repository, emptySet(), dispatchers),
+                    SuggestionRepository(FakeSuggestStore().suggestions, FakeSuggestStore().history, dispatchers),
                 )
             },
             HomeTilesViewModel::class to { home },

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,27 +23,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsChip
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.OsTextField
-import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPresets
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.feature.sendto.api.ConflictPolicy
@@ -63,23 +66,61 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(profileId) { viewModel.load(profileId) }
-    LaunchedEffect(state.done) { if (state.done) onBack() }
+    // The draft is kept in the saved state, so a process the system ends in the background does not lose what was typed. The password
+    // is never kept there (see ProfileDraftSaver).
+    var kept by rememberSaveable(profileId, stateSaver = ProfileDraftSaver) { mutableStateOf<ProfileDraft?>(null) }
+    LaunchedEffect(state.loaded, state.draft) {
+        if (!state.loaded) return@LaunchedEffect
+        val saved = kept
+        // Read before it is written. A ViewModel made after the process was ended holds the profile as it is saved, and the draft the
+        // person was typing is put back over it; nothing typed into this ViewModel is ever overwritten this way.
+        if (saved != null && state.draft == state.original && saved != state.original) {
+            viewModel.restoreDraft(saved)
+        } else {
+            kept = state.draft
+        }
+    }
+    val undoHost = LocalUndoHost.current
+    val resources = LocalResources.current
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    // A deleted profile is in Trash (Y1 + Y2): the editor closes and the screen behind offers Undo.
+    LaunchedEffect(state.done) {
+        if (!state.done) return@LaunchedEffect
+        state.trashed?.let { (item, name) ->
+            undoHost?.showUndo(resources.getString(R.string.os_feature_sendto_impl_profile_in_trash, name), undoLabel) {
+                viewModel.putBack(item)
+            }
+        }
+        onBack()
+    }
+
+    // Closing with unsaved edits asks first: the draft is kept nowhere once the editor closes, so a stray tap would lose it.
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val leave: () -> Unit = { if (state.dirty) confirmDiscard = true else onBack() }
+    BackHandler(enabled = state.dirty) { confirmDiscard = true }
 
     val draft = state.draft
     val format = ExportFormat.fromId(draft.format)
     val presets = ExportPresets.forFormat(format)
-    var confirmDelete by remember { mutableStateOf(false) }
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.os_feature_sendto_impl_profile_discard_title)) },
+            text = { Text(stringResource(R.string.os_feature_sendto_impl_profile_discard_body)) },
+            confirmButton = {
+                OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_profile_discard_confirm), onClick = onBack)
+            },
+            dismissButton = {
+                OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_profile_discard_keep), onClick = { confirmDiscard = false })
+            },
+        )
+    }
 
     OsScreen(
         title = stringResource(if (state.isNew) R.string.os_feature_sendto_impl_profile_new else R.string.os_feature_sendto_impl_profile_edit),
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
-                onClick = onBack,
-            )
-        },
+        onBack = leave,
     ) { contentModifier ->
         if (!state.loaded) return@OsScreen
 
@@ -226,34 +267,11 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
             if (!state.isNew) {
                 OsTextButton(
                     text = stringResource(R.string.os_feature_sendto_impl_profile_delete),
-                    onClick = { confirmDelete = true },
+                    onClick = viewModel::delete,
                 )
             }
             Spacer(Modifier.height(OsSpacing.lg))
         }
-    }
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.os_feature_sendto_impl_profile_delete_title)) },
-            text = { Text(stringResource(R.string.os_feature_sendto_impl_profile_delete_message)) },
-            confirmButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_sendto_impl_profile_delete_confirm),
-                    onClick = {
-                        confirmDelete = false
-                        viewModel.delete()
-                    },
-                )
-            },
-            dismissButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_sendto_impl_profile_cancel),
-                    onClick = { confirmDelete = false },
-                )
-            },
-        )
     }
 }
 
@@ -316,3 +334,42 @@ private fun ProfilePasswordField(value: String, onValueChange: (String) -> Unit)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     )
 }
+
+/**
+ * The draft as the saved state keeps it: every field except the password. A password is never written to the saved state, because the
+ * system keeps a copy of it with the app's state; a password typed and not yet saved is the one thing a process death still loses.
+ */
+private val ProfileDraftSaver: Saver<ProfileDraft?, Any> = listSaver<ProfileDraft?, Any>(
+    save = { draft ->
+        draft?.let {
+            listOf<Any>(
+                it.id,
+                it.name,
+                it.destinationId.orEmpty(),
+                it.subfolder,
+                it.format,
+                it.namingTemplate,
+                it.compressionPresetId.orEmpty(),
+                it.hasPassword,
+                it.clearPassword,
+                it.conflict.name,
+            )
+        } ?: emptyList()
+    },
+    restore = { list ->
+        // Nothing was waiting: the empty list stands for none.
+        if (list.isEmpty()) return@listSaver null
+        ProfileDraft(
+            id = list[0] as Long,
+            name = list[1] as String,
+            destinationId = (list[2] as String).ifEmpty { null },
+            subfolder = list[3] as String,
+            format = list[4] as String,
+            namingTemplate = list[5] as String,
+            compressionPresetId = (list[6] as String).ifEmpty { null },
+            hasPassword = list[7] as Boolean,
+            clearPassword = list[8] as Boolean,
+            conflict = ConflictPolicy.valueOf(list[9] as String),
+        )
+    },
+)

@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.OsLog
+import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.send.UploadJob
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.database.UploadJobState
@@ -13,6 +15,7 @@ import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.model.DestinationProfile
+import app.openscanner.core.model.Folder
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.ProfileEditorRoute
 import app.openscanner.core.navigation.OneNoteSectionRoute
@@ -30,6 +33,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +57,8 @@ data class DestinationsSettingsState(
     val formats: List<ExportFormat> = DestinationsSettingsViewModel.SEND_FORMATS,
     /** The destination profiles, in their order (FR-SND-008). Each names a destination in [destinations]. */
     val profiles: List<DestinationProfile> = emptyList(),
+    /** The library's folders, for "Move to a folder after sending". */
+    val libraryFolders: List<Folder> = emptyList(),
     /** The upload destinations this build offers and the policy allows, in their order: where a profile can send. */
     val destinations: List<UploadDestination> = emptyList(),
 )
@@ -76,15 +82,29 @@ class DestinationsSettingsViewModel(
     private val navigator: AppNavigator,
     private val policy: DestinationPolicy,
     private val profiles: ProfileStore,
+    /** The library's folders, which "Move to a folder after sending" chooses from. */
+    private val folders: FolderRepository,
     @Named("egressConsentSink") private val setConsent: (EgressConsent) -> Unit,
 ) : ViewModel() {
     private val local = MutableStateFlow(DestinationsSettingsState())
     private val _state = MutableStateFlow(DestinationsSettingsState())
     val state: StateFlow<DestinationsSettingsState> = _state.asStateFlow()
 
+    /**
+     * The destinations whose sign-in the person began here and that have not finished yet. A sign-in that is abandoned, refused, or lost
+     * on the way back leaves its row saying so, rather than "Not connected" with no reason.
+     */
+    private val begun = mutableSetOf<String>()
+
     init {
         viewModelScope.launch {
-            combine(settings.flow, queue.observeAll(), local, profiles.observe()) { stored, jobs, extra, saved ->
+            combine(
+                settings.flow,
+                queue.observeAll(),
+                local,
+                profiles.observe(),
+                folders.observeAll(),
+            ) { stored, jobs, extra, saved, all ->
                 val allowed = uploads.filter { it.isOffered() && policy.allows(it.id) }.sortedBy { it.order }
                 DestinationsSettingsState(
                     settings = stored,
@@ -94,6 +114,7 @@ class DestinationsSettingsViewModel(
                     pending = jobs.count { it.isPending() },
                     profiles = saved,
                     destinations = allowed,
+                    libraryFolders = all,
                 )
             }.collect { _state.value = it }
         }
@@ -103,6 +124,9 @@ class DestinationsSettingsViewModel(
     fun setAutoExport(on: Boolean) = update { it.copy(autoExport = on) }
 
     fun setInboxMode(on: Boolean) = update { it.copy(inboxMode = on) }
+
+    /** The library folder sent documents move to; null for the default, "Sent". */
+    fun setInboxFolder(folderId: String?) = update { it.copy(inboxFolderId = folderId) }
 
     fun setSendFormat(format: ExportFormat) = update { it.copy(sendFormat = format.id) }
 
@@ -121,6 +145,11 @@ class DestinationsSettingsViewModel(
 
     fun setEmailBody(value: String) = update { it.copy(emailBody = value) }
 
+    /** Appends a template token to the stored subject. It appends inside the update, so two taps in a row both land. */
+    fun appendEmailSubject(token: String) = update { it.copy(emailSubject = it.emailSubject + token) }
+
+    fun appendEmailBody(token: String) = update { it.copy(emailBody = it.emailBody + token) }
+
     /**
      * Begins connecting [destinationId]: the destination's sign-in intent, or null when it has none. Turns the destinations consent on
      * when it was off, so the request the sign-in leads to is allowed.
@@ -131,18 +160,20 @@ class DestinationsSettingsViewModel(
         if (current == EgressConsent.None.name || current == EgressConsent.DownloadsOnly.name) {
             setConsent(EgressConsent.Destinations)
         }
-        return destination.connectIntent(context)
+        // The sign-in intent is built from the key store, a disk read the first time, so it is not built on the main thread.
+        val intent = withContext(Dispatchers.IO) { destination.connectIntent(context) }
+        if (intent != null) begun += destinationId
+        return intent
     }
 
     /** Completes any connection the browser began, then reads every connection again. Called when the screen is resumed. */
     fun onResume() {
         viewModelScope.launch {
             // Off the main thread: a destination reads its sign-in from the key store, which is a disk read.
-            withContext(Dispatchers.IO) {
-                uploads.forEach { destination ->
-                    if (destination.isOffered()) destination.finishConnect()
-                }
+            val finished = withContext(Dispatchers.IO) {
+                uploads.filter { it.isOffered() && it.finishConnect() }.map { it.id }
             }
+            begun.removeAll(finished.toSet())
             refreshConnections()
         }
     }
@@ -150,7 +181,8 @@ class DestinationsSettingsViewModel(
     /** Forgets [destinationId]'s sign-in. Nothing is sent to it until the person connects again. */
     fun disconnect(destinationId: String) {
         viewModelScope.launch {
-            uploads.firstOrNull { it.id == destinationId }?.disconnect()
+            // Clearing the sign-in reads and deletes the key store's entries, so it runs off the main thread.
+            withContext(Dispatchers.IO) { uploads.firstOrNull { it.id == destinationId }?.disconnect() }
             refreshConnections()
         }
     }
@@ -182,12 +214,24 @@ class DestinationsSettingsViewModel(
                 shown.associate { it.id to it.connection() } to
                     shown.mapNotNull { destination -> destination.connectProblem()?.let { destination.id to it } }.toMap()
             }
-            local.value = local.value.copy(connections = found, connectProblems = problems)
+            // A destination's own reason wins. Otherwise a sign-in begun here and still unfinished is said to be unfinished.
+            val unfinished = begun
+                .filter { id -> found[id] !is DestinationConnection.Connected && id !in problems }
+                .associateWith { R.string.os_feature_sendto_impl_connect_not_finished }
+            local.value = local.value.copy(connections = found, connectProblems = problems + unfinished)
         }
     }
 
     private fun update(change: (SendToSettings) -> SendToSettings) {
-        viewModelScope.launch { settings.update(change) }
+        viewModelScope.launch {
+            // A full disk or a settings file that will not write must not end the app on a switch. The change is lost, and the next
+            // read shows what was actually stored.
+            try {
+                settings.update(change)
+            } catch (failed: IOException) {
+                OsLog.w("Destinations", "a setting could not be saved: ${failed::class.simpleName}")
+            }
+        }
     }
 
     private fun UploadJob.isPending(): Boolean = state == UploadJobState.QUEUED ||

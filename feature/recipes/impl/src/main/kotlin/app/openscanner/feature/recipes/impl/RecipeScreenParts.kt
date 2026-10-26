@@ -13,15 +13,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.component.OsTextButton
-import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.core.domain.recipe.RecipeProblem
+import app.openscanner.core.ui.OsBackButton
 
-/** The header every recipe screen shares: a back button and the screen's title. */
+/** The header the run screens share: the back arrow on the start side and the screen's title (OsScreen v2's one header rule). */
 @Composable
 internal fun RecipeHeader(title: String, onBack: () -> Unit, subtitle: String? = null) {
     Row(
@@ -31,11 +27,7 @@ internal fun RecipeHeader(title: String, onBack: () -> Unit, subtitle: String? =
             .padding(start = 6.dp, end = 18.dp, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OsIconButton(
-            icon = OsIcons.Back,
-            contentDescription = stringResource(R.string.os_feature_recipes_impl_cd_back),
-            onClick = onBack,
-        )
+        OsBackButton(onClick = onBack)
         Column {
             Text(
                 text = title,
@@ -50,32 +42,21 @@ internal fun RecipeHeader(title: String, onBack: () -> Unit, subtitle: String? =
     }
 }
 
-/** The problems a recipe has, one line each, with a button that clears them. */
-@Composable
-internal fun ProblemList(problems: List<RecipeProblem>, onDismiss: (() -> Unit)? = null) {
-    if (problems.isEmpty()) return
-    Column(Modifier.padding(vertical = 8.dp)) {
-        problems.forEach { problem ->
-            val text = problemText(problem)
-            Text(
-                text = stringResource(text.resId, *text.args.toTypedArray()),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-        }
-        onDismiss?.let { OsTextButton(text = stringResource(R.string.os_feature_recipes_impl_dismiss), onClick = it) }
-    }
+/** The line that says why a document of a run failed, from the reason key the engine and the steps record. */
+fun reasonRes(reasonKey: String?): Int = when (reasonKey) {
+    "recipe_pdf_unreadable", "recipe_source_unreadable", "recipe_unreadable" -> R.string.os_feature_recipes_impl_reason_unreadable
+    "recipe_password_missing" -> R.string.os_feature_recipes_impl_reason_password
+    "recipe_protect_failed", "recipe_compress_failed", "recipe_searchable_failed" -> R.string.os_feature_recipes_impl_reason_failed
+    "recipe_stamp_failed", "recipe_publish_failed", "recipe_step_failed" -> R.string.os_feature_recipes_impl_reason_failed
+    "recipe_ocr_unavailable" -> R.string.os_feature_recipes_impl_reason_ocr
+    "recipe_stamp_missing_glyph" -> R.string.os_feature_recipes_impl_reason_glyph
+    "recipe_stamp_font_missing" -> R.string.os_feature_recipes_impl_reason_font
+    "recipe_send_no_destination", "recipe_send_no_document" -> R.string.os_feature_recipes_impl_reason_send
+    "recipe_rename_template", "recipe_rename_empty" -> R.string.os_feature_recipes_impl_reason_rename
+    "recipe_compress_settings", "recipe_searchable_settings", "recipe_stamp_settings" -> R.string.os_feature_recipes_impl_reason_settings
+    "recipe_unknown_step" -> R.string.os_feature_recipes_impl_reason_unknown_step
+    "recipe_work_file_missing" -> R.string.os_feature_recipes_impl_reason_work_missing
+    "recipe_folder_missing" -> R.string.os_feature_recipes_impl_reason_folder
+    "recipe_no_total" -> R.string.os_feature_recipes_impl_reason_no_total
+    else -> R.string.os_feature_recipes_impl_reason_other
 }
-
-/** The label of a step type, or its own text when this build has no name for it. */
-@Composable
-internal fun stepName(type: String): String = stepLabelRes(type)?.let { stringResource(it) } ?: type
-
-/** The label of a setting, or its key when this build has no name for it. */
-@Composable
-internal fun settingName(key: String): String = paramLabelRes(key)?.let { stringResource(it) } ?: key
-
-/** The label of one choice of a setting, or its value when this build has no name for it. */
-@Composable
-internal fun choiceName(value: String): String = choiceLabelRes(value)?.let { stringResource(it) } ?: value

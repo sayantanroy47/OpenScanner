@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.sendto.SendToSettings
@@ -12,6 +13,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -75,7 +77,15 @@ class AutoExportCoordinator(
                 live.filter { doc ->
                     AutoExportPolicy.isDue(seen[doc.id.value], current.getValue(doc.id.value), baselined)
                 }.forEach { doc ->
-                    sendQueue.request(doc.id, DestinationIds.FOLDER, inboxRemove = config.inboxMode)
+                    // One document that cannot be queued (a database error, say) is logged and skipped, so the watcher carries on with the
+                    // rest and stays alive for the next save. A cancellation is not swallowed.
+                    try {
+                        sendQueue.request(doc.id, DestinationIds.FOLDER, inboxRemove = config.inboxMode)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        OsLog.i("AutoExport", "queueing ${doc.id.value} failed: ${failure::class.simpleName}")
+                    }
                 }
             }
             seen.clear()

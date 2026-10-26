@@ -115,6 +115,22 @@ class PageOperationsTest {
     }
 
     @Test
+    fun undoing_a_crop_keeps_the_look_chosen_after_it() = runTest {
+        val (_, pages) = document(1)
+        val recipe = repository.page(pages[0])!!.recipe
+        val token = operations.commitRecipe(pages[0], recipe.copy(quad = Quad.FULL), UndoToken.Operation.CROP)
+            .getOrNull()!!
+        val look = FilterRef(FilterIds.ORIGINAL)
+        repository.updateRecipe(pages[0], repository.page(pages[0])!!.recipe.copy(filter = look))
+
+        token.undo()
+
+        val after = repository.page(pages[0])!!.recipe
+        assertThat(after.quad).isEqualTo(tilted)
+        assertThat(after.filter).isEqualTo(look)
+    }
+
+    @Test
     fun moving_a_page_changes_the_order_and_undo_restores_it() = runTest {
         val (id, pages) = document(3)
         val token = operations.move(id, pages[0], delta = 2).getOrNull()!!

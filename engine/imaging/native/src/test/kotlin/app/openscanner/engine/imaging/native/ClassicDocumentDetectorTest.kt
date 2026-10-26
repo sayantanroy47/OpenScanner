@@ -309,6 +309,24 @@ class ClassicDocumentDetectorTest {
         assertThat(onPage >= offPage).isTrue()
     }
 
+    @Test
+    fun `specks above the page do not use up the component cap`() {
+        val width = 200
+        val height = 100
+        val edges = ByteArray(width * height)
+        // 100 isolated specks in the first rows, then one long border lower down.
+        for (speck in 0 until 100) edges[(speck / 50) * 2 * width + (speck % 50) * 3] = 1
+        for (x in 10 until 190) edges[60 * width + x] = 1
+        // Stale scratch past the frame must not be read.
+        val scratch = edges.copyOf(width * height + 500).also { it.fill(1, width * height, width * height + 500) }
+
+        val components = labelComponents(scratch, IntArray(scratch.size), width, height, maxComponents = 64, minSize = 24)
+
+        assertThat(components).hasSize(1)
+        assertThat(components.single().size).isEqualTo(180)
+        assertThat(components.single().maxY).isEqualTo(60)
+    }
+
     private class FakeMlDetector(
         override val isAvailable: Boolean,
         private val confidence: Float = 0.9f,

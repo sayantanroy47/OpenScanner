@@ -43,11 +43,23 @@ class PackStore(private val root: File) {
     /** The model's hash as recorded when it was verified, which is what the recogniser checks again when loading it. */
     fun modelSha256(packId: String): String? = manifest(packId)?.files?.get(PackCatalogue.MODEL_FILE)?.sha256
 
+    /**
+     * The installed pack's manifest, or null when it has none or it does not parse. The recognisers ask for every installed
+     * pack's manifest each time they list their models, so a parsed manifest is kept while its file's time and length stay
+     * as they were.
+     */
     fun manifest(packId: String): PackManifest? {
         val file = File(directory(packId), MANIFEST)
         if (!file.isFile) return null
-        return runCatching { JSON.decodeFromString<PackManifest>(file.readText(Charsets.UTF_8)) }.getOrNull()
+        val stamp = file.lastModified() to file.length()
+        synchronized(parsed) { parsed[packId] }?.takeIf { it.first == stamp }?.let { return it.second }
+        val manifest = runCatching { JSON.decodeFromString<PackManifest>(file.readText(Charsets.UTF_8)) }.getOrNull()
+        if (manifest != null) synchronized(parsed) { parsed[packId] = stamp to manifest }
+        return manifest
     }
+
+    /** The manifests parsed so far, by pack id, each with the time and length of the file it was parsed from. */
+    private val parsed = HashMap<String, Pair<Pair<Long, Long>, PackManifest>>()
 
     /**
      * Moves a finished staging directory into place.
@@ -62,6 +74,7 @@ class PackStore(private val root: File) {
             Charsets.UTF_8,
         )
         val target = directory(pack.id)
+        synchronized(parsed) { parsed.remove(pack.id) }
         target.deleteRecursively()
         target.parentFile?.mkdirs()
         return staging.renameTo(target)
@@ -70,6 +83,7 @@ class PackStore(private val root: File) {
     /** Removes a pack and anything half-built for it. */
     fun remove(packId: String): Boolean {
         staging(packId).deleteRecursively()
+        synchronized(parsed) { parsed.remove(packId) }
         return directory(packId).deleteRecursively() || !directory(packId).exists()
     }
 

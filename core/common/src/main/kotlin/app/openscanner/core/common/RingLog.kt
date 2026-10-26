@@ -52,8 +52,21 @@ object RingLog {
         .replace(EMAIL, "<email>")
 
     private val URI = Regex("""(?:content|file)://\S+""")
-    private val PATH =
-        Regex("""(?<![\w.])/(?:data|storage|sdcard|mnt|proc|sys|system|cache|files|docs|document)[^\s,;)\]]*""")
+
+    /** One run of a path segment between spaces; a segment such as `John Smith - Passport.pdf` is several of them. */
+    private const val WORD = """[^\s/,;:)\]"']+"""
+
+    /**
+     * A path from one of the roots a phone's files live under. A segment may hold spaces, because file names do: a word after
+     * a space still belongs to the segment unless the word before it ended in an extension, so `.../John Smith - Passport.pdf
+     * could not be read` loses the whole name and keeps the rest. A name with no extension may take the words after it too,
+     * which hides a little of the message rather than a little of the name. `Android`, `Download` and the other shared folders
+     * are roots as well, for a path that is quoted from the middle.
+     */
+    private val PATH = Regex(
+        """(?<![\w.])/(?:data|storage|sdcard|mnt|proc|sys|system|cache|files|docs|document|Android|Download|DCIM|Documents|Pictures|emulated|user)""" +
+            """(?:/(?:$WORD(?:(?<!\.[A-Za-z0-9]{1,5}) $WORD)*)?)*""",
+    )
     private val EMAIL = Regex("""[\w.+-]+@[\w-]+(?:\.[\w-]+)+""")
 }
 

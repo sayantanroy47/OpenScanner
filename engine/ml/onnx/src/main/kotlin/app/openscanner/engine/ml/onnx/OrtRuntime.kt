@@ -6,13 +6,14 @@ import ai.onnxruntime.OrtSession
 import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.common.EngineMemory
 import app.openscanner.core.common.TierPolicy
+import java.util.concurrent.locks.ReentrantReadWriteLock
 
 /**
  * The one place ONNX Runtime is configured (M1 1.3-05, D4).
  *
  * Every model engine asks this class for a session instead of building its own, so thread counts, graph
- * optimisation and memory release are decided once. A session is cached by model id, opened only after the
- * file's hash has been checked, and given back when the platform asks for memory.
+ * optimisation and memory release are decided once. A session is cached by model id and file hash, opened only
+ * after the file's hash has been checked, and given back when the platform asks for memory.
  *
  * ## The thread policy
  *
@@ -23,16 +24,38 @@ import app.openscanner.core.common.TierPolicy
  *
  * ## Why release rather than close
  *
- * Under `TRIM_MEMORY_RUNNING_LOW` and worse the sessions are closed and the cache emptied, and the next
- * request reopens from the (small) model file. A model is megabytes and loads in tens of milliseconds, so
- * giving it back is cheap and keeping it under pressure is how a background process gets killed.
+ * Under `TRIM_MEMORY_RUNNING_LOW` and worse, and once the process is on the background list, the sessions are
+ * closed and the cache emptied, and the next request reopens from the (small) model file. A model is megabytes
+ * and loads in tens of milliseconds, so giving it back is cheap and keeping it under pressure is how a background
+ * process gets killed. `UI_HIDDEN` and `RUNNING_MODERATE` keep them: leaving the screen for a moment is not memory
+ * pressure, and reopening the detector on every return to the camera is visible.
+ *
+ * ## Why a trim never waits
+ *
+ * The platform delivers trims on the main thread, and closing a session that is running is not safe in ONNX
+ * Runtime. A trim that arrives while a run is in flight therefore only marks the sessions for closing, and the
+ * last run to finish closes them on its own thread.
  */
 class OrtRuntime(
     private val tier: DeviceTier,
     private val environment: OrtEnvironment = OrtEnvironment.getEnvironment("openscanner"),
 ) : EngineMemory.Releasable {
-    private val sessions = HashMap<String, OrtSession>()
+    /** Open sessions by model id, each with the hash of the file it was opened from. */
+    private val sessions = HashMap<String, Cached>()
+
+    /** Sessions replaced by a newer file under the same id, closed once no run can be using them. */
+    private val retired = ArrayList<OrtSession>()
+
+    /** Set by a trim that could not close at once because a run was in flight. */
+    private var closeAllPending = false
+
+    /** Held for reading by [withSession] while a session runs and for writing while sessions are closed. */
+    @PublishedApi
+    internal val running = ReentrantReadWriteLock()
+
     private val registration = EngineMemory.register(this)
+
+    private class Cached(val sha256: String, val session: OrtSession)
 
     /** The environment tensors are created in. */
     val env: OrtEnvironment get() = environment
@@ -51,13 +74,22 @@ class OrtRuntime(
     /**
      * The session for [spec], opened from [readBytes] on first use.
      *
+     * A cached session is reused only when it was opened from a file with the same hash: a language pack updated
+     * under the same id must run its new network, not the one the process loaded before the update.
+     *
      * @throws ModelIntegrityException when the file does not hash to [ModelSpec.sha256]
      */
     @Synchronized
     fun session(spec: ModelSpec, readBytes: () -> ByteArray, variableShapes: Boolean = false): OrtSession {
-        sessions[spec.id]?.let { return it }
+        val hash = spec.sha256.lowercase()
+        sessions[spec.id]?.let { cached ->
+            if (cached.sha256 == hash) return cached.session
+            // Another thread may be running the old file right now, so it is closed later, not here.
+            sessions.remove(spec.id)
+            retired += cached.session
+        }
         val bytes = spec.verified(readBytes())
-        val options = OrtSession.SessionOptions().use { options ->
+        val session = OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(intraOpThreads)
             options.setInterOpNumThreads(1)
             options.setOptimizationLevel(
@@ -74,24 +106,108 @@ class OrtRuntime(
             if (variableShapes && !keepsArena) options.setCPUArenaAllocator(false)
             environment.createSession(bytes, options)
         }
-        sessions[spec.id] = options
-        return options
+        sessions[spec.id] = Cached(hash, session)
+        return session
     }
 
     /** How many sessions are open; for tests and the diagnostics screen. */
     @get:Synchronized
     val openSessions: Int get() = sessions.size
 
-    @Synchronized
-    override fun release(level: Int) {
-        sessions.values.forEach { runCatching { it.close() } }
-        sessions.clear()
+    /**
+     * Runs [block] on the session for [spec], opened from [readBytes] on first use. A session is closed only while no run
+     * holds it: closing a session that is running is not safe in ONNX Runtime, and a memory trim is exactly when it would
+     * happen, so a trim that finds a run in flight leaves the closing to the end of that run.
+     */
+    inline fun <T> withSession(
+        spec: ModelSpec,
+        noinline readBytes: () -> ByteArray,
+        variableShapes: Boolean = false,
+        block: (OrtSession) -> T,
+    ): T {
+        val reading = running.readLock()
+        reading.lock()
+        try {
+            return block(session(spec, readBytes, variableShapes))
+        } finally {
+            reading.unlock()
+            closePendingIfIdle()
+        }
     }
 
-    /** Closes everything and leaves the registry. */
+    /**
+     * Closes every session at the trim levels that mean real pressure, without waiting for a run in flight.
+     *
+     * Called on the main thread by the platform; the class notes say which levels close and why this never blocks.
+     */
+    override fun release(level: Int) {
+        if (!closesSessionsAt(level)) return
+        synchronized(this) { closeAllPending = true }
+        closePendingIfIdle()
+    }
+
+    /**
+     * Drops the session for [modelId], closing it once no run is using it. For a model that will not be asked for again, such
+     * as a language pack the person removed: without this its native session stayed open until the next memory trim.
+     */
+    fun evict(modelId: String) {
+        synchronized(this) { sessions.remove(modelId)?.let { retired += it.session } }
+        closePendingIfIdle()
+    }
+
+    /**
+     * Closes what a trim or a replaced file left pending, when no run holds a session.
+     *
+     * The write lock is only tried, never waited for: the thread here is either the trim's (the main thread) or the end
+     * of a run, and neither may stall behind another run. Whichever run finishes last finds the lock free and closes.
+     */
+    @PublishedApi
+    internal fun closePendingIfIdle() {
+        if (!hasPending()) return
+        val writing = running.writeLock()
+        if (!writing.tryLock()) return
+        try {
+            closePending()
+        } finally {
+            writing.unlock()
+        }
+    }
+
     @Synchronized
+    private fun hasPending(): Boolean = closeAllPending || retired.isNotEmpty()
+
+    @Synchronized
+    private fun closePending() {
+        if (closeAllPending) {
+            sessions.values.forEach { runCatching { it.session.close() } }
+            sessions.clear()
+            closeAllPending = false
+        }
+        retired.forEach { runCatching { it.close() } }
+        retired.clear()
+    }
+
+    /** Closes everything and leaves the registry; waits for runs in flight, so it is not for the main thread. */
     fun close() {
-        release(0)
+        val writing = running.writeLock()
+        writing.lock()
+        try {
+            synchronized(this) { closeAllPending = true }
+            closePending()
+        } finally {
+            writing.unlock()
+        }
         registration.unregister()
+    }
+
+    companion object {
+        /**
+         * Whether a trim at [level] closes the sessions: `RUNNING_LOW`, `RUNNING_CRITICAL`, and `BACKGROUND` and above.
+         * `RUNNING_MODERATE` and `UI_HIDDEN` keep them (class notes).
+         */
+        fun closesSessionsAt(level: Int): Boolean =
+            level == EngineMemory.TRIM_RUNNING_LOW ||
+                level == EngineMemory.TRIM_CRITICAL ||
+                level >= EngineMemory.TRIM_BACKGROUND
     }
 }

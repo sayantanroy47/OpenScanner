@@ -25,8 +25,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
@@ -48,20 +52,25 @@ import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.Document
+import app.openscanner.core.navigation.AllToolsRoute
+import app.openscanner.core.navigation.AutomationsRoute
+import app.openscanner.core.navigation.InboxRoute
 import app.openscanner.core.navigation.ToolDescriptor
 import app.openscanner.core.navigation.ToolGroup
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.osViewModel
 
 /**
- * The Tools hub (FR-LIB-009): every working tool, grouped, searchable, with Recent and Recommended rows.
+ * The Tools stop (R.6, T2): six jobs that start from nothing, search over every tool, Recent, Money and records, Suggestions, and
+ * All tools. Tools for one document live on that document (its "Do more" sheet), so no document is asked for here until a tool
+ * that needs one is opened.
  *
- * Opened from the library's Tools action, so every tool is one tap from the hub and two from Home. The screen sends the
- * tool's route up through [onOpen] and never navigates itself.
+ * The stop is a top-level dock destination, so it has no back arrow (R.4, R.6 fix).
+ *
+ * The screen sends the route up through [onOpen] and never navigates itself.
  */
 @Composable
 fun ToolsScreen(
-    onBack: () -> Unit,
     onOpen: (NavKey) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -76,110 +85,128 @@ fun ToolsScreen(
     ToolsContent(
         state = state,
         onAction = viewModel::onAction,
-        onBack = onBack,
+        onBack = null,
+        onOpenRoute = onOpen,
         modifier = modifier,
     )
 }
 
 /**
- * The hub with its state given. Filtering by the query happens here, because a tool's words are its strings, and the
- * strings come from the context this composable has.
+ * The Tools stop with its state given. Filtering by the query happens here, because a tool's words are its strings, and the strings
+ * come from the context this composable has. [onBack] is null for the stop itself, which is a top-level destination with no back arrow.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolsContent(
     state: ToolsUiState,
     onAction: (ToolsAction) -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
+    onOpenRoute: (NavKey) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val searching = state.query.isNotBlank()
-
-    // A tool matches when its name, its line and its group's name all contain every word of the query.
-    fun matches(tool: ToolDescriptor): Boolean = ToolsCatalog.matches(
-        state.query,
-        listOf(
-            context.getString(tool.titleRes),
-            context.getString(tool.subtitleRes),
-            context.getString(groupTitleRes(tool.group)),
+    val matching = remember(state.everything, state.query, context) {
+        state.everything.filter { toolMatches(context, it, state.query) }
+    }
+    // The stop's link rows that are not tools: the search finds them by their words too, so "auto" finds Automations (R.6 fix).
+    val links = listOf(
+        StopLink(
+            title = stringResource(R.string.os_feature_tools_impl_automations_title),
+            subtitle = stringResource(R.string.os_feature_tools_impl_automations_subtitle),
+            icon = OsIcons.Sliders,
+            onClick = { onOpenRoute(AutomationsRoute()) },
+        ),
+        StopLink(
+            title = stringResource(R.string.os_feature_tools_impl_suggestions_title),
+            subtitle = stringResource(R.string.os_feature_tools_impl_suggestions_subtitle),
+            icon = OsIcons.Check,
+            onClick = { onOpenRoute(InboxRoute) },
         ),
     )
-
-    val sections = remember(state.sections, state.query) {
-        state.sections.mapNotNull { section ->
-            val shown = section.tools.filter { matches(it) }
-            if (shown.isEmpty()) null else ToolSection(section.group, shown)
-        }
-    }
-    val recent = if (searching) emptyList() else state.recent
-    val recommended = if (searching) state.recommended.filter { matches(it) } else state.recommended
+    val matchingLinks = links.filter { ToolsCatalog.matches(state.query, listOf(it.title, it.subtitle)) }
+    val money = state.sections.firstOrNull { it.group == ToolGroup.RECORDS }
 
     Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 6.dp, end = 18.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_tools_impl_cd_back),
-                onClick = onBack,
-            )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.os_feature_tools_impl_title),
-                    color = OsTheme.colors.ink,
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
-        }
-        Text(
-            text = stringResource(R.string.os_feature_tools_impl_subtitle),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp),
+        ScreenHeader(
+            title = stringResource(R.string.os_feature_tools_impl_stop_title),
+            subtitle = stringResource(R.string.os_feature_tools_impl_stop_subtitle),
+            onBack = onBack,
+        )
+        ToolsSearchField(
+            query = state.query,
+            placeholder = stringResource(R.string.os_feature_tools_impl_search_all, state.everything.size),
+            onQuery = { onAction(ToolsAction.Query(it)) },
         )
 
-        ToolsSearchField(query = state.query, onQuery = { onAction(ToolsAction.Query(it)) })
-
-        if (searching && sections.isEmpty() && recommended.isEmpty()) {
-            OsEmptyState(
-                title = stringResource(R.string.os_feature_tools_impl_no_results_title),
-                message = stringResource(R.string.os_feature_tools_impl_no_results_message),
-                scene = EmptyScene.SEARCH,
-                modifier = Modifier.padding(top = 32.dp),
-            )
+        if (searching) {
+            if (matching.isEmpty() && matchingLinks.isEmpty()) {
+                OsEmptyState(
+                    title = stringResource(R.string.os_feature_tools_impl_no_results_title),
+                    message = stringResource(R.string.os_feature_tools_impl_no_results_message),
+                    scene = EmptyScene.SEARCH,
+                    modifier = Modifier.padding(top = 32.dp),
+                )
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 148.dp)) {
+                    item(key = "results") {
+                        OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_results_heading)) {
+                            ToolRows(matching) { onAction(ToolsAction.Open(it)) }
+                            matchingLinks.forEachIndexed { index, link ->
+                                if (index > 0 || matching.isNotEmpty()) OsDivider()
+                                LinkRow(title = link.title, subtitle = link.subtitle, icon = link.icon, onClick = link.onClick)
+                            }
+                        }
+                    }
+                }
+            }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 148.dp),
-            ) {
-                if (recent.isNotEmpty()) {
+            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 148.dp)) {
+                item(key = "jobs") {
+                    OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_jobs_heading)) {
+                        ToolRows(state.jobs) { onAction(ToolsAction.Open(it)) }
+                    }
+                }
+                if (state.recent.isNotEmpty()) {
                     item(key = "recent") {
                         OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_recent)) {
-                            ToolRows(recent) { onAction(ToolsAction.Open(it)) }
+                            ToolRows(state.recent) { onAction(ToolsAction.Open(it)) }
                         }
                     }
                 }
-                if (recommended.isNotEmpty()) {
-                    item(key = "recommended") {
-                        OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_recommended)) {
-                            ToolRows(recommended) { onAction(ToolsAction.Open(it)) }
+                item(key = "automations") {
+                    OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_automations_heading)) {
+                        LinkRow(
+                            title = stringResource(R.string.os_feature_tools_impl_automations_title),
+                            subtitle = stringResource(R.string.os_feature_tools_impl_automations_subtitle),
+                            icon = OsIcons.Sliders,
+                            onClick = { onOpenRoute(AutomationsRoute()) },
+                        )
+                    }
+                }
+                if (money != null && money.tools.isNotEmpty()) {
+                    item(key = "money") {
+                        // The same heading as the other sections of this stop: no picture beside it (R.6 fix).
+                        OsSettingsSectionFrame(title = stringResource(groupTitleRes(ToolGroup.RECORDS))) {
+                            ToolRows(money.tools) { onAction(ToolsAction.Open(it)) }
                         }
                     }
                 }
-                sections.forEach { section ->
-                    item(key = "group-${section.group.name}") {
-                        OsSettingsSectionFrame(
-                            title = stringResource(groupTitleRes(section.group)),
-                            art = groupArt(section.group),
-                        ) {
-                            ToolRows(section.tools) { onAction(ToolsAction.Open(it)) }
-                        }
+                item(key = "more") {
+                    OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_more_heading)) {
+                        LinkRow(
+                            title = stringResource(R.string.os_feature_tools_impl_suggestions_title),
+                            subtitle = stringResource(R.string.os_feature_tools_impl_suggestions_subtitle),
+                            icon = OsIcons.Check,
+                            onClick = { onOpenRoute(InboxRoute) },
+                        )
+                        OsDivider()
+                        LinkRow(
+                            title = stringResource(R.string.os_feature_tools_impl_all_title),
+                            subtitle = stringResource(R.string.os_feature_tools_impl_all_stop_subtitle, state.everything.size),
+                            icon = OsIcons.Grid,
+                            onClick = { onOpenRoute(AllToolsRoute(documentId = null)) },
+                        )
                     }
                 }
             }
@@ -194,6 +221,161 @@ fun ToolsContent(
             onDismiss = { onAction(ToolsAction.DismissChooser) },
         )
     }
+}
+
+/**
+ * All tools (R.6): every listed tool in T1's six groups, each with its folded tools, and Advanced last. Opened from the Tools stop
+ * with no document, or from a document's "Do more" sheet with [documentId], so the tools that need a document open on it. [openToolId]
+ * is a tool Find named: it opens at once, asking for its document first when it needs one (R.6 fix).
+ */
+@Composable
+fun AllToolsScreen(
+    documentId: String?,
+    onBack: () -> Unit,
+    onOpen: (NavKey) -> Unit,
+    modifier: Modifier = Modifier,
+    openToolId: String? = null,
+) {
+    val viewModel = osViewModel<ToolsViewModel>()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(state.route) {
+        state.route?.let { route ->
+            onOpen(route)
+            viewModel.onAction(ToolsAction.RouteConsumed)
+        }
+    }
+    AllToolsContent(
+        state = state,
+        documentId = documentId,
+        onAction = viewModel::onAction,
+        onBack = onBack,
+        modifier = modifier,
+        openToolId = openToolId,
+    )
+}
+
+/** All tools with its state given. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AllToolsContent(
+    state: ToolsUiState,
+    documentId: String?,
+    onAction: (ToolsAction) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    openToolId: String? = null,
+) {
+    // The tool Find named opens once: a screen that comes back into view after the tool does not open it again.
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openToolId) {
+        if (opened || openToolId == null) return@LaunchedEffect
+        opened = true
+        state.everything.firstOrNull { it.id == openToolId }?.let { onAction(ToolsAction.Open(it, documentId)) }
+    }
+    Column(modifier.fillMaxSize()) {
+        ScreenHeader(
+            title = stringResource(R.string.os_feature_tools_impl_all_title),
+            subtitle = stringResource(R.string.os_feature_tools_impl_all_subtitle),
+            onBack = onBack,
+        )
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 148.dp)) {
+            state.sections.forEach { section ->
+                item(key = "group-${section.group.name}") {
+                    OsSettingsSectionFrame(
+                        title = stringResource(groupTitleRes(section.group)),
+                        art = groupArt(section.group),
+                    ) {
+                        ToolRows(section.tools + section.folded) { onAction(ToolsAction.Open(it, documentId)) }
+                    }
+                }
+            }
+            if (state.advanced.isNotEmpty()) {
+                item(key = "advanced") {
+                    OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_advanced_heading)) {
+                        ToolRows(state.advanced) { onAction(ToolsAction.Open(it, documentId)) }
+                    }
+                }
+            }
+        }
+    }
+
+    state.choosing?.let { tool ->
+        DocumentChooser(
+            tool = tool,
+            documents = state.documents,
+            onChoose = { onAction(ToolsAction.ChooseDocument(it)) },
+            onDismiss = { onAction(ToolsAction.DismissChooser) },
+        )
+    }
+}
+
+/** Whether [tool] matches [query]: its name, its line and its group's name must contain every word of it. */
+private fun toolMatches(context: android.content.Context, tool: ToolDescriptor, query: String): Boolean {
+    return ToolsCatalog.matches(
+        query,
+        listOf(
+            context.getString(tool.titleRes),
+            context.getString(tool.subtitleRes),
+            context.getString(groupTitleRes(tool.group)),
+        ),
+    )
+}
+
+/**
+ * A title bar: the heading and its line, with a back arrow when the screen is pushed. A top-level stop passes no [onBack] and draws
+ * no arrow, so its heading lines up with its line.
+ */
+@Composable
+private fun ScreenHeader(title: String, subtitle: String, onBack: (() -> Unit)?) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = if (onBack != null) 6.dp else 24.dp, end = 18.dp, top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            OsIconButton(
+                icon = OsIcons.Back,
+                contentDescription = stringResource(R.string.os_feature_tools_impl_cd_back),
+                onClick = onBack,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+    }
+    Text(
+        text = subtitle,
+        color = OsTheme.colors.inkFaint,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp),
+    )
+}
+
+/** A link row of the stop that is not a tool (Automations, Suggestions): its words, its icon and where it opens. */
+private class StopLink(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val onClick: () -> Unit,
+)
+
+/** A row that opens a screen that is not a tool (Suggestions, All tools). Each row is a whole tap target. */
+@Composable
+private fun LinkRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
+    OsListRow(
+        title = title,
+        subtitle = subtitle,
+        leading = icon,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** The rows of one list: a tool's icon, its name and its line. Each row is a whole tap target. */
@@ -215,8 +397,7 @@ private fun ToolRows(tools: List<ToolDescriptor>, onOpen: (ToolDescriptor) -> Un
 
 /** The search field from the library and search screens: a soft field with the icon, the words typed and a clear. */
 @Composable
-private fun ToolsSearchField(query: String, onQuery: (String) -> Unit) {
-    val placeholder = stringResource(R.string.os_feature_tools_impl_search_placeholder)
+private fun ToolsSearchField(query: String, placeholder: String, onQuery: (String) -> Unit) {
     val clear = stringResource(R.string.os_feature_tools_impl_cd_clear)
     Row(
         Modifier
@@ -317,26 +498,22 @@ private fun DocumentChooser(
     }
 }
 
-/** The heading of a group. Each group's name is a string of this module, so a new group needs one here. */
+/** The heading of a group (T1's six groups). Each group's name is a string of this module. */
 internal fun groupTitleRes(group: ToolGroup): Int = when (group) {
     ToolGroup.SCAN -> R.string.os_feature_tools_impl_group_scan
-    ToolGroup.ORGANIZE -> R.string.os_feature_tools_impl_group_organize
-    ToolGroup.OPTIMIZE -> R.string.os_feature_tools_impl_group_optimize
-    ToolGroup.CONVERT -> R.string.os_feature_tools_impl_group_convert
-    ToolGroup.EDIT -> R.string.os_feature_tools_impl_group_edit
-    ToolGroup.SIGN -> R.string.os_feature_tools_impl_group_sign
-    ToolGroup.SECURE -> R.string.os_feature_tools_impl_group_secure
-    ToolGroup.AI -> R.string.os_feature_tools_impl_group_ai
+    ToolGroup.START -> R.string.os_feature_tools_impl_group_start
+    ToolGroup.PAGES -> R.string.os_feature_tools_impl_group_pages
+    ToolGroup.SHARE -> R.string.os_feature_tools_impl_group_share
+    ToolGroup.PROTECT -> R.string.os_feature_tools_impl_group_protect
+    ToolGroup.RECORDS -> R.string.os_feature_tools_impl_group_records
 }
 
 /** The paper-cut picture beside a group's heading (idea board 04). */
 private fun groupArt(group: ToolGroup): PaperCutArt = when (group) {
     ToolGroup.SCAN -> PaperCutArt.CAMERA
-    ToolGroup.ORGANIZE -> PaperCutArt.LIBRARY
-    ToolGroup.OPTIMIZE -> PaperCutArt.SPEED
-    ToolGroup.CONVERT -> PaperCutArt.PAGE
-    ToolGroup.EDIT -> PaperCutArt.TEXT
-    ToolGroup.SIGN -> PaperCutArt.APPEARANCE
-    ToolGroup.SECURE -> PaperCutArt.PRIVACY
-    ToolGroup.AI -> PaperCutArt.ABOUT
+    ToolGroup.START -> PaperCutArt.LIBRARY
+    ToolGroup.PAGES -> PaperCutArt.PAGE
+    ToolGroup.SHARE -> PaperCutArt.TEXT
+    ToolGroup.PROTECT -> PaperCutArt.PRIVACY
+    ToolGroup.RECORDS -> PaperCutArt.APPEARANCE
 }

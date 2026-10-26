@@ -164,14 +164,32 @@ internal class MicrosoftAuth(
         vault.delete(sign.vaultName(REFRESH_TOKEN))
         vault.delete(sign.vaultName(SIGN_IN_AGAIN))
         vault.delete(sign.vaultName(ACCOUNT))
+        // The library or section chosen under this sign-in belongs to its account. A different account signed in later must not keep
+        // sending to the old one, which it cannot reach, so the choice is forgotten with the account.
+        when (sign) {
+            MicrosoftSignIn.SHAREPOINT -> {
+                vault.delete(MicrosoftVaultNames.SHAREPOINT_DRIVE_ID)
+                vault.delete(MicrosoftVaultNames.SHAREPOINT_DRIVE_NAME)
+            }
+
+            MicrosoftSignIn.ONENOTE -> {
+                vault.delete(MicrosoftVaultNames.ONENOTE_SECTION_ID)
+                vault.delete(MicrosoftVaultNames.ONENOTE_SECTION_NAME)
+                vault.delete(MicrosoftVaultNames.ONENOTE_DEFAULT_SECTION_ID)
+            }
+        }
         if (vault.read(MicrosoftVaultNames.PENDING_KIND) == sign.vaultPrefix) clearPending()
         cached = null
     }
 
-    /** The access token for one request. [forceRefresh] is set after a 401, when the cached token was rejected. */
-    suspend fun token(forceRefresh: Boolean): MicrosoftToken = mutex.withLock {
+    /**
+     * The access token for one request. [forceRefresh] is set after a 401, and [rejected] is the token that was refused: a forced refresh is
+     * for that token, so when another request has already replaced it the new token is returned rather than refreshing again.
+     */
+    suspend fun token(forceRefresh: Boolean, rejected: String? = null): MicrosoftToken = mutex.withLock {
         val current = cached
-        if (!forceRefresh && current != null && current.expiresAtMillis > now()) {
+        val rejectedIsCurrent = rejected == null || current?.value == rejected
+        if (current != null && current.expiresAtMillis > now() && (!forceRefresh || !rejectedIsCurrent)) {
             return@withLock MicrosoftToken.Granted(current.value)
         }
         cached = null

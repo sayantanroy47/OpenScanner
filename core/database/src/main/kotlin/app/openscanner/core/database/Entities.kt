@@ -81,6 +81,13 @@ data class DocumentEntity(
      * correspondent repository clears it in the same transaction that removes a correspondent.
      */
     @ColumnInfo(name = "correspondentId", defaultValue = "NULL") val correspondentId: String? = null,
+    /**
+     * The first non-empty line of the recognised text, trimmed to 48 characters (schema 27, Milestone R R.5). Null until the
+     * text is read; an empty string when the text had no line in it. Written by the OCR save and the library's backfill.
+     */
+    @ColumnInfo(name = "first_line", defaultValue = "NULL") val firstLine: String? = null,
+    /** The label of the app a document was shared in from, or null for one made here (schema 27, Milestone R R.5). */
+    @ColumnInfo(name = "source_app", defaultValue = "NULL") val sourceApp: String? = null,
 )
 
 /**

@@ -8,6 +8,7 @@ import app.openscanner.engine.office.OfficeExport
 import app.openscanner.engine.office.OfficeFile
 import app.openscanner.engine.office.OfficeFormat
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.structure.toLayoutPage
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfSource
@@ -51,22 +52,26 @@ class PdfToOffice(
         val indices = pages.indices(count)
         if (indices.isEmpty()) throw ConversionException(ConversionFailure.NO_PAGES)
 
-        val sources = sourcePages(file, indices)
-        if (sources.none { it.lines.lines.isNotEmpty() }) throw ConversionException(ConversionFailure.NO_TEXT)
-        val document = builder.build(
-            title = baseName,
-            created = created,
-            language = OfficeDocument.UNDETERMINED_LANGUAGE,
-            tags = emptyList(),
-            pages = sources,
-        )
+        // The pictures are drawn while the document is built, so the rasterizer holds the file open across the build: one parse
+        // for all the figures rather than one a page.
+        val document = rasterizer.withPages(file) { pictures ->
+            val sources = sourcePages(file, indices, pictures)
+            if (sources.none { it.lines.lines.isNotEmpty() }) throw ConversionException(ConversionFailure.NO_TEXT)
+            builder.build(
+                title = baseName,
+                created = created,
+                language = OfficeDocument.UNDETERMINED_LANGUAGE,
+                tags = emptyList(),
+                pages = sources,
+            )
+        }
         val written = OfficeExport.deliverable(format, document, baseName)
         output.use { it.write(written.bytes) }
         written
     }
 
     /** The text, size and picture of each selected page, read from the PDF's own layer. The document is closed once it is read. */
-    private suspend fun sourcePages(file: File, indices: List<Int>): List<OfficeSourcePage> {
+    private suspend fun sourcePages(file: File, indices: List<Int>, pictures: PageRenderer): List<OfficeSourcePage> {
         val document = pdfEngine.open(PdfSource.FilePath(file))
         try {
             return indices.map { index ->
@@ -75,7 +80,7 @@ class PdfToOffice(
                     lines = document.pageText(index).toLayoutPage(size),
                     widthPt = size.width,
                     heightPt = size.height,
-                    picture = { rasterizer.render(file, index, FIGURE_DPI, MAX_LONG_EDGE_PX)?.jpeg },
+                    picture = { pictures.render(index, FIGURE_DPI, MAX_LONG_EDGE_PX)?.jpeg },
                 )
             }
         } finally {

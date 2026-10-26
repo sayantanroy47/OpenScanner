@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,10 +32,14 @@ import androidx.compose.ui.unit.dp
 import app.openscanner.core.data.folder.FolderContents
 import app.openscanner.core.designsystem.component.ButtonTone
 import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.documentColorSwatch
+import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentType
@@ -171,6 +176,7 @@ internal fun FilterSheet(
                 DocumentColor.entries.forEach { color ->
                     OsChip(
                         text = stringResource(color.labelRes()),
+                        swatch = documentColorSwatch(color),
                         selected = filter.color == color,
                         onClick = {
                             onFilter(filter.copy(color = if (filter.color == color) null else color))
@@ -242,13 +248,15 @@ internal fun TagSheet(
     selectionSize: Int,
     onApply: (add: List<TagId>, remove: List<TagId>) -> Unit,
     onCreate: (String) -> Unit,
+    onDelete: (TagId) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val everyone = remember(selectedCounts, selectionSize) {
         selectedCounts.filterValues { it == selectionSize }.keys
     }
     var chosen by remember(everyone) { mutableStateOf(everyone) }
-    var newName by remember { mutableStateOf("") }
+    // Saved, not remembered: a name being typed survives the process being killed in the background (library-organise #26).
+    var newName by rememberSaveable { mutableStateOf("") }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = OsTheme.colors.surfaceRaised,
@@ -299,6 +307,26 @@ internal fun TagSheet(
                         newName = ""
                     },
                 )
+            }
+            // A tag is deleted from every document it is on; the notice that follows offers Undo, which gives it back with them.
+            if (tags.isNotEmpty()) {
+                SheetLabel(R.string.os_feature_library_impl_tag_delete_label)
+                tags.forEach { tag ->
+                    OsListRow(
+                        title = tag.name,
+                        modifier = Modifier.fillMaxWidth(),
+                        trailing = {
+                            OsIconButton(
+                                icon = OsIcons.Delete,
+                                contentDescription = stringResource(R.string.os_feature_library_impl_tag_delete, tag.name),
+                                onClick = {
+                                    chosen = chosen - tag.id
+                                    onDelete(tag.id)
+                                },
+                            )
+                        },
+                    )
+                }
             }
             OsPrimaryButton(
                 text = stringResource(R.string.os_feature_library_impl_tag_apply),
@@ -419,52 +447,40 @@ internal fun NameFolderSheet(
 }
 
 /**
- * Deleting a folder asks what happens to what is in it (FR-LIB-002): the documents can move up one level, or be trashed with the
- * folder. The choice is the person's; there is no default that loses anything.
+ * Deleting a folder (Y1's row "Delete a folder"): one sheet that names the folder and counts its documents. The usual answer
+ * keeps the documents and moves them up one level; the other sends them to Trash. Either is undone from the notice that follows,
+ * and the safe answer keeps the folder.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DeleteFolderSheet(
     folder: Folder,
     onDelete: (FolderContents) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = OsTheme.colors.surfaceRaised,
-        contentColor = OsTheme.colors.ink,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SheetHeading(stringResource(R.string.os_feature_library_impl_delete_folder_title, folder.name))
-            Text(
-                text = pluralStringResource(
-                    R.plurals.os_feature_library_impl_delete_folder_body,
-                    folder.documentCount,
-                    folder.documentCount,
-                ),
-                color = OsTheme.colors.inkMuted,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_library_impl_delete_folder_keep),
-                onClick = { onDelete(FolderContents.KEEP) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_library_impl_delete_folder_trash),
-                onClick = { onDelete(FolderContents.TRASH) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OsTextButton(
-                text = stringResource(R.string.os_feature_library_impl_cancel),
-                color = OsTheme.colors.inkMuted,
-                onClick = onDismiss,
-            )
-        }
-    }
+    ConfirmSheet(
+        title = stringResource(R.string.os_feature_library_impl_delete_folder_title, folder.name),
+        consequence = pluralStringResource(
+            R.plurals.os_feature_library_impl_delete_folder_body,
+            folder.documentCount,
+            folder.documentCount,
+        ),
+        confirmLabel = stringResource(R.string.os_feature_library_impl_delete_folder_keep),
+        keepLabel = stringResource(R.string.os_feature_library_impl_delete_folder_cancel),
+        danger = false,
+        onConfirm = { onDelete(FolderContents.KEEP) },
+        onDismiss = onDismiss,
+        extra = if (folder.documentCount > 0) {
+            {
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_library_impl_delete_folder_trash),
+                    onClick = { onDelete(FolderContents.TRASH) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
+            null
+        },
+    )
 }
 
 /**
@@ -499,6 +515,7 @@ internal fun ColorSheet(
                 DocumentColor.entries.forEach { color ->
                     OsChip(
                         text = stringResource(color.labelRes()),
+                        swatch = documentColorSwatch(color),
                         onClick = { onPick(color) },
                     )
                 }

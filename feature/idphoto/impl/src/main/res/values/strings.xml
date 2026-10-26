@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="os_feature_idphoto_impl_title">ID photo</string>
-    <string name="os_feature_idphoto_impl_cd_close">Close</string>
+    <string name="os_feature_idphoto_impl_size_label">Photo size</string>
     <string name="os_feature_idphoto_impl_opening">Opening the picture…</string>
 
     <!-- What a preset is called: the country is named by the system, then what the photograph is for. -->

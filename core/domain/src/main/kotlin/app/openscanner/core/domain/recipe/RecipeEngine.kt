@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.recipe
 
+import app.openscanner.core.domain.naming.NamingFacts
+import app.openscanner.core.domain.rules.RuleDocuments
+import app.openscanner.core.domain.rules.RulePlanner
+import app.openscanner.core.model.DocumentId
 import kotlinx.coroutines.CancellationException
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** A document a recipe runs on: its library id, the file it reads from, and its title. */
 data class RecipeDocument(
@@ -69,9 +75,13 @@ interface RecipeFiles {
 
     /**
      * Makes the working file a new library document titled [title], and returns its id. Null when that fails; the working file is then
-     * left in place.
+     * left in place. The id is derived from the run and the document, so a publish repeated after a process death finds the document
+     * the first one made and does not make a second.
      */
-    suspend fun publish(documentId: String, title: String, workFile: File): String?
+    suspend fun publish(runId: String, documentId: String, title: String, workFile: File): String?
+
+    /** The library document this run's publish of [documentId] made, when it made one; null when it has not. */
+    suspend fun publishedIdIfMade(runId: String, documentId: String): String?
 
     /** Removes a working file that will not be published. */
     suspend fun discard(workFile: File)
@@ -99,6 +109,8 @@ class RecipeEngine(
     private val registry: RecipeStepRegistry,
     private val store: RecipeRunStore,
     private val files: RecipeFiles,
+    /** The library the naming facts of a document are read from. Null when the engine runs without one: a Rename step then sees only the title. */
+    private val library: RuleDocuments? = null,
 ) {
     /**
      * Records a new run of [recipe] over [documents], without running it. The batch worker runs it later through [resume], so a run
@@ -141,6 +153,11 @@ class RecipeEngine(
         return if (persisted.finished) summary(persisted) else execute(runId, secret, onItem)
     }
 
+    /** How far run [runId] has got: the documents handled (done or failed) and the total, or null when there is no such run. */
+    suspend fun progressOf(runId: String): Pair<Int, Int>? = store.load(runId)?.let { run ->
+        run.items.count { it.state == RecipeItemState.DONE || it.state == RecipeItemState.FAILED } to run.items.size
+    }
+
     private suspend fun execute(runId: String, secret: String?, onItem: suspend (RecipeItem) -> Unit): RecipeRunSummary {
         val persisted = store.load(runId) ?: return RecipeRunSummary(runId, emptyList(), finished = false)
         val recipe = when (val imported = PdfRecipeCodec.decode(persisted.recipeJson, registry)) {
@@ -175,21 +192,35 @@ class RecipeEngine(
         store.markRunning(runId, item.documentId)
         val firstAfterPublish = recipe.steps.indexOfFirst { registry.executorOrNull(it.type)?.afterPublish == true }
             .let { if (it < 0) recipe.steps.size else it }
+        // Read here, not when the run starts, so a resumed run reads the library as it is now.
+        val naming = namingOf(item.documentId)
         var title = item.title
         var completed = item.completedSteps
         var publishedId = item.publishedId
-        if (publishedId == null) {
-            if (completed == 0) {
-                if (!stageOrFail(runId, item, work)) return
-            } else if (!work.isFile) {
+        if (publishedId == null && completed > 0 && !work.isFile) {
+            // The publish removes the working file. A file gone after the steps means the publish ran and the process died before its
+            // id was recorded: the document it made is the result, and it is not made a second time.
+            publishedId = guarded { files.publishedIdIfMade(runId, item.documentId) }
+            if (publishedId == null) {
                 store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_WORK_FILE_MISSING)
                 return
             }
+            store.markPublished(runId, item.documentId, publishedId)
+        }
+        if (publishedId == null) {
+            if (completed == 0 && !stageOrFail(runId, item, work)) return
+            rewind(work, completed)
             for (index in completed until firstAfterPublish) {
                 val step = recipe.steps[index]
-                val outcome = runStep(step, StepContext(item.documentId, title, work, secret))
+                // A copy of the file as it was before the step, kept until the step is recorded: a step that edits the file in
+                // place (page numbers, a watermark) and is cut off before its record would otherwise run again on its own
+                // output at the resume, and stamp the pages twice.
+                val before = beforeStep(work, index)
+                guarded { work.copyTo(before, overwrite = true) }
+                val outcome = runStep(step, StepContext(item.documentId, title, work, secret, naming.facts, naming.takenTitles))
                 when {
                     outcome == null -> {
+                        before.delete()
                         files.discard(work)
                         store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = REASON_UNKNOWN_STEP)
                         return
@@ -198,15 +229,17 @@ class RecipeEngine(
                         title = outcome.title?.takeIf { it.isNotBlank() } ?: title
                         completed = index + 1
                         store.recordStep(runId, item.documentId, completed, title)
+                        before.delete()
                     }
                     outcome is StepOutcome.Failed -> {
+                        before.delete()
                         files.discard(work)
                         store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = outcome.reasonKey)
                         return
                     }
                 }
             }
-            publishedId = guarded { files.publish(item.documentId, title, work) }
+            publishedId = guarded { files.publish(runId, item.documentId, title, work) }
             if (publishedId == null) {
                 store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_PUBLISH_FAILED)
                 return
@@ -219,7 +252,7 @@ class RecipeEngine(
         }
         for (index in completed until recipe.steps.size) {
             val step = recipe.steps[index]
-            val outcome = runStep(step, StepContext(target, title, work, secret))
+            val outcome = runStep(step, StepContext(target, title, work, secret, naming.facts, naming.takenTitles))
             when {
                 outcome == null || outcome is StepOutcome.Failed -> {
                     // The document is published already: a failed send ends this record, not the document.
@@ -234,6 +267,23 @@ class RecipeEngine(
             }
         }
         store.markDone(runId, item.documentId)
+    }
+
+    /** Where the work file is kept as it was before step [index], while that step runs. */
+    private fun beforeStep(work: File, index: Int): File = File(work.parentFile, "${work.name}$BEFORE_STEP$index")
+
+    /**
+     * Puts the work file back as it was before step [completed], when a run was cut off inside that step: its copy from before
+     * the step is still there, because the copy is removed only once the step is recorded. Copies for other steps are stale and
+     * removed.
+     */
+    private fun rewind(work: File, completed: Int) {
+        val prefix = "${work.name}$BEFORE_STEP"
+        work.parentFile?.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { saved ->
+            val restored = completed > 0 && saved.name == beforeStep(work, completed).name &&
+                runCatching { Files.move(saved.toPath(), work.toPath(), StandardCopyOption.REPLACE_EXISTING) }.isSuccess
+            if (!restored) saved.delete()
+        }
     }
 
     /** Runs one step. Null when no executor has the step's type; an exception is a failure of the step, not of the batch. */
@@ -269,13 +319,30 @@ class RecipeEngine(
         return staged
     }
 
+    /**
+     * What the steps read from the library about the document: its naming facts and the titles of the other live documents. Both are
+     * empty when the engine has no library, or the document is no longer live.
+     */
+    private suspend fun namingOf(documentId: String): DocumentNaming {
+        val source = library ?: return DocumentNaming(facts = null, takenTitles = emptyList())
+        val id = DocumentId(documentId)
+        val facts = source.facts(id) ?: return DocumentNaming(facts = null, takenTitles = emptyList())
+        return DocumentNaming(facts = RulePlanner.namingFacts(facts), takenTitles = source.titlesExcept(id))
+    }
+
     private fun summary(persisted: PersistedRecipeRun): RecipeRunSummary =
         RecipeRunSummary(persisted.id, persisted.items, persisted.finished)
+
+    /** A document's naming facts and the titles taken, as a Rename step reads them. */
+    private class DocumentNaming(val facts: NamingFacts?, val takenTitles: List<String>)
 
     companion object {
         const val REASON_STEP_FAILED = "recipe_step_failed"
         const val REASON_UNKNOWN_STEP = "recipe_unknown_step"
         const val REASON_STAGE_FAILED = "recipe_source_unreadable"
+
+        /** The suffix, before the step's index, of the copy of the work file kept while that step runs. */
+        private const val BEFORE_STEP = ".before-"
         const val REASON_WORK_FILE_MISSING = "recipe_work_file_missing"
         const val REASON_PUBLISH_FAILED = "recipe_publish_failed"
         const val REASON_RECIPE_UNREADABLE = "recipe_unreadable"

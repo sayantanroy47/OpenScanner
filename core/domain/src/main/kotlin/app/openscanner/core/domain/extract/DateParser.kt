@@ -51,6 +51,9 @@ object DateParser {
         else -> Order.DAY_FIRST
     }
 
+    /** The month a name in the languages this reader covers stands for (`Oktober`, `févr`, `Sept`), or 0 when it is not a month. */
+    fun monthNumber(name: String): Int = MONTHS[name.lowercase(Locale.ROOT)] ?: 0
+
     /** Every date in [text], in the order they appear, none overlapping another. */
     fun find(text: String, locale: Locale, today: LocalDate): List<Found> {
         val order = orderFor(locale)
@@ -94,7 +97,7 @@ object DateParser {
         } else {
             val a = first.toInt()
             val b = second
-            year = if (lastText.length == 2) 2000 + last else last
+            year = if (lastText.length == 2) fullYear(last, today) else last
             val dayFirst = when {
                 a > MONTHS_IN_YEAR -> true
                 b > MONTHS_IN_YEAR -> false
@@ -118,9 +121,21 @@ object DateParser {
         val month = MONTHS[match.groupValues[monthGroup].lowercase(Locale.ROOT)] ?: return null
         val day = match.groupValues[dayGroup].toInt()
         val yearText = match.groupValues[yearGroup]
-        val year = if (yearText.length == 2) 2000 + yearText.toInt() else yearText.toInt()
+        val year = if (yearText.length == 2) fullYear(yearText.toInt(), today) else yearText.toInt()
         val date = build(year, month, day, today) ?: return null
         return Found(date, match.range.first, match.range.last + 1, match.value, ambiguous = false)
+    }
+
+    /**
+     * The full year a two-digit year stands for: the latest century-year that is not after the last year a date may have.
+     * With today in 2026 that last year is 2036, so `36` is 2036 and `37` is 1937. A fixed century would reject a birth year
+     * such as 1937 (read as 2037), which is a real date on an ID card, while a future date is still refused by [build].
+     */
+    private fun fullYear(twoDigits: Int, today: LocalDate): Int {
+        val latest = today.year + MAX_YEARS_AHEAD
+        val century = latest - latest % CENTURY
+        val candidate = century + twoDigits
+        return if (candidate <= latest) candidate else candidate - CENTURY
     }
 
     /** A date from its parts, or null when it does not exist or falls outside the years a document can carry. */
@@ -134,6 +149,7 @@ object DateParser {
     }
 
     private const val MONTHS_IN_YEAR = 12
+    private const val CENTURY = 100
 
     /** Languages that write the year first in a numeric date. */
     private val YEAR_FIRST_LANGUAGES = setOf("ja", "ko", "zh", "hu", "sv", "lt")

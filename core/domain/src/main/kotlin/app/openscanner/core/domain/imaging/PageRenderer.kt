@@ -3,6 +3,7 @@ package app.openscanner.core.domain.imaging
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.EngineVersions
@@ -10,6 +11,7 @@ import app.openscanner.core.model.Page
 import app.openscanner.core.model.Recipe
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /**
  * Producing a page's render (ARD 7.4, ARD 8).
@@ -40,8 +42,10 @@ class PageRenderer(
             val key = renderKey(page, recipe)
             val target = fileStore.renderFile(page.documentId, page.id, key)
             if (!preview && target.isFile && target.length() > 0) {
+                // The render's own size: a cropped or turned page is not the shape of the photo it came from.
+                val (width, height) = jpegSize(target) ?: (page.width to page.height)
                 return@withContext OsResult.success(
-                    RenderedPage(target.absolutePath, page.width, page.height, cached = true, key, autoOf(target)),
+                    RenderedPage(target.absolutePath, width, height, cached = true, key, autoOf(target)),
                 )
             }
 
@@ -53,7 +57,13 @@ class PageRenderer(
                 return@withContext OsResult.failure(OsError.Failed("error_page_unreadable", throwable))
             }
 
-            val output = pipeline.run(StepInput(bytes, page, recipe, preview))
+            // An operation that runs out of memory is not skipped (its chip would stay lit over an unchanged page): the render fails here,
+            // where the person can be told the picture is too large.
+            val output = try {
+                pipeline.run(StepInput(bytes, page, recipe, preview))
+            } catch (_: OutOfMemoryError) {
+                return@withContext OsResult.failure<RenderedPage>(OsError.Failed("error_page_too_large"))
+            }
             if (output.jpeg === bytes || output.jpeg.contentEquals(bytes)) {
                 // Every step was a no-op - an untouched page with no crop - so the render is the
                 // original and there is nothing to write.
@@ -62,16 +72,35 @@ class PageRenderer(
                 )
             }
 
-            val written = fileStore.writeAtomically(target, output.jpeg)
+            // A preview goes to a file of its own. Under the full render's name it would replace the render that every export and
+            // the next review are made from, with a picture at the screen's size.
+            // A render that lost a failed step is not the render its key names (the key lists every active step), so it is kept
+            // under a name the cache never matches, and the next run tries the step again.
+            val kept = when {
+                preview -> File(target.parentFile, "preview-${target.name}")
+                output.failedSteps.isNotEmpty() -> File(target.parentFile, "partial-${target.name}")
+                else -> target
+            }
+            val written = fileStore.writeAtomically(kept, output.jpeg)
             written.errorOrNull()?.let { error -> return@withContext OsResult.failure<RenderedPage>(error) }
             // What Auto chose is part of the render, so it is stored beside it and a cache hit can report it too.
             val auto = output.engines[FilterStep.AUTO_KEY]
-            if (auto != null) autoFile(target).writeText(auto)
+            // The label is a nicety: a sidecar that cannot be written must not fail a render that is already on disk.
+            if (auto != null) {
+                try {
+                    autoFile(kept).writeText(auto)
+                } catch (failure: IOException) {
+                    OsLog.w("Render", "auto label not kept: ${failure.javaClass.simpleName}")
+                }
+            }
+            // Each edit names a new render, so the one before it would stay on disk for good; only a full, complete render
+            // replaces it. A preview or a partial render leaves the last good one alone, since it is still the one to read.
+            if (kept == target) fileStore.pruneRenders(page.documentId, page.id, keep = kept)
             OsResult.success(
                 RenderedPage(
-                    path = target.absolutePath,
-                    widthPx = if (output.widthPx > 0) output.widthPx else page.width,
-                    heightPx = if (output.heightPx > 0) output.heightPx else page.height,
+                    path = kept.absolutePath,
+                    widthPx = if (output.widthPx > 0) output.widthPx else jpegSize(kept)?.first ?: page.width,
+                    heightPx = if (output.heightPx > 0) output.heightPx else jpegSize(kept)?.second ?: page.height,
                     cached = false,
                     key = key,
                     autoFilterId = auto,
@@ -108,7 +137,7 @@ class PageRenderer(
 
     private fun autoOf(render: File): String? = autoFile(render).takeIf {
         it.isFile
-    }?.readText()?.takeIf { it.isNotBlank() }
+    }?.let { runCatching { it.readText() }.getOrNull() }?.takeIf { it.isNotBlank() }
 
     /** True when a render for this recipe already exists, without producing one. */
     fun hasRender(page: Page, recipe: Recipe): Boolean =
@@ -142,3 +171,10 @@ data class RenderedPage(
     /** The concrete filter `Auto` picked for this page, or null when the page's filter was chosen by the user. */
     val autoFilterId: String? = null,
 )
+
+/** The width and height of a render file, read from its header; a render is written upright, with no turn in its tags. */
+private fun jpegSize(file: File): Pair<Int, Int>? {
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+    return if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else null
+}

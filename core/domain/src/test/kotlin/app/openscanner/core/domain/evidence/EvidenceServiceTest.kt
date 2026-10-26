@@ -138,6 +138,17 @@ class EvidenceServiceTest {
     }
 
     @Test
+    fun a_page_taken_from_the_middle_is_reported_missing_and_the_pages_after_it_are_not_called_altered() = runTest {
+        val doc = document(DocumentType.EVIDENCE, 3)
+        service.sealIfNeeded(doc.id)
+        repository.deletePage(repository.pages(doc.id)[1].id)
+
+        val verdict = service.verify(doc.id)!!
+
+        assertThat(verdict.problems).containsExactly(EvidenceProblem.PageMissing("pages/page-002.jpg"))
+    }
+
+    @Test
     fun the_note_taken_at_capture_goes_into_the_signed_record() = runTest {
         val doc = document(DocumentType.EVIDENCE, 1)
         val place = EvidenceManifest.LocationInfo(51.5007, -0.1246, 12f, "2026-10-09T09:41:05Z")
@@ -217,6 +228,14 @@ class EvidenceServiceTest {
         assertThat(failure).isInstanceOf(ExportException::class.java)
         val plain = rewrite(null, extra = "a.txt" to ByteArray(3)) { _, bytes -> bytes }
         assertThat(service.verifyExport(ByteArrayInputStream(plain))).isNull()
+    }
+
+    @Test
+    fun a_cut_off_zip_is_answered_with_no_record_rather_than_an_exception() = runTest {
+        val whole = rewrite(null, extra = "a.txt" to ByteArray(4096) { it.toByte() }) { _, bytes -> bytes }
+        val cut = whole.copyOf(whole.size / 2)
+
+        assertThat(service.verifyExport(ByteArrayInputStream(cut))).isNull()
     }
 
     /** A copy of [source] (or an empty ZIP) with every entry passed through [change], and [extra] appended. */

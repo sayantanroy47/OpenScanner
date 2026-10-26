@@ -121,6 +121,24 @@ class GarbledPageFallbackTest {
     }
 
     @Test
+    fun a_file_saved_in_place_is_read_again_rather_than_served_from_the_old_reading() = runTest {
+        val real = File.createTempFile("garbled", ".pdf")
+        try {
+            real.writeBytes(ByteArray(10))
+            val rasterizer = CountingRasterizer()
+            val fallback = GarbledPageFallback(TestDispatchers(eager = true), rasterizer, RecognizerRegistry(listOf(ReadingRecognizer())))
+            fallback.replacement(real, 0, garbled, size)
+
+            real.writeBytes(ByteArray(20))
+            fallback.replacement(real, 0, garbled, size)
+
+            assertThat(rasterizer.renders).isEqualTo(2)
+        } finally {
+            real.delete()
+        }
+    }
+
+    @Test
     fun the_document_reports_a_replaced_page_and_keeps_its_pictures() = runTest {
         val picture = PdfRect(left = 0f, top = 0f, right = 50f, bottom = 50f)
         val original = PdfPageText(garbled.codePoints, garbled.boxes, images = listOf(picture))

@@ -19,6 +19,19 @@ interface RgbPageRasterizer {
      * limit). Null when the page cannot be drawn.
      */
     suspend fun renderRgb(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RgbPage?
+
+    /**
+     * Runs [block] with an [RgbPageRenderer] over [file] that an implementation may keep open between pages, so a loop over many
+     * pages parses the file once. The renderer is only valid inside [block], and draws one page at a time. The default opens the
+     * file for every page, as [renderRgb] does.
+     */
+    suspend fun <T> withRgbPages(file: File, block: suspend (RgbPageRenderer) -> T): T =
+        block(RgbPageRenderer { index, dpi, maxLongEdgePx -> renderRgb(file, index, dpi, maxLongEdgePx) })
+}
+
+/** Draws pages of one file that [RgbPageRasterizer.withRgbPages] holds; the same contract as [RgbPageRasterizer.renderRgb]. */
+fun interface RgbPageRenderer {
+    suspend fun renderRgb(index: Int, dpi: Int, maxLongEdgePx: Int): RgbPage?
 }
 
 /** A page's pixels: [width] by [height], three bytes a pixel (red, green, blue), row by row from the top. */

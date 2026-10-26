@@ -23,6 +23,13 @@ class BarcodeActionsTest {
     }
 
     @Test
+    fun the_confirmation_names_the_host_the_browser_goes_to_not_the_user_part() {
+        val open = actions("https://paypal.com@evil.example:8443/login").filterIsInstance<BarcodeAction.OpenUrl>().single()
+
+        assertThat(open.host).isEqualTo("evil.example")
+    }
+
+    @Test
     fun a_payment_request_can_only_be_copied() {
         val offered = actions("bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?amount=1")
 

@@ -20,6 +20,7 @@ import java.util.Properties
  * no_backup/restore/rollback/files/docs/
  * no_backup/restore/state.properties                   which step the swap is at
  * no_backup/restore/outcome.properties                 what the last restore came to, for Settings
+ * no_backup/restore/trash/                             trees the swap put aside, deleted later off the main thread
  * ```
  *
  * `no_backup` keeps all of it out of Android's own cloud backup. Every directory is on the app's data volume, so each move is a
@@ -36,6 +37,7 @@ class RestoreLayout(
     val rollback: File get() = File(restoreRoot, "rollback")
     val state: File get() = File(restoreRoot, "state.properties")
     val outcome: File get() = File(restoreRoot, "outcome.properties")
+    val trash: File get() = File(restoreRoot, "trash")
 
     /** The database and the files SQLite keeps beside it. A WAL left behind would be replayed into the restored database. */
     fun databaseFiles(base: File = database): List<File> =
@@ -93,7 +95,7 @@ class RestoreSwap(private val layout: RestoreLayout) {
         return when (phase) {
             PHASE_PENDING -> {
                 if (!layout.stagedDatabase.isFile) return finish(RestoreOutcome.FAILED)
-                layout.rollback.deleteRecursively()
+                discard(layout.rollback)
                 writeState(PHASE_MOVING_OLD, 0)
                 swap()
             }
@@ -101,12 +103,13 @@ class RestoreSwap(private val layout: RestoreLayout) {
             PHASE_MOVING_OLD, PHASE_MOVING_NEW -> swap()
 
             PHASE_SWAPPED -> {
-                val next = attempts + 1
-                if (next >= MAX_UNCONFIRMED_STARTS) {
+                // The stored count is the starts before this one that never confirmed. This start is counted with it. Once
+                // MAX_UNCONFIRMED_STARTS of them have not confirmed, the next start puts the old library back.
+                if (attempts >= MAX_UNCONFIRMED_STARTS) {
                     runCatching { putBack() }
                     finish(RestoreOutcome.ROLLED_BACK)
                 } else {
-                    writeState(PHASE_SWAPPED, next)
+                    writeState(PHASE_SWAPPED, attempts + 1)
                     RestoreOutcome.NONE
                 }
             }
@@ -140,13 +143,13 @@ class RestoreSwap(private val layout: RestoreLayout) {
             writeState(PHASE_MOVING_NEW, 0)
         }
         moveNew()
-        layout.staging.deleteRecursively()
+        discard(layout.staging)
         writeState(PHASE_SWAPPED, 0)
         recordOutcome(RestoreOutcome.APPLIED)
         RestoreOutcome.APPLIED
     } catch (failure: IOException) {
         runCatching { putBack() }
-        layout.staging.deleteRecursively()
+        discard(layout.staging)
         finish(RestoreOutcome.FAILED)
     }
 
@@ -168,7 +171,7 @@ class RestoreSwap(private val layout: RestoreLayout) {
             val staged = File(layout.stagedFiles, dir)
             val live = File(layout.filesRoot, dir)
             if (staged.exists()) {
-                live.deleteRecursively()
+                discard(live)
                 move(staged, live)
             }
         }
@@ -185,18 +188,35 @@ class RestoreSwap(private val layout: RestoreLayout) {
             val kept = File(File(layout.rollback, "files"), dir)
             val live = File(layout.filesRoot, dir)
             if (kept.exists()) {
-                live.deleteRecursively()
+                discard(live)
                 move(kept, live)
             }
         }
-        layout.rollback.deleteRecursively()
+        discard(layout.rollback)
+    }
+
+    /**
+     * Puts [target] out of the way at once, by a rename into the trash. This runs in `Application.onCreate`, on the main thread,
+     * before any activity: deleting a whole library there could take long enough to be killed as not responding. A rename that
+     * fails deletes in place, as before.
+     */
+    private fun discard(target: File) {
+        if (!target.exists()) return
+        layout.trash.mkdirs()
+        val aside = File(layout.trash, "${target.name}-${System.nanoTime()}")
+        if (!target.renameTo(aside)) target.deleteRecursively()
+    }
+
+    /** Deletes what the swap put aside. Slow for a whole library, so it is called from a background thread after start-up. */
+    fun emptyTrash() {
+        layout.trash.deleteRecursively()
     }
 
     /** Renames [from] to [to] when [from] exists; a source already gone was moved by an earlier run. */
     private fun move(from: File, to: File) {
         if (!from.exists()) return
         to.parentFile?.mkdirs()
-        if (to.exists()) to.deleteRecursively()
+        discard(to)
         if (!from.renameTo(to)) throw IOException("Could not move ${from.name}")
     }
 
@@ -281,6 +301,8 @@ object PendingRestore {
      * restore waiting for confirmation it returns at once and [database] is not called, so the cold start opens nothing.
      */
     suspend fun confirmStarted(context: Context, database: () -> OpenScannerDatabase) {
+        // What the swap put aside at this start, or at an earlier one, is deleted here, off the main thread.
+        runCatching { swapFor(context).emptyTrash() }
         if (!layoutFor(context).state.isFile) return
         database().useReaderConnection { connection ->
             connection.usePrepared("SELECT COUNT(*) FROM document") { statement -> statement.step() }

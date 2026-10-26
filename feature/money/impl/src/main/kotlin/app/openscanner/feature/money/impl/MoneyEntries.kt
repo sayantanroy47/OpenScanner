@@ -50,6 +50,7 @@ class MoneyEntries(
             val viewModel = osScreenViewModel(key = "ledger") { LedgerViewModel(expenses = expenses) }
             LedgerScreen(
                 viewModel = viewModel,
+                onBack = { navigator.back() },
                 onAdd = { navigator.goTo(ExpenseRoute()) },
                 onOpenEntry = { id -> navigator.goTo(ExpenseRoute(entryId = id)) },
                 onReport = { navigator.goTo(ExpenseReportRoute) },
@@ -66,7 +67,7 @@ class MoneyEntries(
             val viewModel = osScreenViewModel(key = "report") {
                 ReportViewModel(expenses = expenses, actions = actions)
             }
-            ReportScreen(viewModel = viewModel)
+            ReportScreen(viewModel = viewModel, onBack = { navigator.back() })
         }
 
         entry<ExpenseRoute> { route ->
@@ -87,18 +88,20 @@ class MoneyEntries(
             }
             WarrantiesScreen(
                 viewModel = viewModel,
+                onBack = { navigator.back() },
                 onAdd = { navigator.goTo(WarrantyRoute()) },
                 onOpen = { id: WarrantyId -> navigator.goTo(WarrantyRoute(warrantyId = id.value)) },
             )
         }
 
         entry<WarrantyRoute> { route ->
-            val viewModel = osScreenViewModel(key = "warranty-${route.warrantyId}") {
+            val viewModel = osScreenViewModel(key = "warranty-${route.warrantyId}-${route.documentId}") {
                 WarrantyEditorViewModel(
                     warrantyId = route.warrantyId,
                     warranties = warranties,
                     documentList = documents.observeLive(),
                     actions = actions,
+                    prefillDocumentId = route.documentId,
                 )
             }
             WarrantyEditorScreen(viewModel = viewModel, onDone = { navigator.back() })
@@ -113,6 +116,7 @@ class MoneyEntries(
                     expenses = expenses,
                     documentList = documents.observeLive(),
                     defaultCurrency = localeCurrency(Locale.getDefault()),
+                    pagesOf = { id -> documents.pages(id) },
                 )
             }
             FinancialReadScreen(

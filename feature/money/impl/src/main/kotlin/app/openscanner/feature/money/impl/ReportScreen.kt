@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.ChipTone
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -29,7 +30,7 @@ import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSegmentedControl
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.money.LedgerFormat
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import java.util.Locale
 
 /** The MIME type a report of [format] is shared as. */
@@ -46,7 +47,7 @@ internal fun mimeOf(format: LedgerFormat): String = when (format) {
  * for sharing; nothing leaves the device until the person picks a receiver.
  */
 @Composable
-fun ReportScreen(viewModel: ReportViewModel) {
+fun ReportScreen(viewModel: ReportViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val locale = remember { Locale.getDefault() }
@@ -54,12 +55,13 @@ fun ReportScreen(viewModel: ReportViewModel) {
     val uncategorised = stringResource(R.string.os_feature_money_impl_category_none)
     val report = state.report
 
-    OsScreen(
+    OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_money_impl_report_title),
-        subtitle = stringResource(
+        onBack = onBack,
+        meta = stringResource(
             R.string.os_feature_money_impl_report_range,
-            state.range.from.toString(),
-            state.range.to.toString(),
+            OsDates.date(state.range.from),
+            OsDates.date(state.range.to),
         ),
     ) { modifier ->
         Column(

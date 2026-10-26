@@ -8,7 +8,9 @@ import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PageRange
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.RgbPageRasterizer
+import app.openscanner.engine.pdf.RgbPageRenderer
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -82,12 +84,14 @@ class PdfToImages(
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Int = withContext(dispatchers.default) {
         val indices = selectedPages(file, options)
-        indices.forEachIndexed { position, index ->
-            val bytes = encodedPage(file, index, options)
-            val out = sink.create(nameOf(baseName, index, options), options.format.mimeType)
-                ?: throw ConversionException(ConversionFailure.WRITE_FAILED)
-            out.use { it.write(bytes) }
-            onProgress(position + 1, indices.size)
+        withEncoder(file, options) { encode ->
+            indices.forEachIndexed { position, index ->
+                val bytes = encode(index)
+                val out = sink.create(nameOf(baseName, index, options), options.format.mimeType)
+                    ?: throw ConversionException(ConversionFailure.WRITE_FAILED)
+                out.use { it.write(bytes) }
+                onProgress(position + 1, indices.size)
+            }
         }
         indices.size
     }
@@ -103,17 +107,23 @@ class PdfToImages(
         output: OutputStream,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Int = withContext(dispatchers.default) {
-        val indices = selectedPages(file, options)
-        ZipOutputStream(output).use { zip ->
-            indices.forEachIndexed { position, index ->
-                val bytes = encodedPage(file, index, options)
-                zip.putNextEntry(ZipEntry(nameOf(baseName, index, options)))
-                zip.write(bytes)
-                zip.closeEntry()
-                onProgress(position + 1, indices.size)
+        // The output is closed on every path, including the one where there is no page to save: the document provider is
+        // waiting on the file to be closed, so a stream left open on a refusal would leave the picked destination unfinished.
+        output.use { sink ->
+            val indices = selectedPages(file, options)
+            ZipOutputStream(sink).use { zip ->
+                withEncoder(file, options) { encode ->
+                    indices.forEachIndexed { position, index ->
+                        val bytes = encode(index)
+                        zip.putNextEntry(ZipEntry(nameOf(baseName, index, options)))
+                        zip.write(bytes)
+                        zip.closeEntry()
+                        onProgress(position + 1, indices.size)
+                    }
+                }
             }
+            indices.size
         }
-        indices.size
     }
 
     /** The 0-based indices of the pages the options select; throws when there is nothing to save. */
@@ -125,10 +135,23 @@ class PdfToImages(
         return indices
     }
 
+    /**
+     * Runs [block] with an encoder of single pages over [file]. The engine keeps the file open for the whole loop, so an export of
+     * many pages parses the PDF once rather than once a page.
+     */
+    private suspend fun <T> withEncoder(
+        file: File,
+        options: PdfToImagesOptions,
+        block: suspend (encode: suspend (index: Int) -> ByteArray) -> T,
+    ): T = if (options.format == PictureFormat.PNG) {
+        pictures.withRgbPages(file) { pages -> block { index -> losslessPng(pages, index, options) } }
+    } else {
+        rasterizer.withPages(file) { pages -> block { index -> encodedPage(pages, index, options) } }
+    }
+
     /** One page, rendered at the chosen resolution and encoded in the chosen format. */
-    private suspend fun encodedPage(file: File, index: Int, options: PdfToImagesOptions): ByteArray {
-        if (options.format == PictureFormat.PNG) return losslessPng(file, index, options)
-        val rendered = rasterizer.render(file, index, options.dpi, MAX_LONG_EDGE_PX)
+    private suspend fun encodedPage(pages: PageRenderer, index: Int, options: PdfToImagesOptions): ByteArray {
+        val rendered = pages.render(index, options.dpi, MAX_LONG_EDGE_PX)
             ?: throw ConversionException(ConversionFailure.RENDER_FAILED)
         val bitmap = UprightBitmap.decode(rendered.jpeg)
             ?: throw ConversionException(ConversionFailure.RENDER_FAILED)
@@ -149,8 +172,8 @@ class PdfToImages(
      * One page as a PNG made from the page's own pixels (FR-CNV-013). A JPEG rendering passed through PNG would carry the JPEG's
      * losses into a file that claims to be lossless, so PNG never takes that path.
      */
-    private suspend fun losslessPng(file: File, index: Int, options: PdfToImagesOptions): ByteArray {
-        val page = pictures.renderRgb(file, index, options.dpi, MAX_LONG_EDGE_PX)
+    private suspend fun losslessPng(pages: RgbPageRenderer, index: Int, options: PdfToImagesOptions): ByteArray {
+        val page = pages.renderRgb(index, options.dpi, MAX_LONG_EDGE_PX)
             ?: throw ConversionException(ConversionFailure.RENDER_FAILED)
         return page.pngBytes()
     }

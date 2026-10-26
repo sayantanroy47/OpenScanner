@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.pdf.workbench
 
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import kotlinx.coroutines.flow.Flow
@@ -41,14 +42,23 @@ interface PdfWorkbenchApi {
     /** Opens one library PDF to read its pages, its size and its rotation. */
     suspend fun open(documentId: DocumentId, password: String?): WorkbenchOpen
 
-    /** Writes [job] as described by [destination] (FR-PDF-009 to 016). */
-    suspend fun write(job: WorkbenchJob, destination: WorkbenchDestination): OsResult<WorkbenchOutcome>
+    /** Writes [job] as described by [destination] (FR-PDF-009 to 016). [onProgress] counts the pages written. */
+    suspend fun write(job: WorkbenchJob, destination: WorkbenchDestination, onProgress: PageProgress? = null): OsResult<WorkbenchOutcome>
 
     /**
      * Makes a new document of the given [pages] of [source], each rendered as a picture at [dpi] and, when [deskew] is set, straightened
-     * first (FR-PDF-016). The text layer of the source is not carried over: the result is what the page looks like.
+     * first (FR-PDF-016). The text layer of the source is not carried over: the result is what the page looks like. [pictureLabel]
+     * is the word the new document's title carries, in the person's language.
      */
-    suspend fun rasterize(source: WorkbenchSource, pages: List<Int>, dpi: Int, deskew: Boolean, ocr: Boolean): OsResult<WorkbenchOutcome>
+    suspend fun rasterize(
+        source: WorkbenchSource,
+        pages: List<Int>,
+        dpi: Int,
+        deskew: Boolean,
+        ocr: Boolean,
+        pictureLabel: String,
+        onProgress: PageProgress? = null,
+    ): OsResult<WorkbenchOutcome>
 
     /**
      * The kind of each of [pages] of [source]: a blank page, a separator sheet (when [detectSeparators] is set) or a page with content (FR-PDF-011).
@@ -57,8 +67,17 @@ interface PdfWorkbenchApi {
     suspend fun classifyPages(source: WorkbenchSource, pages: List<Int>, detectSeparators: Boolean): OsResult<List<PageKind>>
 
     /** Writes a new document from [source] with the images of [pages] taken out, every other object kept (FR-PDF-017: remove images). */
-    suspend fun removeImages(source: WorkbenchSource, pages: List<Int>): OsResult<WorkbenchOutcome>
+    suspend fun removeImages(source: WorkbenchSource, pages: List<Int>, withoutImagesLabel: String): OsResult<WorkbenchOutcome>
 
     /** Writes the images of [pages] of [source] into a ZIP on [output], each untouched (FR-PDF-017). Returns how many were written. */
     suspend fun extractImagesZip(source: WorkbenchSource, pages: List<Int>, output: java.io.OutputStream): OsResult<Int>
+
+    /**
+     * The newest version kept of [documentId]: after "Replace this document" it is the original the replacement snapshotted, which
+     * the snackbar's Undo restores (Milestone R D4). Null when there is none; a fake without versions keeps the default.
+     */
+    suspend fun newestVersionId(documentId: DocumentId): String? = null
+
+    /** Restores version [versionId] as the document's file: the Undo of "Replace this document". False when it could not. */
+    suspend fun restoreVersion(documentId: DocumentId, versionId: String): Boolean = false
 }

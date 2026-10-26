@@ -4,32 +4,29 @@ package app.openscanner.feature.idphoto.impl
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,11 +51,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
-import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.A4_ASPECT
+import app.openscanner.core.designsystem.component.OsBottomSheet
+import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.osSkeleton
 import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.idphoto.BackgroundReplacer
@@ -68,7 +68,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.presets.IdPhotoPreset
 import app.openscanner.core.ui.LocalUndoHost
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
 import kotlinx.coroutines.Dispatchers
@@ -136,153 +136,347 @@ internal fun IdPhotoContent(
     onOpenSaved: (DocumentId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OsScreen(
-        // Pads its own bottom (see its navigationBarsPadding), so the frame does not add the bar again.
-        padNavigationBar = false,
-        title = stringResource(R.string.os_feature_idphoto_impl_title),
-        subtitle = state.preset?.let { presetName(it) },
-        modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_close),
-                onClick = onDismiss,
-            )
-        },
-    ) { contentModifier ->
-        when {
-            state.loading -> {
-                Text(
-                    text = stringResource(R.string.os_feature_idphoto_impl_opening),
-                    color = OsTheme.colors.inkMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = contentModifier.padding(20.dp),
-                )
-            }
-
-            state.step == IdPhotoStep.RESULT && state.outcome != null -> {
-                ResultStep(state, state.outcome, onAction, onShare, onSave, onOpenSaved, contentModifier)
-            }
-
-            else -> {
-                FrameStep(state, onAction, contentModifier)
-            }
-        }
+    val outcome = state.outcome
+    if (state.step == IdPhotoStep.RESULT && outcome != null) {
+        ResultWorkbench(
+            state = state,
+            outcome = outcome,
+            onAction = onAction,
+            onShare = onShare,
+            onSave = onSave,
+            onOpenSaved = onOpenSaved,
+            onDismiss = onDismiss,
+            modifier = modifier,
+        )
+    } else {
+        FrameWorkbench(state = state, onAction = onAction, onDismiss = onDismiss, modifier = modifier)
     }
 }
 
+/** The three everyday decisions of the frame step, each a row that opens its own sheet. */
+private enum class FrameChoice { SIZE, BACKGROUND, SHEET }
+
+/**
+ * The frame step as a workbench (R.14): the picture on the desk, cut to the preset's window with the head guide on it, the nudge
+ * buttons under the page, and the photo size, the background and the print sheet as three rows. Make photo is the one primary
+ * action. While the maker runs the primary says so and no progress is invented, because the maker reports none.
+ */
 @Composable
-private fun FrameStep(state: IdPhotoUiState, onAction: (IdPhotoAction) -> Unit, modifier: Modifier) {
+private fun FrameWorkbench(
+    state: IdPhotoUiState,
+    onAction: (IdPhotoAction) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+) {
     val preset = state.preset
     val crop = state.crop
-    Column(
-        modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding(),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (option in state.presets) {
-                OsChip(
-                    text = presetName(option),
-                    selected = option.id == state.presetId,
-                    onClick = { onAction(IdPhotoAction.SelectPreset(option.id)) },
-                )
-            }
-        }
-        if (preset != null) {
-            Text(
-                text = stringResource(
-                    R.string.os_feature_idphoto_impl_preset_rule,
-                    sizeText(preset),
-                    preset.headMinPercent,
-                    preset.headMaxPercent,
-                ),
-                color = OsTheme.colors.inkMuted,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            )
-        }
-        if (preset != null && crop != null) {
-            FrameEditor(
-                path = state.sourcePath,
-                sourceWidth = state.sourceWidth,
-                sourceHeight = state.sourceHeight,
-                crop = crop,
-                preset = preset,
-                onMove = { dx, dy -> onAction(IdPhotoAction.Move(dx, dy)) },
-                onZoom = { factor -> onAction(IdPhotoAction.Zoom(factor)) },
-                modifier = Modifier
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .heightIn(max = FRAME_MAX_HEIGHT)
-                    .align(Alignment.CenterHorizontally),
-            )
-        }
+    var choosing by rememberSaveable { mutableStateOf<FrameChoice?>(null) }
+    OsWorkbench(
+        title = stringResource(R.string.os_feature_idphoto_impl_title),
+        onBack = onDismiss,
+        meta = preset?.let { presetName(it) },
+        modifier = modifier,
+        primaryLabel = stringResource(
+            if (state.working) R.string.os_feature_idphoto_impl_making else R.string.os_feature_idphoto_impl_make,
+        ),
+        onPrimary = { onAction(IdPhotoAction.Make) },
+        primaryEnabled = !state.working && crop != null,
+        sheetHeading = preset?.let { sizeText(it) },
+        page = { FramePage(state = state, onAction = onAction) },
+        pageAspect = preset?.aspect ?: A4_ASPECT,
+        pageDescription = stringResource(R.string.os_feature_idphoto_impl_cd_frame),
+        belowPage = { NudgeRow(onAction = onAction) },
+        options = { FrameOptions(state = state, onOpen = { choosing = it }) },
+    )
+    choosing?.let { choice ->
+        FrameChoiceSheet(choice = choice, state = state, onAction = onAction, onDone = { choosing = null })
+    }
+}
+
+/** The window onto the picture, or the paper while the picture is still being opened. */
+@Composable
+private fun BoxScope.FramePage(state: IdPhotoUiState, onAction: (IdPhotoAction) -> Unit) {
+    val preset = state.preset
+    val crop = state.crop
+    if (preset != null && crop != null) {
+        FrameEditor(
+            path = state.sourcePath,
+            sourceWidth = state.sourceWidth,
+            sourceHeight = state.sourceHeight,
+            crop = crop,
+            preset = preset,
+            onMove = { dx, dy -> onAction(IdPhotoAction.Move(dx, dy)) },
+            onZoom = { factor -> onAction(IdPhotoAction.Zoom(factor)) },
+            modifier = Modifier.align(Alignment.Center),
+        )
+    } else {
+        Box(Modifier.matchParentSize().osSkeleton())
+    }
+}
+
+/** The frame step's glass sheet: the guide's words, the preset's rule, and the three rows. Loading says so in place of them. */
+@Composable
+private fun ColumnScope.FrameOptions(state: IdPhotoUiState, onOpen: (FrameChoice) -> Unit) {
+    val preset = state.preset
+    if (state.loading) {
         Text(
-            text = stringResource(R.string.os_feature_idphoto_impl_guide_hint),
+            text = stringResource(R.string.os_feature_idphoto_impl_opening),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        return
+    }
+    Text(
+        text = stringResource(R.string.os_feature_idphoto_impl_guide_hint),
+        color = OsTheme.colors.inkMuted,
+        style = MaterialTheme.typography.bodySmall,
+    )
+    if (preset != null) {
+        Text(
+            text = stringResource(
+                R.string.os_feature_idphoto_impl_preset_rule,
+                sizeText(preset),
+                preset.headMinPercent,
+                preset.headMaxPercent,
+            ),
             color = OsTheme.colors.inkMuted,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 20.dp),
         )
-        NudgeRow(onAction)
-        SectionLabel(R.string.os_feature_idphoto_impl_background)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (option in BackgroundOption.entries) {
-                OsChip(
-                    text = stringResource(backgroundLabel(option)),
-                    selected = option == state.background,
-                    onClick = { onAction(IdPhotoAction.SetBackground(option)) },
-                )
-            }
-        }
-        SectionLabel(R.string.os_feature_idphoto_impl_sheet)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (option in SheetOption.entries) {
-                OsChip(
-                    text = stringResource(sheetLabel(option)),
-                    selected = option == state.sheet,
-                    onClick = { onAction(IdPhotoAction.SetSheet(option)) },
-                )
-            }
-        }
-        OsPrimaryButton(
-            text = stringResource(
-                if (state.working) R.string.os_feature_idphoto_impl_making else R.string.os_feature_idphoto_impl_make,
-            ),
-            onClick = { onAction(IdPhotoAction.Make) },
-            enabled = !state.working && crop != null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+    }
+    ChoiceRow(
+        label = stringResource(R.string.os_feature_idphoto_impl_size_label),
+        value = preset?.let { presetName(it) }.orEmpty(),
+        onClick = { onOpen(FrameChoice.SIZE) },
+    )
+    ChoiceRow(
+        label = stringResource(R.string.os_feature_idphoto_impl_background),
+        value = stringResource(backgroundLabel(state.background)),
+        onClick = { onOpen(FrameChoice.BACKGROUND) },
+    )
+    ChoiceRow(
+        label = stringResource(R.string.os_feature_idphoto_impl_sheet),
+        value = stringResource(sheetLabel(state.sheet)),
+        onClick = { onOpen(FrameChoice.SHEET) },
+    )
+}
+
+/** One of the frame step's rows: its name, what is chosen, and a chevron that says it opens. */
+@Composable
+private fun ChoiceRow(label: String, value: String, onClick: () -> Unit) {
+    OsListRow(
+        title = label,
+        subtitle = value,
+        onClick = onClick,
+        trailing = { OsIcon(icon = OsIcons.ChevronDown, contentDescription = null, tint = OsTheme.colors.inkMuted) },
+    )
+}
+
+/** The sheet a row opens, with the choice it offers. Picking one applies it and closes the sheet. */
+@Composable
+private fun FrameChoiceSheet(
+    choice: FrameChoice,
+    state: IdPhotoUiState,
+    onAction: (IdPhotoAction) -> Unit,
+    onDone: () -> Unit,
+) {
+    when (choice) {
+        FrameChoice.SIZE -> ChoiceSheet(
+            title = stringResource(R.string.os_feature_idphoto_impl_size_label),
+            options = state.presets,
+            selected = state.preset,
+            label = { presetName(it) },
+            onPick = { onAction(IdPhotoAction.SelectPreset(it.id)) },
+            onDone = onDone,
+        )
+
+        FrameChoice.BACKGROUND -> ChoiceSheet(
+            title = stringResource(R.string.os_feature_idphoto_impl_background),
+            options = BackgroundOption.entries,
+            selected = state.background,
+            label = { stringResource(backgroundLabel(it)) },
+            onPick = { onAction(IdPhotoAction.SetBackground(it)) },
+            onDone = onDone,
+        )
+
+        FrameChoice.SHEET -> ChoiceSheet(
+            title = stringResource(R.string.os_feature_idphoto_impl_sheet),
+            options = SheetOption.entries,
+            selected = state.sheet,
+            label = { stringResource(sheetLabel(it)) },
+            onPick = { onAction(IdPhotoAction.SetSheet(it)) },
+            onDone = onDone,
         )
     }
 }
 
+/** A sheet of one choice: the options in order, the one chosen marked with a check. */
 @Composable
-private fun SectionLabel(label: Int) {
+private fun <T> ChoiceSheet(
+    title: String,
+    options: List<T>,
+    selected: T?,
+    label: @Composable (T) -> String,
+    onPick: (T) -> Unit,
+    onDone: () -> Unit,
+) {
+    OsBottomSheet(onDismiss = onDone, title = title) {
+        options.forEach { option ->
+            OsListRow(
+                title = label(option),
+                onClick = {
+                    onPick(option)
+                    onDone()
+                },
+                trailing = if (option == selected) {
+                    { OsIcon(icon = OsIcons.Check, contentDescription = null, tint = OsTheme.colors.accent) }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+}
+
+/**
+ * The result as a workbench (R.14): the made photo on the desk, its size and kilobytes as the sheet's heading, the notes about the
+ * rules and the background, the sharing and saving choices, and Share the photo as the one primary action.
+ */
+@Composable
+private fun ResultWorkbench(
+    state: IdPhotoUiState,
+    outcome: IdPhotoOutcome,
+    onAction: (IdPhotoAction) -> Unit,
+    onShare: (String) -> Unit,
+    onSave: () -> Unit,
+    onOpenSaved: (DocumentId) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+) {
+    val preset = state.preset
+    val pageAspect = if (outcome.widthPx > 0 && outcome.heightPx > 0) {
+        outcome.widthPx.toFloat() / outcome.heightPx.toFloat()
+    } else {
+        A4_ASPECT
+    }
+    OsWorkbench(
+        title = stringResource(R.string.os_feature_idphoto_impl_title),
+        onBack = onDismiss,
+        meta = preset?.let { presetName(it) },
+        modifier = modifier,
+        primaryLabel = stringResource(R.string.os_feature_idphoto_impl_share_photo),
+        onPrimary = { onShare(outcome.photoPath) },
+        sheetHeading = stringResource(
+            R.string.os_feature_idphoto_impl_result_size,
+            outcome.widthPx,
+            outcome.heightPx,
+            outcome.kilobytes,
+        ),
+        page = {
+            PageThumbnail(
+                path = outcome.photoPath,
+                contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_photo),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.matchParentSize(),
+            )
+        },
+        pageAspect = pageAspect,
+        pageDescription = stringResource(R.string.os_feature_idphoto_impl_cd_photo),
+        options = {
+            ResultOptions(
+                state = state,
+                outcome = outcome,
+                onAction = onAction,
+                onShare = onShare,
+                onSave = onSave,
+                onOpenSaved = onOpenSaved,
+            )
+        },
+    )
+}
+
+/** What the made photo says about the rules, the background and the sheet, then the other things to do with it. */
+@Composable
+private fun ColumnScope.ResultOptions(
+    state: IdPhotoUiState,
+    outcome: IdPhotoOutcome,
+    onAction: (IdPhotoAction) -> Unit,
+    onShare: (String) -> Unit,
+    onSave: () -> Unit,
+    onOpenSaved: (DocumentId) -> Unit,
+) {
+    val preset = state.preset
+    if (preset != null && preset.maxKb > 0) {
+        val line = if (outcome.fits) {
+            stringResource(R.string.os_feature_idphoto_impl_result_fits, preset.maxKb)
+        } else {
+            stringResource(R.string.os_feature_idphoto_impl_result_too_big, outcome.kilobytes, preset.maxKb)
+        }
+        Note(line, good = outcome.fits)
+    }
+    if (outcome.belowMinimum && preset != null) {
+        Note(stringResource(R.string.os_feature_idphoto_impl_result_too_small, preset.minKb), good = false)
+    }
+    when {
+        outcome.backgroundReplaced -> {
+            Note(stringResource(R.string.os_feature_idphoto_impl_background_replaced), true)
+        }
+
+        outcome.backgroundFailure == BackgroundReplacer.Failure.NO_PLAIN_BACKGROUND -> {
+            Note(stringResource(R.string.os_feature_idphoto_impl_background_busy), false)
+        }
+
+        outcome.backgroundFailure == BackgroundReplacer.Failure.NO_SUBJECT -> {
+            Note(stringResource(R.string.os_feature_idphoto_impl_background_no_subject), false)
+        }
+    }
+    if (outcome.sheetPath != null) {
+        val copies = pluralStringResource(R.plurals.os_feature_idphoto_impl_result_copies, outcome.copies, outcome.copies)
+        Note(copies, true)
+    }
     Text(
-        text = stringResource(label),
+        text = stringResource(R.string.os_feature_idphoto_impl_check_rules),
         color = OsTheme.colors.inkMuted,
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    if (outcome.sheetPath != null) {
+        OsSecondaryButton(
+            text = stringResource(R.string.os_feature_idphoto_impl_share_sheet),
+            onClick = { onShare(outcome.sheetPath) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // The sheet as a PDF of its true size, to the system's print dialog: copies print at the millimetres the rules give.
+        val sheet = state.sheet.sheet
+        if (sheet != null) {
+            val context = LocalContext.current
+            val name = stringResource(R.string.os_feature_idphoto_impl_print_name)
+            OsSecondaryButton(
+                text = stringResource(R.string.os_feature_idphoto_impl_print_sheet),
+                onClick = { SheetPrint.print(context, File(outcome.sheetPath), sheet, name) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    val saved = state.savedDocument
+    if (saved == null) {
+        OsSecondaryButton(
+            text = stringResource(R.string.os_feature_idphoto_impl_save),
+            onClick = onSave,
+            enabled = !state.working,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        OsSecondaryButton(
+            text = stringResource(R.string.os_feature_idphoto_impl_open_saved),
+            onClick = { onOpenSaved(saved) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    OsTextButton(
+        text = stringResource(R.string.os_feature_idphoto_impl_back_to_frame),
+        onClick = { onAction(IdPhotoAction.BackToFrame) },
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .height(BUTTON_ROW),
     )
 }
 
@@ -424,139 +618,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGuide(guide: Id
         drawLine(colour, Offset(size.width * (1f - TICK), top), Offset(size.width, top), strokeWidth = width)
         drawLine(colour, Offset(0f, bottom), Offset(size.width * TICK, bottom), strokeWidth = width)
         drawLine(colour, Offset(size.width * (1f - TICK), bottom), Offset(size.width, bottom), strokeWidth = width)
-    }
-}
-
-@Composable
-private fun ResultStep(
-    state: IdPhotoUiState,
-    outcome: IdPhotoOutcome,
-    onAction: (IdPhotoAction) -> Unit,
-    onShare: (String) -> Unit,
-    onSave: () -> Unit,
-    onOpenSaved: (DocumentId) -> Unit,
-    modifier: Modifier,
-) {
-    val preset = state.preset
-    Column(
-        modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-            PageThumbnail(
-                path = outcome.photoPath,
-                contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_photo),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(max = PREVIEW_MAX_HEIGHT)
-                    .clip(RoundedCornerShape(OsTheme.shape.card)),
-            )
-            if (outcome.sheetPath != null) {
-                PageThumbnail(
-                    path = outcome.sheetPath,
-                    contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_sheet),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(max = PREVIEW_MAX_HEIGHT)
-                        .clip(RoundedCornerShape(OsTheme.shape.card)),
-                )
-            }
-        }
-        Text(
-            text = stringResource(
-                R.string.os_feature_idphoto_impl_result_size,
-                outcome.widthPx,
-                outcome.heightPx,
-                outcome.kilobytes,
-            ),
-            color = OsTheme.colors.ink,
-            style = MaterialTheme.typography.titleSmall,
-        )
-        if (preset != null && preset.maxKb > 0) {
-            val line = if (outcome.fits) {
-                stringResource(R.string.os_feature_idphoto_impl_result_fits, preset.maxKb)
-            } else {
-                stringResource(R.string.os_feature_idphoto_impl_result_too_big, outcome.kilobytes, preset.maxKb)
-            }
-            Note(line, good = outcome.fits)
-        }
-        if (outcome.belowMinimum && preset != null) {
-            Note(stringResource(R.string.os_feature_idphoto_impl_result_too_small, preset.minKb), good = false)
-        }
-        when {
-            outcome.backgroundReplaced -> {
-                Note(stringResource(R.string.os_feature_idphoto_impl_background_replaced), true)
-            }
-
-            outcome.backgroundFailure == BackgroundReplacer.Failure.NO_PLAIN_BACKGROUND -> {
-                Note(stringResource(R.string.os_feature_idphoto_impl_background_busy), false)
-            }
-
-            outcome.backgroundFailure == BackgroundReplacer.Failure.NO_SUBJECT -> {
-                Note(stringResource(R.string.os_feature_idphoto_impl_background_no_subject), false)
-            }
-        }
-        if (outcome.sheetPath != null) {
-            val copies =
-                pluralStringResource(R.plurals.os_feature_idphoto_impl_result_copies, outcome.copies, outcome.copies)
-            Note(copies, true)
-        }
-        Text(
-            text = stringResource(R.string.os_feature_idphoto_impl_check_rules),
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        OsPrimaryButton(
-            text = stringResource(R.string.os_feature_idphoto_impl_share_photo),
-            onClick = { onShare(outcome.photoPath) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (outcome.sheetPath != null) {
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_idphoto_impl_share_sheet),
-                onClick = { onShare(outcome.sheetPath) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            // The sheet as a PDF of its true size, to the system's print dialog: copies print at the millimetres the rules give.
-            val sheet = state.sheet.sheet
-            if (sheet != null) {
-                val context = LocalContext.current
-                val name = stringResource(R.string.os_feature_idphoto_impl_print_name)
-                OsSecondaryButton(
-                    text = stringResource(R.string.os_feature_idphoto_impl_print_sheet),
-                    onClick = { SheetPrint.print(context, File(outcome.sheetPath), sheet, name) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-        val saved = state.savedDocument
-        if (saved == null) {
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_idphoto_impl_save),
-                onClick = onSave,
-                enabled = !state.working,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_idphoto_impl_open_saved),
-                onClick = { onOpenSaved(saved) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        OsTextButton(
-            text = stringResource(R.string.os_feature_idphoto_impl_back_to_frame),
-            onClick = { onAction(IdPhotoAction.BackToFrame) },
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .height(BUTTON_ROW),
-        )
     }
 }
 

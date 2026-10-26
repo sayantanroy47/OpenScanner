@@ -89,6 +89,15 @@ class DuplexTest {
     }
 
     @Test
+    fun a_back_with_only_a_page_number_on_a_small_picture_is_not_blank() {
+        // A 400-pixel picture of paper with a 30 by 6 pixel page number at the foot: about a tenth of a per cent of its pixels.
+        val number = ByteArray(400 * 400) { 240.toByte() }
+        for (y in 370 until 376) for (x in 185 until 215) number[y * 400 + x] = 20
+
+        assertThat(Duplex.isBlank(AutoEnhance.statsOf(400, 400, number))).isFalse()
+    }
+
+    @Test
     fun a_page_that_could_not_be_measured_is_never_called_blank() {
         assertThat(Duplex.isBlank(AutoEnhance.statsOf(0, 0, ByteArray(0)))).isFalse()
     }

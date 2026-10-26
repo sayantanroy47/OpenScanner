@@ -127,4 +127,51 @@ class BarcodeHistoryTest {
 
         assertThat(history.count()).isEqualTo(1)
     }
+
+    // --- Trash (Milestone R, Y1 + Y2) --------------------------------------------------------------
+
+    @Test
+    fun a_deleted_entry_goes_to_trash_still_sealed_and_comes_back_as_it_was() = runTest {
+        history.record("WIFI:S:Home;T:WPA;P:secret-key;;", "QR_CODE")
+        val entry = history.observe().first().single()
+
+        val payload = history.trashPayload(listOf(entry.id))!!
+        history.delete(entry.id)
+
+        assertThat(payload).doesNotContain("secret-key")
+        assertThat(history.trashCount(payload)).isEqualTo(1)
+        assertThat(history.observe().first()).isEmpty()
+        assertThat(history.putBack(payload)).isTrue()
+        assertThat(history.observe().first().single().text).isEqualTo("WIFI:S:Home;T:WPA;P:secret-key;;")
+    }
+
+    @Test
+    fun deleting_the_whole_history_keeps_every_entry_in_one_payload() = runTest {
+        history.record("first", "QR_CODE")
+        clock += 60_000
+        history.record("second", "EAN_13")
+
+        val payload = history.trashPayload(null)!!
+        history.clear()
+
+        assertThat(history.trashCount(payload)).isEqualTo(2)
+        assertThat(history.putBack(payload)).isTrue()
+        assertThat(history.observe().first().map { it.text }).containsExactly("second", "first").inOrder()
+    }
+
+    @Test
+    fun nothing_to_delete_makes_no_payload_and_a_bad_payload_puts_nothing_back() = runTest {
+        assertThat(history.trashPayload(listOf("missing"))).isNull()
+        assertThat(history.putBack("not json")).isFalse()
+    }
+
+    @Test
+    fun a_plain_barcode_that_begins_with_the_sealed_prefix_is_sealed_at_launch_and_kept() = runTest {
+        // Written before sealing existed, and it happens to start with the prefix a sealed value starts with.
+        store.barcodeScans.upsert(BarcodeScanEntity("b_legacy", "v1:12345670", "QR_CODE", clock))
+
+        assertThat(history.sealPlainRows()).isEqualTo(1)
+        assertThat(history.observe().first().map { it.text }).containsExactly("v1:12345670")
+        assertThat(history.sealPlainRows()).isEqualTo(0)
+    }
 }

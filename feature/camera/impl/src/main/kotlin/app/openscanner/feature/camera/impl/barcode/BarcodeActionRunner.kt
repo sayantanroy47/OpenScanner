@@ -53,7 +53,8 @@ internal class BarcodeActionRunner(private val context: Context) {
 
             is BarcodeAction.AddEvent -> start(eventIntent(action))
 
-            is BarcodeAction.Copy -> copy(action.text, sensitive = false)
+            // A Wi-Fi code carries its password in the text, so it is copied as sensitive, as the password copy is.
+            is BarcodeAction.Copy -> copy(action.text, sensitive = action.text.startsWith("WIFI:", ignoreCase = true))
 
             is BarcodeAction.Share -> share(action.text)
         }
@@ -90,7 +91,19 @@ internal class BarcodeActionRunner(private val context: Context) {
     private fun joinWifi(action: BarcodeAction.JoinWifi): Boolean {
         val wifi = action.content
         val canSuggest = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wifi.security != WifiSecurity.WEP
-        return if (canSuggest) start(addNetworkIntent(wifi)) else start(Intent(Settings.ACTION_WIFI_SETTINGS))
+        // The platform refuses a name or a passphrase outside its limits (a passphrase under 8 characters, a name over 32
+        // bytes) by throwing; such a code still names a network, so the Wi-Fi settings open, as for WEP, instead of the
+        // sheet saying there is no app.
+        val suggestion = if (canSuggest) {
+            try {
+                addNetworkIntent(wifi)
+            } catch (_: RuntimeException) {
+                null
+            }
+        } else {
+            null
+        }
+        return start(suggestion ?: Intent(Settings.ACTION_WIFI_SETTINGS))
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -137,9 +150,12 @@ internal class BarcodeActionRunner(private val context: Context) {
 
     private fun mapIntent(action: BarcodeAction.ShowOnMap): Intent {
         val label = action.label?.let { "(" + Uri.encode(it) + ")" }.orEmpty()
-        val place = "${action.latitude},${action.longitude}"
+        // Plain decimals: a coordinate near zero prints as "5.0E-4" otherwise, which no map reads.
+        val place = "${plainDecimal(action.latitude)},${plainDecimal(action.longitude)}"
         return Intent(Intent.ACTION_VIEW, "geo:$place?q=$place$label".toUri())
     }
+
+    private fun plainDecimal(value: Double): String = java.math.BigDecimal.valueOf(value).toPlainString()
 
     private fun eventIntent(action: BarcodeAction.AddEvent): Intent {
         val event = action.event

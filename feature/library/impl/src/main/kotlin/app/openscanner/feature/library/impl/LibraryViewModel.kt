@@ -8,6 +8,7 @@ import app.openscanner.core.data.folder.FolderContents
 import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.domain.document.DocumentActions
@@ -17,8 +18,10 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.organize.OrganizeUndo
+import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentColor
+import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.ExternalPdf
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
@@ -33,6 +36,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,6 +45,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -70,6 +75,12 @@ sealed interface LibrarySheet {
 
     /** The colour label for the selection: one of the five, or none. */
     data object Colour : LibrarySheet
+
+    /** The library's menu: storage, Import, Trash, From other apps, folders, Select and the list toggle (Milestone R, R.5). */
+    data object Menu : LibrarySheet
+
+    /** The files opened from other apps, to open again or take off the list (Milestone R, R.5). */
+    data object Outside : LibrarySheet
 }
 
 /** What the last bulk action did, for the undo snackbar. The screen shows it and passes the token back to undo it. */
@@ -88,6 +99,7 @@ enum class NoticeKind {
     UNPINNED,
     COLORED,
     SHARED,
+    RENAMED,
     FOLDER_DELETED,
     FOLDER_CREATED,
     TAG_DELETED,
@@ -114,6 +126,8 @@ data class LibraryUiState(
     val lastTrashedCount: Int = 0,
     /** The documents the last trash took, which the snackbar's Undo restores. */
     val lastTrashedIds: List<DocumentId> = emptyList(),
+    /** The unfinished scan just discarded to Trash, for its snackbar ("Scan of 4 pages in Trash", Undo); null otherwise. */
+    val discardedScan: Document? = null,
     /** The documents chosen by a long press, in the order they were chosen (M1 1.18-03). */
     val selected: List<DocumentId> = emptyList(),
     /** How many documents were just merged into one, for the undo snackbar; null when none were. */
@@ -137,8 +151,19 @@ data class LibraryUiState(
     val notice: LibraryNotice? = null,
     /** The files a share asked for, for the screen to hand to the share sheet; null when there is no share to start. */
     val shareRequest: List<ExportArtifact>? = null,
+    /** How many documents of each type are in the library, for the type chips (Milestone R, R.5). */
+    val typeCounts: Map<DocumentType, Int> = emptyMap(),
+    /** How many suggestions are waiting for a look, for the strip above the documents (Milestone R, N2). */
+    val pendingSuggestions: Int = 0,
+    /** The titles more than one listed document shares, with how many, for the same-name rule (Milestone R, R.5). */
+    val sharedNames: Map<String, Int> = emptyMap(),
+    /** True from "Select" in the library menu until the selection is cleared, even before anything is chosen. */
+    val choosing: Boolean = false,
+    /** The newest camera scan in the library, listed or not, for the Continue button: a pinned or an older scan still gets one. */
+    val newestCameraScan: Document? = null,
 ) {
-    val selecting: Boolean get() = selected.isNotEmpty()
+    /** True while a selection is being made: something is chosen, or the person chose to choose (Select in the menu). */
+    val selecting: Boolean get() = selected.isNotEmpty() || choosing
 
     /** True when a tag, colour or type is chosen, so the list covers every folder. */
     val filtering: Boolean get() = filter.isFiltering
@@ -226,6 +251,15 @@ sealed interface LibraryAction {
     /** Takes back the bulk action the notice with [token] reports. */
     data class UndoNotice(val token: Long) : LibraryAction
     data object DismissNotice : LibraryAction
+
+    /** Starts choosing documents from the library menu's Select, before any is chosen (Milestone R, R.5). */
+    data object BeginChoosing : LibraryAction
+
+    /**
+     * Renames each listed document that shares [title] to its first line of text, as one action with one undo (Milestone R, R.5).
+     * A document with no first line, or a sensitive one, keeps its name.
+     */
+    data class RenameShared(val title: String) : LibraryAction
 }
 
 /**
@@ -265,8 +299,15 @@ class LibraryViewModel(
     private val organize: OrganizeActions,
     private val viewSettings: TypedSettingsStore<LibraryViewSettings>,
     private val outside: ExternalPdfRepository,
+    /** The one Trash (Milestone R D3): the Trash chip counts everything in it, not only documents. */
+    private val trash: TrashRepository,
+    /** The suggestions waiting for a look: the library's strip reads their count (Milestone R, N2). */
+    private val suggestions: SuggestionRepository,
 ) : ViewModel() {
     private val lastTrashed = MutableStateFlow<List<Document>>(emptyList())
+
+    /** The unfinished scan just discarded to Trash, which the snackbar's Undo puts back as the Continue card. */
+    private val discardedScan = MutableStateFlow<Document?>(null)
 
     /**
      * The PDFs other apps shared with OpenScanner to be read, most recent first (M3 3.2, FR-VWR-008). Shown under the documents, so
@@ -284,7 +325,12 @@ class LibraryViewModel(
     }
 
     /** The selection and the merge just made: what the screen is doing rather than what the library holds. */
-    private data class Selection(val selected: List<DocumentId> = emptyList(), val merged: Int? = null)
+    private data class Selection(
+        val selected: List<DocumentId> = emptyList(),
+        val merged: Int? = null,
+        /** Select was chosen in the menu: the selection bar shows before anything is chosen. */
+        val choosing: Boolean = false,
+    )
 
     private val selection = MutableStateFlow(Selection())
     private var mergeUndo: (suspend () -> Unit)? = null
@@ -320,6 +366,13 @@ class LibraryViewModel(
                 nav.update { it.copy(sort = stored.toSort()) }
             }
         }
+        // A library read before first lines existed gets them in batches, when it opens (Milestone R, R.5). The count is bounded, so
+        // a library that is still changing cannot keep this running; the rest is picked up the next time the library opens.
+        viewModelScope.launch {
+            repeat(FIRST_LINE_ROUNDS) {
+                if (repository.backfillFirstLines() == 0) return@launch
+            }
+        }
     }
 
     /** The pinned row and the grid's window, re-read whenever the navigation or the database changes. */
@@ -331,22 +384,37 @@ class LibraryViewModel(
         ) { pinned, window, total -> Listing(pinned, window, total) }
     }
 
+    /** The library's totals, which the menu, the chips and the strip read: storage, counts by type, and the suggestions waiting. */
+    private val header: Flow<Header> = combine(
+        repository.observeLibraryBytes(),
+        repository.observeLiveCount(),
+        repository.observeTypeCounts(),
+        suggestions.observePendingCount(),
+        // The newest camera scan whatever the sort or the window, so the Continue button never depends on what the grid loaded.
+        repository.observeNewestCameraScan(),
+    ) { bytes, count, types, pending, newestScan -> Header(bytes, count, types, pending, newestScan) }
+
     /** The parts of the state that are not the document list. */
     private val places: Flow<Places> = combine(
-        repository.observeTrash(),
-        combine(repository.observeLibraryBytes(), repository.observeLiveCount()) { bytes, count -> bytes to count },
+        // The Trash is merged and sorted only to be counted, so that work runs off the main thread (library-organise #20).
+        trash.observeEntries().flowOn(Dispatchers.Default),
+        header,
         repository.observeDrafts(),
-        lastTrashed,
+        combine(lastTrashed, discardedScan) { justTrashed, scan -> justTrashed to scan },
         folders.observeAll(),
-    ) { trash, (totalBytes, liveCount), drafts, justTrashed, all ->
+    ) { inTrash, totals, drafts, (justTrashed, scan), all ->
         Places(
-            trashCount = trash.size,
-            libraryBytes = totalBytes,
-            libraryCount = liveCount,
+            trashCount = inTrash.size,
+            libraryBytes = totals.bytes,
+            libraryCount = totals.count,
+            typeCounts = totals.types,
+            pendingSuggestions = totals.pending,
+            newestCameraScan = totals.newestScan,
             // A session that took no pages (the camera opened and closed) is not a scan to resume: offering
             // "0 pages · keep going" was the card's only content in that case.
             draft = drafts.firstOrNull { it.pageCount > 0 },
             justTrashed = justTrashed,
+            discardedScan = scan,
             folders = all,
         )
     }
@@ -377,10 +445,16 @@ class LibraryViewModel(
             trashCount = place.trashCount,
             libraryBytes = place.libraryBytes,
             libraryCount = place.libraryCount,
+            typeCounts = place.typeCounts,
+            pendingSuggestions = place.pendingSuggestions,
+            newestCameraScan = place.newestCameraScan,
+            sharedNames = sharedTitles(listed.pinned + listed.window),
+            choosing = now.selection.choosing,
             recoverableDraft = place.draft,
             lastTrashed = place.justTrashed.firstOrNull(),
             lastTrashedCount = place.justTrashed.size,
             lastTrashedIds = place.justTrashed.map { it.id },
+            discardedScan = place.discardedScan,
             // The selection is cleared by every action that changes what is listed (folder, filter, a bulk action), so it never
             // refers to a row the screen cannot show.
             selected = now.selection.selected,
@@ -409,8 +483,10 @@ class LibraryViewModel(
             when (action) {
                 is LibraryAction.TrashDocument -> {
                     val document = repository.document(action.id)
-                    actions.trash(action.id)
-                    lastTrashed.value = listOfNotNull(document)
+                    // A trash that failed is not offered for Undo: the snackbar would restore a document that never left the library.
+                    val trashed = actions.trash(action.id).isSuccess
+                    lastTrashed.value = if (trashed) listOfNotNull(document) else emptyList()
+                    if (!trashed) notify(NoticeKind.FAILED, 0, undo = null)
                 }
 
                 is LibraryAction.UndoTrash -> {
@@ -419,6 +495,7 @@ class LibraryViewModel(
 
                 LibraryAction.DismissUndo -> {
                     lastTrashed.value = emptyList()
+                    discardedScan.value = null
                 }
 
                 is LibraryAction.ToggleSelected -> {
@@ -429,15 +506,17 @@ class LibraryViewModel(
                 }
 
                 LibraryAction.ClearSelection -> {
-                    selection.update { it.copy(selected = emptyList()) }
+                    selection.update { it.copy(selected = emptyList(), choosing = false) }
                 }
 
                 LibraryAction.TrashSelected -> {
                     val ids = selection.value.selected
                     val documents = ids.mapNotNull { repository.document(it) }
-                    ids.forEach { actions.trash(it) }
-                    selection.update { it.copy(selected = emptyList()) }
-                    lastTrashed.value = documents
+                    // Only the documents whose trash succeeded are offered for Undo; one that failed is still in the library.
+                    val trashed = ids.filter { actions.trash(it).isSuccess }.toSet()
+                    selection.update { it.copy(selected = emptyList(), choosing = false) }
+                    lastTrashed.value = documents.filter { it.id in trashed }
+                    if (trashed.isEmpty() && ids.isNotEmpty()) notify(NoticeKind.FAILED, 0, undo = null)
                 }
 
                 LibraryAction.MergeSelected -> {
@@ -447,7 +526,13 @@ class LibraryViewModel(
                     // takes them back in reverse.
                     val undos = ids.drop(1).mapNotNull { source -> moves.merge(source, target).getOrNull()?.undo }
                     mergeUndo = if (undos.isEmpty()) null else suspend { undos.asReversed().forEach { it() } }
-                    selection.update { Selection(merged = if (undos.isEmpty()) null else undos.size + 1) }
+                    if (undos.isEmpty()) {
+                        // Nothing was merged, so there is nothing to undo: say so, rather than clear the selection with no notice.
+                        selection.update { Selection() }
+                        notify(NoticeKind.FAILED, 0, undo = null)
+                    } else {
+                        selection.update { Selection(merged = undos.size + 1) }
+                    }
                 }
 
                 LibraryAction.UndoMerge -> {
@@ -466,16 +551,20 @@ class LibraryViewModel(
                 }
 
                 is LibraryAction.DiscardDraft -> {
-                    actions.purge(action.id)
+                    // To Trash, not purged (Y1 + Y2): the scan leaves the Continue card at once, and Undo, or Put back for 30
+                    // days, makes it the unfinished scan again. Its files never move.
+                    val draft = repository.document(action.id)
+                    actions.trash(action.id)
+                    discardedScan.value = draft
                 }
 
                 is LibraryAction.OpenFolder -> {
-                    selection.update { it.copy(selected = emptyList()) }
+                    selection.update { it.copy(selected = emptyList(), choosing = false) }
                     nav.update { it.copy(filter = it.filter.copy(folder = action.folder), window = INITIAL_WINDOW) }
                 }
 
                 is LibraryAction.ChangeFilter -> {
-                    selection.update { it.copy(selected = emptyList()) }
+                    selection.update { it.copy(selected = emptyList(), choosing = false) }
                     nav.update { it.copy(filter = action.filter, window = INITIAL_WINDOW) }
                 }
 
@@ -552,20 +641,37 @@ class LibraryViewModel(
                 }
 
                 LibraryAction.DismissNotice -> transient.update { it.copy(notice = null) }
+
+                LibraryAction.BeginChoosing -> selection.update { it.copy(choosing = true) }
+
+                is LibraryAction.RenameShared -> renameShared(action.title)
             }
         }
     }
 
     // ---------------------------------------------------------------- bulk actions (FR-LIB-004)
 
+    /** Closes the sheet that asked for a bulk action which had nothing to act on, so it does not stay open after a pick. */
+    private fun closeSheet() {
+        transient.update { it.copy(sheet = null) }
+    }
+
     private suspend fun tagSelection(add: List<TagId>, remove: List<TagId>) {
         val ids = selection.value.selected
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) {
+            closeSheet()
+            return
+        }
+        // Apply with nothing added or taken off has nothing to report: the sheet closes without a notice.
+        if (add.isEmpty() && remove.isEmpty()) {
+            closeSheet()
+            return
+        }
         val parts = listOfNotNull(
             if (add.isNotEmpty()) organize.tagDocuments(ids, add).getOrNull() else null,
             if (remove.isNotEmpty()) organize.untagDocuments(ids, remove).getOrNull() else null,
         )
-        selection.update { it.copy(selected = emptyList()) }
+        selection.update { it.copy(selected = emptyList(), choosing = false) }
         transient.update { it.copy(sheet = null) }
         if (parts.isEmpty()) {
             notify(NoticeKind.FAILED, 0, undo = null)
@@ -577,9 +683,12 @@ class LibraryViewModel(
 
     private suspend fun moveSelection(folder: FolderId?) {
         val ids = selection.value.selected
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) {
+            closeSheet()
+            return
+        }
         val undo = organize.moveDocuments(ids, folder).getOrNull()
-        selection.update { it.copy(selected = emptyList()) }
+        selection.update { it.copy(selected = emptyList(), choosing = false) }
         transient.update { it.copy(sheet = null) }
         if (undo != null) notify(NoticeKind.MOVED, ids.size, undo) else notify(NoticeKind.FAILED, 0, undo = null)
     }
@@ -588,7 +697,7 @@ class LibraryViewModel(
         val ids = selection.value.selected
         if (ids.isEmpty()) return
         val undo = organize.setPinned(ids, pinned).getOrNull()
-        selection.update { it.copy(selected = emptyList()) }
+        selection.update { it.copy(selected = emptyList(), choosing = false) }
         if (undo != null) {
             notify(if (pinned) NoticeKind.PINNED else NoticeKind.UNPINNED, ids.size, undo)
         } else {
@@ -600,7 +709,7 @@ class LibraryViewModel(
         val ids = selection.value.selected
         if (ids.isEmpty()) return
         val undo = organize.setColor(ids, color).getOrNull()
-        selection.update { it.copy(selected = emptyList()) }
+        selection.update { it.copy(selected = emptyList(), choosing = false) }
         transient.update { it.copy(sheet = null) }
         if (undo != null) notify(NoticeKind.COLORED, ids.size, undo) else notify(NoticeKind.FAILED, 0, undo = null)
     }
@@ -609,7 +718,7 @@ class LibraryViewModel(
         val ids = selection.value.selected
         if (ids.isEmpty()) return
         val bulk = organize.exportDocuments(ids, ExportSpec(format = ExportFormat.PDF)).getOrNull()
-        selection.update { it.copy(selected = emptyList()) }
+        selection.update { it.copy(selected = emptyList(), choosing = false) }
         if (bulk != null) {
             transient.update { it.copy(share = bulk.artifacts) }
             notify(NoticeKind.SHARED, ids.size, bulk.undo)
@@ -632,6 +741,32 @@ class LibraryViewModel(
         }
     }
 
+    /**
+     * Renames every listed document called [title] to its first line of text (Milestone R, R.5, the same-name rule), as one action
+     * with one undo that puts each old name back. A document with no first line, or a sensitive one, keeps its name, and so does one
+     * whose first line is the name already.
+     */
+    private suspend fun renameShared(title: String) {
+        val listed = state.value
+        val renames = (listed.pinned + listed.documents)
+            .filter { it.title.trim() == title && !it.sensitive }
+            .mapNotNull { document -> visibleFirstLine(document)?.let { line -> document to line } }
+            .filter { (document, line) -> line != document.title }
+        if (renames.isEmpty()) return
+        val previous = mutableListOf<Pair<DocumentId, String>>()
+        renames.forEach { (document, line) ->
+            if (repository.rename(document.id, line).isSuccess) previous += document.id to document.title
+        }
+        if (previous.isEmpty()) {
+            notify(NoticeKind.FAILED, 0, undo = null)
+            return
+        }
+        val undo = OrganizeUndo(previous.size) {
+            previous.forEach { (id, name) -> repository.rename(id, name) }
+        }
+        notify(NoticeKind.RENAMED, previous.size, undo)
+    }
+
     /** Records the notice the snackbar shows, and keeps [undo] as the one a tap on Undo runs. */
     private fun notify(kind: NoticeKind, count: Int, undo: OrganizeUndo?) {
         pendingUndo = undo
@@ -643,17 +778,32 @@ class LibraryViewModel(
         /** How many documents the grid loads to begin with, and how many more each time the end is reached. */
         const val INITIAL_WINDOW = 120
         const val PAGE = 120
+
+        /** How many batches of first lines the library reads when it opens: 50 batches of 200 documents is a 10,000-document library. */
+        const val FIRST_LINE_ROUNDS = 50
     }
 
     /** The listing as the database gave it: the pinned row, the window of the grid, and the count behind it. */
     private data class Listing(val pinned: List<Document>, val window: List<Document>, val total: Int)
 
+    private data class Header(
+        val bytes: Long,
+        val count: Int,
+        val types: Map<DocumentType, Int>,
+        val pending: Int,
+        val newestScan: Document?,
+    )
+
     private data class Places(
         val trashCount: Int,
         val libraryBytes: Long,
         val libraryCount: Int,
+        val typeCounts: Map<DocumentType, Int>,
+        val pendingSuggestions: Int,
+        val newestCameraScan: Document?,
         val draft: Document?,
         val justTrashed: List<Document>,
+        val discardedScan: Document?,
         val folders: List<Folder>,
     )
 

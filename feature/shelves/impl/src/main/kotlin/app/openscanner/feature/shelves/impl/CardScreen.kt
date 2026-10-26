@@ -22,7 +22,6 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.designsystem.component.OsBanner
 import app.openscanner.core.designsystem.component.OsCodeGrid
 import app.openscanner.core.designsystem.component.OsEmptyState
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSwitchRow
@@ -30,7 +29,7 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
 
@@ -78,16 +77,10 @@ internal fun CardContent(
         state.locked -> stringResource(R.string.os_feature_shelves_impl_card_locked_title)
         else -> document.title
     }
-    OsScreen(
+    OsWorkbenchListFrame(
         title = title,
+        onBack = onBack,
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_shelves_impl_back),
-                onClick = onBack,
-            )
-        },
     ) { contentModifier ->
         Column(contentModifier.padding(horizontal = 22.dp)) {
             OsBanner(visible = state.failed) {

@@ -15,9 +15,20 @@ import kotlin.math.max
  * most of the picture (the paper itself was tapped) is refused: erasing the page is not what a tap means.
  */
 object MagicWand {
+    /** What a tap selected: the strokes that cover it, or why it selected nothing that can be erased. */
+    sealed interface Outcome {
+        class Selected(val strokes: List<BrushStroke>) : Outcome
+
+        /** The tap selected more than the wand is for: the paper itself, which a tap is not meant to erase. */
+        data object TooMuch : Outcome
+
+        /** There was no picture to tap, or the tap was outside it. */
+        data object NoPicture : Outcome
+    }
+
     /**
      * The strokes that cover what a tap at ([seedX], [seedY]) in thousandths selects in an [argb] picture of [width] x [height],
-     * or an empty list when it selects nothing or too much.
+     * or an empty list when it selects nothing or too much. [outcome] says which, so the screen can tell the person.
      */
     fun select(
         width: Int,
@@ -26,8 +37,18 @@ object MagicWand {
         seedX: Int,
         seedY: Int,
         tolerance: Int = DEFAULT_TOLERANCE,
-    ): List<BrushStroke> {
-        if (width <= 0 || height <= 0 || argb.size < width * height) return emptyList()
+    ): List<BrushStroke> = (outcome(width, height, argb, seedX, seedY, tolerance) as? Outcome.Selected)?.strokes.orEmpty()
+
+    /** [select], with the reason a tap selects nothing that can be erased. */
+    fun outcome(
+        width: Int,
+        height: Int,
+        argb: IntArray,
+        seedX: Int,
+        seedY: Int,
+        tolerance: Int = DEFAULT_TOLERANCE,
+    ): Outcome {
+        if (width <= 0 || height <= 0 || argb.size < width * height) return Outcome.NoPicture
         val sx = (seedX * (width - 1) / BrushPaths.THOUSAND).coerceIn(0, width - 1)
         val sy = (seedY * (height - 1) / BrushPaths.THOUSAND).coerceIn(0, height - 1)
         val seed = argb[sy * width + sx]
@@ -49,10 +70,10 @@ object MagicWand {
                 if (selected[next] || !near(argb[next], seed, tolerance)) continue
                 selected[next] = true
                 queue[tail++] = next
-                if (++count > limit) return emptyList()
+                if (++count > limit) return Outcome.TooMuch
             }
         }
-        return strokes(width, height, selected)
+        return Outcome.Selected(strokes(width, height, selected))
     }
 
     private fun strokes(width: Int, height: Int, selected: BooleanArray): List<BrushStroke> {

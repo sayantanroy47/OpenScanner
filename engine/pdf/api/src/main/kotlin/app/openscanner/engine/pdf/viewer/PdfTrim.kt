@@ -3,6 +3,7 @@ package app.openscanner.engine.pdf.viewer
 
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CancellationException
 
 /**
  * Finds the content of a page, so the trim view can show it without its margins (FR-VWR-012, non-destructive: the file is never
@@ -81,8 +82,15 @@ suspend fun PdfDocument.trimBoxOf(page: Int): PdfRect? {
     val scale = PdfTrim.DETECT_SCALE
     val width = kotlin.math.ceil(size.width * scale).toInt().coerceAtLeast(1)
     val height = kotlin.math.ceil(size.height * scale).toInt().coerceAtLeast(1)
-    val tile = runCatching {
+    // A cancelled caller must see the cancellation, not a quiet "no box": runCatching would swallow it and the trim view
+    // would be drawn for a page nobody is waiting on. Any other failure still shows the page whole.
+    val tile = try {
         renderTile(TileRequest(page = page, scale = scale, left = 0, top = 0, width = width, height = height))
-    }.getOrNull() ?: return null
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failed: Exception) {
+        return null
+    }
+    if (tile == null) return null
     return PdfTrim.contentBox(size, tile.rgba, tile.width, tile.height, scale)
 }

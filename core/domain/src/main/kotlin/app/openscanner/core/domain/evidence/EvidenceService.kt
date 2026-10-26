@@ -3,6 +3,7 @@ package app.openscanner.core.domain.evidence
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
@@ -132,32 +133,87 @@ class EvidenceService(
     suspend fun verify(documentId: DocumentId): EvidenceVerdict? = withContext(dispatchers.io) {
         val bundle = bundleOf(documentId) ?: return@withContext null
         val pages = documents.pages(documentId)
-        val digests = pages.mapIndexedNotNull { index, page ->
-            File(page.originalPath).takeIf { it.isFile }
-                ?.let { EvidenceManifest.pageFile(index) to PageDigest.of(it) }
-        }.toMap()
-        EvidenceVerifier.verify(bundle, digests, expectedKeyFingerprint = null)
+        val current = pages.map { page -> File(page.originalPath).takeIf { it.isFile }?.let { PageDigest.of(it) } }
+        val signedPages = EvidenceManifests.read(bundle.manifest)?.pages ?: emptyList()
+        val signed = signedPages.map { Triple(it.index, it.file, it.sha256) }
+        EvidenceVerifier.verify(bundle, matchPages(signed, current), expectedKeyFingerprint = null)
+    }
+
+    /**
+     * The digests to check a record against, keyed by the names it signed the pages under. A page is matched to the signed page with
+     * the same content wherever it now sits: a page taken out of the middle is then reported as missing, and the pages after it are
+     * not all reported as altered. A signed page whose content is nowhere is compared with the page at its own position, so an edited
+     * original is still reported as altered. A page the record never signed is reported as added.
+     *
+     * @param signed each signed page as (its index, its file name, its SHA-256).
+     * @param current each page's digest now, in order; null where the original cannot be read.
+     */
+    private fun matchPages(signed: List<Triple<Int, String, String>>, current: List<PageDigest?>): Map<String, PageDigest> {
+        val digests = LinkedHashMap<String, PageDigest>()
+        val used = BooleanArray(current.size)
+        for ((_, file, sha256) in signed) {
+            val at = current.indices.firstOrNull { !used[it] && current[it]?.sha256 == sha256 } ?: continue
+            used[at] = true
+            digests[file] = current[at]!!
+        }
+        for ((index, file, _) in signed) {
+            if (file in digests || index !in current.indices || used[index]) continue
+            val digest = current[index] ?: continue
+            used[index] = true
+            digests[file] = digest
+        }
+        val signedNames = signed.mapTo(HashSet()) { it.second }
+        current.forEachIndexed { at, digest ->
+            if (used[at] || digest == null) return@forEachIndexed
+            val name = EvidenceManifest.pageFile(at).takeIf { it !in signedNames } ?: "added/page-${at + 1}.jpg"
+            digests[name] = digest
+        }
+        return digests
     }
 
     /**
      * Checks an evidence ZIP read from [input] (an export, or one that arrived from someone else): the record's files are read, and
      * every page is hashed as it streams past, so a ZIP of fifty photographs is never held in memory. Null when the ZIP has no record.
+     *
+     * The file may come from anyone, so it is read defensively: a truncated or corrupt ZIP, or a record file larger than any real
+     * record ([MAX_RECORD_FILE_BYTES]), is answered with null rather than an exception that would take the screen down with it.
      */
     suspend fun verifyExport(input: java.io.InputStream): EvidenceVerdict? = withContext(dispatchers.io) {
-        val files = HashMap<String, ByteArray>()
-        val digests = HashMap<String, PageDigest>()
-        java.util.zip.ZipInputStream(input).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                if (entry.isDirectory) continue
-                when {
-                    entry.name in EvidenceBundle.NAMES -> files[entry.name] = zip.readBytes()
-                    entry.name.startsWith("pages/") -> digests[entry.name] = PageDigest.of(zip)
+        try {
+            val files = HashMap<String, ByteArray>()
+            val digests = HashMap<String, PageDigest>()
+            java.util.zip.ZipInputStream(input).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    when {
+                        entry.name in EvidenceBundle.NAMES ->
+                            files[entry.name] = readCapped(zip, MAX_RECORD_FILE_BYTES) ?: return@withContext null
+                        entry.name.startsWith("pages/") -> digests[entry.name] = PageDigest.of(zip)
+                    }
                 }
             }
+            val bundle = EvidenceBundle.from(files) ?: return@withContext null
+            EvidenceVerifier.verify(bundle, digests)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            OsLog.w("Evidence", "export not readable: ${failure.javaClass.simpleName}")
+            null
         }
-        val bundle = EvidenceBundle.from(files) ?: return@withContext null
-        EvidenceVerifier.verify(bundle, digests)
+    }
+
+    /** The rest of the current entry of [zip], or null when it is longer than [limit] bytes. */
+    private fun readCapped(zip: java.io.InputStream, limit: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(BUFFER_BYTES)
+        while (true) {
+            val read = zip.read(buffer)
+            if (read < 0) break
+            if (out.size() + read > limit) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     /** The note kept for [documentId] while it was taken: where, and whether it is stamped; null when none was made. */
@@ -215,5 +271,9 @@ class EvidenceService(
 
     private companion object {
         const val NOTE = "note.json"
+
+        /** A record's manifest, signature and certificate are a few kilobytes; anything near this is not a record. */
+        const val MAX_RECORD_FILE_BYTES = 4 * 1024 * 1024
+        const val BUFFER_BYTES = 8 * 1024
     }
 }

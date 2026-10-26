@@ -31,7 +31,7 @@ class GoogleDocsDestination internal constructor(
     constructor(context: Context, drive: DriveDestination, content: DocumentContent) : this(
         drive = drive,
         content = content,
-        pageHeading = { number -> context.getString(R.string.os_destinations_google_docs_page_heading, number) },
+        pageHeading = { number -> context.getString(R.string.os_destinations_drive_google_docs_page_heading, number) },
     )
 
     override val id: String = DestinationIds.GOOGLE_DOCS
@@ -40,7 +40,7 @@ class GoogleDocsDestination internal constructor(
 
     override val icon: ImageVector get() = OsIcons.Share
 
-    override fun label(context: Context): String = context.getString(R.string.os_destinations_google_docs_label)
+    override fun label(context: Context): String = context.getString(R.string.os_destinations_drive_google_docs_label)
 
     override val convertedMimeType: String = DOC_MIME
 

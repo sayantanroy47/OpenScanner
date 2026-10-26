@@ -279,6 +279,8 @@ class ExpertCompressViewModelTest {
         assertThat(written.imageTargets.single().maxDpi).isEqualTo(300)
         assertThat(model.state.value.applied).isTrue()
         assertThat(model.state.value.busy).isFalse()
+        // The size before stays the size before; the size after is its own figure.
+        assertThat(model.state.value.originalBytes).isEqualTo(9_000_000L)
         assertThat(model.state.value.errorKey).isNull()
     }
 

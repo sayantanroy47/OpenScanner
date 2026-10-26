@@ -5,8 +5,11 @@ import ai.onnxruntime.OnnxTensor
 import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.engine.imaging.PageOrientation
 import app.openscanner.engine.imaging.PageOrientationClassifier
+import app.openscanner.engine.ml.onnx.ModelIntegrityException
 import app.openscanner.engine.ml.onnx.ModelSpec
 import app.openscanner.engine.ml.onnx.OrtRuntime
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
 /**
@@ -32,9 +35,18 @@ class MlOrientationClassifier(
     @Volatile
     private var failed = false
 
+    /**
+     * Runs that failed since the last one that worked; guarded by the instance lock. Only a file that fails its hash, or
+     * [MAX_TRANSIENT_FAILURES] failures in a row, turn the classifier off: one refused allocation must not cost every
+     * later page its orientation for the rest of the process.
+     */
+    private var consecutiveFailures = 0
+
     override val isAvailable: Boolean get() = !failed
 
-    private val input = FloatBuffer.allocate(CHANNELS * CROP * CROP)
+    /** Direct and in native order, so ONNX Runtime wraps it instead of copying it into a new direct buffer per page. */
+    private val input: FloatBuffer =
+        ByteBuffer.allocateDirect(CHANNELS * CROP * CROP * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
     override suspend fun classify(page: LumaImage): PageOrientation? = classifyBlocking(page)
 
@@ -42,21 +54,27 @@ class MlOrientationClassifier(
     fun classifyBlocking(page: LumaImage): PageOrientation? {
         if (failed || page.width < MIN_EDGE || page.height < MIN_EDGE) return null
         return try {
-            val session = runtime.session(spec, modelBytes)
-            prepare(page, input)
-            input.rewind()
-            OnnxTensor.createTensor(runtime.env, input, longArrayOf(1, CHANNELS.toLong(), CROP.toLong(), CROP.toLong()))
-                .use { tensor ->
-                    session.run(mapOf(INPUT_NAME to tensor)).use { result ->
-                        val probabilities = FloatArray(CLASSES)
-                        (result.get(0) as OnnxTensor).floatBuffer.get(probabilities)
-                        val best = probabilities.indices.maxByOrNull { probabilities[it] } ?: return null
-                        PageOrientation(best * QUARTER, probabilities[best])
+            val orientation = runtime.withSession(spec, modelBytes) { session ->
+                prepare(page, input)
+                input.rewind()
+                OnnxTensor.createTensor(runtime.env, input, longArrayOf(1, CHANNELS.toLong(), CROP.toLong(), CROP.toLong()))
+                    .use { tensor ->
+                        session.run(mapOf(INPUT_NAME to tensor)).use { result ->
+                            val probabilities = FloatArray(CLASSES)
+                            (result.get(0) as OnnxTensor).floatBuffer.get(probabilities)
+                            val best = probabilities.indices.maxByOrNull { probabilities[it] }
+                            best?.let { PageOrientation(it * QUARTER, probabilities[it]) }
+                        }
                     }
-                }
+            }
+            consecutiveFailures = 0
+            orientation
         } catch (t: Throwable) {
-            failed = true
-            onUnavailable("${t.javaClass.simpleName}: ${t.message}")
+            consecutiveFailures++
+            if (t is ModelIntegrityException || consecutiveFailures >= MAX_TRANSIENT_FAILURES) {
+                failed = true
+                onUnavailable("${t.javaClass.simpleName}: ${t.message}")
+            }
             null
         }
     }
@@ -69,6 +87,9 @@ class MlOrientationClassifier(
             id = "doc_orientation_v1",
             sha256 = "5dcaf4e3359c35af086f64445ceefab0b4461ad5de752ca89e1d2a0fbefd37f5",
         )
+
+        /** Failed runs in a row after which the model is treated as unusable for the rest of the process. */
+        const val MAX_TRANSIENT_FAILURES = 5
 
         private const val INPUT_NAME = "x"
         private const val CHANNELS = 3

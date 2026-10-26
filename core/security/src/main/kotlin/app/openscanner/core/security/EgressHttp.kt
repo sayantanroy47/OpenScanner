@@ -156,6 +156,7 @@ class EgressHttp(
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(8 * 1024)
         while (true) {
+            meter.ensureAllowed()
             val read = input.read(buffer)
             if (read < 0) break
             if (out.size() + read > limit) throw IOException("The reply is larger than $limit bytes")
@@ -176,6 +177,7 @@ class EgressHttp(
         }
 
         override fun write(b: ByteArray, off: Int, len: Int) {
+            meter.ensureAllowed()
             delegate.write(b, off, len)
             meter.addSent(len.toLong())
         }

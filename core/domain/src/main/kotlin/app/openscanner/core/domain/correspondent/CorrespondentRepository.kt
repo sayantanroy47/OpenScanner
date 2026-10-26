@@ -6,6 +6,7 @@ import app.openscanner.core.database.CorrespondentDao
 import app.openscanner.core.database.CorrespondentEntity
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.model.DocumentId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -97,7 +98,19 @@ class CorrespondentRepository(
             iban = iban,
             createdAt = now(),
         )
-        dao.insert(row)
+        try {
+            dao.insert(row)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (clash: Exception) {
+            // Two accepts can both read no correspondent and both insert: the unique key on the match key refuses the second. The row that
+            // won is the correspondent, so it is read back and used; if there is no such row, the failure was something else.
+            val winner = dao.byKey(key) ?: throw clash
+            if ((winner.taxId == null && taxId != null) || (winner.iban == null && iban != null)) {
+                dao.setIdentifiers(winner.id, winner.taxId ?: taxId, winner.iban ?: iban)
+            }
+            return@withContext CorrespondentRef(winner.id, winner.name)
+        }
         CorrespondentRef(row.id, row.name)
     }
 
@@ -142,8 +155,8 @@ class CorrespondentRepository(
 
     /** Removes a correspondent, and takes it off every document that named it, in one transaction. */
     suspend fun remove(correspondentId: String) = withContext(dispatchers.io) {
-        dao.clearDocuments(correspondentId)
-        dao.delete(correspondentId)
+        // One transaction: a failure between the two writes cannot leave documents naming a removed correspondent.
+        dao.removeEverywhere(correspondentId)
     }
 
     companion object {

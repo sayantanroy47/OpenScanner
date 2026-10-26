@@ -187,20 +187,23 @@ object BackgroundReplacer {
         val w = image.width
         val h = image.height
         val radius = max(1, min(w, h) / FEATHER_DIVISOR)
-        val alpha = feather(erode(subject, w, h), w, h, radius)
+        val core = erode(subject, w, h)
+        val alpha = feather(core, w, h, radius)
         val out = PixelImage(w, h, ByteArray(w * h * PixelImage.CHANNELS))
         val target = intArrayOf((newBackground shr 16) and 0xFF, (newBackground shr 8) and 0xFF, newBackground and 0xFF)
         for (i in 0 until w * h) {
             val a = alpha[i]
+            // At the edge the pixel is part wall. The colour of the subject is taken from the solid subject nearest to it, which is
+            // the subject's own colour; only where there is none within reach is the wall's share taken out of the pixel instead, which
+            // leaves a light outline when the new background is darker than the old wall.
+            val solid = if (a in EDGE_FLOOR..EDGE_CEIL) solidNeighbour(core, w, h, i, radius) else -1
             for (c in 0 until CHANNELS) {
                 val source = channel(image, i * PixelImage.CHANNELS + c).toFloat()
-                // At the edge the pixel is part wall: take the wall's share of it out before the new colour goes in.
-                val own = if (a in
-                    EDGE_FLOOR..EDGE_CEIL
-                )
-                    ((source - (1f - a) * wall[c]) / a).coerceIn(0f, MAX_LEVEL)
-                else
-                    source
+                val own = when {
+                    a !in EDGE_FLOOR..EDGE_CEIL -> source
+                    solid >= 0 -> channel(image, solid * PixelImage.CHANNELS + c).toFloat()
+                    else -> ((source - (1f - a) * wall[c]) / a).coerceIn(0f, MAX_LEVEL)
+                }
                 val value = if (a >=
                     1f
                 )
@@ -214,6 +217,31 @@ object BackgroundReplacer {
         return out
     }
 
+    /**
+     * The nearest solid subject pixel to [at] along one of the four directions, within [radius], as its index; -1 when there is none
+     * that near. Only the directions are searched, which is cheap and is as near as a feathered edge needs.
+     */
+    private fun solidNeighbour(core: BooleanArray, w: Int, h: Int, at: Int, radius: Int): Int {
+        val x = at % w
+        val y = at / w
+        var best = -1
+        var bestSteps = Int.MAX_VALUE
+        for (n in 0 until FOUR) {
+            for (step in 1..min(radius, bestSteps - 1)) {
+                val nx = x + DX[n] * step
+                val ny = y + DY[n] * step
+                if (nx !in 0 until w || ny !in 0 until h) break
+                val index = ny * w + nx
+                if (core[index]) {
+                    best = index
+                    bestSteps = step
+                    break
+                }
+            }
+        }
+        return best
+    }
+
     private fun erode(mask: BooleanArray, w: Int, h: Int): BooleanArray {
         val out = BooleanArray(w * h)
         for (y in 1 until h - 1) {
@@ -225,9 +253,13 @@ object BackgroundReplacer {
         return out
     }
 
+    /**
+     * The share of subject pixels in a square window around each pixel, a soft edge for the blend. The share is taken over the window's
+     * pixels that lie inside the picture: dividing by the whole window would halve the alpha of a subject pixel on the frame, where the
+     * window runs off the picture, and whiten the shoulders' edge in the new background.
+     */
     private fun feather(mask: BooleanArray, w: Int, h: Int, radius: Int): FloatArray {
         val rows = FloatArray(w * h)
-        val side = 2 * radius + 1
         for (y in 0 until h) {
             var sum = 0
             for (x in -radius until w) {
@@ -235,7 +267,7 @@ object BackgroundReplacer {
                 if (add < w && mask[y * w + add]) sum++
                 val drop = x - radius - 1
                 if (drop >= 0 && mask[y * w + drop]) sum--
-                if (x >= 0) rows[y * w + x] = sum.toFloat() / side
+                if (x >= 0) rows[y * w + x] = sum.toFloat() / insideWindow(x, w, radius)
             }
         }
         val out = FloatArray(w * h)
@@ -246,11 +278,14 @@ object BackgroundReplacer {
                 if (add < h) sum += rows[add * w + x]
                 val drop = y - radius - 1
                 if (drop >= 0) sum -= rows[drop * w + x]
-                if (y >= 0) out[y * w + x] = (sum / side).coerceIn(0f, 1f)
+                if (y >= 0) out[y * w + x] = (sum / insideWindow(y, h, radius)).coerceIn(0f, 1f)
             }
         }
         return out
     }
+
+    /** How many of the pixels of a window of [radius] around [at] lie inside an axis of [size] pixels. */
+    private fun insideWindow(at: Int, size: Int, radius: Int): Int = minOf(size - 1, at + radius) - maxOf(0, at - radius) + 1
 
     private const val CHANNELS = 3
     private const val LEVELS = 256

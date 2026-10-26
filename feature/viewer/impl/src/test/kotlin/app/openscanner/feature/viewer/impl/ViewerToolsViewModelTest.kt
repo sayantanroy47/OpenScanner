@@ -19,9 +19,12 @@ import com.google.common.truth.Truth.assertThat
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -69,6 +72,11 @@ class ViewerToolsViewModelTest {
     private val id = DocumentId("fixture")
     private val existing = File("fixture.pdf")
 
+    private companion object {
+        /** How long a test waits for the reflow text, which is built off the main thread. */
+        const val READY_TIMEOUT_MS = 10_000L
+    }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -85,10 +93,13 @@ class ViewerToolsViewModelTest {
     ) = ViewerToolsViewModel(id, FixedLibrary(file), FixedEngine(document))
 
     @Test
-    fun the_reflow_text_is_read_for_every_page_and_marked_ready() {
+    fun the_reflow_text_is_read_for_every_page_and_marked_ready() = runBlocking {
         val model = viewModel()
+        // The reflow is read when the reflow tool asks for it, not when the document opens.
+        model.loadReflow()
 
-        val state = model.state.value
+        // The blocks are built off the main thread, so the test waits until the reflow is marked ready.
+        val state = withTimeout(READY_TIMEOUT_MS) { model.state.first { it.reflowReady } }
         assertThat(state.loading).isFalse()
         assertThat(state.reflowReady).isTrue()
         assertThat(state.reflow.map { it.page }).containsExactly(0, 1).inOrder()
@@ -110,16 +121,17 @@ class ViewerToolsViewModelTest {
     }
 
     @Test
-    fun the_pattern_search_finds_hits_and_says_so() {
+    fun the_pattern_search_finds_hits_and_says_so() = runBlocking {
         val model = viewModel()
 
         model.search("eta", caseSensitive = false, ignoreDiacritics = false)
+        // The matching runs off the main thread, so the test waits until the search has finished.
+        val regex = withTimeout(READY_TIMEOUT_MS) { model.state.first { !it.regex.running }.regex }
 
-        val regex = model.state.value.regex
         assertThat(regex.error).isNull()
         // "beta" on page one and "Zeta", "eta" and "theta" on page two all contain it.
         assertThat(regex.hits.map { it.page }).containsAtLeast(0, 1)
-        assertThat(regex.running).isFalse()
+        assertThat(regex.stopped).isFalse()
     }
 
     @Test

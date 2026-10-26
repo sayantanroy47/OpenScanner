@@ -9,7 +9,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.openscanner.core.common.OsLog
+import app.openscanner.core.domain.work.WorkKind
+import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -27,14 +30,27 @@ class RecipeBatchWorker(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val runId = inputData.getString(KEY_RUN_ID) ?: return Result.failure()
-        val summary = runCatching {
-            engine.resume(runId) {
-                // The item is part of the run's progress already; the worker reports how far the batch has got.
-                setProgress(workDataOf(KEY_PROGRESS_DONE to it.state.name))
+        val summary = try {
+            engine.resume(runId) { item ->
+                // The item is part of the run's progress already; the worker reports how far the batch has got, in its own keys and
+                // in the work chip's (R.1's ledger: documents done of the total).
+                val run = engine.progressOf(runId)
+                setProgress(
+                    workDataOf(
+                        KEY_PROGRESS_DONE to item.state.name,
+                        *WorkTags.progress(done = run?.first ?: 0, total = run?.second ?: 0),
+                    ),
+                )
             }
-        }.getOrElse {
-            OsLog.w(TAG, "recipe run failed: ${it.javaClass.simpleName}")
-            return if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+        } catch (cancelled: CancellationException) {
+            // A stop is not a failure: the run's progress is in the store, and WorkManager runs it again if it should.
+            throw cancelled
+        } catch (failure: Exception) {
+            // A step's own failure is recorded on its document and never reaches here; this is the store or the files failing
+            // under the whole run. It is retried a few times, then reported as failed, with what failed in the log.
+            val last = runAttemptCount + 1 >= MAX_ATTEMPTS
+            OsLog.e(TAG, "recipe run failed, attempt ${runAttemptCount + 1} of $MAX_ATTEMPTS", failure)
+            return if (last) Result.failure() else Result.retry()
         }
         return if (summary == null) {
             Result.failure()
@@ -64,6 +80,7 @@ class RecipeBatchWorker(
             runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
             val request = OneTimeWorkRequestBuilder<RecipeBatchWorker>()
                 .setInputData(workDataOf(KEY_RUN_ID to runId))
+                .apply { WorkTags.tags(WorkKind.RECIPE).forEach { addTag(it) } }
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(uniqueName(runId), ExistingWorkPolicy.KEEP, request)
         }

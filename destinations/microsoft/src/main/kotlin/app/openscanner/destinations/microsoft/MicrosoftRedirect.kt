@@ -17,11 +17,14 @@ internal object MicrosoftRedirect {
      * A redirect that arrives when no sign-in was started is ignored: there is no verifier it could be exchanged with.
      */
     fun record(redirectUri: String, vault: SecretVault): Boolean {
-        if (vault.read(MicrosoftVaultNames.PENDING_STATE) == null) return false
+        val pendingState = vault.read(MicrosoftVaultNames.PENDING_STATE) ?: return false
         val query = UrlCodec.queryOf(redirectUri)
         val error = query["error"]
         val code = query["code"]
         val state = query["state"]
+        // Any installed app can fire this scheme at the activity. Only a redirect that carries the state this app sent is the browser's
+        // answer, so a stray one cannot abort the sign-in or replace its code.
+        if (state != pendingState) return false
         return when {
             error != null -> {
                 vault.write(MicrosoftVaultNames.PENDING_ERROR, error)

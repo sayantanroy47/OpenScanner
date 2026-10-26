@@ -25,10 +25,15 @@ import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfWriteResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FilterOutputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import kotlin.coroutines.CoroutineContext
 
 /** What a flowed-text conversion reads. */
 sealed interface FlowSource {
@@ -88,12 +93,43 @@ class FlowToPdf(
     ): FlowConversion {
         val content = contentOf(source, layout)
         return withContext(dispatchers.default) {
+            val context = currentCoroutineContext()
             destination.absoluteFile.parentFile?.mkdirs()
-            val written = destination.outputStream().use { out ->
-                FlowPdfWriter(layout, typefaces).writeWithMarks(content.text, out, content.marks)
+            // The PDF is written beside its destination and moved into place only when it is whole, so a cancelled or failed write
+            // leaves no partial file behind for the person to find.
+            val partial = File(destination.absoluteFile.parentFile, "${destination.name}.partial")
+            val written = try {
+                partial.outputStream().use { file ->
+                    val out = CancellableOutput(file, context)
+                    try {
+                        FlowPdfWriter(layout, typefaces).writeWithMarks(content.text, out, content.marks)
+                    } catch (memory: OutOfMemoryError) {
+                        throw ConversionException(ConversionFailure.ARCHIVE_TOO_LARGE, memory)
+                    }
+                }
+            } catch (failure: Throwable) {
+                partial.delete()
+                throw failure
             }
+            Files.move(partial.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
             if (written.marks.isNotEmpty()) writeOutline(destination, written)
             FlowConversion(destination.absolutePath, written.pageCount)
+        }
+    }
+
+    /**
+     * An output stream that stops the write when its coroutine is cancelled. The writer is synchronous, so without this check a
+     * cancelled conversion would run to the last page before anyone noticed.
+     */
+    private class CancellableOutput(out: OutputStream, private val context: CoroutineContext) : FilterOutputStream(out) {
+        override fun write(b: Int) {
+            context.ensureActive()
+            out.write(b)
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            context.ensureActive()
+            out.write(b, off, len)
         }
     }
 
@@ -132,7 +168,11 @@ class FlowToPdf(
                 is FlowSource.PlainText -> FlowContent(TextDecoding.decode(readBounded(source.file)))
                 is FlowSource.Markdown -> FlowContent(Markdown.toSpans(TextDecoding.decode(readBounded(source.file)), dataPictures))
                 is FlowSource.Html -> FlowContent(HtmlFlow.toSpans(HtmlFlow.decode(readBounded(source.file)), dataPictures))
-                is FlowSource.Epub -> epubContent(source.file, maxWidth, maxHeight)
+                is FlowSource.Epub -> {
+                    // An EPUB is a zip, so its size is checked here as well: its entries are read whole and the book is not refused elsewhere.
+                    checkSize(source.file)
+                    epubContent(source.file, maxWidth, maxHeight)
+                }
                 is FlowSource.Fb2 -> Fb2.toFlow(Fb2.parse(readBounded(source.file)), maxWidth, maxHeight)
                 is FlowSource.Mobi -> mobiContent(source.file, maxWidth, maxHeight)
                 is FlowSource.Web -> FlowContent(webContent(source.url, maxWidth, maxHeight))
@@ -141,6 +181,9 @@ class FlowToPdf(
             throw failure
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (memory: OutOfMemoryError) {
+            // A book whose text or pictures do not fit in memory is too large to convert, not a crash of the app.
+            throw ConversionException(ConversionFailure.ARCHIVE_TOO_LARGE, memory)
         } catch (failure: Exception) {
             throw ConversionException(ConversionFailure.UNREADABLE_FILE, failure)
         }
@@ -199,8 +242,13 @@ class FlowToPdf(
 
     /** The bytes of [file], refused when it is larger than [MAX_FILE_BYTES]. */
     private fun readBounded(file: File): ByteArray {
-        if (file.length() > MAX_FILE_BYTES) throw ConversionException(ConversionFailure.ARCHIVE_TOO_LARGE)
+        checkSize(file)
         return file.readBytes()
+    }
+
+    /** Refuses [file] when it is larger than [MAX_FILE_BYTES], before anything is read from it. */
+    private fun checkSize(file: File) {
+        if (file.length() > MAX_FILE_BYTES) throw ConversionException(ConversionFailure.ARCHIVE_TOO_LARGE)
     }
 
     companion object {

@@ -2,9 +2,7 @@
 package app.openscanner.feature.shelves.impl
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,16 +22,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsBanner
-import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsEmptyState
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.Person
 import app.openscanner.core.model.PersonId
 import app.openscanner.core.model.PersonKind
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.osViewModel
 
 /**
@@ -69,17 +68,12 @@ internal fun PeopleContent(
 ) {
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(PersonKind.PERSON) }
-    OsScreen(
+    var choosingKind by remember { mutableStateOf(false) }
+    OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_shelves_impl_people_title),
+        onBack = onBack,
         modifier = modifier,
-        subtitle = stringResource(R.string.os_feature_shelves_impl_people_subtitle),
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_shelves_impl_back),
-                onClick = onBack,
-            )
-        },
+        meta = stringResource(R.string.os_feature_shelves_impl_people_subtitle),
     ) { contentModifier ->
         Column(contentModifier) {
             OsBanner(visible = state.failed) {
@@ -97,13 +91,33 @@ internal fun PeopleContent(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PersonKind.entries.forEach { option ->
-                        OsChip(
-                            text = stringResource(personKindLabel(option)),
-                            selected = option == kind,
-                            onClick = { kind = option },
-                        )
+                OsListRow(
+                    title = stringResource(R.string.os_feature_shelves_impl_people_kind_row),
+                    subtitle = stringResource(personKindLabel(kind)),
+                    leading = personKindIcon(kind),
+                    onClick = { choosingKind = true },
+                    trailing = { OsIcon(icon = OsIcons.ChevronDown, contentDescription = null, tint = OsTheme.colors.inkMuted) },
+                )
+                if (choosingKind) {
+                    OsBottomSheet(
+                        onDismiss = { choosingKind = false },
+                        title = stringResource(R.string.os_feature_shelves_impl_people_kind_row),
+                    ) {
+                        PersonKind.entries.forEach { option ->
+                            OsListRow(
+                                title = stringResource(personKindLabel(option)),
+                                leading = personKindIcon(option),
+                                onClick = {
+                                    kind = option
+                                    choosingKind = false
+                                },
+                                trailing = if (option == kind) {
+                                    { OsIcon(icon = OsIcons.Check, contentDescription = null, tint = OsTheme.colors.accent) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))

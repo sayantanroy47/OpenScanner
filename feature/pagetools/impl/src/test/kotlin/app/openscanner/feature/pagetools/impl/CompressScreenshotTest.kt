@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.pagetools.impl
 
-import app.openscanner.core.domain.pdf.CompressPreset
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
@@ -35,7 +34,7 @@ class CompressScreenshotTest(private val variant: ThemeVariant) : PageToolScreen
             predictedBytes = 780_000L
         }
         val viewModel = CompressViewModel(id, tools)
-        viewModel.onAction(CompressAction.ChoosePreset(CompressPreset.BALANCED))
+        viewModel.onAction(CompressAction.ChooseQuality(CompressQuality.BALANCED))
         screenshot.setContent {
             LocalViewModelFactoryProvider(
                 TestViewModelFactory(assisted = mapOf(CompressViewModel::class to { assistedFactoryOf(viewModel) })),

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,17 +31,29 @@ data class WarrantiesUiState(
     val today: LocalDate = LocalDate.now(),
     val lastDeleted: Warranty? = null,
     val loaded: Boolean = false,
+    /** True when an undo could not put its warranty back; the screen says so once, then the view model clears it. */
+    val restoreFailed: Boolean = false,
 )
 
-/** The warranty list screen (M2 6.2-05, FR-AI-013). */
+/**
+ * The warranty list screen (M2 6.2-05, FR-AI-013). Deletes queue: each keeps its undo until the screen shows and dismisses it,
+ * so a second delete never makes the first one permanent without an undo.
+ */
 class WarrantiesViewModel(
     private val warranties: WarrantyRepository,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
-    private val lastDeleted = MutableStateFlow<Warranty?>(null)
+    private val pendingUndo = MutableStateFlow<List<Warranty>>(emptyList())
+    private val restoreFailed = MutableStateFlow(false)
 
-    val state: StateFlow<WarrantiesUiState> = combine(warranties.observeAll(), lastDeleted) { all, deleted ->
-        WarrantiesUiState(warranties = all, today = today(), lastDeleted = deleted, loaded = true)
+    val state: StateFlow<WarrantiesUiState> = combine(warranties.observeAll(), pendingUndo, restoreFailed) { all, deleted, failed ->
+        WarrantiesUiState(
+            warranties = all,
+            today = today(),
+            lastDeleted = deleted.firstOrNull(),
+            loaded = true,
+            restoreFailed = failed,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -49,20 +62,30 @@ class WarrantiesViewModel(
 
     fun delete(warranty: Warranty) {
         viewModelScope.launch {
-            warranties.delete(warranty.id).onSuccess { lastDeleted.value = it }
+            warranties.delete(warranty.id).onSuccess { row -> pendingUndo.update { it + row } }
         }
     }
 
+    /**
+     * Puts back the oldest delete whose undo is offered, and moves on to the next one. When the row cannot be written back, the warranty
+     * stays deleted and [WarrantiesUiState.restoreFailed] tells the screen.
+     */
     fun undoDelete() {
-        val row = lastDeleted.value ?: return
+        val row = pendingUndo.value.firstOrNull() ?: return
         viewModelScope.launch {
-            warranties.restore(row)
-            lastDeleted.value = null
+            warranties.restore(row).onFailure { restoreFailed.value = true }
+            pendingUndo.update { list -> list.filterNot { it.id == row.id } }
         }
     }
 
+    /** The screen has shown that an undo failed, so the notice is not shown again. */
+    fun acknowledgeRestoreFailure() {
+        restoreFailed.value = false
+    }
+
+    /** The undo of the oldest delete was not taken in time: that delete stands, and the next queued one is offered. */
     fun dismissUndo() {
-        lastDeleted.value = null
+        pendingUndo.update { it.drop(1) }
     }
 
     private companion object {
@@ -74,7 +97,7 @@ class WarrantiesViewModel(
 enum class WarrantyField { PRODUCT, MODEL, SERIAL, PURCHASED_ON, MONTHS }
 
 /** Why a warranty cannot be saved, or why the claim pack could not be made. */
-enum class WarrantyProblem { PRODUCT, PURCHASED_ON, FUTURE_DATE, MONTHS, NOT_FOUND, STORAGE, PACK }
+enum class WarrantyProblem { PRODUCT, PURCHASED_ON, FUTURE_DATE, MONTHS, NOT_FOUND, STORAGE, PACK, RESTORE }
 
 /** The warranty form: what the fields hold, the documents linked to it, the saved warranty, and what is wrong. */
 data class WarrantyFormState(
@@ -89,6 +112,8 @@ data class WarrantyFormState(
     /** The warranty as stored, once it is; its expiry is worked out from it. */
     val saved: Warranty? = null,
     val deleted: Warranty? = null,
+    /** True while a save is being written, so a second tap on Save does not write a second warranty. */
+    val saving: Boolean = false,
     val problem: WarrantyProblem? = null,
     /** The claim pack written to the share folder, ready to share. */
     val claimPackPath: String? = null,
@@ -114,6 +139,11 @@ class WarrantyEditorViewModel(
     private val warranties: WarrantyRepository,
     private val documentList: Flow<List<Document>>,
     private val actions: MoneyUseCases,
+    /**
+     * The document a new warranty is kept for ("Keep for a warranty"): it becomes the warranty's receipt, and its title the product's
+     * name. Ignored for a warranty that already exists, and for a document no longer in the library.
+     */
+    private val prefillDocumentId: String? = null,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
     private val form = MutableStateFlow(WarrantyFormState())
@@ -126,7 +156,16 @@ class WarrantyEditorViewModel(
             }
             val id = warrantyId?.let { WarrantyId(it) }
             if (id == null) {
-                form.update { it.copy(loaded = true, purchasedOn = today().toString()) }
+                val prefill = prefillDocumentId?.let { DocumentId(it) }
+                val document = prefill?.let { wanted -> documentList.first().firstOrNull { it.id == wanted } }
+                form.update {
+                    it.copy(
+                        loaded = true,
+                        purchasedOn = today().toString(),
+                        receiptDocumentId = document?.id,
+                        product = document?.title.orEmpty(),
+                    )
+                }
             } else {
                 val row = warranties.warranty(id)
                 form.update { current ->
@@ -179,12 +218,18 @@ class WarrantyEditorViewModel(
         val current = form.value
         val purchased = MoneyFormat.parseDate(current.purchasedOn) ?: return fail(WarrantyProblem.PURCHASED_ON)
         val months = current.months.trim().toIntOrNull() ?: return fail(WarrantyProblem.MONTHS)
+        // A new warranty has no id until its write returns, so a second tap in that gap would write a second one.
+        if (current.saving) return
         val draft = draftOf(current, purchased, months)
+        form.update { it.copy(saving = true) }
         viewModelScope.launch {
             val result: OsResult<Warranty> = warranties.save(draft, current.warrantyId)
             result.fold(
-                onSuccess = { row -> form.update { it.withWarranty(row).copy(problem = null) } },
-                onFailure = { error -> fail(problemOf(error)) },
+                onSuccess = { row -> form.update { it.withWarranty(row).copy(problem = null, saving = false) } },
+                onFailure = { error ->
+                    form.update { it.copy(saving = false) }
+                    fail(problemOf(error))
+                },
             )
         }
     }
@@ -196,11 +241,19 @@ class WarrantyEditorViewModel(
         }
     }
 
+    /**
+     * Puts the deleted warranty back. When the row cannot be written back, the form keeps what it held as a new, unsaved warranty and
+     * says so, so the person sees that the warranty is gone and a Save writes it again.
+     */
     fun undoDelete() {
         val row = form.value.deleted ?: return
         viewModelScope.launch {
-            warranties.restore(row)
-            form.update { it.withWarranty(row).copy(deleted = null) }
+            warranties.restore(row).fold(
+                onSuccess = { form.update { it.withWarranty(row).copy(deleted = null) } },
+                onFailure = {
+                    form.update { it.copy(deleted = null, warrantyId = null, saved = null, problem = WarrantyProblem.RESTORE) }
+                },
+            )
         }
     }
 

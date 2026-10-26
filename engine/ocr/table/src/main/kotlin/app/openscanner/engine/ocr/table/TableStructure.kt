@@ -46,7 +46,11 @@ object TableStructure {
         val tables = ArrayList<Table>()
         val claimed = HashSet<OcrWord>()
         for (grid in grids) {
-            val inside = if (grids.size == 1) words else boxOf(grid).let { box -> words.filter { inBox(it, box) } }
+            // A grid claims only the words its cells take. Words outside its outer rules (a heading, a caption, a second
+            // table beside it) stay unclaimed and go on to the inferred pass, rather than being dropped by the cell lookup.
+            val xs = merge(grid.verticals.map { it.at })
+            val ys = merge(grid.horizontals.map { it.at })
+            val inside = words.filter { inCells(it, xs, ys) }
             val table = ruled(inside, grid) ?: continue
             tables += table
             claimed += inside
@@ -88,18 +92,9 @@ object TableStructure {
         }
     }
 
-    private fun boxOf(grid: Ruling): List<Float> = listOf(
-        grid.verticals.minOf { it.at } - TOUCH,
-        grid.horizontals.minOf { it.at } - TOUCH,
-        grid.verticals.maxOf { it.at } + TOUCH,
-        grid.horizontals.maxOf { it.at } + TOUCH,
-    )
-
-    private fun inBox(word: OcrWord, box: List<Float>): Boolean {
-        val cx = centreX(word)
-        val cy = centreY(word)
-        return cx >= box[0] && cx <= box[2] && cy >= box[1] && cy <= box[3]
-    }
+    /** True when the middle of [word] falls between the outer rules of a grid with the edges [xs] and [ys]: a cell takes it. */
+    private fun inCells(word: OcrWord, xs: List<Float>, ys: List<Float>): Boolean =
+        interval(xs, centreX(word)) >= 0 && interval(ys, centreY(word)) >= 0
 
     /** Rows cut into blocks wherever the gap to the next row is far taller than the usual pitch between rows. */
     private fun blocks(rows: List<List<OcrWord>>): List<List<List<OcrWord>>> {

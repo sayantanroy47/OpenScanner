@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
-    <string name="os_feature_inbox_impl_title">Review inbox</string>
+    <string name="os_feature_inbox_impl_title">Suggestions</string>
     <string name="os_feature_inbox_impl_subtitle">The app\'s suggestions wait here until you decide. Anything it is not sure of is never applied on its own.</string>
 
     <string name="os_feature_inbox_impl_tab_review">To review</string>
@@ -12,7 +12,8 @@
     <string name="os_feature_inbox_impl_review_empty_title">Nothing to review</string>
     <string name="os_feature_inbox_impl_review_empty_message">Suggestions appear here when the app is less sure than it needs to be. Each one shows the part of the page it came from.</string>
     <string name="os_feature_inbox_impl_crop_description">The part of the page this was read from</string>
-    <string name="os_feature_inbox_impl_confidence">Sure: %1$d %%</string>
+    <string name="os_feature_inbox_impl_confidence">Likely</string>
+    <string name="os_feature_inbox_impl_confidence_very_likely">Very likely</string>
     <string name="os_feature_inbox_impl_document">Document: %1$s</string>
 
     <string name="os_feature_inbox_impl_kind_name">Name</string>
@@ -24,6 +25,20 @@
     <string name="os_feature_inbox_impl_kind_type">Type</string>
     <string name="os_feature_inbox_impl_kind_field">Field</string>
     <string name="os_feature_inbox_impl_kind_other">Suggestion</string>
+
+    <!-- The document types as the chips show them (raw ids are never printed). -->
+    <string name="os_feature_inbox_impl_type_unknown">Unsorted</string>
+    <string name="os_feature_inbox_impl_type_document">Document</string>
+    <string name="os_feature_inbox_impl_type_receipt">Receipt</string>
+    <string name="os_feature_inbox_impl_type_id_card">ID card</string>
+    <string name="os_feature_inbox_impl_type_book">Book</string>
+    <string name="os_feature_inbox_impl_type_whiteboard">Whiteboard</string>
+    <string name="os_feature_inbox_impl_type_business_card">Business card</string>
+    <string name="os_feature_inbox_impl_type_barcode">Barcode</string>
+    <string name="os_feature_inbox_impl_type_passport">Passport</string>
+    <string name="os_feature_inbox_impl_type_photo">Photo</string>
+    <string name="os_feature_inbox_impl_type_table">Table</string>
+    <string name="os_feature_inbox_impl_type_evidence">Evidence</string>
 
     <string name="os_feature_inbox_impl_why_date_unlabelled">Read as the date from “%1$s”. No label says it is the document date.</string>
     <string name="os_feature_inbox_impl_why_title_line">Read as the title from “%1$s”.</string>
@@ -37,7 +52,7 @@
     <string name="os_feature_inbox_impl_kind_rule">Rule match</string>
     <string name="os_feature_inbox_impl_action_apply">Apply</string>
     <string name="os_feature_inbox_impl_action_dismiss">Dismiss</string>
-    <string name="os_feature_inbox_impl_why_logo">The letterhead looks like this correspondent\'s other documents, with %1$s of 64 bits different.</string>
+    <string name="os_feature_inbox_impl_why_logo">The letterhead matches this correspondent\'s other documents.</string>
     <string name="os_feature_inbox_impl_why_custom_labelled">Found next to “%1$s” on the page.</string>
     <string name="os_feature_inbox_impl_why_custom_from_date">Taken from the document date for “%1$s”.</string>
     <string name="os_feature_inbox_impl_why_generic">Read from the text.</string>
@@ -96,5 +111,5 @@
     <string name="os_feature_inbox_impl_settings_title">Suggestions</string>
     <string name="os_feature_inbox_impl_settings_subtitle">Suggestions the app is not sure of, the changes it made, the people it found, and your custom fields.</string>
     <string name="os_feature_inbox_impl_settings_waiting">%1$d waiting for you</string>
-    <string name="os_feature_inbox_impl_settings_open">Open the inbox</string>
+    <string name="os_feature_inbox_impl_settings_open">Open Suggestions</string>
 </resources>

@@ -23,11 +23,12 @@ import dev.zacsweers.metro.binding
 @Inject
 class MigrationImportTool : ToolDescriptor {
     override val id: String = "organize.import-other-app"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.START
     override val titleRes: Int = R.string.os_feature_migration_impl_tool_import_title
     override val subtitleRes: Int = R.string.os_feature_migration_impl_tool_import_subtitle
     override val icon: ImageVector = OsIcons.Download
     override val order: Int = 90
+    override val advancedOf: String? = "scan.import"
 
     override fun routeFor(documentId: String?): NavKey? = MigrationImportRoute
 }
@@ -38,10 +39,10 @@ class MigrationImportTool : ToolDescriptor {
 @Inject
 class LibraryExportTool : ToolDescriptor {
     override val id: String = "organize.export-library"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.SHARE
     override val titleRes: Int = R.string.os_feature_migration_impl_tool_export_title
     override val subtitleRes: Int = R.string.os_feature_migration_impl_tool_export_subtitle
-    override val icon: ImageVector = OsIcons.Share
+    override val icon: ImageVector = OsIcons.Folder
     override val order: Int = 100
 
     override fun routeFor(documentId: String?): NavKey? = LibraryExportRoute

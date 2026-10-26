@@ -65,9 +65,9 @@ object ReceiptReader {
         val subtotals = ArrayList<Candidate>()
         val taxes = ArrayList<Candidate>()
         lines.forEachIndexed { index, line ->
-            val last = MoneyParser.find(line.text, digits).lastOrNull() ?: return@forEachIndexed
             val kind = kindOf(line.text)
             if (kind == LineKind.OTHER) return@forEachIndexed
+            val last = statedAmount(kind, line.text, MoneyParser.find(line.text, digits)) ?: return@forEachIndexed
             val lineCurrency = Currencies.detect(line.text)
             // A total is written with its decimals, or next to a currency mark. A bare integer on a total line is a count
             // (`Total items 3`), and a count is not an amount. A tax line is taken either way.
@@ -159,6 +159,17 @@ object ReceiptReader {
         return if (chosen != null) chosen.amount to false else null to true
     }
 
+    /**
+     * The amount a line states. A total or subtotal that also names a tax clause (`Summe 12,50 EUR inkl. 19% MwSt. 1,99`) states its own
+     * amount before that clause, so the last amount before the clause is taken, and the tax figure after it is not read as the total.
+     * With no clause, or no amount before it, the line's last amount is taken, as a total written after its label always has been.
+     */
+    private fun statedAmount(kind: LineKind, text: String, amounts: List<MoneyParser.Found>): MoneyParser.Found? {
+        val clause = if (kind == LineKind.TAX) null else TAX_CLAUSE.find(text)?.range?.first
+        val beforeClause = if (clause == null) null else amounts.lastOrNull { it.end <= clause }
+        return beforeClause ?: amounts.lastOrNull()
+    }
+
     private enum class LineKind(val base: Float) {
         TOTAL_STRONG(STRONG_TOTAL),
         TOTAL(GENERIC_TOTAL),
@@ -240,9 +251,12 @@ object ReceiptReader {
             if (!TAIL.matches(text.substring(last.end).trim())) return@forEachIndexed
             val head = text.substring(0, last.start).trim()
             val quantity = QUANTITY_FIRST.find(head)
+            val afterQuantity = quantity?.groupValues?.get(2)
+            // A unit price straight after the quantity, `2 x 1,79 Butter 3,58`, is the unit price and is kept out of the name.
+            val leadingUnit = afterQuantity?.let { UNIT_FIRST.find(it) }
             // A price column before the amount: `Cappuccino 2 x 3.50 7.00`, `Printer paper 2 24.90 49.80`, `Toner 89.00 89.00`.
             val priced = if (quantity == null) PRICE_BEFORE.find(head) else null
-            val description = (quantity?.groupValues?.get(2) ?: priced?.groupValues?.get(1) ?: head)
+            val description = (leadingUnit?.groupValues?.get(2) ?: afterQuantity ?: priced?.groupValues?.get(1) ?: head)
                 .trim().trimEnd('×', '*', '-', ':', ' ')
             if (description.count { it.isLetter() } < MIN_DESCRIPTION_LETTERS) return@forEachIndexed
             val box = line.boxOf(last.start, last.end)
@@ -253,8 +267,10 @@ object ReceiptReader {
             val quantityText = quantity?.groupValues?.get(1) ?: priced?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }
             // With a quantity first, the unit price is the amount before the line's amount, and it needs a third amount to be there:
             // "2 x Butter 1,79" has the quantity and the price only, so its unit price is not read. A price column is that amount.
+            // A unit price written after the quantity, "2 x 1,79 Butter 3,58", is read from there instead.
             val unit = when {
                 priced != null && amounts.size >= 2 -> amounts[amounts.size - 2]
+                leadingUnit != null -> MoneyParser.find(leadingUnit.groupValues[1], digits).lastOrNull()
                 quantity != null && amounts.size >= 3 -> amounts[amounts.size - 2]
                 else -> null
             }
@@ -349,6 +365,9 @@ object ReceiptReader {
 
     private val INCLUDED_LABEL = Regex("""(?i)(\bincl\b|\binkl\b|\binclud|\binclus|brutto|\bgross\b|\binc\.)""")
 
+    /** Where a line says the amount is already part of a tax figure: the included labels and the tax words after them. */
+    private val TAX_CLAUSE = Regex("""(?i)(\bincl\b|\binkl\b|\binclud|\binclus|brutto|\bgross\b|\binc\.|\bvat\b|\btax\b|\bmwst\b|mehrwertsteuer)""")
+
     private val TAX_TOTAL_LABEL = Regex("""(?i)(total\s+(?:vat|tax|mwst)|(?:vat|tax|mwst|mehrwertsteuer)\s+total)""")
 
     private val STRONG_TOTAL_LABEL = Regex(
@@ -377,6 +396,12 @@ object ReceiptReader {
 
     /** A quantity written before a description: `2 x Coffee`, `2× Coffee`. Group 1 is the quantity, group 2 the rest. */
     private val QUANTITY_FIRST = Regex("""^(\d+(?:[.,]\d+)?)\s*[xX×*]\s*(.*)$""")
+
+    /**
+     * A unit price written straight after the quantity, before the description: `2 x 1,79 Butter`. Group 1 is the price, group 2 the
+     * description that follows it.
+     */
+    private val UNIT_FIRST = Regex("""^(\d{1,3}(?:[.,' ]\d{3})*[.,]\d{2})\s+(.*)$""")
 
     /** What may follow an item's amount: nothing, a tax code letter, a currency code or a currency symbol, up to three of them. */
     private val TAIL = Regex("""^[A-Za-z*€£$¥₹]{0,3}$""")

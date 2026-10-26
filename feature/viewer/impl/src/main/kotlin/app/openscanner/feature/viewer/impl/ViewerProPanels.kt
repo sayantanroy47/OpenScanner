@@ -6,7 +6,11 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,13 +21,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +42,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -77,8 +88,13 @@ import app.openscanner.engine.pdf.viewer.reflow.ReflowKind
 import app.openscanner.engine.pdf.viewer.tables.PdfTable
 import app.openscanner.engine.pdf.viewer.tables.TableExport
 import app.openscanner.feature.viewer.impl.R as ViewerR
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -113,11 +129,20 @@ internal fun ViewerProHost(
     // The open tool lives in the viewer's state, so the page layers can be suspended while it is open (M4 4.4, M3 3.4).
     val open = state.proTool
     val content = ui.inspection?.activeContent
+    // The reflow text and the page usage are read when the tool that shows them opens, not every time a document is opened.
+    LaunchedEffect(open) {
+        when (open) {
+            ViewerProTool.REFLOW -> tools.loadReflow()
+            ViewerProTool.INSPECTOR -> tools.loadPageUsage()
+            else -> Unit
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (open == ViewerProTool.TABLES) {
             TableSelectionOverlay(
                 state = state,
+                onAction = onAction,
                 onSelected = { page, rect -> tools.selectTable(page, rect) },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -276,7 +301,7 @@ private fun ToolSheet(
                         onChanged = { onAction(PdfViewerAction.DocumentChanged) },
                     )
                     ViewerProTool.INSPECTOR -> InspectorTool(ui = ui, documentTitle = state.title)
-                    ViewerProTool.SEARCH -> SearchTool(ui = ui, tools = tools)
+                    ViewerProTool.SEARCH -> SearchTool(ui = ui, tools = tools, onAction = onAction)
                     ViewerProTool.TRIM -> TrimTool(trim = state.trimMargins, onAction = onAction)
                 }
             }
@@ -320,7 +345,8 @@ private fun ReflowTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
     }
     val idle = remember { MutableStateFlow(ReadAloudUi()) }
     val speaking by (speech?.state ?: idle).collectAsStateWithLifecycle()
-    ReadAloudBar(speech = speech, speaking = speaking)
+    val reflowList = rememberLazyListState()
+    ReadAloudBar(speech = speech, speaking = speaking, reflowList = reflowList)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OsSecondaryButton(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_reflow_larger),
@@ -341,7 +367,7 @@ private fun ReflowTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
             onClick = { tools.setReflowLineSpacing(ui.reflowLineSpacing - STEP) },
         )
     }
-    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = REFLOW_MAX_HEIGHT)) {
+    LazyColumn(state = reflowList, modifier = Modifier.fillMaxWidth().heightIn(max = REFLOW_MAX_HEIGHT)) {
         itemsIndexed(ui.reflow) { index, block ->
             ReflowParagraph(
                 block = block,
@@ -393,7 +419,7 @@ private fun highlighted(text: String, start: Int, end: Int, mark: Color, emphasi
 
 /** Play, pause, resume, stop, speed and voice for read aloud. */
 @Composable
-private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi) {
+private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi, reflowList: LazyListState) {
     Column(modifier = Modifier.fillMaxWidth()) {
         OsSectionHeader(text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_aloud))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -408,7 +434,9 @@ private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi) {
                 )
                 else -> OsSecondaryButton(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_play),
-                    onClick = { speech?.play(fromBlock = 0) },
+                    // The reflow items are one per block, in the same order, so the first visible item is the block the
+                    // person is reading. Starting there, not at the top, keeps read aloud where the eye is.
+                    onClick = { speech?.play(fromBlock = reflowList.firstVisibleItemIndex) },
                 )
             }
             OsSecondaryButton(
@@ -459,11 +487,12 @@ private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val table = ui.table
+    var saveFailed by remember { mutableStateOf(false) }
     val csvSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CSV)) { uri: Uri? ->
         val chosen = table
         if (uri != null && chosen != null) {
             scope.launch {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(TableExport.csv(chosen)) }
+                saveFailed = !writeTo(context.contentResolver, uri) { TableExport.csv(chosen) }
             }
         }
     }
@@ -471,7 +500,7 @@ private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
         val chosen = table
         if (uri != null && chosen != null) {
             scope.launch {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(TableExport.xlsx(chosen)) }
+                saveFailed = !writeTo(context.contentResolver, uri) { TableExport.xlsx(chosen) }
             }
         }
     }
@@ -498,6 +527,13 @@ private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
                 page = ui.tablePage,
                 onCsv = { csvSaver.launch(TABLE_CSV) },
                 onXlsx = { xlsxSaver.launch(TABLE_XLSX) },
+            )
+        }
+        if (saveFailed) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_export_failed),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
             )
         }
         OsTextButton(
@@ -569,25 +605,28 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<PdfAttachment?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(OCTET_STREAM)) { uri: Uri? ->
         val chosen = pending
         pending = null
         if (uri != null && chosen != null) {
             scope.launch {
                 val bytes = tools.attachmentBytes(chosen.index)
-                if (bytes != null) context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                saveFailed = bytes == null || !writeTo(context.contentResolver, uri) { bytes }
             }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                if (bytes != null) {
+                // The file is read on the IO dispatcher: a large attachment would otherwise stall the screen while it is read.
+                val picked = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
                     val name = displayName(context.contentResolver, uri)
                     val type = context.contentResolver.getType(uri) ?: OCTET_STREAM
-                    if (tools.editAttachments(listOf(NewAttachment(name, type, bytes)), emptySet())) onChanged()
+                    NewAttachment(name, type, bytes)
                 }
+                if (picked != null && tools.editAttachments(listOf(picked), emptySet())) onChanged()
             }
         }
     }
@@ -602,6 +641,13 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
         if (ui.editFailed) {
             Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_failed_edit),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
+        if (saveFailed) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_save_failed),
                 style = BODY_STYLE,
                 color = OsTheme.colors.inkMuted,
             )
@@ -655,6 +701,22 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
     }
 }
 
+/**
+ * Writes the bytes [make] builds to the file the person chose, on the IO dispatcher so a large file does not stall the
+ * screen. False when the provider would not open the file or the write failed, so the caller can say so instead of
+ * reporting a save that did not happen.
+ */
+private suspend fun writeTo(resolver: android.content.ContentResolver, uri: Uri, make: () -> ByteArray): Boolean =
+    withContext(Dispatchers.IO) {
+        try {
+            val out = resolver.openOutputStream(uri) ?: return@withContext false
+            out.use { it.write(make()) }
+            true
+        } catch (failed: IOException) {
+            false
+        }
+    }
+
 /** The file's name as the picker shows it, or a plain name when the provider does not give one. */
 private fun displayName(resolver: android.content.ContentResolver, uri: Uri): String {
     val fromProvider = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -677,11 +739,13 @@ private fun InspectorTool(ui: ViewerToolsUi, documentTitle: String) {
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var saveFailed by remember { mutableStateOf(false) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(JSON)) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val json = PdfInspectionJson.write(inspection, fileName = documentTitle.ifBlank { null })
-                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                saveFailed = !writeTo(context.contentResolver, uri) {
+                    PdfInspectionJson.write(inspection, fileName = documentTitle.ifBlank { null }).toByteArray(Charsets.UTF_8)
+                }
             }
         }
     }
@@ -753,6 +817,13 @@ private fun InspectorTool(ui: ViewerToolsUi, documentTitle: String) {
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_export),
             onClick = { exporter.launch("${documentTitle.ifBlank { "document" }}-inspection.json") },
         )
+        if (saveFailed) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_export_failed),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
     }
 }
 
@@ -780,7 +851,7 @@ private fun FactRow(label: String, value: String) {
 
 /** The regular-expression search over the pages (FR-VWR-016): hits are listed by page, and a tap goes to the page. */
 @Composable
-private fun SearchTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
+private fun SearchTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onAction: (PdfViewerAction) -> Unit) {
     val regex = ui.regex
     Column(modifier = Modifier.fillMaxWidth()) {
         OsTextField(
@@ -810,6 +881,11 @@ private fun SearchTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
                 style = BODY_STYLE,
                 color = OsTheme.colors.inkMuted,
             )
+            regex.stopped -> Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_stopped),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
             regex.hits.isEmpty() && regex.pattern.isNotBlank() -> Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_none),
                 style = BODY_STYLE,
@@ -820,6 +896,11 @@ private fun SearchTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
             OsListRow(
                 title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hit, hit.page + 1),
                 subtitle = hit.excerpt,
+                // A tap goes to the page the hit is on, and the panel closes so the page is what the person sees.
+                onClick = {
+                    onAction(PdfViewerAction.GoTo(hit.page))
+                    onAction(PdfViewerAction.OpenProTool(null))
+                },
             )
         }
     }
@@ -848,32 +929,42 @@ private fun TrimTool(trim: Boolean, onAction: (PdfViewerAction) -> Unit) {
 /**
  * Drags a rectangle over the pages and reports it as the page it starts on and its box in points (FR-VWR-015). A drag that runs
  * past the page it started on is cut at that page's edge, so a table is read from one page at a time.
+ *
+ * The selection starts on a long press. This layer sits over the pages, so it takes every touch itself: a press that moves
+ * before the long press time is handed to the pages as a pan (and fling), so a one-finger drag still scrolls the document.
  */
 @Composable
 private fun TableSelectionOverlay(
     state: PdfViewerState,
+    onAction: (PdfViewerAction) -> Unit,
     onSelected: (Int, PdfRect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var start by remember { mutableStateOf<Offset?>(null) }
     var end by remember { mutableStateOf<Offset?>(null) }
     val latest by rememberUpdatedState(state)
+    val latestAction by rememberUpdatedState(onAction)
+    val scope = rememberCoroutineScope()
+    val fling = remember { FlingState() }
     val accent = OsTheme.colors.accent
     val description = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_hint)
     Canvas(
         modifier = modifier
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { at ->
-                        start = at
-                        end = at
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        end = change.position
-                    },
-                    onDragEnd = {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // Held still for the long press time is a selection. Moved first is a pan.
+                    // Lifted first is a tap, which the tool does not act on.
+                    val movedFirst = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        liftsOrDrifts(down.id, down.position, viewConfiguration.touchSlop)
+                    }
+                    if (movedFirst == true) {
+                        panPages(fling, scope, latestAction)
+                    } else if (movedFirst == null) {
+                        start = down.position
+                        end = down.position
+                        followUntilLift(down.id) { end = it }
                         val a = start
                         val b = end
                         start = null
@@ -881,12 +972,8 @@ private fun TableSelectionOverlay(
                         if (a != null && b != null) {
                             selectionOf(latest, a, b)?.let { (page, rect) -> onSelected(page, rect) }
                         }
-                    },
-                    onDragCancel = {
-                        start = null
-                        end = null
-                    },
-                )
+                    }
+                }
             },
     ) {
         val a = start ?: return@Canvas
@@ -896,6 +983,58 @@ private fun TableSelectionOverlay(
             topLeft = Offset(min(a.x, b.x), min(a.y, b.y)),
             size = Size(abs(a.x - b.x), abs(a.y - b.y)),
         )
+    }
+}
+
+/** Waits until the pointer lifts (false) or moves more than [slop] from [origin] (true). The movement is left for [panPages]. */
+private suspend fun AwaitPointerEventScope.liftsOrDrifts(pointer: PointerId, origin: Offset, slop: Float): Boolean {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer } ?: return false
+        if (!change.pressed) return false
+        if ((change.position - origin).getDistance() > slop) return true
+    }
+}
+
+/** Follows the pointer until every finger is up, reporting where the first one is, so a selection can be drawn as it goes. */
+private suspend fun AwaitPointerEventScope.followUntilLift(pointer: PointerId, onMove: (Offset) -> Unit) {
+    var pressed: Boolean
+    do {
+        val event = awaitPointerEvent()
+        event.changes.firstOrNull { it.id == pointer }?.let { onMove(it.position) }
+        event.changes.forEach { if (it.positionChanged()) it.consume() }
+        pressed = event.changes.any { it.pressed }
+    } while (pressed)
+}
+
+/**
+ * Pans the pages with a drag that began as a plain touch, moving them as the viewer does with no tool open: pinches zoom and the
+ * release hands its velocity on as a fling.
+ */
+private suspend fun AwaitPointerEventScope.panPages(
+    fling: FlingState,
+    scope: CoroutineScope,
+    onAction: (PdfViewerAction) -> Unit,
+) {
+    fling.stop()
+    val tracker = VelocityTracker()
+    var pressed: Boolean
+    do {
+        val event = awaitPointerEvent()
+        val zoom = event.calculateZoom()
+        val pan = event.calculatePan()
+        val centroid = event.calculateCentroid(useCurrent = true)
+        if (zoom != 1f) onAction(PdfViewerAction.ZoomBy(zoom, centroid.x, centroid.y))
+        // The finger moves the content with it, so the scroll moves the other way.
+        if (pan != Offset.Zero) onAction(PdfViewerAction.Moved(dx = -pan.x, dy = -pan.y))
+        event.changes.forEach { change ->
+            tracker.addPosition(change.uptimeMillis, change.position)
+            if (change.positionChanged()) change.consume()
+        }
+        pressed = event.changes.any { it.pressed }
+    } while (pressed)
+    val velocity = tracker.calculateVelocity()
+    fling.start(scope, Offset(velocity.x, velocity.y)) { delta ->
+        onAction(PdfViewerAction.Moved(dx = -delta.x, dy = -delta.y))
     }
 }
 

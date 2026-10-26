@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.document.impl.viewer
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -66,9 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.designsystem.component.OsChip
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
-import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
@@ -79,6 +79,7 @@ import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrSelection
 import app.openscanner.engine.ocr.OcrWord
+import app.openscanner.feature.document.impl.DecodedPages
 import app.openscanner.feature.document.impl.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -114,7 +115,12 @@ fun PageViewerScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = state.index) { state.pages.size }
 
-    LaunchedEffect(pagerState.currentPage) { viewModel.onAction(PageViewerAction.Show(pagerState.currentPage)) }
+    // The pages load after the screen opens, so the pager starts on page 0. It is moved to the start page once they are
+    // here, and until then page 0 must not be reported as the page on show, or the start page is lost.
+    LaunchedEffect(state.loading) { if (!state.loading) pagerState.scrollToPage(state.index) }
+    LaunchedEffect(pagerState.currentPage) {
+        if (!viewModel.state.value.loading) viewModel.onAction(PageViewerAction.Show(pagerState.currentPage))
+    }
 
     fun copy(text: String) {
         scope.launch { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("OpenScanner", text))) }
@@ -131,13 +137,7 @@ fun PageViewerScreen(
             state.pages.size.coerceAtLeast(1),
         ),
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
-                onClick = onBack,
-            )
-        },
+        onBack = onBack,
     ) { contentModifier ->
         // On a tabletop fold the pages are the top half, above the hinge, and the bar takes the bottom half. The hinge
         // is in window pixels, so the top of this area is measured in the window (FR-UX-008).
@@ -195,19 +195,23 @@ fun PageViewerScreen(
                 }
             }
             state.checkingWord?.let { word ->
-                WordSheet(
-                    word = word,
-                    candidates = state.candidates,
-                    rereading = state.rereading,
-                    onApply = { viewModel.onAction(PageViewerAction.ApplyWord(it)) },
-                    canJoin = state.checking?.let { ref ->
-                        state.result?.lines?.getOrNull(ref.line)?.words?.getOrNull(ref.word + 1)
-                    } != null,
-                    onJoin = { viewModel.onAction(PageViewerAction.JoinWithNext) },
-                    onReRead = { viewModel.onAction(PageViewerAction.ReReadWord) },
-                    onClose = { viewModel.onAction(PageViewerAction.CloseWord) },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                // The sheet holds the text typed into its field, so another word tapped while it is open needs a new
+                // sheet; otherwise the field keeps the old word and Use writes that text over the new one.
+                key(state.checking) {
+                    WordSheet(
+                        word = word,
+                        candidates = state.candidates,
+                        rereading = state.rereading,
+                        onApply = { viewModel.onAction(PageViewerAction.ApplyWord(it)) },
+                        canJoin = state.checking?.let { ref ->
+                            state.result?.lines?.getOrNull(ref.line)?.words?.getOrNull(ref.word + 1)
+                        } != null,
+                        onJoin = { viewModel.onAction(PageViewerAction.JoinWithNext) },
+                        onReRead = { viewModel.onAction(PageViewerAction.ReReadWord) },
+                        onClose = { viewModel.onAction(PageViewerAction.CloseWord) },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             }
             state.editing?.let { text ->
                 TextEditor(
@@ -237,7 +241,7 @@ private fun ViewerPage(
     val path = page.renderPath ?: page.originalPath
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
         value = withContext(Dispatchers.IO) {
-            UprightBitmap.decodeFile(path, maxEdge = DECODE_EDGE)?.asImageBitmap()
+            DecodedPages.load(path, DECODE_EDGE) { UprightBitmap.decodeFile(path, maxEdge = DECODE_EDGE)?.asImageBitmap() }
         }
     }
     val image = bitmap
@@ -396,11 +400,9 @@ private fun ViewerPage(
 }
 
 /**
-  * The two handles of a selection (M1 1.8-10): one at the foot of its first word's left edge, one at its last word's
-  * right edge.
-  * Dragging one moves that end of the selection to the word under it, so a person can take a phrase that is not a whole
-  * word,
- * line or block. The handle follows the finger while it moves; the selection follows the word.
+ * The two handles of a selection (M1 1.8-10): one at the foot of its first word's left edge, one at its last word's right
+ * edge. Dragging one moves that end of the selection to the word under it, so a person can take a phrase that is not a
+ * whole word, line or block. The handle follows the finger while it moves; the selection follows the word.
  */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.SelectionHandles(
@@ -421,29 +423,45 @@ private fun androidx.compose.foundation.layout.BoxScope.SelectionHandles(
             Triple(OcrSelection.End.START, Offset(first.bounds[0], first.bounds[3]), startLabel),
             Triple(OcrSelection.End.END, Offset(last.bounds[2], last.bounds[3]), endLabel),
         ).forEach { (end, at, label) ->
-            var drag by remember(end, at) { mutableStateOf(Offset.Zero) }
+            // The handle follows the finger from where it was when the drag began. The point it is given (`at`) moves as the
+            // selection snaps to each word; keying the gesture on it restarted the gesture at every word and dropped the drag.
+            var drag by remember(end) { mutableStateOf(Offset.Zero) }
+            val currentAt by androidx.compose.runtime.rememberUpdatedState(at)
+            var anchor by remember(end) { mutableStateOf<Offset?>(null) }
+            val shown = anchor?.let { Offset(it.x + drag.x / width, it.y + drag.y / height) } ?: at
             val handle = with(androidx.compose.ui.platform.LocalDensity.current) { HANDLE_SIZE.dp.toPx() }
             Box(
                 Modifier
                     .offset {
                         androidx.compose.ui.unit.IntOffset(
-                            (at.x * width + drag.x - handle / 2).toInt(),
-                            (at.y * height + drag.y).toInt(),
+                            (shown.x * width - handle / 2).toInt(),
+                            (shown.y * height).toInt(),
                         )
                     }
                     .size(HANDLE_SIZE.dp)
                     .semantics { contentDescription = label }
-                    .pointerInput(end, at) {
+                    .pointerInput(end) {
                         detectDragGestures(
-                            onDragEnd = { drag = Offset.Zero },
-                            onDragCancel = { drag = Offset.Zero },
+                            onDragStart = {
+                                drag = Offset.Zero
+                                anchor = currentAt
+                            },
+                            onDragEnd = {
+                                drag = Offset.Zero
+                                anchor = null
+                            },
+                            onDragCancel = {
+                                drag = Offset.Zero
+                                anchor = null
+                            },
                         ) { change, delta ->
                             change.consume()
                             drag += delta
+                            val from = anchor ?: currentAt
                             // The word sits above the handle's tip, so the point looked up is a little above the
                             // finger.
-                            val x = (at.x * width + drag.x) / width
-                            val y = (at.y * height + drag.y - handle) / height
+                            val x = (from.x * width + drag.x) / width
+                            val y = (from.y * height + drag.y - handle) / height
                             onHandle(end, x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
                         }
                     },
@@ -629,7 +647,7 @@ internal fun WordSheet(
             text = stringResource(
                 R.string.os_feature_document_impl_word_read_as,
                 word.text,
-                (word.confidence * PERCENT).toInt(),
+                stringResource(judgementRes(word.confidence)),
             ),
             color = OsTheme.colors.inkMuted,
             style = MaterialTheme.typography.bodySmall,
@@ -725,9 +743,14 @@ private fun extrasOf(
         set(PageViewerViewModel.QUERY, query)
     }
 
+/** The judgement a word's reading shows in place of its score: "very likely" from 90 %, otherwise "likely". */
+@StringRes
+private fun judgementRes(confidence: Float): Int =
+    if (confidence >= VERY_LIKELY_AT) R.string.os_feature_document_impl_very_likely else R.string.os_feature_document_impl_likely
+
+private const val VERY_LIKELY_AT = 0.9f
 private const val DASH_ON = 4
 private const val DASH_OFF = 3
-private const val PERCENT = 100
 private val SHEET_RADIUS = 24.dp
 private const val DECODE_EDGE = 2000
 private const val MAX_SCALE = 5f

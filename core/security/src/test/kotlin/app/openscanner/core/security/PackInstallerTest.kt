@@ -205,6 +205,18 @@ class PackInstallerTest {
     }
 
     @Test
+    fun `every host the download reaches is in the ledger, not only the first`() {
+        failPaths = setOf("/primary/model.onnx")
+        // The same server under a second host name stands in for a mirror: the ledger must name it as a host of its own.
+        val mirror = "http://localhost:${server.address.port}"
+        val pack = pack(listOf("${base()}/primary/model.onnx", "$mirror/model.onnx"))
+
+        assertThat(install(pack)).isEqualTo(PackDownloadResult.Installed("test"))
+
+        assertThat(runBlocking { log.entries() }.map { it.destination }).containsExactly("127.0.0.1", "localhost")
+    }
+
+    @Test
     fun a_redirect_is_followed() {
         val pack = pack(listOf("${base()}/old/model"))
 

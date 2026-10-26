@@ -26,8 +26,12 @@ internal sealed interface AccessToken {
 }
 
 /** Where [DropboxClient] gets its access token. [forceRefresh] is set after a 401, when the cached token was rejected. */
-internal fun interface AccessTokenSource {
-    suspend fun accessToken(forceRefresh: Boolean): AccessToken
+internal interface AccessTokenSource {
+    /**
+     * [forceRefresh] is set after a 401, and [rejected] is the token that was refused. A forced refresh is for that token only: when another
+     * request has already replaced it, the new token is returned, so two requests refused together cost one refresh.
+     */
+    suspend fun accessToken(forceRefresh: Boolean, rejected: String? = null): AccessToken
 }
 
 /**
@@ -145,6 +149,8 @@ internal class DropboxAuth(
      * person removes the app there, which the phase document says.
      */
     suspend fun disconnect() {
+        // The access token is taken first, while it can still be refreshed, because the grant is revoked with it below.
+        val access = (accessToken(forceRefresh = false) as? AccessToken.Granted)?.value
         mutex.withLock {
             clearPending()
             vault.delete(DropboxVaultNames.REFRESH_TOKEN)
@@ -152,11 +158,24 @@ internal class DropboxAuth(
             vault.delete(DropboxVaultNames.ACCOUNT)
             cached = null
         }
+        // Dropbox is asked to revoke the grant after the stored sign-in is gone, so nothing more is sent even if the revoke never arrives.
+        // Its outcome changes nothing here, as Drive's revoke does not.
+        if (access != null) {
+            http.send(
+                EgressPurpose.DESTINATION_AUTH,
+                HttpCall(
+                    method = "POST",
+                    url = "${settings.rpcBase}/auth/token/revoke",
+                    headers = mapOf("Authorization" to "Bearer $access"),
+                ),
+            )
+        }
     }
 
-    override suspend fun accessToken(forceRefresh: Boolean): AccessToken = mutex.withLock {
+    override suspend fun accessToken(forceRefresh: Boolean, rejected: String?): AccessToken = mutex.withLock {
         val current = cached
-        if (!forceRefresh && current != null && current.expiresAtMillis > now()) {
+        val rejectedIsCurrent = rejected == null || current?.value == rejected
+        if (current != null && current.expiresAtMillis > now() && (!forceRefresh || !rejectedIsCurrent)) {
             return@withLock AccessToken.Granted(current.value)
         }
         cached = null

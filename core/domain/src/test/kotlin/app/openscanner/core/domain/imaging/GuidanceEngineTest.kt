@@ -248,6 +248,20 @@ class GuidanceEngineTest {
     }
 
     @Test
+    fun `a pooled buffer refilled with the next frame is still compared with the frame it held before`() {
+        val engine = GuidanceEngine()
+        val pooled = sharpFrame()
+        engine.evaluate(pooled, goodDetection(), autoCaptureEnabled = true)
+
+        // The lane hands the buffer back and the camera writes the next, moved, frame into the same array.
+        val moved = jittered(pooled, 60)
+        moved.luminance.copyInto(pooled.luminance)
+        val next = engine.evaluate(pooled, goodDetection(), autoCaptureEnabled = true)
+
+        assertThat(next.scores.steadiness).isLessThan(0.6f)
+    }
+
+    @Test
     fun `auto-capture disabled still guides but never fires`() {
         val engine = GuidanceEngine()
 
@@ -502,5 +516,50 @@ class GuidanceEngineTest {
         repeat(4) { engine.evaluate(empty, noDetection, autoCaptureEnabled = true) }
 
         assertThat(settled(engine, frames = 10).readyToCapture).isTrue()
+    }
+
+    @Test
+    fun `a one-frame detector dropout after a capture does not re-arm auto-capture on the same page`() {
+        val engine = GuidanceEngine()
+        assertThat(settled(engine).readyToCapture).isTrue()
+        engine.noteFired()
+
+        val frame = sharpFrame()
+        // The detector loses the page for a single frame; the page is still under the phone.
+        engine.evaluate(frame, noDetection, autoCaptureEnabled = true)
+        var last = engine.evaluate(frame, goodDetection(), autoCaptureEnabled = true)
+        repeat(30) { last = engine.evaluate(frame, goodDetection(), autoCaptureEnabled = true) }
+
+        assertThat(last.readyToCapture).isFalse()
+        assertThat(last.hint).isEqualTo(Guidance.Hint.NEXT_PAGE)
+    }
+
+    @Test
+    fun `a frame with dark clipping is too dark even when its mean is well above the dark mark`() {
+        val engine = GuidanceEngine()
+        val width = 160
+        val height = 120
+        // A black table fills the lower part of the frame and the paper is bright, so the mean is high but the dark end clips.
+        val pixels = ByteArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            (if (x < width * 0.8f && y >= height / 2) 0 else 200).toByte()
+        }
+
+        val guidance = engine.evaluate(LumaImage(width, height, pixels), goodDetection(), autoCaptureEnabled = true)
+
+        assertThat(guidance.hint).isEqualTo(Guidance.Hint.TOO_DARK)
+        assertThat(guidance.scores.exposureIsDark).isTrue()
+    }
+
+    @Test
+    fun `the unclamped focus measure still ranks frames that are both past the sharpness ceiling`() {
+        val crisp = GuidanceEngine().evaluate(sharpFrame(page = 200), goodDetection(), autoCaptureEnabled = true).scores
+        val softer = GuidanceEngine().evaluate(sharpFrame(page = 120), goodDetection(), autoCaptureEnabled = true).scores
+
+        // Both saturate the clamped sharpness score, so only the variance can say which one is sharper.
+        assertThat(crisp.sharpness).isEqualTo(1f)
+        assertThat(softer.sharpness).isEqualTo(1f)
+        assertThat(crisp.sharpnessVariance).isGreaterThan(softer.sharpnessVariance)
     }
 }

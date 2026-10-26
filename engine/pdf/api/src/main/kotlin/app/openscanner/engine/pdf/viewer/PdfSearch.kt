@@ -25,7 +25,9 @@ data class SearchHit(
  * search runs).
  *
  * The flow reads a page, emits its hits, then reads the next. Cancelling the collector stops it before the next page is read,
- * so a search left behind costs at most the page in progress. Pages are read in order, so hits arrive in document order.
+ * so a search left behind costs at most the page in progress. Pages are read in order, so hits arrive in document order. The
+ * matching runs in the collector's context, so a collector on the main thread moves it off (`flowOn`, or matching each page with
+ * [PdfTextMatcher] on a background dispatcher): over a long document it is too much work for a frame.
  */
 fun PdfDocument.search(query: SearchQuery): Flow<SearchHit> {
     val matcher = PdfTextMatcher(query)

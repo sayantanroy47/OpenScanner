@@ -3,12 +3,24 @@
 <resources>
     <string name="os_feature_viewer_impl_untitled">PDF</string>
     <string name="os_feature_viewer_impl_back">Back</string>
+    <string name="os_feature_viewer_impl_opening">Opening the document…</string>
+    <string name="os_feature_viewer_impl_export_failed">The file could not be written. Nothing was exported; try again and choose a place to save it.</string>
+    <string name="os_feature_viewer_impl_pro_attachments_save_failed">The attachment could not be saved. Nothing was written; try again and choose a place to save it.</string>
     <string name="os_feature_viewer_impl_ocr_note">Some text on this page was read from the page image, because the PDF\'s own text is unusable.</string>
     <string name="os_feature_viewer_impl_pages_description">The pages of the PDF. Tap to show or hide the bars; double tap to zoom; pinch to zoom.</string>
 
-    <string name="os_feature_viewer_impl_failure_title">This PDF can\'t be shown</string>
-    <string name="os_feature_viewer_impl_failure_missing">Its file is no longer in the library. Nothing was changed.</string>
-    <string name="os_feature_viewer_impl_failure_password">This PDF is protected by a password.</string>
+    <!-- Failures (P1, R.14d2): the title says what happened, the reason what it means for the file, the fix comes first. -->
+    <string name="os_feature_viewer_impl_failure_missing_title">This document\'s file is missing</string>
+    <string name="os_feature_viewer_impl_failure_missing">It is no longer where the library keeps it. Nothing was changed. An earlier version may still be kept in Versions.</string>
+    <string name="os_feature_viewer_impl_failure_unreadable_title">This file can\'t be read</string>
+    <string name="os_feature_viewer_impl_failure_no_pages_title">This PDF has no pages</string>
+    <string name="os_feature_viewer_impl_failure_unsafe_title">OpenScanner stopped reading this file</string>
+    <string name="os_feature_viewer_impl_failure_no_access_title">This file can no longer be opened</string>
+    <string name="os_feature_viewer_impl_failure_versions">Look in Versions</string>
+    <string name="os_feature_viewer_impl_failure_other_app">Open in another app</string>
+    <string name="os_feature_viewer_impl_locked_title">This PDF is locked</string>
+    <string name="os_feature_viewer_impl_locked_reason">It is protected by a password. OpenScanner needs the password to show its pages. The file is not changed.</string>
+    <string name="os_feature_viewer_impl_locked_enter">Enter password</string>
 
     <string name="os_feature_viewer_impl_password_title">This PDF is protected</string>
     <string name="os_feature_viewer_impl_password_message">Enter its password to open it. Nothing is sent anywhere; the password is only used to open this file.</string>
@@ -42,13 +54,17 @@
     <string name="os_feature_viewer_impl_password_forget">Forget it</string>
 
     <string name="os_feature_viewer_impl_add_to_library">Add this PDF to the library</string>
-    <string name="os_feature_viewer_impl_added_to_library">Added to the library</string>
-    <string name="os_feature_viewer_impl_failure_unreadable">OpenScanner can\'t read this file as a PDF. The file itself is kept as it was.</string>
-    <string name="os_feature_viewer_impl_failure_no_pages">This PDF has no pages to show.</string>
-    <string name="os_feature_viewer_impl_failure_no_access">OpenScanner can no longer open this file. Open it again from the app it came from.</string>
-    <string name="os_feature_viewer_impl_failure_unsafe">This file could not be opened safely, so OpenScanner stopped reading it. Nothing else was affected, and the file itself is kept as it was.</string>
+    <string name="os_feature_viewer_impl_added_to_library">Queued to join the library</string>
+    <string name="os_feature_viewer_impl_failure_unreadable">It is not a PDF OpenScanner can open, or it is damaged. The file itself is kept as it was.</string>
+    <string name="os_feature_viewer_impl_failure_no_pages">There is nothing in it to show. The file itself is kept as it was.</string>
+    <string name="os_feature_viewer_impl_failure_no_access">The app it came from no longer lets OpenScanner read it. Open it again from that app.</string>
+    <string name="os_feature_viewer_impl_failure_unsafe">Part of it could not be read safely, so OpenScanner stopped. Nothing else was affected, and the file itself is kept as it was.</string>
 
     <string name="os_feature_viewer_impl_annotate_enter">Annotate</string>
+    <string name="os_feature_viewer_impl_mode_annotate_back">Back to reading</string>
+    <string name="os_feature_viewer_impl_annotate_work_removing">Removing annotations</string>
+    <string name="os_feature_viewer_impl_annotate_work_importing">Adding annotations</string>
+    <string name="os_feature_viewer_impl_annotate_work_count">%1$d of %2$d</string>
     <string name="os_feature_viewer_impl_annotate_done">Done</string>
     <string name="os_feature_viewer_impl_annotate_area">Annotation area. Draw with the stylus, or with a finger when finger drawing is on. Taps and other gestures go to the page.</string>
     <string name="os_feature_viewer_impl_annotate_tool_highlight">Highlight</string>
@@ -144,7 +160,7 @@
     <string name="os_feature_viewer_impl_annotate_stamp_standard_heading">Standard</string>
     <string name="os_feature_viewer_impl_annotate_stamp_text_heading">Text stamps</string>
     <string name="os_feature_viewer_impl_annotate_stamp_custom_label">Custom stamp text</string>
-    <string name="os_feature_viewer_impl_annotate_stamp_custom_hint">You can use {date}, {time}, {datetime}, {author} and {page}.</string>
+    <string name="os_feature_viewer_impl_annotate_stamp_custom_hint">You can use Date, Time, Date and time, Author and Page.</string>
     <string name="os_feature_viewer_impl_annotate_stamp_approved">Approved</string>
     <string name="os_feature_viewer_impl_annotate_stamp_not_approved">Not approved</string>
     <string name="os_feature_viewer_impl_annotate_stamp_confidential">Confidential</string>
@@ -204,8 +220,8 @@
 
     <string name="os_feature_viewer_impl_annotate_tools_heading">Document tools</string>
     <string name="os_feature_viewer_impl_annotate_link_page">Link web addresses on this page</string>
-    <string name="os_feature_viewer_impl_annotate_exchange_export_xfdf">Export XFDF</string>
-    <string name="os_feature_viewer_impl_annotate_exchange_export_fdf">Export FDF</string>
+    <string name="os_feature_viewer_impl_annotate_exchange_export_xfdf">Share XFDF</string>
+    <string name="os_feature_viewer_impl_annotate_exchange_export_fdf">Share FDF</string>
     <string name="os_feature_viewer_impl_annotate_exchange_import_xfdf">Import XFDF</string>
     <string name="os_feature_viewer_impl_annotate_exchange_import_fdf">Import FDF</string>
     <string name="os_feature_viewer_impl_annotate_exchange_name">annotations</string>
@@ -223,6 +239,9 @@
     <string name="os_feature_viewer_impl_search_next">Next match</string>
     <string name="os_feature_viewer_impl_search_running">Searching… %1$d so far</string>
     <string name="os_feature_viewer_impl_search_none">No matches</string>
+    <string name="os_feature_viewer_impl_search_stopped">Search stopped early</string>
+    <string name="os_feature_viewer_impl_annotations_discarded">The file changed while annotations were unsaved, so they were discarded.</string>
+    <string name="os_feature_viewer_impl_annotations_discarded_dismiss">Dismiss</string>
     <string name="os_feature_viewer_impl_search_found">%1$d found</string>
     <string name="os_feature_viewer_impl_search_position">%1$d of %2$d</string>
     <string name="os_feature_viewer_impl_match_case">Match case</string>
@@ -255,12 +274,13 @@
     <string name="os_feature_viewer_impl_external_title">Open this link?</string>
     <string name="os_feature_viewer_impl_external_message">It leads outside this document, to %1$s. OpenScanner doesn\'t open it itself; your browser will, if you say so.</string>
     <string name="os_feature_viewer_impl_external_open">Open</string>
+    <string name="os_feature_viewer_impl_external_refused_title">This link cannot be opened</string>
+    <string name="os_feature_viewer_impl_external_refused">It points to %1$s, which OpenScanner does not open from a document. Only web and mail addresses can be followed.</string>
     <string name="os_feature_viewer_impl_cancel">Cancel</string>
 
     <!-- Content editing (phase 5.5, FR-PDF-012) -->
     <string name="os_feature_viewer_impl_action_edit">Edit content</string>
     <string name="os_feature_viewer_impl_content_edit_title">Edit content</string>
-    <string name="os_feature_viewer_impl_content_edit_close">Close the content editor</string>
     <string name="os_feature_viewer_impl_content_edit_discard_title">Leave without saving?</string>
     <plurals name="os_feature_viewer_impl_content_edit_discard_message">
         <item quantity="one">%1$d change is waiting to be saved. It is lost if you leave now.</item>
@@ -300,7 +320,7 @@
     <string name="os_feature_viewer_impl_content_edit_password_title">This file is locked</string>
     <string name="os_feature_viewer_impl_content_edit_password_wrong">That password does not open the file.</string>
     <string name="os_feature_viewer_impl_content_edit_password_open">Open</string>
-    <string name="os_feature_viewer_impl_content_edit_error_missing">This document has no PDF file.</string>
+    <string name="os_feature_viewer_impl_content_edit_error_missing">This document\'s file is missing. Nothing was changed.</string>
     <string name="os_feature_viewer_impl_content_edit_error_unreadable">This PDF cannot be read.</string>
     <string name="os_feature_viewer_impl_content_edit_error_password_required">This file needs its password.</string>
     <string name="os_feature_viewer_impl_content_edit_error_invalid">That change is not valid, so nothing was saved.</string>
@@ -359,9 +379,21 @@
     <string name="os_feature_viewer_impl_fill_profile">My profile</string>
     <string name="os_feature_viewer_impl_fill_apply">Apply to pages</string>
     <string name="os_feature_viewer_impl_fill_reset">Reset form</string>
-    <string name="os_feature_viewer_impl_fill_flatten">Flatten</string>
+    <string name="os_feature_viewer_impl_fill_flatten">Make part of the page (flatten)</string>
+    <string name="os_feature_viewer_impl_fill_reset_confirm">Reset the form? Every value in it is cleared.</string>
+    <string name="os_feature_viewer_impl_fill_reset_yes">Reset</string>
+    <string name="os_feature_viewer_impl_fill_flatten_confirm">Flatten makes the fields and marks part of the page, so the form can no longer be filled in. The earlier version of the file is kept.</string>
+    <string name="os_feature_viewer_impl_fill_flatten_yes">Flatten</string>
     <string name="os_feature_viewer_impl_fill_save">Save</string>
-    <string name="os_feature_viewer_impl_fill_close">Close</string>
+    <string name="os_feature_viewer_impl_fill_more">More for this form</string>
+    <string name="os_feature_viewer_impl_fill_comb_fewer">Fewer cells</string>
+    <string name="os_feature_viewer_impl_fill_comb_more">More cells</string>
+    <!-- The signature step (R.14d2) -->
+    <string name="os_feature_viewer_impl_fill_step_draw">Draw</string>
+    <string name="os_feature_viewer_impl_fill_step_type">Type</string>
+    <string name="os_feature_viewer_impl_fill_step_saved">Reuse saved</string>
+    <string name="os_feature_viewer_impl_fill_saved_none">Nothing saved yet. Draw or type one, and it is kept for next time.</string>
+    <string name="os_feature_viewer_impl_fill_msg_made">Saved to your signatures. Tap the page where it goes.</string>
     <string name="os_feature_viewer_impl_fill_msg_saved">Saved</string>
     <string name="os_feature_viewer_impl_fill_msg_nothing_to_save">Nothing new to save</string>
     <string name="os_feature_viewer_impl_fill_msg_write_failed">The file could not be written. Nothing was changed.</string>

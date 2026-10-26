@@ -137,8 +137,23 @@ class ZipExtractionTest {
         assertThat(ZipExtraction.safePath("a/../../x.jpg")).isNull()
         assertThat(ZipExtraction.safePath("/abs/x.jpg")).isNull()
         assertThat(ZipExtraction.safePath("C:/x.jpg")).isNull()
-        assertThat(ZipExtraction.safePath("__MACOSX/a.jpg")).isNull()
-        assertThat(ZipExtraction.safePath("dir/._a.jpg")).isNull()
         assertThat(ZipExtraction.safePath("")).isNull()
+    }
+
+    @Test
+    fun macMetadataIsRecognisedByItsFolderAndShadowNames() {
+        assertThat(ZipExtraction.isMacMetadata("__MACOSX/a.jpg")).isTrue()
+        assertThat(ZipExtraction.isMacMetadata("dir/._a.jpg")).isTrue()
+        assertThat(ZipExtraction.isMacMetadata("dir/a.jpg")).isFalse()
+    }
+
+    @Test
+    fun macMetadataEntriesAreDroppedWithoutBeingReportedAsSkipped() {
+        val result = extract(
+            zip("__MACOSX/a.jpg" to ByteArray(10), "dir/._p.jpg" to ByteArray(10), "p.jpg" to ByteArray(10)),
+            File(temp.root, "out"),
+        )
+        assertThat(result.files.map { it.path }).containsExactly("p.jpg")
+        assertThat(result.skipped).isEmpty()
     }
 }

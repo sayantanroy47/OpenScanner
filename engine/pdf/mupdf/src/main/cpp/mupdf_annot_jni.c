@@ -11,6 +11,7 @@
 #include <jni.h>
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -1230,8 +1231,10 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     fz_context *ctx = r->ctx;
     const char *file = (*env)->GetStringUTFChars(env, path, NULL);
     jboolean ok = JNI_FALSE;
+    char *temp = NULL;
 
     fz_var(ok);
+    fz_var(temp);
     fz_try(ctx) {
         pdf_document *doc = pdf_document_from_fz_document(ctx, r->doc);
         pdf_write_options opts = pdf_default_write_options;
@@ -1239,6 +1242,17 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
         if (file == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
         if (!pdf_has_unsaved_changes(ctx, doc)) {
             ok = JNI_FALSE;
+        } else if (pdf_was_repaired(ctx, doc)) {
+            // MuPDF cannot append to a file it had to repair, so the whole document is written beside it and moved over it.
+            // The open document keeps reading the old file through its open descriptor, and every later save of it takes this
+            // path again, since it stays repaired. Encryption is kept as it was (PDF_ENCRYPT_KEEP is the default).
+            size_t length = strlen(file) + sizeof(".rewrite");
+            temp = (char *)fz_malloc(ctx, length);
+            snprintf(temp, length, "%s.rewrite", file);
+            opts.do_incremental = 0;
+            pdf_save_document(ctx, doc, temp, &opts);
+            if (rename(temp, file) != 0) fz_throw(ctx, FZ_ERROR_SYSTEM, "could not replace the file with its rewrite");
+            ok = JNI_TRUE;
         } else {
             opts.do_incremental = 1;
             pdf_save_document(ctx, doc, file, &opts);
@@ -1247,6 +1261,11 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     }
     fz_always(ctx) {
         if (file != NULL) (*env)->ReleaseStringUTFChars(env, path, file);
+        if (temp != NULL) {
+            // A rewrite that did not reach the rename is removed, so a failed save leaves nothing beside the file.
+            if (!ok) remove(temp);
+            fz_free(ctx, temp);
+        }
     }
     fz_catch(ctx) {
         annot_remember_error(r);

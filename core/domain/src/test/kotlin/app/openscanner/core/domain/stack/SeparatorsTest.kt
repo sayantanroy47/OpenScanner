@@ -67,6 +67,15 @@ class SeparatorsTest {
     }
 
     @Test
+    fun a_label_on_the_first_of_two_separators_in_a_row_still_names_the_next_document() {
+        val pages = listOf(
+            "a1" to content, "s1" to PageReading(separator = true, asn = 42L), "s2" to separator, "b1" to content,
+        )
+
+        assertThat(SessionSplit.split(pages).map { it.asn }).containsExactly(null, 42L).inOrder()
+    }
+
+    @Test
     fun a_stack_with_no_separator_is_one_document() {
         val groups = SessionSplit.split(listOf("a" to content, "b" to content))
 

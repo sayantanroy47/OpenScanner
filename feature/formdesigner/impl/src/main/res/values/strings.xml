@@ -3,17 +3,14 @@
 <resources>
     <!-- The entry points: a document action and a tools hub entry. -->
     <string name="os_feature_formdesigner_impl_action_designer">Make fillable</string>
-    <string name="os_feature_formdesigner_impl_tool_title">Form designer</string>
+    <string name="os_feature_formdesigner_impl_tool_title">Make fillable</string>
     <string name="os_feature_formdesigner_impl_tool_subtitle">Add fields to a PDF and exchange its form data</string>
 
     <!-- The screen -->
     <string name="os_feature_formdesigner_impl_title">Form designer</string>
-    <string name="os_feature_formdesigner_impl_cd_close">Close</string>
-    <string name="os_feature_formdesigner_impl_cd_previous_page">Previous page</string>
-    <string name="os_feature_formdesigner_impl_cd_next_page">Next page</string>
-    <string name="os_feature_formdesigner_impl_page_of">Page %1$d of %2$d</string>
     <string name="os_feature_formdesigner_impl_page_picture">A picture of page %1$d</string>
-    <string name="os_feature_formdesigner_impl_busy">Working on it</string>
+    <string name="os_feature_formdesigner_impl_done_where">The changes are saved in this document.</string>
+    <string name="os_feature_formdesigner_impl_failed_title">This form cannot be opened</string>
     <string name="os_feature_formdesigner_impl_unsaved">Changes are not saved yet</string>
     <string name="os_feature_formdesigner_impl_hint_select">Tap a field to edit it. Drag a field to move it.</string>
     <string name="os_feature_formdesigner_impl_hint_draw">Drag on the page to draw a field, or tap to place one at its default size.</string>
@@ -34,15 +31,22 @@
     <string name="os_feature_formdesigner_impl_tool_signature">Signature</string>
 
     <!-- The actions -->
-    <string name="os_feature_formdesigner_impl_action_save">Save</string>
-    <string name="os_feature_formdesigner_impl_action_discard">Discard</string>
+    <string name="os_feature_formdesigner_impl_action_save_changes">Save changes</string>
+    <string name="os_feature_formdesigner_impl_action_discard">Discard changes</string>
+    <string name="os_feature_formdesigner_impl_action_back">Back to the document</string>
+    <string name="os_feature_formdesigner_impl_field_type_row">Field type</string>
+    <string name="os_feature_formdesigner_impl_field_type_title">Field type</string>
+    <string name="os_feature_formdesigner_impl_action_fill">Fill from a file</string>
+    <string name="os_feature_formdesigner_impl_action_share_filled">Share filled form</string>
+    <string name="os_feature_formdesigner_impl_advanced_share_data">Share form data</string>
+    <string name="os_feature_formdesigner_impl_term_xfdf">XFDF</string>
+    <string name="os_feature_formdesigner_impl_discard_title">Discard your changes to the form?</string>
+    <string name="os_feature_formdesigner_impl_discard_body">The fields go back to how they were at the last save. This can\'t be undone.</string>
+    <string name="os_feature_formdesigner_impl_keep_editing">Keep editing</string>
     <string name="os_feature_formdesigner_impl_action_find">Find fields</string>
     <string name="os_feature_formdesigner_impl_action_tab_order">Tab order</string>
     <string name="os_feature_formdesigner_impl_action_calc_order">Calculations</string>
     <string name="os_feature_formdesigner_impl_action_import">Import data</string>
-    <string name="os_feature_formdesigner_impl_action_export">Export data</string>
-    <string name="os_feature_formdesigner_impl_action_export_fdf">Export as FDF</string>
-    <string name="os_feature_formdesigner_impl_action_export_xfdf">Export as XFDF</string>
     <string name="os_feature_formdesigner_impl_action_import_fdf">Import FDF or XFDF</string>
     <string name="os_feature_formdesigner_impl_export_name">form-data</string>
     <string name="os_feature_formdesigner_impl_action_unlock">Open</string>
@@ -88,7 +92,7 @@
     <string name="os_feature_formdesigner_impl_problem_option_empty">An option has no text.</string>
     <string name="os_feature_formdesigner_impl_problem_option_duplicate">Two options are the same.</string>
     <string name="os_feature_formdesigner_impl_problem_radio_two">A radio group needs at least two boxes.</string>
-    <string name="os_feature_formdesigner_impl_problem_on_state">The on state cannot hold spaces or the characters / ( ) &lt; &gt; [ ] { } % #.</string>
+    <string name="os_feature_formdesigner_impl_problem_on_state">The on state cannot hold spaces or punctuation such as slashes, brackets or percent signs.</string>
     <string name="os_feature_formdesigner_impl_warning_script">A script here is outside the subset the app runs. The form keeps it, but it will not run.</string>
 
     <!-- The sheets -->
@@ -123,7 +127,7 @@
 
     <!-- Errors, from the domain's reasons -->
     <string name="os_feature_formdesigner_impl_error_generic">The form could not be changed.</string>
-    <string name="os_feature_formdesigner_impl_error_missing">The file for this document is missing.</string>
+    <string name="os_feature_formdesigner_impl_error_missing">This document\'s file is missing. Nothing was changed.</string>
     <string name="os_feature_formdesigner_impl_error_unreadable">This file cannot be opened as a PDF.</string>
     <string name="os_feature_formdesigner_impl_error_edit">That change could not be made to the form.</string>
     <string name="os_feature_formdesigner_impl_error_snapshot">A copy of the document could not be kept, so nothing was saved.</string>

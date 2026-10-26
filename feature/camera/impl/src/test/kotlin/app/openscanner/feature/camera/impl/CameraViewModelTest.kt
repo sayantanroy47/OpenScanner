@@ -4,8 +4,12 @@ package app.openscanner.feature.camera.impl
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.trash.PageTrash
+import app.openscanner.core.data.trash.TrashKindHandler
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.imaging.StillGeometry
+import app.openscanner.core.datastore.camera.CameraModeSettings
+import app.openscanner.core.domain.stack.Duplex
 import app.openscanner.core.domain.stack.SeparatorSheet
 import app.openscanner.core.model.CaptureModeInfo
 import app.openscanner.core.model.DocumentId
@@ -14,7 +18,11 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.SourceMode
+import app.openscanner.core.model.TrashItem
+import app.openscanner.core.model.TrashKinds
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeTrashItemDao
+import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.testSealedText
@@ -38,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -93,6 +102,9 @@ class CameraViewModelTest {
         /** When set, every page in the picture, for several-documents mode. */
         var all: List<Detection>? = null
 
+        /** The fake can return several pages, so the registry must ask it rather than reuse the single detection. */
+        override val findsSeveral: Boolean get() = true
+
         override suspend fun detectAll(frame: LumaImage): List<Detection> = all ?: super.detectAll(frame)
     }
 
@@ -110,6 +122,9 @@ class CameraViewModelTest {
     )
 
     private val sharedStore = FakeDocumentStore()
+
+    /** The rows of the Trash the rigs share, when a test asks for one. */
+    private val trashItems = FakeTrashItemDao()
 
     private val receiptMode = object : ConfigOnlyCaptureMode(
         info = CaptureModeInfo(
@@ -206,6 +221,10 @@ class CameraViewModelTest {
         loadLuma: (suspend (String, Int) -> LumaImage?)? = null,
         oneDocument: Boolean = false,
         pageMoves: ((DocumentRepository) -> app.openscanner.core.domain.document.PageMoves)? = null,
+        /** The Trash a deleted page and a discarded scan go to; built over the rig's repository when asked for. */
+        withTrash: Boolean = false,
+        /** The first run (R.12): the camera opens in Document mode with the modes out of sight. */
+        firstRun: Boolean = false,
     ): Rig {
         val store = sharedStore
         val dispatchers = TestDispatchers(eager = true)
@@ -240,6 +259,12 @@ class CameraViewModelTest {
             evidence = evidence,
             analysisIntervalMillis = analysisIntervalMillis,
             pageMoves = pageMoves?.invoke(repository),
+            firstRun = firstRun,
+            trash = if (withTrash) {
+                trashOver(repository, items = trashItems, handlers = setOf(pagesIn(repository)))
+            } else {
+                null
+            },
         )
         facade.stillToReturn = CapturedStill(
             jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
@@ -365,7 +390,9 @@ class CameraViewModelTest {
         }
         val rig = rig(
             registry = CaptureModeRegistry(listOf(joining), defaultId = "long"),
-            pageMoves = { app.openscanner.core.domain.document.PageMoves(it, codec = unreadable) },
+            pageMoves = {
+                app.openscanner.core.domain.document.PageMoves(it, codec = unreadable, dispatchers = TestDispatchers(eager = true))
+            },
         )
         assertThat(rig.viewModel.uiState.value.joinsPieces).isTrue()
         rig.shoot()
@@ -400,7 +427,9 @@ class CameraViewModelTest {
         }
         val rig = rig(
             registry = CaptureModeRegistry(listOf(combining), defaultId = "photo"),
-            pageMoves = { app.openscanner.core.domain.document.PageMoves(it, codec = unreadable) },
+            pageMoves = {
+                app.openscanner.core.domain.document.PageMoves(it, codec = unreadable, dispatchers = TestDispatchers(eager = true))
+            },
         )
         rig.shoot()
         rig.shoot()
@@ -434,7 +463,16 @@ class CameraViewModelTest {
         val state = rig.viewModel.uiState.value
         assertThat(state.barcodeResult?.text).isEqualTo("https://example.org")
         assertThat(state.readsBarcodes).isTrue()
-        assertThat(history.count()).isEqualTo(1)
+        // The sheet is shown before the history is written. The write can finish on another thread when the suite is busy, so it is
+        // waited for in real time (bounded), not read the instant the frame returns.
+        advanceUntilIdle()
+        val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeoutOrNull(HISTORY_WAIT_MS) {
+                while (history.count() == 0) kotlinx.coroutines.delay(10)
+                history.count()
+            }
+        }
+        assertThat(written).isEqualTo(1)
     }
 
     @Test
@@ -479,6 +517,20 @@ class CameraViewModelTest {
         assertThat(state.pageCount).isEqualTo(0)
         assertThat(state.guidance.readyToCapture).isFalse()
         assertThat(state.detectedQuad).isNull()
+    }
+
+    @Test
+    fun a_shutter_press_in_the_barcode_mode_takes_no_page() = runTest {
+        // The volume keys and TalkBack reach the shutter in every mode; a barcode mode has no page to take.
+        val rig = barcodeRig()
+        rig.facade.stillToReturn = CapturedStill(
+            jpeg = byteArrayOf(1), width = 4000, height = 3000, rotationDegrees = 0,
+            cropLeft = 0, cropTop = 0, cropRight = 4000, cropBottom = 3000,
+        )
+
+        rig.shoot()
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
     }
 
     @Test
@@ -684,6 +736,62 @@ class CameraViewModelTest {
         assertThat(again.repository.pages(documentId)).hasSize(3)
     }
 
+    /** Pages in Trash, as the document feature's handler puts them back. */
+    private fun pagesIn(repository: DocumentRepository): TrashKindHandler = object : TrashKindHandler {
+        private val pages = PageTrash(repository)
+        override val kind: String = TrashKinds.PAGE
+        override val labelRes: Int = 0
+
+        override suspend fun putBack(item: TrashItem): Boolean = pages.putBack(item)
+
+        override suspend fun deleteForever(item: TrashItem) = pages.deleteForever(item)
+    }
+
+    @Test
+    fun discard_sends_a_new_scan_to_trash_whole_and_tells_the_screen_to_close() = runTest {
+        val rig = rig(withTrash = true)
+        rig.shoot()
+        rig.shoot()
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+
+        rig.viewModel.onAction(CameraAction.Discard)
+
+        val discarded = rig.viewModel.uiState.value.discarded!!
+        assertThat(discarded.pages).isEqualTo(2)
+        assertThat(discarded.documentId).isEqualTo(documentId)
+        // In Trash with its pages and files, not purged: Undo, or Put back for 30 days, makes it the unfinished scan again.
+        assertThat(rig.repository.document(documentId)!!.isTrashed).isTrue()
+        assertThat(rig.repository.pages(documentId)).hasSize(2)
+        assertThat(rig.repository.latestDraft()).isNull()
+        // No new session was started: the camera closes.
+        assertThat(rig.viewModel.uiState.value.session).isNull()
+    }
+
+    @Test
+    fun a_page_deleted_from_the_tray_goes_to_trash_and_its_undo_puts_it_back_in_place() = runTest {
+        val rig = rig(withTrash = true)
+        rig.shoot()
+        rig.shoot()
+        rig.shoot()
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        val before = rig.viewModel.uiState.value.session!!.pages.map { it.id }
+
+        rig.viewModel.onAction(CameraAction.DeletePage(before[1]))
+
+        val trashed = rig.viewModel.uiState.value.trashedPage!!
+        assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(before[0], before[2]).inOrder()
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(before[0], before[2]).inOrder()
+        assertThat(trashItems.snapshot.single { it.id == trashed.itemId.value }.kind).isEqualTo(TrashKinds.PAGE)
+
+        // What the screen's Undo does: the page comes back from Trash, then into the tray where it was.
+        val trash = trashOver(rig.repository, items = trashItems, handlers = setOf(pagesIn(rig.repository)))
+        assertThat(trash.putBack(trashed.itemId)).isTrue()
+        rig.viewModel.onAction(CameraAction.PageBack(trashed.itemId))
+
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(*before.toTypedArray()).inOrder()
+        assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(*before.toTypedArray()).inOrder()
+    }
+
     @Test
     fun discarding_while_adding_pages_removes_only_the_added_ones() = runTest {
         val first = rig()
@@ -699,6 +807,25 @@ class CameraViewModelTest {
         assertThat(again.repository.pages(documentId)).hasSize(2)
         assertThat(again.repository.document(documentId)).isNotNull()
         assertThat(again.viewModel.uiState.value.session!!.pages).hasSize(2)
+    }
+
+    @Test
+    fun discarding_pages_added_to_a_document_sends_each_to_trash_and_keeps_the_document() = runTest {
+        val first = rig()
+        first.shoot()
+        val documentId = first.viewModel.uiState.value.session!!.documentId
+        first.viewModel.onAction(CameraAction.Finish)
+
+        val again = rig(resume = documentId, withTrash = true)
+        again.shoot()
+        again.shoot()
+        again.viewModel.onAction(CameraAction.Discard)
+
+        val discarded = again.viewModel.uiState.value.discarded!!
+        assertThat(discarded.documentId).isNull()
+        assertThat(discarded.itemIds).hasSize(2)
+        assertThat(again.repository.pages(documentId)).hasSize(1)
+        assertThat(again.repository.document(documentId)!!.isTrashed).isFalse()
     }
 
     @Test
@@ -782,6 +909,26 @@ class CameraViewModelTest {
         assertThat(rig.viewModel.uiState.value.activeLensId).isEqualTo("3")
         rig.viewModel.onAction(CameraAction.NextLens)
         assertThat(rig.facade.selectedLens).isEqualTo("2")
+    }
+
+    @Test
+    fun a_press_of_the_shutter_may_refocus_first() = runTest {
+        val rig = rig()
+
+        rig.shoot()
+
+        assertThat(rig.facade.lastRefocus).isTrue()
+    }
+
+    @Test
+    fun the_restart_follows_the_lens_asked_for_not_the_one_a_start_reports() = runTest {
+        val rig = rig()
+
+        rig.viewModel.onLenses(listOf(LensOption("0", 24f, true), LensOption("2", 13f, true)), activeLensId = "0")
+
+        assertThat(rig.viewModel.uiState.value.requestedLensId).isNull()
+        rig.viewModel.onAction(CameraAction.NextLens)
+        assertThat(rig.viewModel.uiState.value.requestedLensId).isEqualTo("2")
     }
 
     @Test
@@ -984,6 +1131,8 @@ class CameraViewModelTest {
         // A second of a steady page is far short of the 3.2 s window, and the page is taken.
         rig.feed(variant = 0, frames = 14)
         assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+        // On the frame it judged sharpest, with no refocus first to move the moment.
+        assertThat(rig.facade.lastRefocus).isFalse()
 
         // The same page put back is not taken again, and the prompt says why.
         rig.pageAway()
@@ -1022,10 +1171,12 @@ class CameraViewModelTest {
         pictures: Pictures,
         barcodes: BarcodeDecoder? = null,
         oneDocument: Boolean = false,
+        withTrash: Boolean = false,
     ): Rig = rig(
         barcodes = barcodes,
         loadLuma = { path, _ -> pictures.byPath[path] },
         oneDocument = oneDocument,
+        withTrash = withTrash,
     )
 
     private fun Rig.shootPicture(pictures: Pictures, picture: LumaImage): PageId {
@@ -1140,6 +1291,36 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun blank_backs_wait_in_trash_and_undo_takes_them_back_from_there() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures, withTrash = true)
+        rig.viewModel.onAction(CameraAction.ToggleDuplex)
+        val f1 = rig.shootPicture(pictures, ink)
+        val f2 = rig.shootPicture(pictures, ink)
+        val f3 = rig.shootPicture(pictures, ink)
+        rig.viewModel.onAction(CameraAction.StartDuplexBacks)
+        val b3 = rig.shootPicture(pictures, ink)
+        val b2 = rig.shootPicture(pictures, blank)
+        val b1 = rig.shootPicture(pictures, ink)
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val state = rig.viewModel.uiState.value
+        val documentId = state.finishedDocumentId!!
+        val notice = state.finishNotice!!
+        // The blank back is in Trash as a page row, so its files stay until the purge, and the document no longer has it.
+        val item = trashItems.snapshot.single { it.kind == TrashKinds.PAGE }
+        assertThat(item.ownerRef).isEqualTo(b2.value)
+        assertThat(notice.droppedBlankItems.map { it.value }).containsExactly(item.id)
+        assertThat(rig.repository.pages(documentId).map { it.id }).doesNotContain(b2)
+        // Undo takes it back from Trash to its place, and no Trash row is left behind.
+        val trash = trashOver(rig.repository, items = trashItems, handlers = setOf(pagesIn(rig.repository)))
+        notice.droppedBlankItems.forEach { assertThat(trash.putBack(it)).isTrue() }
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(f1, b1, f2, b2, f3, b3).inOrder()
+        assertThat(trashItems.snapshot.none { it.kind == TrashKinds.PAGE }).isTrue()
+    }
+
+    @Test
     fun the_backs_pass_cannot_start_before_a_front_is_taken_and_two_sides_cannot_be_dropped_mid_stack() = runTest {
         val pictures = Pictures()
         val rig = picturesRig(pictures)
@@ -1152,6 +1333,33 @@ class CameraViewModelTest {
         rig.viewModel.onAction(CameraAction.StartDuplexBacks)
         rig.viewModel.onAction(CameraAction.ToggleDuplex)
         assertThat(rig.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.BACKS)
+    }
+
+    @Test
+    fun the_two_sides_choice_sets_the_stack_and_its_order_in_one_step() = runTest {
+        val camera = rig().viewModel
+
+        camera.onAction(CameraAction.SetTwoSides(TwoSides.SHEET_BY_SHEET))
+        assertThat(camera.uiState.value.duplexPhase).isEqualTo(DuplexPhase.FRONTS)
+        assertThat(camera.uiState.value.backOrder).isEqualTo(Duplex.BackOrder.SAME)
+
+        camera.onAction(CameraAction.SetTwoSides(TwoSides.TURN_STACK))
+        assertThat(camera.uiState.value.duplexPhase).isEqualTo(DuplexPhase.FRONTS)
+        assertThat(camera.uiState.value.backOrder).isEqualTo(Duplex.BackOrder.REVERSED)
+
+        camera.onAction(CameraAction.SetTwoSides(TwoSides.ONE_SIDE))
+        assertThat(camera.uiState.value.duplexPhase).isEqualTo(DuplexPhase.OFF)
+    }
+
+    @Test
+    fun the_carousel_starts_with_the_five_everyday_modes_and_the_first_run_is_marked() = runTest {
+        val everyday = rig().viewModel.uiState.value
+        val firstRun = rig(firstRun = true).viewModel.uiState.value
+
+        assertThat(everyday.pinnedModeIds).isEqualTo(CameraModeSettings.DEFAULT_PINNED)
+        assertThat(everyday.firstRun).isFalse()
+        assertThat(firstRun.firstRun).isTrue()
+        assertThat(firstRun.pinnedModeIds).isEqualTo(CameraModeSettings.DEFAULT_PINNED)
     }
 
     /** A mode that is turned page by page, as the book modes are. */
@@ -1259,3 +1467,6 @@ class CameraViewModelTest {
         assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
     }
 }
+
+/** How long the barcode test waits for the history write before calling it lost. */
+private const val HISTORY_WAIT_MS = 5_000L

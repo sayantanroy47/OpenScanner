@@ -4,6 +4,7 @@ package app.openscanner.feature.camera.impl.facade
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Makes sure a captured JPEG says which way is up (M1 1.3-04).
@@ -30,7 +31,9 @@ internal object ExifOrientation {
     fun ensure(jpeg: ByteArray, rotationDegrees: Int, scratchDir: File): ByteArray {
         val normalized = ((rotationDegrees % 360) + 360) % 360
         if (degreesOf(jpeg) == normalized) return jpeg
-        val scratch = File.createTempFile("orient", ".jpg", scratchDir)
+        sweep(scratchDir)
+        // No scratch file means the original is kept, as it is when the tag cannot be rewritten below.
+        val scratch = runCatching { File.createTempFile(SCRATCH_PREFIX, SCRATCH_SUFFIX, scratchDir) }.getOrNull() ?: return jpeg
         return try {
             scratch.writeBytes(jpeg)
             val exif = ExifInterface(scratch.absolutePath)
@@ -44,6 +47,24 @@ internal object ExifOrientation {
             scratch.delete()
         }
     }
+
+    /** Set once the scratch files of an earlier process have been looked for. */
+    private val swept = AtomicBoolean(false)
+
+    /**
+     * Deletes the scratch copies a process killed in the middle of a rewrite left in [scratchDir], once per process and
+     * before this process makes its first: each is a whole photograph, and nothing else would ever remove it.
+     */
+    private fun sweep(scratchDir: File) {
+        if (!swept.compareAndSet(false, true)) return
+        runCatching {
+            scratchDir.listFiles { file -> file.name.startsWith(SCRATCH_PREFIX) && file.name.endsWith(SCRATCH_SUFFIX) }
+                ?.forEach { it.delete() }
+        }
+    }
+
+    private const val SCRATCH_PREFIX = "orient"
+    private const val SCRATCH_SUFFIX = ".jpg"
 
     internal fun tagFor(degrees: Int): Int = when (degrees) {
         90 -> ExifInterface.ORIENTATION_ROTATE_90

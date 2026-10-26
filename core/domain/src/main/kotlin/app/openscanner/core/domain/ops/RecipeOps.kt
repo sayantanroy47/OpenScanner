@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.ops
 
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.imaging.PipelineStep
 import app.openscanner.core.domain.imaging.StepInput
@@ -9,6 +10,7 @@ import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
+import kotlinx.coroutines.CancellationException
 
 /**
  * One typed parameter of a recipe operation (M1 1.17-01).
@@ -171,12 +173,22 @@ class RecipeOpStep(
     override suspend fun process(input: StepInput): OsResult<StepOutput> {
         val toRun = runnable(input.recipe)
         if (toRun.isEmpty()) return OsResult.success(StepOutput(input.jpeg, 0, 0))
-        var image = codec.decode(input.jpeg) ?: return OsResult.success(StepOutput(input.jpeg, 0, 0))
+        var image = codec.decode(input.jpeg) ?: run {
+            // The page's edits cannot be shown on a picture the codec cannot read (a CMYK JPEG kept as it was imported). The
+            // page renders as it is; the log says why its edits are missing, rather than nothing saying anything.
+            OsLog.w(TAG, "page picture could not be decoded; ${toRun.size} recipe operations not applied")
+            return OsResult.success(StepOutput(input.jpeg, 0, 0))
+        }
         val context = OpContext(input.preview)
         val ran = LinkedHashMap<String, String>()
         for ((op, handler) in toRun) {
             val parameters = OpParameters(handler.schema.normalise(op.parameters))
-            val result = runCatching { handler.apply(image, parameters, context) }.getOrNull() ?: continue
+            // An operation that fails is skipped. A cancellation is not a failed operation: it must reach the cancelled run. Nor is
+            // running out of memory: the chip would stay lit over a page that did not change, so the render fails where the person
+            // can see it instead.
+            val result = runCatching { handler.apply(image, parameters, context) }
+                .onFailure { if (it is CancellationException || it is OutOfMemoryError) throw it }
+                .getOrNull() ?: continue
             image = result
             ran["$KEY_PREFIX${op.op}"] = handler.engineVersion
         }
@@ -190,5 +202,6 @@ class RecipeOpStep(
         const val LATE_ID = "ops_late"
         const val KEY_PREFIX = "op:"
         const val DEFAULT_QUALITY = 92
+        private const val TAG = "RecipeOps"
     }
 }

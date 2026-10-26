@@ -29,6 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -119,7 +120,8 @@ class FlowToPdfViewModel
             if (current.kind == kind) return
             val previous = current.source
             state.value = FlowToPdfUiState(kind = kind)
-            if (previous != null) viewModelScope.launch(dispatchers.io) { previous.file.delete() }
+            // A conversion that is still reading its source owns that file: it is deleted when the conversion succeeds, not here.
+            if (previous != null && current.phase != ConvertPhase.Working) viewModelScope.launch(dispatchers.io) { previous.file.delete() }
         }
 
         private fun layout(change: (FlowLayout) -> FlowLayout) {
@@ -127,15 +129,18 @@ class FlowToPdfViewModel
         }
 
         private fun pick(uri: Uri) {
-            val previous = state.value.source
+            // The file a running conversion reads must not be swapped out from under it.
+            if (state.value.phase == ConvertPhase.Working) return
             viewModelScope.launch {
                 val staged = picks.copy(listOf(uri)).firstOrNull()
                 if (staged == null) {
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.UNREADABLE_FILE)) }
                     return@launch
                 }
+                // The file replaced is read after the copy, in the same step that installs the new one, so two picks in a row
+                // each delete the file the other one replaced rather than the same old file.
+                val previous = state.getAndUpdate { it.copy(source = staged, phase = ConvertPhase.Choosing) }.source
                 if (previous != null) withContext(dispatchers.io) { previous.file.delete() }
-                state.update { it.copy(source = staged, phase = ConvertPhase.Choosing) }
             }
         }
 
@@ -176,6 +181,9 @@ class FlowToPdfViewModel
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (memory: OutOfMemoryError) {
+                    // A comic or a page set too large for memory is too large to convert; an Error is not an Exception, so it is named here.
+                    state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.ARCHIVE_TOO_LARGE)) }
                 } catch (unexpected: Exception) {
                     // Anything else must not leave the screen on Working: it is reported as a failed write.
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.WRITE_FAILED)) }
@@ -201,7 +209,9 @@ class FlowToPdfViewModel
         /** The PDF's title: the file's name without its extension, or the web page's host. */
         private fun titleOf(current: FlowToPdfUiState): String {
             if (current.kind == FlowKind.WEB) {
-                val host = runCatching { URI(current.url.trim()).host }.getOrNull()
+                // An address typed without its scheme has no host to read, so the scheme is added before it is parsed.
+                val address = current.url.trim().let { if (it.contains("://")) it else "https://$it" }
+                val host = runCatching { URI(address).host }.getOrNull()
                 return host?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE
             }
             val name = current.source?.displayName.orEmpty()

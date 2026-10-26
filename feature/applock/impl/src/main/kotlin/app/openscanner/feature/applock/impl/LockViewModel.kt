@@ -100,12 +100,12 @@ class LockViewModel(
 
                 is PinCheck.Wrong -> {
                     mutable.update { it.copy(digits = "", message = PinMessage.WrongPin(outcome.freeAttemptsLeft)) }
-                    if (outcome.waitMillis > 0) countdown.start(clock.wallMillis() + outcome.waitMillis)
+                    if (outcome.waitMillis > 0) countdown.start(clock.elapsedMillis() + outcome.waitMillis)
                 }
 
                 is PinCheck.BackingOff -> {
                     mutable.update { it.copy(digits = "") }
-                    countdown.start(clock.wallMillis() + outcome.waitMillis)
+                    countdown.start(clock.elapsedMillis() + outcome.waitMillis)
                 }
 
                 PinCheck.Unavailable -> mutable.update { it.copy(digits = "", message = PinMessage.Unavailable) }

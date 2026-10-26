@@ -168,4 +168,32 @@
     <string name="os_feature_convert_impl_flow_margin_normal">Normal</string>
     <string name="os_feature_convert_impl_flow_margin_wide">Wide</string>
     <string name="os_feature_convert_impl_flow_size_value">%1$d pt</string>
+    <!-- R.14b: the workbench converters and "Convert a file" -->
+    <string name="os_feature_convert_impl_selected">Selected</string>
+    <string name="os_feature_convert_impl_done_back">Back to Tools</string>
+    <string name="os_feature_convert_impl_picture_cd">Picture %1$d: %2$s</string>
+    <string name="os_feature_convert_impl_images_done_title">Made your PDF</string>
+    <string name="os_feature_convert_impl_images_done_where">Added to your library as a new document.</string>
+    <string name="os_feature_convert_impl_advanced_orientation">orientation</string>
+    <string name="os_feature_convert_impl_advanced_sharpness">sharpness</string>
+    <string name="os_feature_convert_impl_advanced_pages">pages</string>
+    <string name="os_feature_convert_impl_pdf_working">Making pictures</string>
+    <string name="os_feature_convert_impl_pdf_done_title">Pictures saved</string>
+    <string name="os_feature_convert_impl_office_done_title">Document saved</string>
+    <string name="os_feature_convert_impl_archival_working">Making archival pages</string>
+    <string name="os_feature_convert_impl_archival_done_title">Pages saved</string>
+    <string name="os_feature_convert_impl_flow_create">Make PDF</string>
+    <string name="os_feature_convert_impl_flow_working">Making your PDF</string>
+    <string name="os_feature_convert_impl_flow_done_title">PDF made</string>
+    <string name="os_feature_convert_impl_flow_done_where">Added to your library as a new document.</string>
+    <string name="os_feature_convert_impl_flow_advanced_text_size">text size</string>
+    <string name="os_feature_convert_impl_file_title">Convert a file</string>
+    <string name="os_feature_convert_impl_file_subtitle">Pick a PDF, picture, book or comic and choose what it becomes</string>
+    <string name="os_feature_convert_impl_file_tool_subtitle">Pick any file and choose what it becomes</string>
+    <string name="os_feature_convert_impl_file_choose">Choose a file</string>
+    <string name="os_feature_convert_impl_file_desk_empty">Pick a file to see what it can become</string>
+    <string name="os_feature_convert_impl_file_unsupported">This kind of file cannot be converted here yet.</string>
+    <string name="os_feature_convert_impl_file_turn_into">Turn it into</string>
+    <string name="os_feature_convert_impl_file_from_link">From a link</string>
+    <string name="os_feature_convert_impl_file_link_note">Opens a web page and makes a PDF of it.</string>
 </resources>

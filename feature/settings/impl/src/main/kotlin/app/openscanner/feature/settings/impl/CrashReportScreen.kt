@@ -22,11 +22,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.common.CrashReporter
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsEmptyState
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
-import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsScreen
@@ -79,19 +78,27 @@ internal fun CrashReportContent(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // A crash report stays out of Trash on purpose (D5): it should not linger. Deleting it asks first, and names it.
+    var confirmingDelete by remember { mutableStateOf(false) }
+    if (confirmingDelete) {
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_settings_impl_crash_delete_title),
+            consequence = stringResource(R.string.os_feature_settings_impl_crash_delete_body),
+            confirmLabel = stringResource(R.string.os_feature_settings_impl_crash_delete),
+            onConfirm = {
+                confirmingDelete = false
+                onDelete()
+            },
+            onDismiss = { confirmingDelete = false },
+        )
+    }
     OsScreen(
         // Pads its own bottom (see its navigationBarsPadding), so the frame does not add the bar again.
         padNavigationBar = false,
         title = stringResource(R.string.os_feature_settings_impl_crash_title),
         subtitle = stringResource(R.string.os_feature_settings_impl_crash_subtitle),
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = stringResource(R.string.os_feature_settings_impl_cd_back),
-                onClick = onBack,
-            )
-        },
+        onBack = onBack,
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
             if (text == null) {
@@ -124,7 +131,7 @@ internal fun CrashReportContent(
                     )
                     OsSecondaryButton(
                         text = stringResource(R.string.os_feature_settings_impl_crash_delete),
-                        onClick = onDelete,
+                        onClick = { confirmingDelete = true },
                         modifier = Modifier.weight(1f),
                     )
                 }

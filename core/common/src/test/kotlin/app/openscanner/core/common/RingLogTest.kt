@@ -53,6 +53,13 @@ class RingLogTest {
     }
 
     @Test
+    fun a_file_name_with_spaces_is_taken_out_whole() {
+        assertThat(RingLog.scrub("open /storage/emulated/0/Download/John Smith - Passport.pdf could not be read"))
+            .isEqualTo("open <path> could not be read")
+        assertThat(RingLog.scrub("see /Android/data/app.openscanner/files/x.jpg now")).isEqualTo("see <path> now")
+    }
+
+    @Test
     fun a_slash_in_ordinary_text_is_left_alone() {
         assertThat(RingLog.scrub("export pdf/a: 3 pages, 12 KB/s")).isEqualTo("export pdf/a: 3 pages, 12 KB/s")
     }

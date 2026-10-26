@@ -35,11 +35,14 @@ internal class PaddlePipeline(
         languageTag: String,
         engine: String,
         engineVersion: String,
+        // [checkCancelled] throws once the caller has been cancelled; it is asked between the stages, where the work can stop.
+        checkCancelled: () -> Unit = {},
     ): OcrPageResult {
         val rects = detector.detect(image)
+        checkCancelled()
         if (rects.isEmpty()) return OcrPageResult.empty(pageId, languageTag, engine, engineVersion)
 
-        val read = recogniser.recognise(image, rects)
+        val read = recogniser.recognise(image, rects, checkCancelled)
         val kept = rects.indices.filter { i ->
             val line = read[i]
             line.text.isNotBlank() && line.confidence >= minLineConfidence
@@ -89,14 +92,19 @@ internal class PaddlePipeline(
         languageTag: String,
         engine: String,
         engineVersion: String,
+        checkCancelled: () -> Unit = {},
     ): OcrPageResult {
         val left = (region.left * image.width).toInt().coerceIn(0, image.width - 1)
         val top = (region.top * image.height).toInt().coerceIn(0, image.height - 1)
         val right = (region.right * image.width).toInt().coerceIn(left + 1, image.width)
         val bottom = (region.bottom * image.height).toInt().coerceIn(top + 1, image.height)
         val crop = image.crop(left, top, right - left, bottom - top)
-        val local = recognise(crop, pageId, languageTag, engine, engineVersion)
-        val result = if (local.isEmpty) readAsOneLine(crop, pageId, languageTag, engine, engineVersion) else local
+        val local = recognise(crop, pageId, languageTag, engine, engineVersion, checkCancelled)
+        val result = if (local.isEmpty) {
+            readAsOneLine(crop, pageId, languageTag, engine, engineVersion, checkCancelled)
+        } else {
+            local
+        }
         // Back to fractions of the whole page: the crop's fraction scaled to the region's share of the page, then shifted.
         val sx = (right - left).toFloat() / image.width
         val sy = (bottom - top).toFloat() / image.height
@@ -120,6 +128,7 @@ internal class PaddlePipeline(
         languageTag: String,
         engine: String,
         engineVersion: String,
+        checkCancelled: () -> Unit,
     ): OcrPageResult {
         val rect = OrientedRect(
             center = Pt(crop.width / 2f, crop.height / 2f),
@@ -128,7 +137,7 @@ internal class PaddlePipeline(
             halfLength = crop.width / 2f,
             halfHeight = crop.height / 2f,
         )
-        val line = recogniser.recognise(crop, listOf(rect)).first()
+        val line = recogniser.recognise(crop, listOf(rect), checkCancelled).first()
         if (line.text.isBlank()) return OcrPageResult.empty(pageId, languageTag, engine, engineVersion)
         val words = wordsOf(line, rect, crop, 0, 0)
         if (words.isEmpty()) return OcrPageResult.empty(pageId, languageTag, engine, engineVersion)

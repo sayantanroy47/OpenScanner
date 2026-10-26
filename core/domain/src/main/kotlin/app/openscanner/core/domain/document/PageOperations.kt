@@ -42,14 +42,15 @@ class UndoToken(
  * Every function does its work, then returns the [UndoToken] that reverses it, and asks for the document to be
  * processed again so the thumbnails follow. The recipe-only operations (rotate, reset, crop, filter) are free to
  * reverse because a recipe is a value: the token holds the old one. Delete is the one that touches files, and it
- * removes only the row, leaving the page's folder where it is, so reversing it is putting the row back; the folder
- * is swept at startup once nothing points at it (`CapturePersistence.reconcileAtStartup`).
+ * removes only the row, leaving the page's folder where it is, so reversing it is putting the row back. Nothing reclaims
+ * that folder while its document lives (`CapturePersistence.reconcileAtStartup` sweeps whole document folders, not page
+ * folders); it goes when the document is deleted for good.
  */
 class PageOperations(
     private val repository: DocumentRepository,
     private val processing: ProcessingRequester = ProcessingRequester.None,
 ) {
-    private val writes = Mutex()
+    private val writes: Mutex = recipeWrites
 
     /**
      * Turns the page a quarter turn [degrees] (90 or -90) and returns its undo. What the eraser rubbed out turns with it: the
@@ -118,9 +119,12 @@ class PageOperations(
          * and takes every other operation from these. Null leaves each page's operations as they are.
          */
         ops: List<app.openscanner.core.model.RecipeOp>? = null,
-    ): OsResult<UndoToken> {
+    ): OsResult<UndoToken> = writes.withLock {
+        // Each page is read and written under the lock, as changeRecipe does: a turn or a crop saved while this runs must not be
+        // written back over with a recipe read before it.
         val before = pageIds.mapNotNull { repository.page(it) }
-        if (before.isEmpty()) return OsResult.failure(OsError.NotFound)
+        if (before.isEmpty()) return@withLock OsResult.failure(OsError.NotFound)
+        val written = ArrayList<Pair<Page, Recipe>>(before.size)
         before.forEach { page ->
             val pageOps = if (ops == null) {
                 page.recipe.ops
@@ -129,14 +133,20 @@ class PageOperations(
                     page.recipe.ops.filter { it.op in BRUSH_OPS }
             }
             val next = page.recipe.copy(filter = filter, adjust = adjust, ops = pageOps)
-            repository.updateRecipe(page.id, next).errorOrNull()
-                ?.let { return OsResult.failure(it) }
+            val error = repository.updateRecipe(page.id, next).errorOrNull()
+            if (error != null) {
+                // All or nothing: the pages already given the look go back to what they had, so a failure part way does not
+                // leave a half-changed selection that no undo can reach.
+                written.forEach { (done, _) -> repository.updateRecipe(done.id, done.recipe) }
+                return@withLock OsResult.failure(error)
+            }
+            written += page to next
         }
         val documents = before.map { it.documentId }.distinct()
         documents.forEach(processing::request)
-        return OsResult.success(
+        OsResult.success(
             UndoToken(UndoToken.Operation.FILTER) {
-                before.forEach { repository.updateRecipe(it.id, it.recipe) }
+                written.forEach { (page, applied) -> revert(page.id, applied, page.recipe) }
                 documents.forEach(processing::request)
             },
         )
@@ -196,18 +206,61 @@ class PageOperations(
         // read the same recipe and the second write would undo the first.
         val page: Page = repository.page(pageId) ?: return@withLock OsResult.failure(OsError.NotFound)
         val previous = page.recipe
-        repository.updateRecipe(pageId, change(previous)).errorOrNull()?.let { return@withLock OsResult.failure(it) }
+        val applied = change(previous)
+        repository.updateRecipe(pageId, applied).errorOrNull()?.let { return@withLock OsResult.failure(it) }
         processing.request(page.documentId)
         OsResult.success(
             UndoToken(operation) {
-                repository.updateRecipe(pageId, previous)
+                revert(pageId, applied, previous)
                 processing.request(page.documentId)
             },
         )
     }
+
+    /**
+     * Takes back the change from [previous] to [applied], and only that change, under the recipe lock.
+     *
+     * The undo of a crop must not also take back the look chosen after it: writing the whole old recipe did, because the old
+     * recipe still held the old look. So each part of the recipe that the operation changed goes back to what it was, unless it
+     * has been changed again since, and every other part is left as it is stored now.
+     */
+    private suspend fun revert(pageId: PageId, applied: Recipe, previous: Recipe) {
+        writes.withLock {
+            val current = repository.page(pageId)?.recipe ?: return@withLock
+            repository.updateRecipe(pageId, reverted(current, applied, previous))
+        }
+    }
+}
+
+/** [current] with each part that went from [previous] to [applied], and has not changed since, put back to [previous]. */
+internal fun reverted(current: Recipe, applied: Recipe, previous: Recipe): Recipe {
+    fun <T> part(of: (Recipe) -> T): T {
+        val now = of(current)
+        return if (of(applied) != of(previous) && now == of(applied)) of(previous) else now
+    }
+    return current.copy(
+        quad = part { it.quad },
+        capturedQuad = part { it.capturedQuad },
+        rotation = part { it.rotation },
+        straighten = part { it.straighten },
+        rotationSource = part { it.rotationSource },
+        orientationChecked = part { it.orientationChecked },
+        pageSize = part { it.pageSize },
+        filter = part { it.filter },
+        adjust = part { it.adjust },
+        ops = part { it.ops },
+        unknownOps = part { it.unknownOps },
+    )
 }
 
 private const val FULL_TURN = 360
+
+/**
+ * The lock every read-modify-write of a page's recipe takes, shared by the page operations and the pipeline's own orientation
+ * write. One lock for the process, because those are built as separate objects: a lock per object would let a turn written by
+ * the pipeline and a crop written by the review screen each read the same recipe, and the second write would undo the first.
+ */
+internal val recipeWrites = Mutex()
 
 /** The operations whose strokes belong to the picture they were drawn on, so they turn with it and stay with their page. */
 private val BRUSH_OPS = setOf(RecipeOpIds.INPAINT, RecipeOpIds.BLUR)

@@ -2,11 +2,11 @@
 package app.openscanner.core.domain.proactive
 
 import android.content.Context
+import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.Worker
 import androidx.work.WorkerParameters
 import app.openscanner.core.domain.work.WorkerResolver
 import java.time.Instant
@@ -149,13 +149,19 @@ fun interface DueReminderNotifier {
     fun show(data: ReminderData)
 }
 
-/** Fires one reminder: shows its notification (FR-AI-011). It runs when its delay has passed, without the app being open. */
+/**
+ * Fires one reminder: shows its notification (FR-AI-011). It runs when its delay has passed, without the app being open.
+ *
+ * Once shown, the reminder is marked [DueState.FIRED] in [store], so the list no longer reads "reminder set" and a second tap sets a
+ * new one. Without a [store] the state is left as it was.
+ */
 class DueReminderWorker(
     context: Context,
     params: WorkerParameters,
     private val notifier: DueReminderNotifier,
-) : Worker(context, params) {
-    override fun doWork(): Result {
+    private val store: ProactiveStore? = null,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
         val id = inputData.getLong(KEY_ID, NO_ID)
         if (id == NO_ID) return Result.failure()
         val source = ReminderSource.entries.firstOrNull { it.name == inputData.getString(KEY_SOURCE) } ?: ReminderSource.DUE
@@ -168,6 +174,12 @@ class DueReminderWorker(
                 source = source,
             ),
         )
+        val now = System.currentTimeMillis()
+        if (source == ReminderSource.ACTION) {
+            store?.setActionState(id, DueState.FIRED, reminderAt = null, now = now)
+        } else {
+            store?.setDueState(id, DueState.FIRED, reminderAt = null, now = now)
+        }
         return Result.success()
     }
 
@@ -179,10 +191,11 @@ class DueReminderWorker(
         const val KEY_LITERAL = "due_literal"
         private const val NO_ID = -1L
 
-        /** Joins the worker registry beside the other workers, with the notifier the app supplies. */
-        fun resolver(notifier: () -> DueReminderNotifier?): WorkerResolver = WorkerResolver { context, params ->
-            notifier()?.let { DueReminderWorker(context, params, it) }
-        }
+        /** Joins the worker registry beside the other workers, with the notifier and, when the app gives one, the store the app supplies. */
+        fun resolver(notifier: () -> DueReminderNotifier?, store: () -> ProactiveStore? = { null }): WorkerResolver =
+            WorkerResolver { context, params ->
+                notifier()?.let { DueReminderWorker(context, params, it, store()) }
+            }
     }
 }
 

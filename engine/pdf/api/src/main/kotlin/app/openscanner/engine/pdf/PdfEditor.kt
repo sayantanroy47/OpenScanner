@@ -171,6 +171,8 @@ data class PdfAssembly(
     val bookmarks: List<PdfBookmark> = emptyList(),
     val protection: PdfProtection? = null,
     val compression: PdfCompression? = null,
+    /** Called after each page is written, with how many are done of how many, for real progress (Milestone R, R.14). */
+    val onPage: ((done: Int, total: Int) -> Unit)? = null,
 )
 
 /** The outcome of [PdfEditor.editInPlace]. */

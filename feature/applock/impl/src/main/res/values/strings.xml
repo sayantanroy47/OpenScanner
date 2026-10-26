@@ -34,7 +34,7 @@
     <string name="os_feature_applock_impl_pin_mismatch">The two PINs did not match. Start again.</string>
 
     <!-- The Privacy and security section. -->
-    <string name="os_feature_applock_impl_section_title">Privacy &amp; security</string>
+    <string name="os_feature_applock_impl_section_title">Lock and screenshots</string>
     <string name="os_feature_applock_impl_section_subtitle">App lock, PIN and screenshots</string>
     <string name="os_feature_applock_impl_status_on">App lock is on</string>
     <string name="os_feature_applock_impl_status_off">App lock is off</string>
@@ -71,4 +71,7 @@
     <string name="os_feature_applock_impl_choose_again_body">Enter the same PIN again to confirm it.</string>
     <string name="os_feature_applock_impl_choose_next">Next</string>
     <string name="os_feature_applock_impl_choose_save">Save PIN</string>
+    <!-- Milestone R, R.13: the Privacy and security room's status line. -->
+    <string name="os_feature_applock_impl_summary_on">App lock is on</string>
+    <string name="os_feature_applock_impl_summary_off">App lock is off</string>
 </resources>

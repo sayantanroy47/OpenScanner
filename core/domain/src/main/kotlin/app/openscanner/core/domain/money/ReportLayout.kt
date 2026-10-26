@@ -22,6 +22,9 @@ object ReportLayout {
     const val ROW_HEIGHT: Float = 18f
     const val TITLE_SIZE: Float = 20f
     const val BODY_SIZE: Float = 10f
+
+    /** A summary line is placed only while this many rows fit below it: the table heading and its first row. */
+    private const val SUMMARY_ROOM_ROWS: Int = 3
     private const val CHAR_WIDTH: Float = 0.55f
     private const val CELL_PADDING: Float = 6f
     private const val ELLIPSIS: String = "…"
@@ -49,6 +52,12 @@ object ReportLayout {
         var texts = ArrayList<PlacedText>()
         var rules = ArrayList<Float>()
         var y = MARGIN
+        // The summary lines not yet on a page. A summary longer than the page runs on to the next one, before the table heading.
+        val summaryLeft = summary.toMutableList()
+
+        fun finishPage() {
+            pages += ReportPage(texts = texts.toList(), rules = rules.toList())
+        }
 
         fun startPage(first: Boolean) {
             texts = ArrayList()
@@ -59,23 +68,25 @@ object ReportLayout {
                 y += ROW_HEIGHT
                 texts += PlacedText(subtitle, MARGIN, y, BODY_SIZE, bold = false)
                 y += ROW_HEIGHT
-                summary.forEach { (label, value) ->
-                    texts += PlacedText(label, MARGIN, y, BODY_SIZE, bold = false)
-                    texts += PlacedText(value, PAGE_WIDTH - MARGIN, y, BODY_SIZE, bold = true, alignRight = true)
-                    y += ROW_HEIGHT
-                }
-                y += ROW_HEIGHT / 2
             }
+            while (summaryLeft.isNotEmpty() && y + ROW_HEIGHT * SUMMARY_ROOM_ROWS <= bottom) {
+                val (label, value) = summaryLeft.removeAt(0)
+                texts += PlacedText(label, MARGIN, y, BODY_SIZE, bold = false)
+                texts += PlacedText(value, PAGE_WIDTH - MARGIN, y, BODY_SIZE, bold = true, alignRight = true)
+                y += ROW_HEIGHT
+            }
+            if (summaryLeft.isNotEmpty()) {
+                finishPage()
+                startPage(first = false)
+                return
+            }
+            if (first) y += ROW_HEIGHT / 2
             columns.forEachIndexed { index, column ->
                 texts += cell(column.heading, lefts[index], widths[index], y, column.alignRight, bold = true)
             }
             y += ROW_HEIGHT / 2
             rules += y
             y += ROW_HEIGHT / 2
-        }
-
-        fun finishPage() {
-            pages += ReportPage(texts = texts.toList(), rules = rules.toList())
         }
 
         startPage(first = true)

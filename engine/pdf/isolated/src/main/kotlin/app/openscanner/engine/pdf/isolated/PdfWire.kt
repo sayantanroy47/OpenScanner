@@ -9,6 +9,7 @@ import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.os.SharedMemory
+import android.os.TransactionTooLargeException
 import android.system.OsConstants
 import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfLinkTarget
@@ -305,21 +306,51 @@ internal object PdfWire {
         }
     }
 
-    /** Page text as ints (code points) then floats (boxes, four per character), in one block. */
-    private fun textBytes(text: PdfPageText): ByteArray {
+    /**
+     * Page text in one block: the code points (ints), the character boxes (four floats each), then the picture boxes (a count and
+     * four floats each), then the bold flags (a count, which is zero or the character count, and one byte each). The pictures and
+     * bold flags are what reflow uses to find figures and headings, so a file opened through the worker loses neither.
+     */
+    internal fun textBytes(text: PdfPageText): ByteArray {
         val count = text.size
-        val buffer = ByteBuffer.allocate(count * 4 + count * 16)
+        val bold = if (text.bold.isEmpty()) 0 else count
+        val buffer = ByteBuffer.allocate(count * 4 + count * 16 + 4 + text.images.size * 16 + 4 + bold)
         text.codePoints.forEach { buffer.putInt(it) }
         text.boxes.forEach { buffer.putFloat(it) }
+        buffer.putInt(text.images.size)
+        text.images.forEach { image ->
+            buffer.putFloat(image.left)
+            buffer.putFloat(image.top)
+            buffer.putFloat(image.right)
+            buffer.putFloat(image.bottom)
+        }
+        buffer.putInt(bold)
+        if (bold > 0) text.bold.forEach { buffer.put(if (it) 1 else 0) }
         return buffer.array()
     }
 
-    private fun textFrom(bytes: ByteArray, count: Int): PdfPageText {
-        if (count == 0) return PdfPageText.EMPTY
+    /** The page text [textBytes] wrote for [count] characters. A block that ends after the boxes has no pictures and no bold. */
+    internal fun textFrom(bytes: ByteArray, count: Int): PdfPageText {
+        if (count == 0 && bytes.size < 4) return PdfPageText.EMPTY
         val buffer = ByteBuffer.wrap(bytes)
         val codePoints = IntArray(count) { buffer.getInt() }
         val boxes = FloatArray(count * 4) { buffer.getFloat() }
-        return PdfPageText(codePoints, boxes)
+        val images = if (buffer.remaining() >= 4) {
+            val pictures = buffer.getInt()
+            require(pictures >= 0 && pictures.toLong() * 16 <= buffer.remaining()) { "A page text block with a bad picture count" }
+            List(pictures) { PdfRect(buffer.getFloat(), buffer.getFloat(), buffer.getFloat(), buffer.getFloat()) }
+        } else {
+            emptyList()
+        }
+        val bold = if (buffer.remaining() >= 4) {
+            val flags = buffer.getInt()
+            require(flags == 0 || (flags == count && flags <= buffer.remaining())) { "A page text block with a bad bold count" }
+            BooleanArray(flags) { buffer.get() != 0.toByte() }
+        } else {
+            BooleanArray(0)
+        }
+        if (count == 0 && images.isEmpty()) return PdfPageText.EMPTY
+        return PdfPageText(codePoints, boxes, images, bold)
     }
 
     private fun outlineBundle(item: PdfOutlineItem): Bundle = Bundle().apply {
@@ -415,6 +446,11 @@ class PdfWorkerServer(
         val encoded = PdfWire.replyMessage(requestId, reply)
         try {
             to.send(encoded.message)
+        } catch (tooLarge: TransactionTooLargeException) {
+            // A Bundle reply (a very long outline, say) can exceed one binder transaction. Dropping it would leave the app
+            // waiting until its watchdog stopped the worker, and every document on it with it, so the app is told at once
+            // instead. A failure always fits.
+            send(to, requestId, PdfWorkerReply.Failed(PdfWorkerFailure.REPLY_TOO_LARGE, "The reply is too large to send"))
         } catch (gone: RemoteException) {
             // The app stopped listening (its screen closed, or it was killed). Nothing is waiting for this reply.
         } finally {

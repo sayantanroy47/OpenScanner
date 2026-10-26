@@ -153,9 +153,13 @@ internal class TransferController(
                 finish(TransferEnd.EXPORT_FAILED)
                 return
             }
+            // The server is kept as soon as it is bound. A stop that lands while it starts cancels the wait for it, and the bound server
+            // must still be stopped: it holds its PIN and login page until it is idle, and the stop has already been answered.
+            var bound: RunningTransfer? = null
             val server = try {
-                withContext(io) { servers.start(wifi, offers, events) }
+                withContext(io) { servers.start(wifi, offers, events).also { bound = it } }
             } catch (cancelled: CancellationException) {
+                withContext(NonCancellable + io) { bound?.stop() }
                 throw cancelled
             } catch (failure: Exception) {
                 OsLog.w(TAG, "Server did not start: ${failure.javaClass.simpleName}")

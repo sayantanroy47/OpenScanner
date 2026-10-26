@@ -43,14 +43,22 @@ object EInvoiceReader {
     /** The e-invoice in [bytes], or null when it is not a CII or UBL invoice, is too large, or declares a DTD or entity. */
     fun read(bytes: ByteArray): FinancialRead? {
         if (bytes.isEmpty() || bytes.size > MAX_BYTES) return null
-        val text = String(bytes, Charsets.UTF_8)
-        if (text.contains("<!DOCTYPE") || text.contains("<!ENTITY")) return null
+        if (declaresDtdOrEntity(bytes)) return null
         val root = parse(bytes) ?: return null
         return when (root.localName) {
             "CrossIndustryInvoice" -> cii(root)
             "Invoice", "CreditNote" -> ubl(root)
             else -> null
         }
+    }
+
+    /**
+     * Whether the XML declares a DTD or an entity. The bytes are read as UTF-8 and as both UTF-16 byte orders: an XML file may be any of
+     * them, and a UTF-16 file read as UTF-8 hides its DOCTYPE from the check, leaving the parser's own switch as the only guard.
+     */
+    private fun declaresDtdOrEntity(bytes: ByteArray): Boolean = listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE).any { charset ->
+        val text = String(bytes, charset)
+        text.contains("<!DOCTYPE") || text.contains("<!ENTITY")
     }
 
     /** The first XML attachment of a PDF that is an e-invoice, or null when none is. */
@@ -79,6 +87,8 @@ object EInvoiceReader {
         val amountDue: String?,
         val breakdown: List<Row>,
         val items: List<Item>,
+        /** A UBL credit note: its amounts are money given back, so its total is read as a negative amount. */
+        val credit: Boolean = false,
     )
 
     private class Row(val rate: String?, val basis: String?, val tax: String?)
@@ -141,7 +151,9 @@ object EInvoiceReader {
             date = issued?.let { certain(it.toString()) },
             dueDate = dueOn?.let { certain(it.toString()) },
             currency = code?.let { certain(it) },
-            total = grand?.let { ReadAmount(minor = it, confidence = CERTAIN) },
+            // A credit note's total is written as a positive amount, but it takes money back: it is read as negative, so nothing
+            // downstream files it as spending.
+            total = grand?.let { ReadAmount(minor = if (f.credit) -it else it, confidence = CERTAIN) },
             subtotal = taxBasis?.let { ReadAmount(minor = it, confidence = CERTAIN) },
             tax = taxTotal?.let { ReadAmount(minor = it, confidence = CERTAIN) },
             lines = items,
@@ -244,6 +256,7 @@ object EInvoiceReader {
                         amount = line.text("LineExtensionAmount"),
                     )
                 },
+                credit = root.localName == "CreditNote",
             ),
         )
     }

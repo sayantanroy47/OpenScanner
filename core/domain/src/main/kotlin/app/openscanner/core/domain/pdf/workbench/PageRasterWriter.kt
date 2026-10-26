@@ -2,6 +2,8 @@
 package app.openscanner.core.domain.pdf.workbench
 
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.domain.pdf.PageProgress
+import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.proactive.BlankPages
 import app.openscanner.core.domain.stack.SeparatorReader
 import app.openscanner.engine.barcode.BarcodeDecoder
@@ -16,12 +18,14 @@ import app.openscanner.engine.ocr.TextRecognizer
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfPageImage
+import app.openscanner.engine.pdf.PdfPageInfo
 import app.openscanner.engine.pdf.PdfTextLayer
 import app.openscanner.engine.pdf.PdfWord
 import app.openscanner.engine.pdf.PdfWriteResult
 import app.openscanner.engine.pdf.RasterizedPage
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 /** What a page of a source is, for splitting and for removing blanks (FR-PDF-011). */
@@ -73,11 +77,13 @@ class PageRasterWriter(
      */
     suspend fun classify(file: File, pages: List<Int>, detectSeparators: Boolean): List<PageKind>? = withContext(dispatchers.default) {
         if (detectSeparators && !barcodes.isAvailable()) return@withContext null
-        pages.map { index ->
-            val rendered = rasterizer.render(file, index, CLASSIFY_DPI, CLASSIFY_EDGE_PX) ?: return@map PageKind.CONTENT
-            val image = pixels.decode(rendered.jpeg) ?: return@map PageKind.CONTENT
-            if (detectSeparators && isSeparator(image)) return@map PageKind.SEPARATOR
-            if (BlankPages.isBlank(image, wordCount = 0)) PageKind.BLANK else PageKind.CONTENT
+        rasterizer.withPages(file) { renderer ->
+            pages.map { index ->
+                val rendered = renderer.render(index, CLASSIFY_DPI, CLASSIFY_EDGE_PX) ?: return@map PageKind.CONTENT
+                val image = pixels.decode(rendered.jpeg) ?: return@map PageKind.CONTENT
+                if (detectSeparators && isSeparator(image)) return@map PageKind.SEPARATOR
+                if (BlankPages.isBlank(image, wordCount = 0)) PageKind.BLANK else PageKind.CONTENT
+            }
         }
     }
 
@@ -91,11 +97,19 @@ class PageRasterWriter(
     }
 
     /**
-     * Writes the [pages] of [file] to [destination] as pictures, titled [title]. Returns the write's result. A page whose picture cannot be
-     * made fails the whole write, so a file is never written with a page missing; a page the recogniser cannot read is written as a picture
-     * with no text layer, which is what the person asked for.
+     * Writes the [pages] of [file] to [destination] as pictures, titled [title]. [sourcePages] are the sizes of the file's pages, indexed as
+     * [pages] are. Returns the write's result. A page whose picture cannot be made fails the whole write, so a file is never written with a
+     * page missing; a page the recogniser cannot read is written as a picture with no text layer, which is what the person asked for.
      */
-    suspend fun write(file: File, pages: List<Int>, options: RasterOptions, destination: String, title: String): PdfWriteResult =
+    suspend fun write(
+        file: File,
+        pages: List<Int>,
+        options: RasterOptions,
+        destination: String,
+        title: String,
+        sourcePages: List<PdfPageInfo>,
+        onProgress: PageProgress? = null,
+    ): PdfWriteResult =
         withContext(dispatchers.io) {
             val recogniser = if (options.ocr) recognizer() ?: return@withContext PdfWriteResult.Failed(REASON_OCR_UNAVAILABLE) else null
             val folder = File(scratch, "raster-${UUID.randomUUID()}").apply { mkdirs() }
@@ -103,24 +117,29 @@ class PageRasterWriter(
                 val pictures = ArrayList<File>(pages.size)
                 val sizes = ArrayList<Pair<Int, Int>>(pages.size)
                 val words = ArrayList<List<PdfWord>>(pages.size)
-                for ((position, index) in pages.withIndex()) {
-                    val rendered = rasterizer.render(file, index, options.dpi, MAX_LONG_EDGE_PX)
-                        ?: throw RasterFailure(REASON_RENDER)
-                    val picture = if (options.deskew) straighten(rendered) else rendered
-                    val target = File(folder, "page-$position.jpg")
-                    target.writeBytes(picture.jpeg)
-                    pictures += target
-                    sizes += Pair(picture.widthPx, picture.heightPx)
-                    words += if (recogniser != null) readWords(recogniser, picture.jpeg, position) else emptyList()
+                onProgress?.invoke(0, pages.size)
+                rasterizer.withPages(file) { renderer ->
+                    for ((position, index) in pages.withIndex()) {
+                        val rendered = renderer.render(index, options.dpi, MAX_LONG_EDGE_PX)
+                            ?: throw RasterFailure(REASON_RENDER)
+                        val picture = if (options.deskew) straighten(rendered) else rendered
+                        val target = File(folder, "page-$position.jpg")
+                        target.writeBytes(picture.jpeg)
+                        pictures += target
+                        sizes += Pair(picture.widthPx, picture.heightPx)
+                        words += if (recogniser != null) readWords(recogniser, picture.jpeg, position) else emptyList()
+                        onProgress?.invoke(position + 1, pages.size)
+                    }
                 }
                 val sequence = pictures.indices.asSequence().map { position ->
                     val (widthPx, heightPx) = sizes[position]
+                    val dpi = effectiveDpi(options.dpi, sourcePages[pages[position]])
                     PdfPageImage.Jpeg(
                         bytes = pictures[position].readBytes(),
                         widthPx = widthPx,
                         heightPx = heightPx,
-                        widthPt = widthPx * POINTS_PER_INCH / options.dpi,
-                        heightPt = heightPx * POINTS_PER_INCH / options.dpi,
+                        widthPt = widthPx * POINTS_PER_INCH / dpi,
+                        heightPt = heightPx * POINTS_PER_INCH / dpi,
                     )
                 }
                 val wordsFor: (Int) -> List<PdfWord> = { index -> words.getOrElse(index) { emptyList() } }
@@ -132,6 +151,9 @@ class PageRasterWriter(
                 )
             } catch (failure: RasterFailure) {
                 PdfWriteResult.Failed(failure.reasonKey, failure)
+            } catch (failure: IOException) {
+                // A page that cannot be written, on a full disk for instance, fails the write rather than the app.
+                PdfWriteResult.Failed(PdfToolActions.REASON_WRITE, failure)
             } finally {
                 folder.deleteRecursively()
             }
@@ -174,5 +196,15 @@ class PageRasterWriter(
         const val MAX_LONG_EDGE_PX = 4000
 
         private const val POINTS_PER_INCH = 72f
+
+        /**
+         * The resolution a page's picture really has. The rasteriser caps the longest edge, so a page asked for at a high resolution comes
+         * out at a lower one; the picture is then sized in points at that lower resolution, so the page keeps the size of the source page.
+         */
+        private fun effectiveDpi(requested: Int, page: PdfPageInfo): Float {
+            val longestPt = maxOf(page.widthPt, page.heightPt)
+            if (longestPt <= 0f) return requested.toFloat()
+            return minOf(requested.toFloat(), MAX_LONG_EDGE_PX * POINTS_PER_INCH / longestPt)
+        }
     }
 }

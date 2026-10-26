@@ -65,7 +65,7 @@ class ContentExternalPdfs(
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
         }.getOrNull()
-        fromProvider?.takeIf { it.isNotBlank() } ?: parsed.lastPathSegment?.takeIf { it.isNotBlank() } ?: uri
+        fromProvider?.takeIf { it.isNotBlank() } ?: parsed.lastPathSegment?.substringAfterLast('/')?.substringAfter("primary:")?.takeIf { it.isNotBlank() } ?: uri
     }
 
     override suspend fun open(uri: String): ReadableDescriptor? = withContext(dispatchers.io) {

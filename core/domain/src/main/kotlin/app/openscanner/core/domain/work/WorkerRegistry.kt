@@ -3,6 +3,7 @@ package app.openscanner.core.domain.work
 
 import android.content.Context
 import androidx.work.ListenableWorker
+import androidx.work.Worker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import app.openscanner.core.common.OsLog
@@ -50,14 +51,30 @@ class WorkerRegistry(
         workerClassName: String,
         workerParameters: WorkerParameters,
     ): ListenableWorker? {
-        val worker = resolvers[workerClassName]?.create(appContext, workerParameters)
+        // A name nothing registered is not this registry's to build: WorkManager reports it as it always has.
+        val resolver = resolvers[workerClassName] ?: return null
+        val name = workerClassName.substringAfterLast('.')
         // What ran, for the diagnostics log (M1 1.25-02): the worker's name, never what it was working on.
-        if (worker != null) OsLog.i("Work", "start ${workerClassName.substringAfterLast('.')}")
-        return worker
+        resolver.create(appContext, workerParameters)?.let { worker ->
+            OsLog.i("Work", "start $name")
+            return worker
+        }
+        // A registered worker whose dependency is not ready yet is retried, not failed. Returning null would hand the job to WorkManager's
+        // (Context, WorkerParameters) constructor, which these workers do not have, and the job would fail for good.
+        OsLog.i("Work", "retry $name until its dependency is ready")
+        return NotReadyWorker(appContext, workerParameters)
     }
 
     /** Every name this registry can build; for a test that asserts the app's workers are all wired. */
     val knownWorkerNames: Set<String> get() = resolvers.keys
+
+    /**
+     * Stands in for a worker whose dependency is not ready: it reports a retry, so the work runs once the app is ready. Public,
+     * because WorkManager builds a worker by its class name if this one is ever persisted.
+     */
+    class NotReadyWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+        override fun doWork(): Result = Result.retry()
+    }
 
     companion object {
         /**

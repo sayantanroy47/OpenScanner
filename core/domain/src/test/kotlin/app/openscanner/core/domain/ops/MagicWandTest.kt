@@ -65,4 +65,12 @@ class MagicWandTest {
         assertThat(round.points).isEqualTo(stroke.points)
         assertThat(BrushPaths.turned(listOf(stroke), -90, 1f).single().points).containsExactly(200 to 900, 400 to 700)
     }
+
+    @Test
+    fun a_tap_on_blank_paper_says_it_selected_too_much_rather_than_nothing() {
+        val paper = IntArray(100 * 100) { 0xFFF0EEE8.toInt() }
+
+        assertThat(MagicWand.outcome(100, 100, paper, 500, 500)).isEqualTo(MagicWand.Outcome.TooMuch)
+        assertThat(MagicWand.outcome(0, 0, IntArray(0), 500, 500)).isEqualTo(MagicWand.Outcome.NoPicture)
+    }
 }

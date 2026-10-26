@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.domain.pdf.FallbackPdfDocument
 import app.openscanner.core.domain.pdf.GarbledPageFallback
 import app.openscanner.core.model.DocumentId
@@ -29,12 +30,13 @@ import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.PdfSource
+import app.openscanner.engine.pdf.viewer.PdfTextMatcher
 import app.openscanner.engine.pdf.viewer.PdfTextRange
 import app.openscanner.engine.pdf.viewer.PdfTextSelection
 import app.openscanner.engine.pdf.viewer.RenderedTile
+import app.openscanner.engine.pdf.viewer.SearchHit
 import app.openscanner.engine.pdf.viewer.SearchQuery
 import app.openscanner.engine.pdf.viewer.TileRequest
-import app.openscanner.engine.pdf.viewer.search
 import app.openscanner.engine.pdf.viewer.trimBoxOf
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -48,14 +50,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -101,6 +108,9 @@ class PdfViewerViewModel(
         /** Pages whose size is read before the layout is updated, so a long document does not relayout on every page. */
         private const val SIZE_BATCH = 16
 
+        /** Search hits published to the screen together: a long search with many hits does not copy its list for every hit. */
+        private const val SEARCH_BATCH = 32
+
         /** How far the chrome must move before it hides or shows, in pixels: small jitters do not toggle it. */
         private const val CHROME_THRESHOLD = 24f
 
@@ -108,8 +118,14 @@ class PdfViewerViewModel(
         private const val MIN_TILE_BUDGET = 16L * 1024 * 1024
         private const val MAX_TILE_BUDGET = 64L * 1024 * 1024
 
-        /** How many pages' text is kept for selection and pictures; each page's text is a few kilobytes to a few hundred. */
-        private const val TEXT_CACHE = 24
+        /**
+         * How many pages' text is kept for search, selection and pictures. A search reads every page on each query, so the cache
+         * has to hold a typical document for a repeat query to read nothing; a page's text is a few kilobytes to a few hundred.
+         */
+        private const val TEXT_CACHE = 96
+
+        /** How many pages' links and labels are kept. Both are small, and they are read again when a page is shown after a while. */
+        private const val LINK_CACHE = 256
 
         private val FALLBACK_SIZE = PdfSize(612f, 792f)
     }
@@ -148,26 +164,54 @@ class PdfViewerViewModel(
     /** The region the loupe is drawing; cancelled when a newer region is asked for or the loupe goes (FR-FRM-002). */
     private var loupeJob: Job? = null
     private val history = JumpHistory<ViewerPosition>()
-    private val links = HashMap<Int, List<PdfLink>>()
-    private val labels = HashMap<Int, String>()
+    private val links = boundedCache<Int, List<PdfLink>>(LINK_CACHE)
+    private val labels = boundedCache<Int, String>(LINK_CACHE)
 
-    /** The text of recently used pages, for selection and for the pictures a night theme keeps. Least recently used dropped first. */
-    private val texts = object : LinkedHashMap<Int, PdfPageText>(TEXT_CACHE, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, PdfPageText>?): Boolean = size > TEXT_CACHE
-    }
+    /**
+     * Serialises opening and reopening the document: a reopen that comes while the first open is still reading would otherwise
+     * adopt a second document over the first, and both would stay open.
+     */
+    private val opening = Mutex()
+
+    /**
+     * The text of recently used pages, for search, selection and the pictures a night theme keeps. Least recently used dropped
+     * first. Only the main thread reads or writes it.
+     */
+    private val texts = boundedCache<Int, PdfPageText>(TEXT_CACHE)
     private var thumbnails: IntRange? = null
     private var searchJob: Job? = null
     private var trimJob: Job? = null
     private var saveJob: Job? = null
     /** Copies the annotate session's state into the screen's state; cancelled when the session is dropped. */
     private var annotateJob: Job? = null
+
+    /** The per-document reads and the Fill & Sign state copy, held so a reopen can cancel them before the old document closes. */
+    private var sizesJob: Job? = null
+    private var outlineJob: Job? = null
+    private var layersJob: Job? = null
+    private var fillJob: Job? = null
     private var chromeAccumulator = 0f
 
     /** The place a library document was left at, waiting until every page is sized so it can be put back exactly. */
     private var pendingPosition: PdfReadingPosition? = null
 
+    /** The layout last built, with the inputs it was built from. See [relayout]. */
+    private var layoutCache: Pair<LayoutInputs, ViewerLayout>? = null
+
+    /** Everything a layout is built from. Compared by value; the maps are replaced, not changed, when they change. */
+    private data class LayoutInputs(
+        val mode: PdfViewMode,
+        val pageCount: Int,
+        val viewportWidth: Float,
+        val viewportHeight: Float,
+        val zoom: Float,
+        val sizes: Map<Int, PdfSize>,
+        val trimMargins: Boolean,
+        val trimBoxes: Map<Int, PdfRect>,
+    )
+
     init {
-        viewModelScope.launch { open() }
+        viewModelScope.launch { opening.withLock { open() } }
         // A signature finalised over this library document replaces its file: the pages are read again from the new one (M3 3.4).
         (source as? ViewerSource.Library)?.documentId?.let { id ->
             viewModelScope.launch { library.fileChanges(id).collect { reopen() } }
@@ -179,13 +223,15 @@ class PdfViewerViewModel(
             is PdfViewerAction.Viewport -> viewport(action.width, action.height)
             is PdfViewerAction.Moved -> moved(action.dx, action.dy)
             is PdfViewerAction.Zoom -> zoom(action.zoom, action.focusX, action.focusY)
+            is PdfViewerAction.ZoomBy -> zoom(mutable.value.zoom * action.factor, action.focusX, action.focusY)
             is PdfViewerAction.DoubleTap -> zoom(ViewerZoom.afterDoubleTap(mutable.value.zoom), action.x, action.y)
             is PdfViewerAction.Tap -> viewModelScope.launch { tap(action.x, action.y) }
             is PdfViewerAction.GoTo -> jump(action.page, action.fraction, record = true)
+            is PdfViewerAction.Scrub -> scrub(action.page, action.start)
             is PdfViewerAction.GoToText -> viewModelScope.launch { goToText(action.text) }
             is PdfViewerAction.OutlineItem -> outlineItem(action.item)
             is PdfViewerAction.ViewMode -> viewMode(action.mode)
-            is PdfViewerAction.ShowPanel -> mutable.update { it.copy(panel = action.panel, goToMissing = false) }
+            is PdfViewerAction.ShowPanel -> showPanel(action.panel)
             is PdfViewerAction.ThumbnailsVisible -> {
                 thumbnails = action.first..action.last
                 refreshTiles()
@@ -199,6 +245,7 @@ class PdfViewerViewModel(
             }
             is PdfViewerAction.SearchStep -> stepSearch(action.delta)
             PdfViewerAction.ExternalLinkClosed -> mutable.update { it.copy(externalLink = null) }
+            PdfViewerAction.DismissDiscardNotice -> mutable.update { it.copy(annotationsDiscarded = false) }
             is PdfViewerAction.LayerVisible -> layerVisible(action.index, action.visible)
             is PdfViewerAction.SafeMode -> mutable.update { it.copy(safeMode = action.enabled) }
             is PdfViewerAction.TrimMargins -> trimMargins(action.on)
@@ -226,6 +273,19 @@ class PdfViewerViewModel(
             is PdfViewerAction.SubmitPassword -> submitPassword(action.password, action.remember)
             PdfViewerAction.AddToLibrary -> addToLibrary()
             PdfViewerAction.ForgetPassword -> forgetPassword()
+            PdfViewerAction.AskPassword -> askForPassword(refused = false)
+        }
+    }
+
+    /**
+     * Opens [panel], or closes the open one. The thumbnails of the Pages sheet are drawn only while that sheet is open: once
+     * another panel is shown, or none, they are let go, so no preview keeps being rendered behind the page being read.
+     */
+    private fun showPanel(panel: ViewerPanel?) {
+        mutable.update { it.copy(panel = panel, goToMissing = false) }
+        if (panel != ViewerPanel.THUMBNAILS && thumbnails != null) {
+            thumbnails = null
+            refreshTiles()
         }
     }
 
@@ -266,8 +326,12 @@ class PdfViewerViewModel(
         trimJob = viewModelScope.launch {
             val boxes = HashMap<Int, PdfRect>()
             for (page in 0 until doc.pageCount) {
-                doc.trimBoxOf(page)?.let { boxes[page] = it }
+                // A box found by a trim that was cancelled is not published: the next trim finds its own. The pixel scan of each
+                // page runs off the main thread, so the screen keeps drawing while the boxes are found.
+                ensureActive()
+                withContext(Dispatchers.Default) { doc.trimBoxOf(page) }?.let { boxes[page] = it }
             }
+            ensureActive()
             mutable.update { it.copy(trimBoxes = boxes) }
             renderer?.reset()
             relayout()
@@ -303,8 +367,9 @@ class PdfViewerViewModel(
         // them run in a non-cancellable coroutine.
         val place = placeNow()
         viewModelScope.launch(NonCancellable) {
-            session?.finish()
-            fill?.finish()
+            // A save that fails here is logged, not shown: the screen is already gone. The document is still closed below.
+            if (session?.finish() == false) OsLog.e("PdfViewer", "annotations were not saved when the viewer closed")
+            if (fill?.finish() == false) OsLog.e("PdfViewer", "form values were not saved when the viewer closed")
             place?.let { (id, position) -> library.savePosition(id, position) }
             closing?.close()
         }
@@ -363,6 +428,8 @@ class PdfViewerViewModel(
      * reason it did not open. Nothing about the screen changes here.
      */
     private suspend fun attempt(password: String?): PdfOpenFailure? {
+        // Set again by this attempt only: a "no access" from an earlier file must not be reported for this one.
+        noAccess = false
         val opened = try {
             when (val s = source) {
                 is ViewerSource.Library -> {
@@ -400,6 +467,7 @@ class PdfViewerViewModel(
             onImagesChanged = { images -> mutableImages.value = images },
             onFinished = { refreshTiles() },
             originOf = { page -> mutable.value.cropOf(page) },
+            recycle = { it.recycle() },
         )
     }
 
@@ -464,20 +532,26 @@ class PdfViewerViewModel(
             )
             fillSession = session
             session.start()
-            viewModelScope.launch { session.state.collect { ui -> mutable.update { it.copy(fill = ui) } } }
+            fillJob?.cancel()
+            fillJob = viewModelScope.launch { session.state.collect { ui -> mutable.update { it.copy(fill = ui) } } }
         }
         // Sizes, outline and labels are read in their own coroutines: the outline and the first labels are not held up by a long
         // document's page sizes, and the screen is usable as soon as the first page can be laid out.
-        viewModelScope.launch { readSizes(opened) }
-        viewModelScope.launch {
+        sizesJob = viewModelScope.launch { readSizes(opened) }
+        outlineJob = viewModelScope.launch {
             val outline = runCatching { opened.outline() }.getOrDefault(emptyList())
+            // A reopen cancels this read; its answer is for the document it was asked of, so it is not shown on the next one.
+            ensureActive()
             mutable.update { it.copy(outline = outline) }
         }
-        viewModelScope.launch {
+        layersJob = viewModelScope.launch {
             val layers = (opened as? PdfAdvancedDocument)?.let { runCatching { it.layers() }.getOrNull() }.orEmpty()
+            ensureActive()
             mutable.update { it.copy(layers = layers) }
         }
         labelChanged(mutable.value.currentPage)
+        // A search that was asked for while the document was closing, or that a reopen stopped, runs again on this document.
+        if (mutable.value.search.open) startSearch()
     }
 
     /**
@@ -486,17 +560,34 @@ class PdfViewerViewModel(
      * the password it already opened with, so a protected PDF does not ask again; only if that no longer works does the normal open
      * (which asks) run.
      */
-    private suspend fun reopen() {
+    private suspend fun reopen() = opening.withLock { reopenWhileLocked() }
+
+    private suspend fun reopenWhileLocked() {
         val closing = document
         document = null
         renderer?.close()
         renderer = null
+        // The reads of the old document are stopped first: a size or an outline read after the close would fail, and the failure
+        // would be taken for a page of the new document.
+        sizesJob?.cancel()
+        outlineJob?.cancel()
+        layersJob?.cancel()
+        fillJob?.cancel()
+        trimJob?.cancel()
+        searchJob?.cancel()
+        searchJob = null
         // The annotation session is dropped without saving: its document's path now names the file that was replaced, and a save
-        // from the old document would append to it. Unsaved annotations go with the old copy.
+        // from the old document would append to it. Unsaved annotations go with the old copy, and the person is told so.
+        val discarded = annotations?.state?.value?.unsaved == true
         annotateJob?.cancel()
         annotateJob = null
         annotations = null
-        withContext(NonCancellable) { closing?.close() }
+        // The Fill & Sign session is finished, as leaving it does: its draft is committed before the document it reads is closed.
+        // The session stays in place until the new one replaces it, so the mode it was in carries over.
+        withContext(NonCancellable) {
+            if (fillSession?.finish() == false) OsLog.e("PdfViewer", "form values were not saved before the file was reopened")
+            closing?.close()
+        }
         mutableImages.value = emptyMap()
         links.clear()
         labels.clear()
@@ -512,6 +603,7 @@ class PdfViewerViewModel(
                 outline = null,
                 pageCount = 0,
                 annotate = AnnotateUi(),
+                annotationsDiscarded = it.annotationsDiscarded || discarded,
             )
         }
         if (attempt(openedWith) == null) ready() else open()
@@ -531,18 +623,21 @@ class PdfViewerViewModel(
     private fun submitPassword(password: String, remember: Boolean) {
         if (password.isEmpty() || document != null) return
         viewModelScope.launch {
-            when (val failure = attempt(password)) {
-                null -> {
-                    if (remember) {
-                        library.rememberPassword(source.passwordKey, password)
-                        mutable.update { it.copy(passwordRemembered = true) }
+            opening.withLock {
+                when (val failure = attempt(password)) {
+                    null -> {
+                        if (remember) {
+                            library.rememberPassword(source.passwordKey, password)
+                            mutable.update { it.copy(passwordRemembered = true) }
+                        }
+                        ready()
                     }
-                    ready()
+                    PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = true)
+                    // A file whose read permission has gone is named so, as the first attempt names it; "not a PDF" would be wrong.
+                    PdfOpenFailure.UNREADABLE -> fail(if (noAccess) ViewerFailure.NO_ACCESS else ViewerFailure.UNREADABLE)
+                    PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
+                    PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
                 }
-                PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = true)
-                PdfOpenFailure.UNREADABLE -> fail(ViewerFailure.UNREADABLE)
-                PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
-                PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
             }
         }
     }
@@ -553,7 +648,7 @@ class PdfViewerViewModel(
         viewModelScope.launch { library.forgetPassword(source.passwordKey) }
     }
 
-    /** Copies an outside file into the library; the sign that it was queued is kept on the state. */
+    /** Queues an outside file to be copied into the library; the sign that it was queued is kept on the state. */
     private fun addToLibrary() {
         val external = source as? ViewerSource.External ?: return
         viewModelScope.launch {
@@ -565,7 +660,15 @@ class PdfViewerViewModel(
     private suspend fun readSizes(opened: PdfDocument) {
         val batch = HashMap<Int, PdfSize>()
         for (page in 0 until opened.pageCount) {
-            batch[page] = runCatching { opened.pageSize(page) }.getOrDefault(FALLBACK_SIZE)
+            // A cancelled read stops here: a size read from a document that has been closed is not a size of the page.
+            currentCoroutineContext().ensureActive()
+            batch[page] = try {
+                opened.pageSize(page)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                FALLBACK_SIZE
+            }
             if (batch.size == SIZE_BATCH || page == opened.pageCount - 1) {
                 val done = HashMap(batch)
                 batch.clear()
@@ -619,14 +722,25 @@ class PdfViewerViewModel(
         applyPendingPosition()
         val s = mutable.value
         if (s.pageCount == 0 || s.viewportWidth <= 0f) return
-        val layout = ViewerLayout.build(
+        // A scroll or a fling changes none of the layout's inputs, so it reuses the layout the last one built.
+        val inputs = LayoutInputs(
+            mode = s.viewMode,
+            pageCount = s.pageCount,
+            viewportWidth = s.viewportWidth,
+            viewportHeight = s.viewportHeight,
+            zoom = s.zoom,
+            sizes = s.sizes,
+            trimMargins = s.trimMargins,
+            trimBoxes = s.trimBoxes,
+        )
+        val layout = layoutCache?.takeIf { it.first == inputs }?.second ?: ViewerLayout.build(
             mode = s.viewMode,
             pageCount = s.pageCount,
             sizeOf = { s.layoutSize(it) },
             viewportWidth = s.viewportWidth,
             viewportHeight = s.viewportHeight,
             zoom = s.zoom,
-        )
+        ).also { layoutCache = inputs to it }
         val scroll = s.scroll.clamped(layout, s.viewportWidth, s.viewportHeight)
         val page = layout.positionOf(scroll, s.viewportWidth, s.viewportHeight)?.page ?: s.currentPage
         mutable.update {
@@ -743,6 +857,12 @@ class PdfViewerViewModel(
         jump(target.page, target.fraction, record = false)
     }
 
+    /** A drag on the scrubber. Only its first report records the place it began from; the pages it passes are not recorded. */
+    private fun scrub(page: Int, start: Boolean) {
+        if (start) currentPosition()?.let { history.record(it) }
+        jump(page, 0f, record = false)
+    }
+
     private fun outlineItem(item: PdfOutlineItem) {
         when (val target = item.target) {
             is PdfLinkTarget.Page -> jump(target.index, 0f, record = true)
@@ -798,8 +918,10 @@ class PdfViewerViewModel(
 
     private suspend fun linksOf(page: Int): List<PdfLink> {
         links[page]?.let { return it }
-        val read = runCatching { document?.links(page) }.getOrNull() ?: return emptyList()
-        links[page] = read
+        val reading = document ?: return emptyList()
+        val read = runCatching { reading.links(page) }.getOrNull() ?: return emptyList()
+        // The read may finish after a reopen has put another document in place: its answer is for the document it was asked of.
+        if (document === reading) links[page] = read
         return read
     }
 
@@ -809,8 +931,10 @@ class PdfViewerViewModel(
 
     private suspend fun labelOf(page: Int): String {
         labels[page]?.let { return it }
-        val label = runCatching { document?.pageLabel(page) }.getOrNull().orEmpty()
-        labels[page] = label
+        val reading = document
+        val label = runCatching { reading?.pageLabel(page) }.getOrNull().orEmpty()
+        // A label read from a document that a reopen has since closed is not kept for the document now open.
+        if (reading != null && document === reading) labels[page] = label
         return label
     }
 
@@ -864,16 +988,57 @@ class PdfViewerViewModel(
             mutable.update { it.copy(search = it.search.copy(hits = emptyList(), active = -1, running = false)) }
             return
         }
-        mutable.update { it.copy(search = it.search.copy(hits = emptyList(), active = -1, running = true)) }
+        mutable.update {
+            it.copy(search = it.search.copy(hits = emptyList(), active = -1, running = true, stopped = false))
+        }
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
-            val doc = textDocument() ?: return@launch
             val options = SearchQuery(query.query, caseSensitive = query.caseSensitive, wholeWord = query.wholeWord)
-            doc.search(options).collect { hit ->
-                mutable.update { it.copy(search = it.search.copy(hits = it.search.hits + hit)) }
+            val matcher = PdfTextMatcher(options)
+            // The hits are published in batches: adding each one to the list on the screen copies the whole list every time.
+            val batch = ArrayList<SearchHit>()
+            var stopped = false
+            try {
+                val pages = textDocument()?.pageCount ?: 0
+                if (matcher.hasNeedle && pages > 0) {
+                    for (page in 0 until pages) {
+                        ensureActive()
+                        val text = readText(page)
+                        // The matching is the work over the page's characters, so it runs off the main thread.
+                        val found = withContext(Dispatchers.Default) { matcher.find(text) }
+                        for (match in found) batch += SearchHit(page = page, rects = match.rects, excerpt = match.excerpt)
+                        if (batch.size >= SEARCH_BATCH) publishHits(batch)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                // A page that cannot be read ends the search: the hits found so far stay, and the panel says the search stopped.
+                OsLog.w("PdfViewer", "search stopped: ${failed.javaClass.simpleName}")
+                stopped = true
             }
-            mutable.update { it.copy(search = it.search.copy(running = false)) }
+            publishHits(batch)
+            mutable.update { it.copy(search = it.search.copy(running = false, stopped = stopped)) }
         }
+    }
+
+    /**
+     * The text of [page] for a search, from the cache when it is there. Unlike [textOf], a page that cannot be read is an error,
+     * so the search can say it stopped instead of skipping the page without a word.
+     */
+    private suspend fun readText(page: Int): PdfPageText {
+        texts[page]?.let { return it }
+        val read = (textDocument() ?: throw IllegalStateException("the document is closed")).pageText(page)
+        texts[page] = read
+        return read
+    }
+
+    /** Adds the hits in [batch] to the ones on the screen, and empties [batch]. */
+    private fun publishHits(batch: MutableList<SearchHit>) {
+        if (batch.isEmpty()) return
+        val found = batch.toList()
+        batch.clear()
+        mutable.update { it.copy(search = it.search.copy(hits = it.search.hits + found)) }
     }
 
     /** Shows the next or previous hit. The first step goes to the first hit forwards, or the last one backwards. */
@@ -1001,10 +1166,13 @@ class PdfViewerViewModel(
     private suspend fun themed(request: TileRequest, tile: RenderedTile): Bitmap {
         val theme = mutable.value.theme
         if (theme == PdfReadingTheme.PAPER) return withContext(Dispatchers.Default) { bitmapOf(tile) }
-        val size = sizeOf(request.page)
+        // The picture boxes and the tile's place are in the whole page's points, so the page is the whole page, not its crop:
+        // measured against the crop, a scan could be missed and a picture at the edge clipped.
+        val size = mutable.value.sizes[request.page] ?: FALLBACK_SIZE
         val pictures = textOf(request.page)?.images.orEmpty()
+        // The tile is drawn once, so its own bytes are recoloured: a copy of a full tile is not made for every one.
         return withContext(Dispatchers.Default) {
-            bitmapOf(ReadingPixels.render(theme, tile, request, size.width, size.height, pictures))
+            bitmapOf(ReadingPixels.render(theme, tile, request, size.width, size.height, pictures, inPlace = true))
         }
     }
 
@@ -1018,16 +1186,28 @@ class PdfViewerViewModel(
         if (!request.render) return
         val doc = document ?: return
         loupeJob?.cancel()
+        // The point is in the page's own points. A trimmed page is drawn from the corner of its content box, so the box's corner is
+        // taken off the point, and the same origin is put back on the tile, as the page renderer does for its tiles.
+        val crop = mutable.value.cropOf(request.page)
         val size = sizeOf(request.page)
-        val tileRequest = LoupeRegion.tileFor(
+        val scale = LoupeRegion.renderScale(request.pixelsPerPoint)
+        val region = LoupeRegion.tileFor(
             page = request.page,
-            pointX = request.pageX,
-            pointY = request.pageY,
+            pointX = request.pageX - (crop?.left ?: 0f),
+            pointY = request.pageY - (crop?.top ?: 0f),
             pageWidthPt = size.width,
             pageHeightPt = size.height,
             pixelsPerPoint = request.pixelsPerPoint,
             diameterPx = request.diameterPx,
         )
+        val tileRequest = if (crop == null) {
+            region
+        } else {
+            region.copy(
+                left = region.left + floor(crop.left * scale).toInt(),
+                top = region.top + floor(crop.top * scale).toInt(),
+            )
+        }
         loupeJob = viewModelScope.launch {
             val tile = doc.renderTile(tileRequest) ?: return@launch
             val image = themed(tileRequest, tile)

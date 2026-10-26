@@ -30,6 +30,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.common.CrashConsent
 import app.openscanner.core.common.CrashReporter
@@ -37,12 +38,14 @@ import app.openscanner.core.datastore.appearance.AppearanceSettings
 import app.openscanner.core.datastore.onboarding.OnboardingSettings
 import app.openscanner.core.designsystem.theme.GlassPolicy
 import app.openscanner.core.designsystem.theme.GlassTierPreference
+import app.openscanner.core.designsystem.theme.LocalHapticsEnabled
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.CrashReportRoute
 import app.openscanner.core.navigation.DocumentRoute
+import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.OnboardingRoute
 import app.openscanner.core.navigation.rememberAppBackStack
@@ -51,6 +54,9 @@ import app.openscanner.core.ui.LocalKeyEventDispatcher
 import app.openscanner.feature.applock.impl.WindowSecurityEffect
 import app.openscanner.core.ui.keyboard.LocalShortcutDispatcher
 import app.openscanner.core.ui.keyboard.ShortcutRouter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * The single activity (ARD 6).
@@ -62,6 +68,12 @@ import app.openscanner.core.ui.keyboard.ShortcutRouter
 class MainActivity : FragmentActivity() {
     /** Where the app was asked to open, by the share target, a shortcut, the tile or the home-screen icon; consumed once. */
     private var pendingRoute by mutableStateOf<NavKey?>(null)
+
+    /**
+     * Counts the intents routed so far. A content check started for one intent may finish after a later intent has set the route,
+     * and then it must not overwrite that route: it applies only while it is still the newest request.
+     */
+    private var routeGeneration = 0
 
     /** The volume keys and the like, offered to the screen that wants them (M1 1.13-04). */
     private val keys = KeyEventDispatcher()
@@ -91,7 +103,23 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        requestRouteFor(intent)
+    }
+
+    /**
+     * Sets the screen [intent] asks for. A PDF sent with a generic type is confirmed from its first bytes first, read off the main
+     * thread, and opens as a PDF only when the content is one.
+     */
+    private fun requestRouteFor(intent: Intent?) {
+        val generation = ++routeGeneration
         pendingRoute = LaunchRoutes.routeFor(intent)
+        if (intent == null || !LaunchRoutes.needsContentCheck(intent)) return
+        val uri = intent.data ?: return
+        lifecycleScope.launch {
+            if (LaunchRoutes.hasPdfSignature(contentResolver, uri) && generation == routeGeneration) {
+                pendingRoute = ExternalViewerRoute(uri = uri.toString())
+            }
+        }
     }
 
     /**
@@ -136,7 +164,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
 
         val container = (application as OpenScannerApplication).container
-        if (savedInstanceState == null) pendingRoute = LaunchRoutes.routeFor(intent)
+        if (savedInstanceState == null) requestRouteFor(intent)
         val appearance = container.settingsStoreFactory.create(
             name = "appearance",
             serializer = AppearanceSettings.serializer(),
@@ -153,7 +181,16 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val seen by produceState<Boolean?>(initialValue = null) {
-                value = onboarding.get().done
+                value = try {
+                    // get() falls back to the default (not done) on a read error; getOrNull() tells the error apart, and an
+                    // unreadable store is treated as seen so a returning user is not sent through onboarding again.
+                    onboarding.getOrNull()?.done ?: true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    // A failed read says nothing about the person: a returning user is not shown the first-run screens again on a guess.
+                    true
+                }
                 firstRunKnown = true
             }
             androidx.compose.runtime.LaunchedEffect(seen) {
@@ -161,7 +198,7 @@ class MainActivity : FragmentActivity() {
                 // the
                 // start-up measurement (M1 1.26-04).
                 if (seen != null) reportFullyDrawn()
-                if (FirstRun.shouldShow(seen, askedForARoute, restored)) {
+                if (FirstRun.shouldShow(seen, restored)) {
                     container.navigator.replaceAll(OnboardingRoute)
                 } else if (seen == true && !askedForARoute && !restored && crashReportToOffer()) {
                     // The app closed unexpectedly last time and the person had allowed a report: put it in front of
@@ -195,12 +232,21 @@ class MainActivity : FragmentActivity() {
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalKeyEventDispatcher provides keys,
                     LocalShortcutDispatcher provides shortcuts.dispatcher,
+                    // The Haptics switch in Appearance reaches every cue in the app through this one local (FR-UX-002).
+                    LocalHapticsEnabled provides settings.hapticsEnabled,
                 ) {
                     OpenScannerApp(container = container, modifier = Modifier.fillMaxSize())
                 }
-                // Something outside asked for a screen (the share target, a shortcut, the tile): it opens once, on top.
-                androidx.compose.runtime.LaunchedEffect(pendingRoute) {
+                // Something outside asked for a screen (the share target, a shortcut, the tile): it opens once, on top. When the
+                // first-run screens are due they come first, and the screen waits until the person has left them.
+                androidx.compose.runtime.LaunchedEffect(pendingRoute, seen) {
                     val route = pendingRoute ?: return@LaunchedEffect
+                    if (seen == null) return@LaunchedEffect
+                    if (FirstRun.shouldShow(seen, restored)) {
+                        val current = androidx.compose.runtime.snapshotFlow { container.navigator.current }
+                        current.first { it is OnboardingRoute }
+                        current.first { it !is OnboardingRoute }
+                    }
                     pendingRoute = null
                     when (route) {
                         is CameraRoute -> container.navigator.replaceAll(route)
@@ -241,10 +287,12 @@ internal fun rememberGlassPolicy(preference: String, liteTier: Boolean = false):
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
+    // Read once per composition, not on every recomposition: the system setting is a binder call and does not change while a screen is shown.
+    val reducedTransparency = remember(context) { reducedTransparencyEnabled(context) }
     return GlassPolicy(
         apiLevel = Build.VERSION.SDK_INT,
         batterySaver = batterySaver,
-        reducedTransparency = reducedTransparencyEnabled(context),
+        reducedTransparency = reducedTransparency,
         // The device's own low-RAM flag, and the Lite tier (M1 1.24-01), which is the same judgement from the phone's
         // memory.
         lowRamDevice = activityManager.isLowRamDevice || liteTier,

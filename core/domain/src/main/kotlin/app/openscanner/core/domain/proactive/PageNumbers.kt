@@ -31,8 +31,12 @@ object PageNumbers {
 
     /** The page number on [text], or null when the page says none. */
     fun readFrom(text: String): PageNumber? {
+        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // A page prints its number at its top or bottom, so the labelled forms are read from those lines only: the same words in the
+        // body are a reference to another page, as in "as set out on page 5".
+        val edges = lines.filterIndexed { index, _ -> index < FOOTER_LINES || index >= lines.size - FOOTER_LINES }.joinToString("\n")
         // A `Page 7 of 5` is a misread, not a page, and it says nothing: the bare forms below do not rescue it.
-        LABELLED_OF.find(text)?.let { match ->
+        LABELLED_OF.find(edges)?.let { match ->
             val current = match.groupValues[1].toIntOrNull()
             val total = match.groupValues[2].toIntOrNull()
             return if (current != null && total != null && current in 1..total && total <= MAX_PAGES) {
@@ -41,7 +45,7 @@ object PageNumbers {
                 null
             }
         }
-        text.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(FOOTER_LINES).forEach { line ->
+        lines.takeLast(FOOTER_LINES).forEach { line ->
             FOOTER.matchEntire(line)?.let { match ->
                 val current = match.groupValues[1].toIntOrNull()
                 val total = match.groupValues[2].toIntOrNull()
@@ -50,7 +54,7 @@ object PageNumbers {
                 }
             }
         }
-        LABELLED.find(text)?.let { match ->
+        LABELLED.find(edges)?.let { match ->
             val current = match.groupValues[1].toIntOrNull()
             if (current != null && current in 1..MAX_PAGES) return PageNumber(current, null)
         }

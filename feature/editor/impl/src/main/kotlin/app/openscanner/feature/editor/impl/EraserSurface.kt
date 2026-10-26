@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,9 +55,12 @@ internal fun EraserSurface(
     shade: Color? = null,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
-    // The stroke in progress, in the view's own pixels, drawn as the finger moves.
-    var live by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    // The stroke in progress, in the view's own pixels, drawn as the finger moves. It grows in place: copying the whole stroke on
+    // every point made a long stroke cost time in proportion to its length, squared.
+    val live = remember { mutableStateListOf<Offset>() }
     val frame = fitted(size.width.toFloat(), size.height.toFloat(), imageWidth, imageHeight)
+    // The saved strokes in the view's pixels, mapped when the strokes or the frame change rather than on every draw.
+    val savedPoints = remember(strokes, frame) { strokes.map { stroke -> stroke.points.map { frame.toView(it) } } }
 
     Box(modifier.padding(16.dp).onSizeChanged { size = it }, contentAlignment = Alignment.Center) {
         PageThumbnail(
@@ -75,25 +79,28 @@ internal fun EraserSurface(
                         return@pointerInput
                     }
                     detectDragGestures(
-                        onDragStart = { start -> live = listOf(start) },
+                        onDragStart = { start ->
+                            live.clear()
+                            live.add(start)
+                        },
                         onDrag = { change, _ ->
                             change.consume()
-                            live = live + change.position
+                            live.add(change.position)
                         },
                         onDragEnd = {
                             val points = live.mapNotNull { frame.toThousandths(it) }
                             if (points.isNotEmpty()) onStroke(BrushStroke(brushRadius, points))
-                            live = emptyList()
+                            live.clear()
                         },
-                        onDragCancel = { live = emptyList() },
+                        onDragCancel = { live.clear() },
                     )
                 },
         ) {
             val width = frame.width.takeIf { it > 0f } ?: return@Canvas
             // What has been rubbed so far, and what is being rubbed now, as a translucent band of the brush's width.
             val band = shade ?: Color(SHADE)
-            for (stroke in strokes) {
-                drawBrush(stroke.points.map { frame.toView(it) }, stroke.radius * width / BrushPaths.THOUSAND, band)
+            for (index in strokes.indices) {
+                drawBrush(savedPoints[index], strokes[index].radius * width / BrushPaths.THOUSAND, band)
             }
             drawBrush(live, brushRadius * width / BrushPaths.THOUSAND, band)
         }

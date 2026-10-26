@@ -10,14 +10,15 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.OpenScannerNavHost
+import app.openscanner.core.navigation.SettingsGroupRoute
 import app.openscanner.core.navigation.SettingsRoute
-import app.openscanner.core.navigation.SettingsSectionRoute
 import app.openscanner.core.navigation.backStackOf
 import app.openscanner.core.navigation.detailPaneMetadata
 import app.openscanner.core.navigation.listPaneMetadata
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TestWindow
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
 import org.junit.Rule
 import org.junit.Test
@@ -60,7 +61,7 @@ class SettingsWindowScreenshotTest(
         val stack = if (window == TestWindow.COMPACT) {
             backStackOf(SettingsRoute)
         } else {
-            backStackOf(SettingsRoute, SettingsSectionRoute("scanning"))
+            backStackOf(SettingsRoute, SettingsGroupRoute(groupId = SettingsGroup.SCANNING.name))
         }
         screenshot.setContent {
             OpenScannerNavHost(backStack = stack, installers = listOf(SettingsInstaller(sections)))
@@ -74,14 +75,14 @@ class SettingsWindowScreenshotTest(
             entry<SettingsRoute>(metadata = listPaneMetadata()) {
                 SettingsScreen(
                     sections = sections,
-                    selectedSectionId = "scanning",
-                    onOpenSection = {},
+                    selectedGroup = SettingsGroup.SCANNING,
+                    onOpenGroup = {},
                 )
             }
-            entry<SettingsSectionRoute>(metadata = detailPaneMetadata()) { route ->
-                SettingsSectionDetail(
-                    section = sections.firstOrNull { it.id == route.sectionId },
-                    onBack = {},
+            entry<SettingsGroupRoute>(metadata = detailPaneMetadata()) { route ->
+                SettingsGroupScreen(
+                    group = settingsGroupNamed(route.groupId) ?: SettingsGroup.SCANNING,
+                    sections = sections,
                 )
             }
         }
@@ -94,6 +95,8 @@ class SettingsWindowScreenshotTest(
         private val heading: String,
         private val description: String,
     ) : SettingsSection {
+        override val group: SettingsGroup get() = SettingsGroup.SCANNING
+
         @Composable
         override fun title(): String = heading
 
@@ -101,7 +104,7 @@ class SettingsWindowScreenshotTest(
         override fun subtitle(): String = description
 
         @Composable
-        override fun Content(modifier: Modifier) {
+        override fun Content(modifier: Modifier, highlightEntryId: String?) {
             Text(description, modifier = modifier.padding(22.dp))
         }
     }

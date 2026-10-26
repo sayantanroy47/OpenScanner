@@ -12,6 +12,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -150,8 +151,15 @@ class BackupViewModel(
     }
 
     override fun onCleared() {
-        // A restore that was opened but not confirmed leaves nothing behind.
-        if (_stage.value is BackupStage.Preview) PendingRestore.swapFor(context).discardStaging()
+        // A restore that was opened but not confirmed leaves nothing behind. The staged library can be gigabytes, so it is
+        // deleted on a background thread, not the main one; this view model's own scope is already cancelled here. A restore
+        // still being staged is deleted too: its cancellation also deletes it, but only once the read notices, and a stop
+        // just after the read has finished would otherwise leave the decrypted library in place.
+        val stage = _stage.value
+        if (stage is BackupStage.Preview || (stage is BackupStage.Working && stage.restoring)) {
+            val swap = PendingRestore.swapFor(context)
+            thread(name = "discard-staged-restore") { runCatching { swap.discardStaging() } }
+        }
     }
 
     private fun deleteDocument(target: Uri) {

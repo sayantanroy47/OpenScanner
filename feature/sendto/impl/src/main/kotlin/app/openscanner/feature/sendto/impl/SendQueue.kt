@@ -11,7 +11,7 @@ import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.database.UploadJobState
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.sendto.SendToSettings
-import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
@@ -22,6 +22,7 @@ import app.openscanner.core.model.DestinationProfile
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
+import app.openscanner.core.model.FolderId
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfOpenResult
@@ -43,9 +44,16 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * What the queue needs from the document side, as an interface so the queue is tested without the library (FR-SND-007).
@@ -66,8 +74,11 @@ interface SendSource {
      */
     suspend fun protect(artifact: ExportArtifact, password: String): OsResult<ExportArtifact>
 
-    /** Moves the document to the trash, which keeps it for 30 days (inbox mode). */
-    suspend fun trash(id: DocumentId): OsResult<Unit>
+    /**
+     * "Move to a folder after sending": moves the document to the library folder [folderId], or to the default "Sent" folder
+     * when it is null or gone. Nothing goes to Trash after sending (Milestone R, the owner's answer).
+     */
+    suspend fun moveAfterSending(id: DocumentId, folderId: String?): OsResult<Unit>
 }
 
 /** [SendSource] over the real repository, export pipeline and PDF engine. */
@@ -77,8 +88,10 @@ interface SendSource {
 class DocumentSendSource(
     private val repository: DocumentRepository,
     private val exportDocument: ExportDocument,
-    private val actions: DocumentActions,
     private val editor: PdfEditor,
+    /** The library's folders, for "Move to a folder after sending". */
+    private val folders: FolderRepository,
+    private val context: Context,
 ) : SendSource {
     override suspend fun document(id: DocumentId): Document? = repository.document(id)
 
@@ -92,8 +105,9 @@ class DocumentSendSource(
     override suspend fun protect(artifact: ExportArtifact, password: String): OsResult<ExportArtifact> =
         withContext<OsResult<ExportArtifact>>(Dispatchers.IO) {
             val source = File(artifact.path)
-            // The name carries a digest of the password, so a changed password is a different file and an unchanged one is reused.
-            val digest = password.byteInputStream().sha256Hex().take(PROTECTED_KEY_CHARS)
+            // The name carries a keyed digest of the password, so a changed password is a different file and an unchanged one is reused.
+            // The key is random and kept with the app's own files, so the name does not carry an unsalted hash that a guess could check.
+            val digest = keyedDigest(password).take(PROTECTED_KEY_CHARS)
             val target = File("${source.path}.$digest$PROTECTED_SUFFIX")
             if (target.isFile && target.length() > 0) {
                 return@withContext OsResult.success(artifact.copy(path = target.absolutePath, sizeBytes = target.length()))
@@ -137,12 +151,39 @@ class DocumentSendSource(
             }
         }
 
-    override suspend fun trash(id: DocumentId): OsResult<Unit> = actions.trash(id)
+    /** HMAC-SHA256 of [password] under this install's random key, as hex. The key is created once and kept in the app's files. */
+    private fun keyedDigest(password: String): String {
+        val keyFile = File(context.filesDir, PROTECTION_KEY_FILE)
+        val key = if (keyFile.isFile && keyFile.length() == PROTECTION_KEY_BYTES.toLong()) {
+            keyFile.readBytes()
+        } else {
+            ByteArray(PROTECTION_KEY_BYTES).also { SecureRandom().nextBytes(it) }.also { keyFile.writeBytes(it) }
+        }
+        val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
+        return mac.doFinal(password.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+
+    override suspend fun moveAfterSending(id: DocumentId, folderId: String?): OsResult<Unit> {
+        val chosen = folderId?.let { folders.folder(FolderId(it)) }?.id
+        val target = chosen ?: sentFolder() ?: return OsResult.failure(OsError.Failed(SendQueue.REASON_MOVE_FAILED, null))
+        return repository.moveToFolder(listOf(id), target)
+    }
+
+    /** The default folder sent documents move to: a top-level "Sent", made the first time it is needed. */
+    private suspend fun sentFolder(): FolderId? {
+        val name = context.getString(R.string.os_feature_sendto_impl_sent_folder)
+        folders.observeChildren(null).first().firstOrNull { it.name == name }?.let { return it.id }
+        return folders.create(name, parent = null).getOrNull()?.id
+    }
 
     private companion object {
         /** How many hex characters of the password's digest name the protected copy. */
         const val PROTECTED_KEY_CHARS = 16
         const val PROTECTED_SUFFIX = ".protected.pdf"
+
+        /** The file in the app's files that holds this install's key for naming protected copies. */
+        const val PROTECTION_KEY_FILE = "send-protection.key"
+        const val PROTECTION_KEY_BYTES = 32
     }
 }
 
@@ -153,6 +194,22 @@ interface UploadScheduler {
 
     /** Stops the worker for job [id], if there is one. */
     fun cancel(id: Long)
+
+    /**
+     * Starts the worker for [job] now, without the constraints its settings ask for (Wi-Fi only, charging only): the person chose
+     * "Send now" on a send that was waiting for them. An attempt that still cannot reach the destination backs off as usual.
+     */
+    suspend fun scheduleNow(job: UploadJob) {
+        schedule(job, replace = true)
+    }
+
+    /**
+     * Starts the worker for [job] after [delayMillis]: the wait a destination named with a rate limit or an outage. The attempt that
+     * stopped hands the next one to this and ends, because WorkManager's own backoff would try sooner than the service asked.
+     */
+    suspend fun scheduleAfter(job: UploadJob, delayMillis: Long) {
+        schedule(job, replace = true)
+    }
 }
 
 /** The answer to asking for a send. */
@@ -204,6 +261,9 @@ class SendQueue(
     private val profiles: ProfileStore,
     private val policy: DestinationPolicy,
 ) {
+    /** The last SHA-256 read of each file this queue sent, by path, so a retry of an unchanged file does not read it again. */
+    private val hashes = ConcurrentHashMap<String, Fingerprint>()
+
     /**
      * Asks for [documentId] to be sent to [destinationId] (a destination or `profile:<id>`).
      *
@@ -213,12 +273,13 @@ class SendQueue(
     suspend fun request(documentId: DocumentId, destinationId: String, inboxRemove: Boolean = false): SendRequest {
         val profileId = DestinationIds.profileIdOf(destinationId)
         val profile = if (profileId != null) profiles.get(profileId) ?: return SendRequest.NoDestination else null
-        usableDestination(profile?.destinationId ?: destinationId) ?: return SendRequest.NoDestination
+        val destination = usableDestination(profile?.destinationId ?: destinationId) ?: return SendRequest.NoDestination
         val document = source.document(documentId) ?: return SendRequest.NoDocument
         val current = settings.get()
-        val options = optionsFor(profile, current)
+        val options = optionsFor(profile, current, destinationId)
         val pages = source.pageCount(documentId)
-        val revision = revisionOf(document, pages, options.format, options.template, options.presetId)
+        val location = locationOf(destination, current, options.subfolder)
+        val revision = revisionOf(document, pages, options.format, options.template, options.presetId, location)
         val name = displayNameOf(document, pages, options.format, options.template)
         val enqueued = queue.enqueue(
             documentId = documentId.value,
@@ -241,6 +302,17 @@ class SendQueue(
     suspend fun retry(jobId: Long): SendRequest {
         val job = queue.byId(jobId) ?: return SendRequest.NoDocument
         return request(DocumentId(job.documentId), job.destinationId, inboxRemove = job.inboxRemove)
+    }
+
+    /**
+     * "Send now" (Milestone R, the work sheet): starts a send that is waiting for its constraints, without them. False when there is no
+     * such send, or it is already sending or finished, so the sheet's stale button does nothing.
+     */
+    suspend fun sendNow(jobId: Long): Boolean {
+        val job = queue.byId(jobId) ?: return false
+        if (job.state != UploadJobState.WAITING && job.state != UploadJobState.QUEUED) return false
+        scheduler.scheduleNow(job)
+        return true
     }
 
     /** The row for job [jobId], for the worker's notifications and a test; null when there is none. */
@@ -269,6 +341,19 @@ class SendQueue(
     suspend fun cancel(jobId: Long): UploadJob? {
         scheduler.cancel(jobId)
         return queue.cancel(jobId)
+    }
+
+    /**
+     * Undoes a send that was queued a moment ago (Milestone R, R.fix1): cancels it when no worker has started it, and returns true.
+     *
+     * A send that is running, waiting to retry, asking for a sign-in, sent or cancelled is left as it is and returns false: once a worker
+     * has begun, the send finishes and the Undo says so.
+     */
+    suspend fun undoQueued(jobId: Long): Boolean {
+        val job = queue.byId(jobId) ?: return false
+        if (job.state != UploadJobState.QUEUED) return false
+        cancel(jobId)
+        return true
     }
 
     /**
@@ -311,9 +396,31 @@ class SendQueue(
 
         // A stale worker, or one for a row that was sent meanwhile, does nothing: the claim is what makes that so.
         val claimed = queue.claim(job.id, job.contentHash) ?: return SendStep.DONE
+        // Where the attempt starts: a resumed session's offset, or nothing. Bytes past that point are progress.
+        val floor = if (job.resumeToken != null) job.bytesDone else 0L
+        return try {
+            attempt(claimed, profile, destination, floor, progress)
+        } catch (cancelled: CancellationException) {
+            // WorkManager stopped the worker part way. The attempt is given back, so an interruption never uses up one of the send's attempts.
+            withContext(NonCancellable) {
+                queue.update(claimed.id, claimed.contentHash) { it.copy(attempts = refunded(it.attempts, progressed = true)) }
+            }
+            throw cancelled
+        }
+    }
+
+    /** The attempt after the claim: the export, the upload, and what the destination answered, recorded on the row before it returns. */
+    private suspend fun attempt(
+        claimed: UploadJob,
+        profile: DestinationProfile?,
+        destination: UploadDestination,
+        floor: Long,
+        progress: suspend (UploadJob) -> Unit,
+    ): SendStep {
+        val destinationId = destination.id
         val document = source.document(DocumentId(claimed.documentId)) ?: return fail(claimed, REASON_DOCUMENT_GONE)
         val current = settings.get()
-        val options = optionsFor(profile, current)
+        val options = optionsFor(profile, current, destinationId)
         val pages = source.pageCount(DocumentId(claimed.documentId))
         val exported = source.export(document, exportSpec(document, pages, options.format, options.template, options.presetId))
             .getOrNull() ?: return fail(claimed, REASON_EXPORT_FAILED)
@@ -323,68 +430,121 @@ class SendQueue(
         } else {
             exported
         }
-        val file = File(artifact.path)
-        if (file.isDirectory) return fail(claimed, REASON_FORMAT_NOT_SENDABLE)
-
-        queue.update(claimed.id, claimed.contentHash) { it.copy(bytesTotal = file.length(), bytesDone = 0) }
-        val request = UploadRequest(
-            file = file,
-            displayName = claimed.displayName,
-            mimeType = artifact.mimeType,
-            contentHash = file.sha256Hex(),
-            resumeToken = claimed.resumeToken,
-            subfolder = options.subfolder,
-            conflict = options.conflict,
-            documentId = claimed.documentId,
-            onProgress = { sent ->
-                queue.update(claimed.id, claimed.contentHash) { it.copy(bytesDone = sent) }?.let { progress(it) }
-            },
-        )
-        return when (val result = destination.upload(request)) {
-            is UploadResult.Stored -> {
-                queue.update(claimed.id, claimed.contentHash) {
-                    it.copy(
-                        state = UploadJobState.SENT,
-                        remoteId = result.remoteId,
-                        remoteSize = result.remoteSize,
-                        bytesDone = file.length(),
-                        bytesTotal = file.length(),
-                        reasonKey = null,
-                        nextAttemptAt = null,
-                    )
+        // A picture export is a folder with a file per page, and a PDF cut to fit a size cap is a folder of parts. Each file is sent in
+        // turn, so the destination gets every page or part the sheet showed, not just the folder.
+        val root = File(artifact.path)
+        val files = if (root.isDirectory) ShareIntents.partFilesOf(root) else listOf(root)
+        if (files.isEmpty()) return fail(claimed, REASON_EXPORT_FAILED)
+        val single = files.size == 1
+        val totalBytes = files.sumOf { it.length() }
+        queue.update(claimed.id, claimed.contentHash) { it.copy(bytesTotal = totalBytes, bytesDone = 0) }
+        var sentBytes = 0L
+        var stored: UploadResult.Stored? = null
+        var verified = true
+        for (file in files) {
+            val request = UploadRequest(
+                file = file,
+                displayName = if (single) claimed.displayName else file.name,
+                mimeType = artifact.mimeType,
+                contentHash = hashOf(file),
+                // A resumable session belongs to one file, so only a send of a single file continues one.
+                resumeToken = if (single) claimed.resumeToken else null,
+                subfolder = options.subfolder,
+                conflict = options.conflict,
+                documentId = claimed.documentId,
+                onProgress = { sent ->
+                    queue.update(claimed.id, claimed.contentHash) { it.copy(bytesDone = sentBytes + sent) }?.let { progress(it) }
+                },
+            )
+            when (val result = destination.upload(request)) {
+                is UploadResult.Stored -> {
+                    stored = result
+                    sentBytes += file.length()
+                    if (result.remoteSize != file.length()) verified = false
                 }
-                if (claimed.inboxRemove && destination.id == DestinationIds.FOLDER && result.remoteSize == file.length()) {
-                    // Inbox mode: the copy is verified in the folder, so the local document goes to the trash (undoable for 30 days).
-                    source.trash(document.id)
-                }
-                SendStep.DONE
-            }
 
-            is UploadResult.Partial -> {
-                queue.update(claimed.id, claimed.contentHash) {
-                    it.copy(state = UploadJobState.WAITING, resumeToken = result.resumeToken, bytesDone = result.sentBytes)
-                }
-                SendStep.RETRY
-            }
-
-            is UploadResult.Retry -> {
-                if (claimed.attempts >= MAX_ATTEMPTS) {
-                    fail(claimed, REASON_GAVE_UP)
-                } else {
+                is UploadResult.Partial -> {
+                    // A session that moves bytes is progress, so its attempt is not counted against the send. A session that keeps stopping
+                    // with no bytes past where it began is capped like a retry that keeps failing: it must end in a row that says why.
+                    val progressed = sentBytes + result.sentBytes > floor
+                    if (!progressed && claimed.attempts >= MAX_ATTEMPTS) return fail(claimed, REASON_GAVE_UP)
                     queue.update(claimed.id, claimed.contentHash) {
-                        it.copy(state = UploadJobState.WAITING, reasonKey = result.reasonKey, nextAttemptAt = result.afterMillis?.let { wait -> System.currentTimeMillis() + wait })
+                        it.copy(
+                            state = UploadJobState.WAITING,
+                            resumeToken = result.resumeToken.takeIf { single },
+                            bytesDone = sentBytes + result.sentBytes,
+                            nextAttemptAt = result.afterMillis?.let { wait -> System.currentTimeMillis() + wait },
+                            attempts = refunded(it.attempts, progressed),
+                        )
                     }
-                    SendStep.RETRY
+                    return waitFor(claimed, result.afterMillis)
                 }
-            }
 
-            is UploadResult.NeedsSignIn -> {
-                queue.update(claimed.id, claimed.contentHash) { it.copy(state = UploadJobState.NEEDS_SIGN_IN, reasonKey = REASON_SIGN_IN) }
-                SendStep.DONE
-            }
+                is UploadResult.Retry -> {
+                    // The bytes this attempt has confirmed so far, as the progress callback recorded them on the row.
+                    val progressed = (queue.byId(claimed.id)?.bytesDone ?: 0L) > floor
+                    if (!progressed && claimed.attempts >= MAX_ATTEMPTS) return fail(claimed, REASON_GAVE_UP)
+                    queue.update(claimed.id, claimed.contentHash) {
+                        it.copy(
+                            state = UploadJobState.WAITING,
+                            reasonKey = result.reasonKey,
+                            nextAttemptAt = result.afterMillis?.let { wait -> System.currentTimeMillis() + wait },
+                            attempts = refunded(it.attempts, progressed),
+                        )
+                    }
+                    return waitFor(claimed, result.afterMillis)
+                }
 
-            is UploadResult.Failed -> fail(claimed, result.reasonKey)
+                is UploadResult.NeedsSignIn -> {
+                    queue.update(claimed.id, claimed.contentHash) { it.copy(state = UploadJobState.NEEDS_SIGN_IN, reasonKey = REASON_SIGN_IN) }
+                    return SendStep.DONE
+                }
+
+                is UploadResult.Failed -> return fail(claimed, result.reasonKey)
+            }
         }
+        // Every file is at the destination. A retry after a lost reply sends the same files again, and the destination recognises each
+        // by its hash, so no part is written twice.
+        val last = stored ?: return fail(claimed, REASON_EXPORT_FAILED)
+        queue.update(claimed.id, claimed.contentHash) {
+            it.copy(
+                state = UploadJobState.SENT,
+                remoteId = last.remoteId,
+                remoteSize = last.remoteSize.takeIf { single },
+                bytesDone = totalBytes,
+                bytesTotal = totalBytes,
+                reasonKey = null,
+                nextAttemptAt = null,
+            )
+        }
+        if (claimed.inboxRemove && destination.id == DestinationIds.FOLDER && verified) {
+            // "Move to a folder after sending": the copy is verified in the device folder, so the document moves to the chosen library
+            // folder. Nothing goes to Trash after sending (Milestone R).
+            source.moveAfterSending(document.id, settings.get().inboxFolderId)
+        }
+        return SendStep.DONE
+    }
+
+    /**
+     * Settles a row whose attempt raised an exception rather than answering. The claim has already marked it Running, so without this it
+     * would stay Running while no worker runs. It is failed once its attempts are used up, and otherwise waits for the retry.
+     */
+    suspend fun attemptCrashed(jobId: Long): SendStep {
+        val job = queue.byId(jobId) ?: return SendStep.DONE
+        if (job.state.isTerminal) return SendStep.DONE
+        if (job.attempts >= MAX_ATTEMPTS) return fail(job, REASON_GAVE_UP)
+        queue.update(job.id, job.contentHash) { it.copy(state = UploadJobState.WAITING, nextAttemptAt = null) }
+        return SendStep.RETRY
+    }
+
+    /**
+     * The answer an attempt that stopped gives WorkManager. With no wait named it is a plain retry under WorkManager's backoff. With a
+     * wait, the next attempt is scheduled for after it and this attempt is done, so the service's wait is the one that holds.
+     */
+    private suspend fun waitFor(job: UploadJob, afterMillis: Long?): SendStep {
+        if (afterMillis == null) return SendStep.RETRY
+        scheduler.scheduleAfter(job, afterMillis)
+        return SendStep.DONE
     }
 
     private suspend fun fail(job: UploadJob, reason: String): SendStep {
@@ -392,17 +552,45 @@ class SendQueue(
         return SendStep.DONE
     }
 
+    /**
+     * The SHA-256 of [file]. A retry of an export that has not changed (the same size and time) is not read again: a send that waits
+     * for Wi-Fi or charging is retried many times, and each read of a large scan costs seconds.
+     */
+    private fun hashOf(file: File): String {
+        val length = file.length()
+        val modified = file.lastModified()
+        val key = file.absolutePath
+        hashes[key]?.takeIf { it.length == length && it.modified == modified }?.let { return it.hash }
+        val hash = file.sha256Hex()
+        hashes[key] = Fingerprint(length, modified, hash)
+        return hash
+    }
+
     /** The destination with [id] when this build offers it and the policy allows it; null otherwise. */
     private fun usableDestination(id: String): UploadDestination? =
         destinations.firstOrNull { it.id == id && it.isOffered() && policy.allows(it.id) }
 
-    /** The options one send is built with: the profile's when there is one, the send settings' otherwise. */
-    private fun optionsFor(profile: DestinationProfile?, current: SendToSettings): SendOptions =
+    /**
+     * Where a send lands: the destination, its account, the folder the device sends to and the subfolder. Part of the revision, so a
+     * send to the same place after its folder or account changed is a new copy rather than "already sent".
+     */
+    private suspend fun locationOf(destination: UploadDestination, current: SendToSettings, subfolder: String?): String {
+        val account = (destination.connection() as? DestinationConnection.Connected)?.account.orEmpty()
+        val folder = if (destination.id == DestinationIds.FOLDER) current.defaultFolderUri.orEmpty() else ""
+        return listOf(destination.id, account, folder, subfolder.orEmpty()).joinToString("|")
+    }
+
+    /**
+     * The options one send is built with: the profile's when there is one. A destination that is not a profile sends with its own place
+     * defaults (R.9), which the share sheet saves, and with the send settings' format and template for anything not set.
+     */
+    private fun optionsFor(profile: DestinationProfile?, current: SendToSettings, destinationId: String): SendOptions =
         if (profile == null) {
+            val place = SharePlaces.ofDestination(current, destinationId)
             SendOptions(
-                format = sendFormat(current),
+                format = place.format,
                 template = current.filenameTemplate,
-                presetId = null,
+                presetId = place.presetId,
                 subfolder = null,
                 conflict = ConflictPolicy.KEEP_BOTH,
             )
@@ -416,6 +604,9 @@ class SendQueue(
             )
         }
 
+    /** The SHA-256 of a file, with the size and time it was read at. */
+    private class Fingerprint(val length: Long, val modified: Long, val hash: String)
+
     /** What a send is built with, once the profile (if any) and the settings are read. */
     private class SendOptions(
         val format: ExportFormat,
@@ -426,8 +617,17 @@ class SendQueue(
     )
 
     companion object {
-        /** After this many attempts the send is failed rather than retried forever (the queue's backoff caps each wait). */
+        /**
+         * After this many attempts that moved no bytes the send is failed rather than retried forever (the queue's backoff caps each wait).
+         * An attempt that moved bytes, or that WorkManager interrupted, is given back and does not count (see [refunded]).
+         */
         const val MAX_ATTEMPTS = 8
+
+        /**
+         * The attempts a row holds after an attempt: an attempt that moved bytes, or was interrupted, is given back, so only the attempts
+         * that failed with nothing to show for them count towards [MAX_ATTEMPTS].
+         */
+        fun refunded(attempts: Int, progressed: Boolean): Int = if (progressed) (attempts - 1).coerceAtLeast(0) else attempts
 
         const val REASON_DESTINATION_GONE = "destination_unavailable"
         const val REASON_PROFILE_GONE = "profile_unavailable"
@@ -439,6 +639,9 @@ class SendQueue(
         const val REASON_SIGN_IN = "sign_in_needed"
         const val REASON_GAVE_UP = "gave_up"
 
+        /** "Move to a folder after sending" could not find or make the folder; the document stays where it was. */
+        const val REASON_MOVE_FAILED = "move_after_sending_failed"
+
         /** The format a send writes. An unknown id falls back to PDF, the format every destination accepts. */
         fun sendFormat(settings: SendToSettings): ExportFormat = ExportFormat.entries.firstOrNull { it.id == settings.sendFormat } ?: ExportFormat.PDF
 
@@ -448,6 +651,7 @@ class SendQueue(
          */
         fun exportSpec(document: Document, pageCount: Int, format: ExportFormat, template: String?, presetId: String? = null): ExportSpec {
             val name = baseName(document, pageCount, template)
+            SharePlaces.ceilingOf(presetId, format)?.let { ceiling -> return ExportSpec(format = format, filename = name, maxBytes = ceiling) }
             val preset = presetId?.let { id -> ExportPresets.builtIn().firstOrNull { it.id == id && it.format == format } }
             return preset?.specFor()?.copy(format = format, filename = name) ?: ExportSpec(format = format, filename = name)
         }
@@ -461,12 +665,20 @@ class SendQueue(
 
         /**
          * The revision of a send: a hash of what would be exported. A change to the document's update time or page count, or to
-         * the format, the name template or the compression preset, makes a new revision; the same inputs make the same one.
+         * the format, the name template, the compression preset or the place it goes to makes a new revision; the same inputs make the
+         * same one.
          */
-        fun revisionOf(document: Document, pageCount: Int, format: ExportFormat, template: String?, presetId: String? = null): String {
+        fun revisionOf(
+            document: Document,
+            pageCount: Int,
+            format: ExportFormat,
+            template: String?,
+            presetId: String? = null,
+            location: String = "",
+        ): String {
             val base = "${document.id.value}|${document.updatedAt.toEpochMilliseconds()}|$pageCount|${format.id}|${template.orEmpty()}"
             val preset = presetId?.let { "|preset=$it" }.orEmpty()
-            return (base + preset).byteInputStream().sha256Hex()
+            return (base + preset + "|at=$location").byteInputStream().sha256Hex()
         }
     }
 }

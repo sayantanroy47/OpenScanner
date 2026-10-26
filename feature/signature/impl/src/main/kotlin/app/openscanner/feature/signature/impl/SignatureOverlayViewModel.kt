@@ -134,7 +134,7 @@ sealed interface SignatureOverlayAction {
 class SignatureOverlayViewModel(
     @Assisted private val documentId: DocumentId,
     private val signatures: SignatureRepository,
-    private val capture: SignatureCapture,
+    private val saver: SignatureSaver,
     private val finalizer: SignatureFinalizer,
     private val files: DocumentFiles,
     private val engine: PdfEngine,
@@ -242,16 +242,13 @@ class SignatureOverlayViewModel(
             SignatureOverlayAction.CancelFinalize -> mutable.update { it.copy(confirming = false) }
             SignatureOverlayAction.Finalize -> viewModelScope.launch { finalize() }
             is SignatureOverlayAction.CreateFromStrokes -> viewModelScope.launch {
-                val signature = capture.fromStrokes(action.strokes)
-                if (signature == null) notify(SignatureNotice.NO_INK) else save(action.kind, signature)
+                keep(action.kind, MakerInput.Drawn(action.strokes))
             }
-            is SignatureOverlayAction.CreateFromRendered -> viewModelScope.launch { save(action.kind, action.signature) }
+            is SignatureOverlayAction.CreateFromRendered -> viewModelScope.launch {
+                keep(action.kind, MakerInput.Typed(action.signature))
+            }
             is SignatureOverlayAction.CreateFromPicture -> viewModelScope.launch {
-                when (val picture = capture.fromPicture(action.file)) {
-                    is PictureSignature.Cleaned -> save(action.kind, picture.signature)
-                    PictureSignature.NoInk -> notify(SignatureNotice.NO_INK)
-                    PictureSignature.Unreadable -> notify(SignatureNotice.UNREADABLE)
-                }
+                keep(action.kind, MakerInput.Picture(action.file))
             }
             is SignatureOverlayAction.RemoveFromLibrary -> viewModelScope.launch { removeFromLibrary(action.assetId) }
             SignatureOverlayAction.DismissNotice -> mutable.update { it.copy(notice = null) }
@@ -373,7 +370,8 @@ class SignatureOverlayViewModel(
         if (mutable.value.writing) return
         mutable.update { it.copy(writing = true, confirming = false) }
         val outcome = try {
-            finalizer.finalize(documentId)
+            // The pictures are recoloured and the PDF is rewritten off the main thread, which is where a long document stalls.
+            withContext(dispatchers.default) { finalizer.finalize(documentId) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -394,18 +392,17 @@ class SignatureOverlayViewModel(
         }
     }
 
-    private suspend fun save(kind: SignatureKind, signature: SignatureBitmap) {
-        val png = withContext(dispatchers.default) { SignatureImaging.encodePng(signature) }
-        val record = signatures.addAsset(
-            kind = kind.name,
-            label = "",
-            png = png,
-            widthPx = signature.width,
-            heightPx = signature.height,
-        )
-        pictures[record.id] = withContext(dispatchers.default) { SignatureImaging.toBitmap(signature) }
-        mutable.update {
-            it.copy(sheet = SignatureSheet.LIBRARY, notice = SignatureNotice.SAVED, pictures = pictures.toMap())
+    /** Keeps what the maker made in the library (through [SignatureSaver]), and goes back to the library with the new entry shown. */
+    private suspend fun keep(kind: SignatureKind, input: MakerInput) {
+        when (val outcome = saver.make(kind, input)) {
+            is MakeOutcome.Kept -> {
+                pictures[outcome.record.id] = withContext(dispatchers.default) { SignatureImaging.toBitmap(outcome.signature) }
+                mutable.update {
+                    it.copy(sheet = SignatureSheet.LIBRARY, notice = SignatureNotice.SAVED, pictures = pictures.toMap())
+                }
+            }
+            MakeOutcome.NoInk -> notify(SignatureNotice.NO_INK)
+            MakeOutcome.Unreadable -> notify(SignatureNotice.UNREADABLE)
         }
     }
 
@@ -443,14 +440,15 @@ class SignatureOverlayViewModel(
     /** The ruled lines of a page, read from the document once. Empty when the document cannot be read. */
     private suspend fun rulesOf(page: Int, pageWidthPt: Float, pageHeightPt: Float): List<PageLine> {
         val open = readerOrOpen() ?: return emptyList()
-        return open.lines(page, pageWidthPt, pageHeightPt)
+        // Finding the rules renders the page and scans it, which is CPU work on the page's pixels, so it is not done on the main thread.
+        return withContext(dispatchers.default) { open.lines(page, pageWidthPt, pageHeightPt) }
     }
 
     private suspend fun readerOrOpen(): PageRuleReader? = readerLock.withLock {
         reader ?: run {
             val file = files.pdfFile(documentId) ?: return@run null
             val opened = try {
-                PageRuleReader.open(engine, file)
+                withContext(dispatchers.io) { PageRuleReader.open(engine, file) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (unreadable: Exception) {

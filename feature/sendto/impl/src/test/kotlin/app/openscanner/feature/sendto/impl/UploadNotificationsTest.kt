@@ -64,7 +64,7 @@ class UploadNotificationsTest {
     @Test
     fun `a failed send says it could not be sent, and points at the Sending list`() {
         notifications.post(8L, UploadNotice.NeedsAttention("Invoice.pdf", "Google Drive", signIn = false))
-        assertEquals("Could not send Invoice.pdf", titleOf(posted().single()))
+        assertEquals("Could not share Invoice.pdf", titleOf(posted().single()))
     }
 
     @Test

@@ -75,6 +75,12 @@ class MobiBook private constructor(
         private const val EXTH_UPDATED_TITLE = 503
 
         /**
+         * The most text a book may unpack to. A PalmDOC copy code repeats up to ten bytes from two, so a file held to the 30 MB
+         * limit could otherwise unpack to several times that, and a book of this size is far larger than any real one.
+         */
+        private const val MAX_TEXT_BYTES = 32 * 1024 * 1024
+
+        /**
          * Reads the book in [bytes]. Throws [ConversionException] for an encrypted book, an unsupported compression, or bytes that are
          * not a readable MOBI file.
          */
@@ -120,7 +126,10 @@ class MobiBook private constructor(
             for (index in 1..minOf(textRecords, recordCount - 1)) {
                 val raw = file.copyOfRange(starts[index], recordEnd(starts, index, file.size))
                 val trimmed = stripTrailingEntries(raw, extraFlags)
-                text.write(if (compression == COMPRESSION_PALMDOC) palmDocDecompress(trimmed) else trimmed)
+                // The budget left is passed down, so a copy code cannot unpack past the cap before the record is looked at.
+                val piece = if (compression == COMPRESSION_PALMDOC) palmDocDecompress(trimmed, MAX_TEXT_BYTES - text.size()) else trimmed
+                if (text.size() + piece.size > MAX_TEXT_BYTES) throw ConversionException(ConversionFailure.ARCHIVE_TOO_LARGE)
+                text.write(piece)
             }
             val html = rewritePictures(withoutHead(String(text.toByteArray(), charset)))
             return MobiBook(title, author, html, file, starts, firstImage)
@@ -201,8 +210,8 @@ class MobiBook private constructor(
          * literal; 0x80 to 0xBF with the byte after it is a copy of 3 to 10 bytes from 1 to 2047 bytes back; 0xC0 to 0xFF is a space and
          * the character with its top bit cleared; 0x00 is a zero byte.
          */
-        internal fun palmDocDecompress(input: ByteArray): ByteArray {
-            val out = Growable(input.size * 2)
+        internal fun palmDocDecompress(input: ByteArray, limit: Int = MAX_TEXT_BYTES): ByteArray {
+            val out = Growable(input.size * 2, limit)
             var i = 0
             while (i < input.size) {
                 val code = input[i++].toInt() and 0xFF
@@ -248,14 +257,18 @@ class MobiBook private constructor(
         private fun unreadable(): Nothing = throw ConversionException(ConversionFailure.UNREADABLE_FILE)
     }
 
-    /** A byte buffer that grows, so an LZ77 copy can read back what was written. */
-    private class Growable(capacity: Int) {
+    /**
+     * A byte buffer that grows, so an LZ77 copy can read back what was written. It refuses to hold more than [limit] bytes, so a
+     * book that unpacks past the cap is stopped while it is unpacking rather than after it has filled the heap.
+     */
+    private class Growable(capacity: Int, private val limit: Int) {
         private var bytes = ByteArray(maxOf(capacity, 16))
         var size = 0
             private set
 
         fun add(value: Int) {
-            if (size == bytes.size) bytes = bytes.copyOf(bytes.size * 2)
+            if (size >= limit) throw ConversionException(ConversionFailure.ARCHIVE_TOO_LARGE)
+            if (size == bytes.size) bytes = bytes.copyOf(minOf(bytes.size * 2, limit))
             bytes[size++] = value.toByte()
         }
 

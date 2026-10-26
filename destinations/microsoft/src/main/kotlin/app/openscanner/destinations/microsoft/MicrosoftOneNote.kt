@@ -5,6 +5,7 @@ import app.openscanner.core.security.EgressPurpose
 import app.openscanner.core.security.HttpBody
 import app.openscanner.core.security.HttpCall
 import app.openscanner.destinations.microsoft.MicrosoftJson.string
+import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
 import java.security.SecureRandom
@@ -28,11 +29,11 @@ internal sealed interface Step<out T> {
  * larger file is
  * refused as [MicrosoftReasons.ONENOTE_TOO_LARGE] rather than sent.
  *
- * OneNote has no content hash, so a retry after a lost reply is recognised differently: before the POST, the section is
- * searched for a
- * page with the same title created in the last [DUPLICATE_WINDOW_MILLIS]. That is the limitation: a page of the same
- * title made by hand in
- * that window is taken for the upload, and the upload is not sent. The window is short for that reason.
+ * Each page carries a reference to the file's content hash (the data-id of its first line), so a retry after a lost reply finds
+ * its own page: before the POST, the section is searched for pages with the same title created in the last
+ * [DUPLICATE_WINDOW_MILLIS], and the page whose content holds the same reference is the upload. A page of the same title with
+ * other content is another document, and is made beside it. Pages cannot be replaced by title, so Replace makes a new page as
+ * Keep both does; Skip takes the first page of that title as the send.
  */
 internal class MicrosoftOneNote(
     private val graph: MicrosoftGraph,
@@ -51,7 +52,7 @@ internal class MicrosoftOneNote(
             is Step.Ok -> step.value
             is Step.Stop -> return step.result
         }
-        when (val step = pageSentRecently(section, request.displayName)) {
+        when (val step = pageSentRecently(section, request)) {
             is Step.Ok -> step.value?.let { return UploadResult.Stored(remoteId = it, remoteSize = total) }
             is Step.Stop -> return step.result
         }
@@ -126,10 +127,12 @@ internal class MicrosoftOneNote(
     }
 
     /**
-     * The id of a page with [title] that [section] received in the last [DUPLICATE_WINDOW_MILLIS], or null when there
-     * is none.
+     * The id of the page that is this upload, when [section] already holds it: a page of the same title created in the last
+     * [DUPLICATE_WINDOW_MILLIS] whose content carries this file's reference. Under Skip, the first page of that title is the
+     * upload. Null when there is none.
      */
-    private suspend fun pageSentRecently(section: String, title: String): Step<String?> {
+    private suspend fun pageSentRecently(section: String, request: UploadRequest): Step<String?> {
+        val title = request.displayName
         val url = UrlCodec.url(
             "${graph.base}/me/onenote/sections/${UrlCodec.encode(section)}/pages",
             listOf("\$filter" to "title eq ${odataString(title)}", "\$select" to "id,title,createdDateTime"),
@@ -144,10 +147,45 @@ internal class MicrosoftOneNote(
                 Step.Stop(graph.failureFor(exchange.reply))
             } else {
                 val earliest = now() - DUPLICATE_WINDOW_MILLIS
-                val match = MicrosoftJson.collectionOf(exchange.reply).firstOrNull { page ->
+                val candidates = MicrosoftJson.collectionOf(exchange.reply).filter { page ->
                     page.string("title") == title && createdAfter(page.string("createdDateTime"), earliest)
                 }
-                Step.Ok(match?.string("id"))
+                if (request.conflict == ConflictPolicy.SKIP) {
+                    Step.Ok(candidates.firstOrNull()?.string("id"))
+                } else {
+                    findWithReference(candidates.mapNotNull { it.string("id") }, referenceOf(request.contentHash))
+                }
+            }
+        }
+    }
+
+    /** The first of [pageIds] whose content holds [reference], or null; a failed read stops the attempt with its reason. */
+    private suspend fun findWithReference(pageIds: List<String>, reference: String): Step<String?> {
+        for (id in pageIds) {
+            when (val step = pageHasReference(id, reference)) {
+                is Step.Stop -> return step
+                is Step.Ok -> if (step.value) return Step.Ok(id)
+            }
+        }
+        return Step.Ok(null)
+    }
+
+    /** Whether the page [id] holds [reference] in its content. */
+    private suspend fun pageHasReference(id: String, reference: String): Step<Boolean> {
+        val exchange = graph.send(EgressPurpose.DESTINATION_UPLOAD) { token ->
+            HttpCall(
+                method = "GET",
+                url = "${graph.base}/me/onenote/pages/${UrlCodec.encode(id)}/content",
+                headers = graph.authorized(token),
+            )
+        }
+        return when (exchange) {
+            is GraphExchange.Stop -> Step.Stop(exchange.result)
+            is GraphExchange.Lost -> Step.Stop(UploadResult.Retry(MicrosoftReasons.NETWORK))
+            is GraphExchange.Reply -> if (exchange.reply.isSuccess) {
+                Step.Ok(exchange.reply.text.contains(reference))
+            } else {
+                Step.Stop(graph.failureFor(exchange.reply))
             }
         }
     }
@@ -158,7 +196,7 @@ internal class MicrosoftOneNote(
             "--$boundary\r\n" +
                 "Content-Disposition: form-data; name=\"Presentation\"\r\n" +
                 "Content-Type: text/html\r\n\r\n" +
-                presentation(request.displayName, request.mimeType) +
+                presentation(request.displayName, request.mimeType, referenceOf(request.contentHash)) +
                 "\r\n--$boundary\r\n" +
                 "Content-Disposition: form-data; name=\"fileBlock\"\r\n" +
                 "Content-Type: ${request.mimeType}\r\n\r\n"
@@ -212,10 +250,16 @@ internal class MicrosoftOneNote(
         const val MAX_PART_BYTES = 25L * 1024 * 1024
 
         /**
-         * How far back a page with the same title counts as this upload sent earlier (see the class's note on the
-         * limitation).
+         * How far back a page of the same title is looked at for this upload's reference. Long enough that a retry after a lost reply,
+         * which the queue spaces out over hours, still finds its page; the search is narrowed by title, so the window costs little.
          */
-        const val DUPLICATE_WINDOW_MILLIS = 24L * 60 * 60 * 1000
+        const val DUPLICATE_WINDOW_MILLIS = 30L * 24 * 60 * 60 * 1000
+
+        /** How many characters of the content hash the page's reference carries: enough to tell two documents apart. */
+        private const val REFERENCE_HASH_CHARS = 32
+
+        /** The reference a page carries for the file with [contentHash], which a retry looks for in the page's content. */
+        internal fun referenceOf(contentHash: String): String = "openscanner-" + contentHash.take(REFERENCE_HASH_CHARS)
 
         const val NOTEBOOK_NAME = "OpenScanner"
         const val SECTION_NAME = "Scans"
@@ -226,10 +270,13 @@ internal class MicrosoftOneNote(
         private const val HTTP_PAYLOAD_TOO_LARGE = 413
 
         /** The page's HTML: the file's name as its title and first line, and an `<object>` for the file part. */
-        internal fun presentation(displayName: String, mimeType: String): String {
+        internal fun presentation(displayName: String, mimeType: String, reference: String? = null): String {
             val name = escapeHtml(displayName)
+            // The reference rides on the first line's data-id, which OneNote keeps and returns with the page's content but never
+            // shows: the page reads as the scan alone, without a line of machine text under its title.
+            val firstLine = reference?.let { "<p data-id=\"${escapeHtml(it)}\">$name</p>\n" } ?: "<p>$name</p>\n"
             return "<!DOCTYPE html>\n<html>\n<head>\n<title>$name</title>\n</head>\n<body>\n" +
-                "<p>$name</p>\n" +
+                firstLine +
                 "<object data-attachment=\"$name\" data=\"name:fileBlock\" type=\"${escapeHtml(mimeType)}\"/>\n" +
                 "</body>\n</html>"
         }

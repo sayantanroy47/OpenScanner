@@ -72,9 +72,8 @@ object CompressPlanner {
     ): CompressFit {
         require(ladder.isNotEmpty()) { "the ladder has no settings" }
         val budget = (targetBytes * SAFETY_MARGIN).toLong()
-        val smallest = ladder.last()
-        val smallestBytes = predict(smallest)
-        if (smallestBytes > budget) return CompressFit.Closest(smallest, smallestBytes)
+        val smallestBytes = predict(ladder.last())
+        if (smallestBytes > budget) return fallBack(ladder, budget, smallestBytes, predict)
 
         var low = 0
         var high = ladder.lastIndex
@@ -92,6 +91,26 @@ object CompressPlanner {
             }
         }
         return CompressFit.Fits(ladder[best], bestBytes)
+    }
+
+    /**
+     * The ladder is not strictly monotonic: the black-and-white rung at its end is not always the smallest, so when the smallest
+     * rung misses the budget the others are tried from the best quality down. The target counts as unreachable only when none fits,
+     * and then the smallest rung measured is the one reported.
+     */
+    private suspend fun fallBack(
+        ladder: List<PdfCompression>,
+        budget: Long,
+        smallestBytes: Long,
+        predict: suspend (PdfCompression) -> Long,
+    ): CompressFit {
+        var closest = ladder.last() to smallestBytes
+        for (rung in ladder.dropLast(1)) {
+            val bytes = predict(rung)
+            if (bytes <= budget) return CompressFit.Fits(rung, bytes)
+            if (bytes < closest.second) closest = rung to bytes
+        }
+        return CompressFit.Closest(closest.first, closest.second)
     }
 
     /** The same margin as [SplitPlanner.SAFETY_MARGIN] and SizeOptimizer: encoders are not perfectly monotonic. */

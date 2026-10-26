@@ -35,9 +35,11 @@ Java_app_openscanner_engine_barcode_zxing_NativeBarcodes_nativeRead(
     ZXing::ReaderOptions options;
     options.setFormats(ZXing::BarcodeFormat::All);
     options.setTryHarder(tryHarder == JNI_TRUE);
-    options.setTryRotate(true);
+    // Rotated and downscaled passes cost a full extra scan of the frame, so the live reader, which runs on every
+    // analysis frame, only makes them when the caller asks for the thorough search.
+    options.setTryRotate(tryHarder == JNI_TRUE);
     options.setTryInvert(tryHarder == JNI_TRUE);
-    options.setTryDownscale(true);
+    options.setTryDownscale(tryHarder == JNI_TRUE);
     options.setMaxNumberOfSymbols(kMaxSymbols);
 
     std::vector<ZXing::Barcode> barcodes;

@@ -128,6 +128,23 @@ class SessionSplitTest {
     }
 
     @Test
+    fun a_split_that_fails_part_way_leaves_the_draft_as_it_was() = runTest {
+        val (draft, p) = draftWith(4)
+
+        // The second part cannot be titled, so the first part has been made and its page moved when the split fails.
+        val result = persistence.finishSessionSplit(
+            draft, listOf(p[1]),
+            listOf(SplitGroup(listOf(p[0]), null, null), SplitGroup(listOf(p[2], p[3]), null, null)),
+        ) { i, _ -> if (i == 2) error("the second part cannot be titled") else "Part $i" }
+
+        assertThat(result.isSuccess).isFalse()
+        // The page is back in the draft at its place, the separator is back too, and the made document is gone.
+        assertThat(repository.pages(draft).map { it.id }).containsExactly(p[0], p[1], p[2], p[3]).inOrder()
+        assertThat(repository.isDraft(draft)).isTrue()
+        assertThat(repository.allDocumentIds()).containsExactly(draft)
+    }
+
+    @Test
     fun a_stack_of_nothing_but_separators_makes_no_document() = runTest {
         val (draft, p) = draftWith(2)
 

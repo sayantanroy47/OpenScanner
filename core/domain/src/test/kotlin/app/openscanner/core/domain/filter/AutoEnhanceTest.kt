@@ -228,6 +228,26 @@ class AutoEnhanceTest {
     }
 
     @Test
+    fun `a letter with a small coloured stamp is colourful even though the page mean is neutral`() {
+        // Two per cent of the page is a red stamp; the rest is neutral paper, as black text on white is.
+        val count = 10_000
+        val u = ByteArray(count) { index -> (if (index < count * 0.02) 90 else 128).toByte() }
+        val v = ByteArray(count) { index -> (if (index < count * 0.02) 230 else 128).toByte() }
+
+        assertThat(AutoEnhance.isColourful(u, v, count)).isTrue()
+    }
+
+    @Test
+    fun `a faintly warm sheet of paper is not colourful`() {
+        // A cream cast of a few levels over the whole page is paper, not a colour the person filed.
+        val count = 10_000
+        val u = ByteArray(count) { 132.toByte() }
+        val v = ByteArray(count) { 136.toByte() }
+
+        assertThat(AutoEnhance.isColourful(u, v, count)).isFalse()
+    }
+
+    @Test
     fun `exposure stops are clamped and signed correctly`() {
         val dark = AutoEnhance.Stats(mean = 100f, p05 = 0f, p95 = 255f, inkFraction = 0f, paperFraction = 1f)
         val bright = AutoEnhance.Stats(mean = 250f, p05 = 0f, p95 = 255f, inkFraction = 0f, paperFraction = 1f)

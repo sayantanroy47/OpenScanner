@@ -51,10 +51,10 @@ object Markdown {
 
                 fence != null -> {
                     flushParagraph()
-                    val marker = fence.groupValues[1]
+                    val marker = trimmed.takeWhile { it == trimmed[0] }
                     index++
                     val code = ArrayList<String>()
-                    while (index < lines.size && !lines[index].trim().startsWith(marker)) {
+                    while (index < lines.size && !isClosingFence(lines[index], marker)) {
                         code += lines[index]
                         index++
                     }
@@ -160,10 +160,28 @@ object Markdown {
         Kind.EMPHASIS to Regex("""(?<![\p{L}\p{N}_])_(?=\S)(.+?)(?<=\S)_(?![\p{L}\p{N}_])"""),
     )
 
-    private fun nextMatch(text: String, from: Int): Match? {
+    /** A closing fence is the same marker and nothing else after it (CommonMark), so `` ```python `` does not close a block. */
+    private fun isClosingFence(line: String, marker: String): Boolean {
+        val trimmed = line.trim()
+        return trimmed.length >= marker.length && trimmed.all { it == marker[0] }
+    }
+
+    /**
+     * The first construct at or after [from]. Each pattern's next match is kept in [next] and reused while the scan has not
+     * passed it, and a pattern with no further match is recorded in [exhausted] and never searched again. Without this a
+     * pattern was searched from the current position for every construct on the line.
+     */
+    private fun nextMatch(text: String, from: Int, next: Array<MatchResult?>, exhausted: BooleanArray): Match? {
         var best: Match? = null
-        for ((kind, pattern) in inline) {
-            val found = pattern.find(text, from) ?: continue
+        for (index in inline.indices) {
+            val (kind, pattern) = inline[index]
+            val cached = next[index]
+            if (!exhausted[index] && (cached == null || cached.range.first < from)) {
+                val found = pattern.find(text, from)
+                next[index] = found
+                if (found == null) exhausted[index] = true
+            }
+            val found = next[index] ?: continue
             if (best == null || found.range.first < best.range.first) {
                 best = Match(found.range, kind, found.groupValues.drop(1))
             }
@@ -172,9 +190,11 @@ object Markdown {
     }
 
     private fun appendInline(out: SpannableStringBuilder, text: String, pictures: PictureLookup, style: Style) {
+        val next = arrayOfNulls<MatchResult>(inline.size)
+        val exhausted = BooleanArray(inline.size)
         var position = 0
         while (position < text.length) {
-            val match = nextMatch(text, position) ?: break
+            val match = nextMatch(text, position, next, exhausted) ?: break
             appendRun(out, text.substring(position, match.range.first), style)
             when (match.kind) {
                 Kind.ESCAPE -> appendRun(out, match.groups[0], style)
@@ -231,7 +251,11 @@ object Markdown {
     /** Heading sizes, from `#` (largest) to `######`. */
     private val HEADING_SCALE = floatArrayOf(1.6f, 1.4f, 1.2f, 1.05f, 1f, 1f)
 
-    private val FENCE = Regex("""(`{3,}|~{3,}).*""")
+    /**
+     * A fence opens a code block. A backtick fence's info string may not contain a backtick (CommonMark), so a line such as
+     * ```` ```code``` prose ```` is text and does not open a block that runs to the end of the document.
+     */
+    private val FENCE = Regex("""(?:`{3,}[^`]*|~{3,}.*)""")
     private val HEADING = Regex("""(#{1,6})\s+(.+?)\s*#*\s*""")
     private val RULE = Regex("""(\*\s*){3,}|(-\s*){3,}|(_\s*){3,}""")
     private val ITEM = Regex("""(\s*)([-*+]|\d{1,9}[.)])\s+(.*)""")

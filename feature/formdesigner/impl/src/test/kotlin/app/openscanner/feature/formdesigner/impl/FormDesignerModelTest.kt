@@ -72,6 +72,16 @@ class FormDesignerModelTest {
     }
 
     @Test
+    fun `an option whose label is unchanged keeps the export value the form stores for it`() {
+        val known = listOf(FormFieldOption("Red", "R"), FormFieldOption("Blue", "B"))
+
+        // Renaming Blue to Navy gives it its own value; Red keeps the value the form stores.
+        val options = FormDesignerModel.parseOptions("Red\nNavy", FormDesignKind.COMBO_BOX, known)
+
+        assertThat(options).containsExactly(FormFieldOption("Red", "R"), FormFieldOption("Navy", "Navy")).inOrder()
+    }
+
+    @Test
     fun `a proposal's name is made unique against the names already in the form`() {
         val spec = FormDesignerModel.specOf(proposal(name = "name", kind = FormDesignKind.TEXT), taken = setOf("name"))
         assertThat(spec.name).isEqualTo("name_2")

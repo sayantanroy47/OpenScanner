@@ -116,6 +116,9 @@ object Ids {
     fun version(): VersionId = VersionId(next("v"))
     fun step(): StepId = StepId(next("s"))
 
+    /** A row of the generic Trash (Milestone R D3). */
+    fun trashItem(): TrashItemId = TrashItemId(next("x"))
+
     private fun next(prefix: String): String {
         val millis = Clock.System.now().toEpochMilliseconds()
         val random = Random.Default

@@ -4,6 +4,9 @@ package app.openscanner.feature.viewer.impl
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.DocumentAction
+import app.openscanner.core.navigation.DoMoreOffer
+import app.openscanner.core.navigation.destinationFor
+import app.openscanner.core.navigation.rankedOfferFor
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -30,6 +33,12 @@ class ViewerToolMenu(
         return actions
             .filter { it.isAvailable(document) }
             .sortedBy { it.order }
-            .map { ViewerTool(action = it, destination = it.destination(document)) }
+            .map { ViewerTool(action = it, destination = it.destinationFor(document)) }
     }
+
+    /**
+     * The "Do more" offer for the document [id] (R.fixB2): the same ranking the document screen's sheet shows, so the viewer's page
+     * tools button opens the same sheet with the same tiles. An unknown document offers nothing.
+     */
+    suspend fun doMoreFor(id: DocumentId): DoMoreOffer = rankedOfferFor(library.document(id), actions)
 }

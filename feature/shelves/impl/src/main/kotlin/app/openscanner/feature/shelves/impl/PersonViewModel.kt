@@ -4,9 +4,12 @@ package app.openscanner.feature.shelves.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.home.HomeTileRepository
 import app.openscanner.core.data.people.PersonRepository
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.domain.extract.ExpiryReader
 import app.openscanner.core.domain.extract.ExpirySuggester
 import app.openscanner.core.model.Document
@@ -16,6 +19,7 @@ import app.openscanner.core.model.HomeTileKind
 import app.openscanner.core.model.Person
 import app.openscanner.core.model.PersonDocument
 import app.openscanner.core.model.PersonId
+import app.openscanner.core.model.TrashItemId
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -28,6 +32,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -50,6 +56,8 @@ data class PersonUiState(
     val pinned: Boolean = false,
     val now: Instant = Instant.fromEpochMilliseconds(0),
     val deleted: Boolean = false,
+    /** The entity's row in Trash after a delete, which the snackbar's Undo puts back; null otherwise. */
+    val trashed: TrashItemId? = null,
     val failed: Boolean = false,
     /**
      * The expiry the text of each assigned document without a date suggests (FR-LIB-015). A suggestion is offered, never applied: the
@@ -108,6 +116,8 @@ class PersonViewModel(
     private val documents: DocumentRepository,
     private val tiles: HomeTileRepository,
     private val expiry: ExpiryReader,
+    /** The one Trash (Milestone R D3): a deleted entity waits there for 30 days. */
+    private val trash: TrashRepository,
 ) : ViewModel() {
     /** The extras key the entity's id travels under. */
     @AssistedFactory
@@ -122,10 +132,13 @@ class PersonViewModel(
 
     private val failed = MutableStateFlow(false)
     private val deleted = MutableStateFlow(false)
+
+    /** The entity's row in Trash once deleted, for the Undo the screen offers as it closes. */
+    private val trashed = MutableStateFlow<TrashItemId?>(null)
     private val suggestions = MutableStateFlow<Map<DocumentId, ExpirySuggester.Suggestion>>(emptyMap())
 
     /** The flags and suggestions the screen's own work sets, combined into one flow so the state keeps a small arity. */
-    private val own = combine(failed, suggestions) { broken, offered -> broken to offered }
+    private val own = combine(failed, suggestions, trashed) { broken, offered, binned -> Triple(broken, offered, binned) }
 
     val state: StateFlow<PersonUiState> = combine(
         people.observeAll(),
@@ -143,7 +156,8 @@ class PersonViewModel(
             assignable = live.filter { it.id !in assignedIds },
             pinned = pins.any { it.kind == HomeTileKind.PERSON && it.targetId == personId.value },
             now = Clock.System.now(),
-            deleted = deleted.value,
+            deleted = deleted.value || flags.third != null,
+            trashed = flags.third,
             failed = flags.first,
             suggestions = flags.second,
         )
@@ -154,21 +168,22 @@ class PersonViewModel(
     )
 
     init {
-        // Each assigned document without an expiry is read again when the assignments change, so a suggestion follows the document.
+        // Each assigned document without an expiry is read again when the set of those documents changes, so a suggestion follows the
+        // document. The query emits on every document write, so the OCR is read only when that set is different (library-organise #19).
         viewModelScope.launch {
-            people.observeDocuments(personId).collect { assigned ->
-                suggestions.value = offersFor(assigned)
-            }
+            people.observeDocuments(personId)
+                .map { assigned -> assigned.filter { it.expiresAt == null }.map { it.document.id } }
+                .distinctUntilChanged()
+                .collect { undated -> suggestions.value = offersFor(undated) }
         }
     }
 
-    /** What each assigned document without a date suggests, judged against today. */
-    private suspend fun offersFor(assigned: List<PersonDocument>): Map<DocumentId, ExpirySuggester.Suggestion> {
+    /** What each of the assigned documents without a date suggests, judged against today. */
+    private suspend fun offersFor(undated: List<DocumentId>): Map<DocumentId, ExpirySuggester.Suggestion> {
         val today = LocalDate.now(ZoneId.systemDefault())
         val locale = Locale.getDefault()
-        return assigned
-            .filter { it.expiresAt == null }
-            .mapNotNull { row -> expiry.suggestFor(row.document.id, locale, today)?.let { row.document.id to it } }
+        return undated
+            .mapNotNull { id -> expiry.suggestFor(id, locale, today)?.let { id to it } }
             .toMap()
     }
 
@@ -184,7 +199,12 @@ class PersonViewModel(
                     people.setExpiry(action.document, personId, Instant.fromEpochMilliseconds(day.toEpochMilli()))
                 }
                 is PersonAction.Rename -> people.rename(personId, action.name)
-                PersonAction.Delete -> people.delete(personId).also { if (it.isSuccess) deleted.value = true }
+                // To Trash at once (Y1 + Y2), with Undo: the documents stay, and Put back assigns them again.
+                PersonAction.Delete -> {
+                    val item = people.deleteToTrash(personId, trash)
+                    trashed.value = item?.id
+                    if (item != null) OsResult.success(Unit) else OsResult.failure(OsError.NotFound)
+                }
                 PersonAction.TogglePinned -> if (state.value.pinned) {
                     tiles.unpin(HomeTileKind.PERSON, personId.value)
                 } else {
@@ -199,6 +219,9 @@ class PersonViewModel(
             failed.value = !result.isSuccess
         }
     }
+
+    /** The snackbar's Undo after a delete: a plain suspend call, so it still puts the thing back after the screen has closed. */
+    suspend fun putBack(item: TrashItemId): Boolean = trash.putBack(item)
 
     companion object {
         /** The extras key the entity's id travels under. */

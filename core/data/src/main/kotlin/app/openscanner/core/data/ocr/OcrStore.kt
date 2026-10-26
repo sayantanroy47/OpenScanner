@@ -4,6 +4,7 @@ package app.openscanner.core.data.ocr
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.document.firstLineOfDocument
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.OcrResultDao
 import app.openscanner.core.database.OcrResultEntity
@@ -79,6 +80,11 @@ class OcrStore(
         if (!(text.isBlank() && title.isBlank())) {
             search.addPage(pageId = pageId, documentId = documentId, text = text, title = title, updatedAt = now())
         }
+        // The document's first line of text follows its pages (Milestone R, R.5): it is worked out here, where the text is
+        // indexed, so it is never older than the words the search finds. An empty string means the text had no line in it.
+        // It is read from the front a few pages at a time, and written only when it changed, so a long document's OCR does not
+        // read every page's text and wake every document query once per page.
+        documents.setFirstLine(documentId, firstLineOfDocument(documents, documentId).orEmpty())
         onIndexed(pageId, documentId, text)
     }
 

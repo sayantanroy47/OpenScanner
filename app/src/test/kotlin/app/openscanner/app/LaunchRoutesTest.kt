@@ -79,4 +79,31 @@ class LaunchRoutesTest {
         assertThat(LaunchRoutes.isPdfView(intent)).isFalse()
         assertThat(LaunchRoutes.routeFor(intent)).isNull()
     }
+
+    @Test
+    fun a_pdf_named_file_sent_with_a_generic_type_opens_in_place() {
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(Uri.parse("content://mail.attachments/44/Invoice.PDF"), "application/octet-stream")
+
+        assertThat(LaunchRoutes.isPdfView(intent)).isTrue()
+        assertThat(LaunchRoutes.needsContentCheck(intent)).isFalse()
+        assertThat(LaunchRoutes.routeFor(intent)).isEqualTo(ExternalViewerRoute("content://mail.attachments/44/Invoice.PDF"))
+    }
+
+    @Test
+    fun a_file_with_no_name_to_go_by_is_checked_by_its_first_bytes_before_it_opens() {
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(Uri.parse("content://downloads/document/123"), "*/*")
+
+        assertThat(LaunchRoutes.isPdfView(intent)).isFalse()
+        assertThat(LaunchRoutes.needsContentCheck(intent)).isTrue()
+        assertThat(LaunchRoutes.routeFor(intent)).isNull()
+    }
+
+    @Test
+    fun a_generic_type_that_is_not_a_view_of_an_address_is_not_checked() {
+        val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
+
+        assertThat(LaunchRoutes.needsContentCheck(intent)).isFalse()
+    }
 }

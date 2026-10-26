@@ -90,6 +90,13 @@ class BarcodeReadTrackerTest {
     }
 
     @Test
+    fun the_same_code_twice_in_one_frame_is_one_sighting() {
+        assertThat(frame(code("a"), code("a"))).isNull()
+
+        assertThat(frame(code("a"))?.text).isEqualTo("a")
+    }
+
+    @Test
     fun a_reset_forgets_what_was_read() {
         frame(code("a"))
         frame(code("a"))

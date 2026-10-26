@@ -59,13 +59,14 @@ class ScheduledBackup(
         val current = store.settings.get()
         if (current.scheduleValue == BackupSchedule.OFF) return BackupRun.Skipped
         val passphrase = store.passphrase() ?: return fail(BackupReasons.NO_PASSPHRASE)
+        val passphraseId = store.passphraseId() ?: return fail(BackupReasons.NO_PASSPHRASE)
         val destinationId = current.destinationId
         return try {
             if (destinationId == null) {
                 val folder = current.folderUri ?: return fail(BackupReasons.NO_TARGET)
                 toFolder(SafBackupFolder(context.contentResolver, Uri.parse(folder)), passphrase, progress)
             } else {
-                toDestination(destinationId, passphrase, current, attempt, progress)
+                toDestination(destinationId, passphrase, passphraseId, current, attempt, progress)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -97,6 +98,7 @@ class ScheduledBackup(
     private suspend fun toDestination(
         destinationId: String,
         passphrase: String,
+        passphraseId: String,
         current: BackupSettings,
         attempt: Int,
         progress: (Long, Long) -> Unit,
@@ -109,8 +111,12 @@ class ScheduledBackup(
             else -> Unit
         }
 
-        // An upload that stopped part way sends the same file again, so its resume token still means something.
-        val kept = current.pendingFile?.let(::File)?.takeIf { it.isFile && current.pendingHash != null }
+        // An upload that stopped part way sends the same file again, so its resume token still means something. A file made under
+        // another passphrase is never sent: the cloud copy would open only with a passphrase the person may have forgotten.
+        val kept = current.pendingFile?.let(::File)?.takeIf {
+            it.isFile && current.pendingHash != null && current.pendingPassphraseId == passphraseId
+        }
+        if (current.pendingFile != null && kept == null) clearPending()
         val file: File
         val hash: String
         val resume: String?
@@ -132,7 +138,9 @@ class ScheduledBackup(
             documents = manifest.documents
             hash = file.sha256Hex()
             resume = null
-            store.settings.update { it.copy(pendingFile = file.path, pendingHash = hash, pendingResume = null) }
+            store.settings.update {
+                it.copy(pendingFile = file.path, pendingHash = hash, pendingResume = null, pendingPassphraseId = passphraseId)
+            }
         }
 
         val request = UploadRequest(
@@ -174,10 +182,7 @@ class ScheduledBackup(
         return BackupRun.Failed(reason)
     }
 
-    private suspend fun clearPending() {
-        store.settings.get().pendingFile?.let { File(it).delete() }
-        store.settings.update { it.copy(pendingFile = null, pendingHash = null, pendingResume = null) }
-    }
+    private suspend fun clearPending() = store.clearPending()
 
     companion object {
         /** The folder under the destination's root that backups go to. */

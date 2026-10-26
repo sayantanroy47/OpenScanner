@@ -36,8 +36,15 @@ data class ProtectUiState(
     val ownerPassword: String = "",
     val confirmation: String = "",
     val permissions: PdfPermissions = PdfPermissions.ALL,
+    /** The cover picture of the document, for the desk. */
+    val thumbPath: String? = null,
     val busy: Boolean = false,
+    /** Pages written so far, out of [progressTotal] (both zero until the write has counted them). */
+    val progressDone: Int = 0,
+    val progressTotal: Int = 0,
     val errorKey: String? = null,
+    /** True when the copy itself could not be written: the original is unchanged, and the screen offers Try again. */
+    val failedWrite: Boolean = false,
     val resultDocumentId: String? = null,
 ) {
     val problem: String?
@@ -111,7 +118,7 @@ class ProtectViewModel(
             when (val result = tools.openForTool(documentId, password)) {
                 is OpenState.Ready -> {
                     opened = result.opened
-                    screen.update { it.copy(title = result.opened.title, status = OrganizeStatus.READY) }
+                    screen.update { it.copy(title = result.opened.title, status = OrganizeStatus.READY, thumbPath = result.opened.thumbPath) }
                 }
 
                 OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
@@ -125,7 +132,7 @@ class ProtectViewModel(
         val document = opened ?: return
         val current = screen.value
         if (!current.canProtect) return
-        screen.update { it.copy(busy = true, errorKey = null) }
+        screen.update { it.copy(busy = true, errorKey = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
         viewModelScope.launch {
             val result = tools.protect(
                 documentId = documentId,
@@ -134,9 +141,10 @@ class ProtectViewModel(
                 userPassword = current.userPassword,
                 ownerPassword = current.ownerPassword,
                 permissions = current.permissions,
+                onProgress = { done, total -> screen.update { it.copy(progressDone = done, progressTotal = total) } },
             )
             result.onSuccess { created -> screen.update { it.copy(busy = false, resultDocumentId = created.id.value) } }
-                .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey) } }
+                .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey, failedWrite = true) } }
         }
     }
 

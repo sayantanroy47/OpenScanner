@@ -884,7 +884,9 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_conve
 #define OS_COLOR_BLACK_AND_WHITE 2
 
 // Converts one image of the output in place (a pixel pass, not a re-encode of its bytes). A colour image is decoded at its own
-// size and converted to grey. Grayscale writes it back as a grey JPEG at [quality]; black-and-white thresholds it at mid grey and
+// size and converted to grey. Grayscale writes it back as lossless (Flate) grey, which the image rewrite that follows downsamples
+// and encodes as JPEG at [quality] once, kept only when smaller; writing a JPEG here made two lossy generations, the first with
+// no "smaller" check. Black-and-white thresholds it at mid grey and
 // writes one bit per pixel as CCITT Group 4. An image with a mask or transparency, one already grey for grayscale, and one already
 // one bit deep are left as they are. A conversion that fails leaves its image as it was, so it never fails the whole write.
 static void convert_image(fz_context *ctx, pdf_document *doc, pdf_obj *reference, int mode, int quality) {
@@ -903,11 +905,15 @@ static void convert_image(fz_context *ctx, pdf_document *doc, pdf_obj *reference
     fz_pixmap *grey = NULL;
     fz_buffer *encoded = NULL;
     unsigned char *bits = NULL;
+    unsigned char *rows = NULL;
+    unsigned char *deflated = NULL;
     fz_var(loaded);
     fz_var(pixmap);
     fz_var(grey);
     fz_var(encoded);
     fz_var(bits);
+    fz_var(rows);
+    fz_var(deflated);
     fz_try(ctx) {
         loaded = pdf_load_image(ctx, doc, image);
         pixmap = fz_get_pixmap_from_image(ctx, loaded, NULL, NULL, NULL, NULL);
@@ -917,10 +923,23 @@ static void convert_image(fz_context *ctx, pdf_document *doc, pdf_obj *reference
         }
         grey = fz_convert_pixmap(ctx, pixmap, fz_device_gray(ctx), NULL, NULL, fz_default_color_params, 0);
         if (mode == OS_COLOR_GRAYSCALE) {
-            encoded = fz_new_buffer_from_pixmap_as_jpeg(ctx, grey, fz_default_color_params, quality, 0);
+            (void)quality;
+            int width = fz_pixmap_width(ctx, grey);
+            int height = fz_pixmap_height(ctx, grey);
+            int stride = fz_pixmap_stride(ctx, grey);
+            unsigned char *samples = fz_pixmap_samples(ctx, grey);
+            size_t plain = (size_t)width * (size_t)height;
+            rows = (unsigned char *)fz_malloc(ctx, plain > 0 ? plain : 1);
+            for (int y = 0; y < height; y++) {
+                memcpy(rows + (size_t)y * (size_t)width, samples + (size_t)y * (size_t)stride, (size_t)width);
+            }
+            size_t packed = 0;
+            deflated = fz_new_deflated_data(ctx, &packed, rows, plain, FZ_DEFLATE_DEFAULT);
+            encoded = fz_new_buffer_from_data(ctx, deflated, packed);
+            deflated = NULL;  // the buffer owns it now
             pdf_dict_put(ctx, image, PDF_NAME(ColorSpace), PDF_NAME(DeviceGray));
             pdf_dict_put_int(ctx, image, PDF_NAME(BitsPerComponent), 8);
-            pdf_dict_put(ctx, image, PDF_NAME(Filter), PDF_NAME(DCTDecode));
+            pdf_dict_put(ctx, image, PDF_NAME(Filter), PDF_NAME(FlateDecode));
             pdf_dict_del(ctx, image, PDF_NAME(DecodeParms));
             pdf_dict_del(ctx, image, PDF_NAME(Decode));
         } else {
@@ -953,6 +972,8 @@ static void convert_image(fz_context *ctx, pdf_document *doc, pdf_obj *reference
     }
     fz_always(ctx) {
         free(bits);
+        fz_free(ctx, rows);
+        fz_free(ctx, deflated);
         fz_drop_buffer(ctx, encoded);
         fz_drop_pixmap(ctx, grey);
         fz_drop_pixmap(ctx, pixmap);

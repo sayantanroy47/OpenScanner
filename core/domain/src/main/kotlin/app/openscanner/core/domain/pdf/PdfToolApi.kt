@@ -22,6 +22,12 @@ import kotlinx.coroutines.flow.Flow
 data class ContentEditOutcome(val result: PdfContentResult, val snapshotId: String?)
 
 /**
+ * Progress of a write, in pages: [done] of [total] pages are in the output so far. It is called once with `done = 0` before the first
+ * page, then after each page. The work calls it on its own thread, so a listener should only publish the numbers.
+ */
+typealias PageProgress = (done: Int, total: Int) -> Unit
+
+/**
  * The PDF tools as the screens see them (M3 phase 3.5).
  *
  * [PdfToolActions] is the one implementation, over the library and MuPDF. The interface exists so the page-tool ViewModels can be
@@ -42,16 +48,33 @@ interface PdfToolApi {
      * Saves [pages] as the document's pages (FR-PDF-001): reordered, rotated, removed, duplicated, with blank pages and pages inserted
      * from other library PDFs. A save in place when the file allows it; otherwise the file is written again.
      */
-    suspend fun editPages(documentId: DocumentId, password: String?, info: PdfInfo, pages: List<OutputPage>): OsResult<Unit>
+    suspend fun editPages(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        pages: List<OutputPage>,
+        onProgress: PageProgress? = null,
+    ): OsResult<Unit>
 
     /** Writes [pages], in their order, as a new document (FR-PDF-001: extract). The original is not changed. */
     suspend fun extract(documentId: DocumentId, password: String?, info: PdfInfo, pages: List<OutputPage>): OsResult<Document>
 
     /** Makes a new document from several PDF documents (FR-PDF-002). */
-    suspend fun merge(requests: List<MergeRequest>, title: String, bookmarkEachFile: Boolean): OsResult<Document>
+    suspend fun merge(
+        requests: List<MergeRequest>,
+        title: String,
+        bookmarkEachFile: Boolean,
+        onProgress: PageProgress? = null,
+    ): OsResult<Document>
 
     /** Splits a PDF document into new documents (FR-PDF-003). */
-    suspend fun split(documentId: DocumentId, password: String?, info: PdfInfo, mode: SplitMode): OsResult<SplitOutcome>
+    suspend fun split(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        mode: SplitMode,
+        onProgress: PageProgress? = null,
+    ): OsResult<SplitOutcome>
 
     /** The predicted size of the document at [compression], before anything is written (FR-PDF-004). */
     suspend fun predictCompression(
@@ -80,13 +103,25 @@ interface PdfToolApi {
     suspend fun restoreVersion(documentId: DocumentId, snapshotId: String): OsResult<Unit>
 
     /**
+     * The newest version kept of [documentId]: after "Compress in place" it is the original the write snapshotted, which the
+     * snackbar's Undo restores with [restoreVersion] (Milestone R D4). Null when there is none; a fake keeps the default.
+     */
+    suspend fun newestVersionId(documentId: DocumentId): String? = null
+
+    /**
      * Writes [compression] over the document's own file, after a version snapshot (FR-PDF-020). A file that is encrypted is refused,
      * because a rewrite would drop its protection.
      */
     suspend fun compressInPlace(documentId: DocumentId, password: String?, info: PdfInfo, compression: PdfCompression): OsResult<Unit>
 
     /** Writes a compressed copy as a new document (FR-PDF-004). */
-    suspend fun compress(documentId: DocumentId, password: String?, info: PdfInfo, compression: PdfCompression): OsResult<Document>
+    suspend fun compress(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression,
+        onProgress: PageProgress? = null,
+    ): OsResult<Document>
 
     /** Writes a password-protected copy as a new document, with permissions (FR-PDF-007). */
     suspend fun protect(
@@ -96,8 +131,9 @@ interface PdfToolApi {
         userPassword: String,
         ownerPassword: String,
         permissions: PdfPermissions,
+        onProgress: PageProgress? = null,
     ): OsResult<Document>
 
     /** Writes a copy without its password and restrictions, as a new document (FR-PDF-007). */
-    suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo): OsResult<Document>
+    suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo, onProgress: PageProgress? = null): OsResult<Document>
 }

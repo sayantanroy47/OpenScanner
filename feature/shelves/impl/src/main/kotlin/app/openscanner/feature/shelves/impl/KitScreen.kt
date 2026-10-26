@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -22,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,7 +51,8 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.KitId
 import app.openscanner.core.model.KitItem
 import app.openscanner.core.model.KitItemId
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.LocalUndoHost
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.osAssistedViewModel
 import java.io.File
 
@@ -74,6 +75,9 @@ fun KitScreen(
         extras = kitId.asKitExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val undoHost = LocalUndoHost.current
+    val inTrash = stringResource(R.string.os_feature_shelves_impl_kit_in_trash)
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
     val context = LocalContext.current
 
     LaunchedEffect(state.export) {
@@ -82,7 +86,12 @@ fun KitScreen(
         viewModel.onAction(KitAction.ExportHandled)
     }
     LaunchedEffect(state.deleted) {
-        if (state.deleted) onBack()
+        if (!state.deleted) return@LaunchedEffect
+        // Deleted to Trash at once (Y1 + Y2): the page closes and the screen behind offers Undo.
+        state.trashed?.let { item ->
+            undoHost?.showUndo(inTrash, undoLabel) { viewModel.putBack(item) }
+        }
+        onBack()
     }
     KitContent(
         state = state,
@@ -103,34 +112,28 @@ internal fun KitContent(
     modifier: Modifier = Modifier,
 ) {
     var pickingFor by remember { mutableStateOf<KitItemId?>(null) }
-    var newLine by remember { mutableStateOf("") }
-    var confirmDelete by remember { mutableStateOf(false) }
+    // Saved, not remembered: a line being typed survives the process being killed in the background (library-organise #26).
+    var newLine by rememberSaveable { mutableStateOf("") }
 
     val kit = state.kit
-    OsScreen(
+    OsWorkbenchListFrame(
         title = kit?.name ?: stringResource(R.string.os_feature_shelves_impl_kit_title),
+        onBack = onBack,
         modifier = modifier,
-        trailing = {
-            Row {
-                OsIconButton(
-                    icon = OsIcons.Pin,
-                    contentDescription = stringResource(
-                        if (state.pinned) R.string.os_feature_shelves_impl_unpin_home else R.string.os_feature_shelves_impl_pin_home,
-                    ),
-                    onClick = { onAction(KitAction.TogglePinned) },
-                    selected = state.pinned,
-                )
-                OsIconButton(
-                    icon = OsIcons.Delete,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_delete),
-                    onClick = { confirmDelete = true },
-                )
-                OsIconButton(
-                    icon = OsIcons.Back,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_back),
-                    onClick = onBack,
-                )
-            }
+        actions = {
+            OsIconButton(
+                icon = OsIcons.Pin,
+                contentDescription = stringResource(
+                    if (state.pinned) R.string.os_feature_shelves_impl_unpin_home else R.string.os_feature_shelves_impl_pin_home,
+                ),
+                onClick = { onAction(KitAction.TogglePinned) },
+                selected = state.pinned,
+            )
+            OsIconButton(
+                icon = OsIcons.Delete,
+                contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_delete),
+                onClick = { onAction(KitAction.Delete) },
+            )
         },
     ) { contentModifier ->
         LazyColumn(contentModifier) {
@@ -234,29 +237,6 @@ internal fun KitContent(
                 Spacer(Modifier.height(24.dp))
             }
         }
-    }
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.os_feature_shelves_impl_kit_delete_title)) },
-            text = { Text(stringResource(R.string.os_feature_shelves_impl_kit_delete_message)) },
-            confirmButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_shelves_impl_kit_delete_confirm),
-                    onClick = {
-                        confirmDelete = false
-                        onAction(KitAction.Delete)
-                    },
-                )
-            },
-            dismissButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_shelves_impl_cancel),
-                    onClick = { confirmDelete = false },
-                )
-            },
-        )
     }
 }
 

@@ -31,16 +31,16 @@ object NativeFilters {
     fun unsharp(bitmap: Bitmap, amount: Float, radius: Int = 2) = apply(bitmap, OP_UNSHARP, amount, radius.toFloat())
 
     /**
-     * True black and white by Sauvola's local threshold, over a [window] of pixels with sensitivity [k].
-     * A local threshold follows the lighting, so the dark corner of a shadowed page stays readable instead of
-     * becoming a black blob the way one global threshold would make it.
+     * True black and white, measured against the page's own lighting: a pixel is ink when it is clearly darker than the
+     * paper under the same light, or a little darker than its [window] of neighbours. Following the lighting keeps the
+     * dark corner of a shadowed page readable, and measuring against the paper rather than a local mean keeps thin print.
      */
-    fun binarize(bitmap: Bitmap, window: Int, k: Float = DEFAULT_K) = apply(bitmap, OP_SAUVOLA, window.toFloat(), k)
+    fun binarize(bitmap: Bitmap, window: Int) = apply(bitmap, OP_BINARIZE, window.toFloat())
 
     /** Colour intensity: 0 is grey, 1 leaves the picture, above 1 is more vivid. */
     fun saturate(bitmap: Bitmap, factor: Float) = apply(bitmap, OP_SATURATE, factor)
 
-    /** The window Sauvola should use on a picture of this size: about a fortieth of the shorter side, and odd. */
+    /** The neighbourhood [binarize] compares against on a picture of this size: about a thirtieth of the shorter side, and odd. */
     fun windowFor(width: Int, height: Int): Int = (minOf(width, height) / WINDOW_DIVISOR).coerceAtLeast(MIN_WINDOW) or 1
 
     private fun apply(bitmap: Bitmap, op: Int, a: Float = 0f, b: Float = 0f) {
@@ -58,9 +58,8 @@ object NativeFilters {
     private const val OP_SHADOWS = 2
     private const val OP_WHITEN = 3
     private const val OP_UNSHARP = 4
-    private const val OP_SAUVOLA = 5
+    private const val OP_BINARIZE = 5
     private const val OP_SATURATE = 6
-    private const val DEFAULT_K = 0.34f
-    private const val WINDOW_DIVISOR = 40
+    private const val WINDOW_DIVISOR = 30
     private const val MIN_WINDOW = 15
 }

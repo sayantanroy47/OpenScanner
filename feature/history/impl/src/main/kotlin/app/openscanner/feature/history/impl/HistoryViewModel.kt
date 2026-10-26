@@ -18,11 +18,14 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -192,10 +195,14 @@ class HistoryViewModel(
         }
     }
 
+    /** The preview of the version on screen. A newer selection cancels it, so a quick run of taps renders only the last one (library-organise #21). */
+    private var previewJob: Job? = null
+
     private fun select(versionId: String) {
         val version = _state.value.versions.firstOrNull { it.id == versionId } ?: return
         _state.update { it.copy(selectedId = versionId, preview = HistoryPreview.None, confirmingDelete = false) }
-        viewModelScope.launch {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
             val preview = previewOf(version)
             _state.update { if (it.selectedId == versionId) it.copy(preview = preview) else it }
         }
@@ -214,10 +221,10 @@ class HistoryViewModel(
         return HistoryPreview.Page(page.jpeg, page.widthPx, page.heightPx)
     }
 
-    /** A page list is small text, so it is read where the ViewModel runs. */
+    /** A page list is small text, but it is still a file read, so it is done off the main thread. */
     private suspend fun manifestPreview(versionId: String): HistoryPreview {
         val file = versions.fileOf(versionId) ?: return HistoryPreview.Unavailable
-        val text = runCatching { file.readText() }.getOrNull() ?: return HistoryPreview.Unavailable
+        val text = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() } ?: return HistoryPreview.Unavailable
         val count = manifestPageCount(text) ?: return HistoryPreview.Unavailable
         return HistoryPreview.Pages(count)
     }
@@ -252,6 +259,8 @@ class HistoryViewModel(
     }
 
     private fun deleteVersion(versionId: String) {
+        // The confirm sheet goes in the same change that starts the delete, so a second tap cannot ask twice.
+        _state.update { it.copy(confirmingDelete = false) }
         viewModelScope.launch {
             versions.delete(versionId)
             val gone = versions.list(documentId.value).none { it.id == versionId }

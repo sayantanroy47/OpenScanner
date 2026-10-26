@@ -32,6 +32,9 @@ enum class SkipReason {
 
     /** A file the phone could not read, or one the document engine could not open. */
     UNREADABLE,
+
+    /** A file in a folder nested deeper than the walk goes. It is named as left out, not dropped without a trace. */
+    TOO_DEEP,
 }
 
 /**

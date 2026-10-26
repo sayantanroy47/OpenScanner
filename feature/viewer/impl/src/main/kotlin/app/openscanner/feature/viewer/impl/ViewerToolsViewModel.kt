@@ -4,6 +4,7 @@ package app.openscanner.feature.viewer.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
 import app.openscanner.engine.pdf.viewer.PdfAttachment
@@ -33,13 +34,19 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /** The regular-expression search panel: what was typed, its options, the hits so far and why a pattern is refused, if it is. */
 data class RegexUi(
@@ -49,6 +56,8 @@ data class RegexUi(
     val hits: List<SearchHit> = emptyList(),
     val running: Boolean = false,
     val error: String? = null,
+    /** True when the search ended early: a page could not be read, or the pattern ran past its time. The hits so far are kept. */
+    val stopped: Boolean = false,
 )
 
 /** What the tools screens show of a document: the inspector's facts, its embedded files, its reflow and the tools' results. */
@@ -118,6 +127,18 @@ class ViewerToolsViewModel(
 
         /** The reason a version snapshot of the PDF records before embedded files are edited. */
         const val SNAPSHOT_REASON_ATTACHMENTS: String = "Embedded files edited"
+
+        /** Hits published to the screen together: a long search with many hits does not copy its list for every hit. */
+        private const val SEARCH_BATCH: Int = 32
+
+        /**
+         * How long a regular expression search may run for each page before it is stopped. A pattern with nested repetitions can
+         * take far longer than a page does; the hits found so far are kept.
+         */
+        private const val SEARCH_TIMEOUT_PER_PAGE_MS: Long = 2_000L
+
+        /** The least a search may run, whatever the document's length. */
+        private const val SEARCH_MIN_TIMEOUT_MS: Long = 20_000L
     }
 
     private val mutable = MutableStateFlow(ViewerToolsUi())
@@ -126,6 +147,12 @@ class ViewerToolsViewModel(
     private var document: PdfDocument? = null
     private var searchJob: Job? = null
     private var tableJob: Job? = null
+    private var reflowJob: Job? = null
+    private var pageUsageJob: Job? = null
+
+    /** Set when the reflow or the page usage is asked for: they are read only for a tool that shows them, and not for every open. */
+    private var reflowWanted = false
+    private var pageUsageWanted = false
 
     init {
         viewModelScope.launch { open() }
@@ -134,6 +161,8 @@ class ViewerToolsViewModel(
     public override fun onCleared() {
         searchJob?.cancel()
         tableJob?.cancel()
+        reflowJob?.cancel()
+        pageUsageJob?.cancel()
         val closing = document
         document = null
         if (closing != null) viewModelScope.launch(NonCancellable) { closing.close() }
@@ -161,12 +190,14 @@ class ViewerToolsViewModel(
         }
         document = opened
         mutable.update { it.copy(loading = false) }
+        // A pattern typed before the document opened was not searched; it is searched now, with the options it was typed with.
+        mutable.value.regex.takeIf { it.running }?.let { search(it.pattern, it.caseSensitive, it.ignoreDiacritics) }
         readFileFacts(opened)
-        readReflow(opened)
+        startWantedReads(opened)
     }
 
-    /** The inspector, the embedded files and each page's usage, from the file as it is now. */
-    private suspend fun readFileFacts(opened: PdfDocument) {
+    /** The inspector and the embedded files, from the file as it is now. */
+    private fun readFileFacts(opened: PdfDocument) {
         val advanced = opened as? PdfAdvancedDocument ?: return
         viewModelScope.launch {
             val inspection = runCatching { advanced.inspection() }.getOrNull()
@@ -176,10 +207,34 @@ class ViewerToolsViewModel(
             val files = runCatching { advanced.attachments() }.getOrDefault(emptyList())
             mutable.update { it.copy(attachments = files) }
         }
-        viewModelScope.launch {
-            val usage = (0 until opened.pageCount).mapNotNull { page -> runCatching { advanced.pageUsage(page) }.getOrNull() }
-            mutable.update { it.copy(pageUsage = usage) }
-        }
+    }
+
+    /**
+     * Asks for the reflow text. It is read once a tool that shows it is open, since every page's text is read to make it; a document
+     * opened only to be looked at does not read it.
+     */
+    fun loadReflow() {
+        reflowWanted = true
+        document?.let { startWantedReads(it) }
+    }
+
+    /** Asks for each page's usage, read once the inspector that shows it is open. */
+    fun loadPageUsage() {
+        pageUsageWanted = true
+        document?.let { startWantedReads(it) }
+    }
+
+    /** Starts the reads that were asked for and are not running yet, on [opened]. */
+    private fun startWantedReads(opened: PdfDocument) {
+        if (reflowWanted && reflowJob == null) reflowJob = viewModelScope.launch { readReflow(opened) }
+        if (pageUsageWanted && pageUsageJob == null) pageUsageJob = viewModelScope.launch { readPageUsage(opened) }
+    }
+
+    /** Reads each page's images and fonts, in document order, as the inspector lists them. */
+    private suspend fun readPageUsage(opened: PdfDocument) {
+        val advanced = opened as? PdfAdvancedDocument ?: return
+        val usage = (0 until opened.pageCount).mapNotNull { page -> runCatching { advanced.pageUsage(page) }.getOrNull() }
+        mutable.update { it.copy(pageUsage = usage) }
     }
 
     /** Reads every page's text into reflow blocks, a batch at a time, then the outline the blocks make. */
@@ -187,7 +242,8 @@ class ViewerToolsViewModel(
         val blocks = ArrayList<ReflowBlock>()
         for (page in 0 until opened.pageCount) {
             val text = runCatching { opened.pageText(page) }.getOrDefault(PdfPageText.EMPTY)
-            blocks += PdfReflow.build(page, text)
+            // Building the blocks is work over the whole page's text, so it runs off the main thread; the screen keeps drawing.
+            blocks += withContext(Dispatchers.Default) { PdfReflow.build(page, text) }
             val last = page == opened.pageCount - 1
             if ((page + 1) % REFLOW_BATCH == 0 || last) {
                 val snapshot = blocks.toList()
@@ -228,12 +284,40 @@ class ViewerToolsViewModel(
         val doc = document ?: return
         if (pattern.isBlank() || error != null) return
         searchJob = viewModelScope.launch {
-            doc.searchRegex(query).collect { hit ->
-                mutable.update { it.copy(regex = it.regex.copy(hits = it.regex.hits + hit)) }
+            // The hits are published in batches, as the plain search publishes them, and the matching runs off the main thread.
+            val batch = ArrayList<SearchHit>()
+            var stopped = false
+            try {
+                withTimeout(searchTimeoutMs(doc.pageCount)) {
+                    doc.searchRegex(query).flowOn(Dispatchers.Default).collect { hit ->
+                        batch += hit
+                        if (batch.size >= SEARCH_BATCH) publishHits(batch)
+                    }
+                }
+            } catch (timedOut: TimeoutCancellationException) {
+                stopped = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                // A page that cannot be read ends the search; the hits found before it are kept and the panel says it stopped.
+                OsLog.w("ViewerTools", "regex search stopped: ${failed.javaClass.simpleName}")
+                stopped = true
             }
-            mutable.update { it.copy(regex = it.regex.copy(running = false)) }
+            publishHits(batch)
+            mutable.update { it.copy(regex = it.regex.copy(running = false, stopped = stopped)) }
         }
     }
+
+    /** Adds the hits in [batch] to the ones on the screen, and empties [batch]. */
+    private fun publishHits(batch: MutableList<SearchHit>) {
+        if (batch.isEmpty()) return
+        val found = batch.toList()
+        batch.clear()
+        mutable.update { it.copy(regex = it.regex.copy(hits = it.regex.hits + found)) }
+    }
+
+    /** How long a search of a document of [pages] pages may run before it is stopped. */
+    private fun searchTimeoutMs(pages: Int): Long = maxOf(SEARCH_MIN_TIMEOUT_MS, pages * SEARCH_TIMEOUT_PER_PAGE_MS)
 
     /** Reads the table in [selection] of [page] (FR-VWR-015). The selection is what the person drew; the table is read from it. */
     fun selectTable(page: Int, selection: PdfRect) {
@@ -311,6 +395,9 @@ class ViewerToolsViewModel(
 
     /** Opens the document again from its file, after the file was replaced, and reads its facts again. */
     private suspend fun reopen() {
+        // The page usage read of the old file stops before its document closes, and is read again for the file as it is now.
+        pageUsageJob?.cancel()
+        pageUsageJob = null
         val old = document
         document = null
         if (old != null) old.close()
@@ -323,5 +410,6 @@ class ViewerToolsViewModel(
         }
         document = opened
         readFileFacts(opened)
+        startWantedReads(opened)
     }
 }

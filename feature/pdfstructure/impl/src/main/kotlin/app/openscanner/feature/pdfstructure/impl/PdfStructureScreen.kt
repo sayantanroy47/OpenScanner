@@ -2,15 +2,16 @@
 package app.openscanner.feature.pdfstructure.impl
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,36 +22,44 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
-import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsLoadingGate
 import app.openscanner.core.designsystem.component.OsSecondaryButton
-import app.openscanner.core.designsystem.component.OsSectionHeader
+import app.openscanner.core.designsystem.component.OsSkeletonPageStack
+import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.OsTextField
+import app.openscanner.core.designsystem.component.osPageOf
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.pdf.SearchableResult
 import app.openscanner.core.domain.pdf.SidecarFormat
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.ui.AdvancedOptionRow
+import app.openscanner.core.ui.OsWorkbench
+import app.openscanner.core.ui.OsWorkbenchListFrame
+import app.openscanner.core.ui.WorkbenchJob
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.core.ui.rememberWorkbenchSheetState
 import app.openscanner.engine.pdf.searchable.SearchableMode
 import app.openscanner.engine.pdf.structure.OutlineEntry
 import app.openscanner.engine.pdf.structure.PageLabelStyle
 import app.openscanner.engine.pdf.structure.PageLabels
 
 /**
- * The PDF structure tools for one document (M3 5.2): making it searchable, its bookmarks, and its page labels. The three are
- * tabs of one screen, opened from the Tools hub or from the document's actions.
+ * The PDF structure tools for one document (M3 5.2), on the workbench (R.14d): making it searchable, its bookmarks, and its page
+ * labels. The page on the desk shows the result as it will be (the outline, the labels, the page count); the glass sheet holds the
+ * everyday choices and ONE primary action; the editors (the outline's list, the numbering and the sidecar files) sit under Advanced.
+ * A running read shows real progress ("Reading text", "Page 3 of 12"). The section can be changed from the sheet.
  */
 @Composable
 fun PdfStructureScreen(
@@ -80,269 +89,384 @@ fun PdfStructureContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Clear of the navigation bar: the app gives screens no insets, and the save button sat under the system's buttons.
-    Column(modifier.fillMaxSize().navigationBarsPadding()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 6.dp, end = 18.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_pdfstructure_impl_cd_back),
-                onClick = onBack,
-            )
-            Text(
-                text = stringResource(sectionTitle(state.section)),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-        ) {
-            PdfStructureSection.entries.forEach { section ->
-                OsChip(
-                    text = stringResource(sectionTitle(section)),
-                    selected = state.section == section,
-                    onClick = { onAction(PdfStructureAction.SelectSection(section)) },
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-            }
-        }
+    val title = stringResource(sectionTitle(state.section))
+    val sheetState = rememberWorkbenchSheetState()
+    var chooseSection by rememberSaveable { mutableStateOf(false) }
+    var chooseMode by rememberSaveable { mutableStateOf(false) }
+    var bookmarkTitle by rememberSaveable { mutableStateOf("") }
+    var bookmarkPage by rememberSaveable { mutableStateOf("1") }
+    var renaming by rememberSaveable { mutableStateOf<Int?>(null) }
+    var startText by rememberSaveable { mutableStateOf("1") }
+    var prefix by rememberSaveable { mutableStateOf("") }
+    var firstText by rememberSaveable { mutableStateOf("1") }
+    var style by rememberSaveable { mutableStateOf(PageLabelStyle.DECIMAL) }
 
-        if (state.pdfMissing) {
+    if (chooseSection) {
+        ChoiceSheet(
+            title = stringResource(R.string.os_feature_pdfstructure_impl_section_title),
+            options = PdfStructureSection.entries.map { it to stringResource(sectionTitle(it)) },
+            selected = state.section,
+            onSelect = { onAction(PdfStructureAction.SelectSection(it)) },
+            onDismiss = { chooseSection = false },
+        )
+    }
+    if (chooseMode) {
+        ChoiceSheet(
+            title = stringResource(R.string.os_feature_pdfstructure_impl_searchable_mode),
+            options = SearchableMode.entries.map { it to stringResource(modeText(it)) },
+            selected = state.mode,
+            onSelect = { onAction(PdfStructureAction.SetMode(it)) },
+            onDismiss = { chooseMode = false },
+        )
+    }
+
+    when {
+        state.pdfMissing -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
             OsEmptyState(
                 title = stringResource(R.string.os_feature_pdfstructure_impl_missing_title),
                 message = stringResource(R.string.os_feature_pdfstructure_impl_missing_message),
-                modifier = Modifier.padding(24.dp),
+                modifier = contentModifier.padding(OsSpacing.xl),
             )
-            return@Column
         }
 
-        Column(
-            Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-        ) {
-            state.message?.let { message ->
-                Text(
-                    text = stringResource(messageText(message)),
-                    color = OsTheme.colors.inkFaint,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(bottom = 8.dp),
+        state.unreadable -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
+            OsEmptyState(
+                title = stringResource(R.string.os_feature_pdfstructure_impl_unreadable_title),
+                message = stringResource(R.string.os_feature_pdfstructure_impl_unreadable_message),
+                modifier = contentModifier.padding(OsSpacing.xl),
+            )
+        }
+
+        // Loading never shows the empty state: the skeleton shows only before the document has been read.
+        state.loading && state.pageCount == 0 -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
+            OsLoadingGate(
+                loading = true,
+                skeleton = { OsSkeletonPageStack(Modifier.fillMaxWidth().padding(OsSpacing.md)) },
+                modifier = contentModifier,
+            ) { }
+        }
+
+        else -> {
+            val running = state.progress != null
+            val primaryLabel = when (state.section) {
+                PdfStructureSection.SEARCHABLE -> stringResource(R.string.os_feature_pdfstructure_impl_searchable_start)
+                PdfStructureSection.BOOKMARKS -> stringResource(
+                    if (state.proposal != null) R.string.os_feature_pdfstructure_impl_bookmarks_use else R.string.os_feature_pdfstructure_impl_bookmarks_save,
                 )
+                PdfStructureSection.LABELS -> stringResource(R.string.os_feature_pdfstructure_impl_labels_save)
             }
-            when (state.section) {
-                PdfStructureSection.SEARCHABLE -> SearchableSection(state, onAction)
-                PdfStructureSection.BOOKMARKS -> BookmarksSection(state, onAction)
-                PdfStructureSection.LABELS -> LabelsSection(state, onAction)
+            val primaryEnabled = !state.loading && (state.section != PdfStructureSection.SEARCHABLE || (!running && state.pageCount > 0))
+            val onPrimary: () -> Unit = {
+                when (state.section) {
+                    PdfStructureSection.SEARCHABLE -> onAction(PdfStructureAction.StartSearchable)
+                    PdfStructureSection.BOOKMARKS -> if (state.proposal != null) {
+                        onAction(PdfStructureAction.UseProposal)
+                    } else {
+                        onAction(PdfStructureAction.SaveBookmarks)
+                    }
+                    PdfStructureSection.LABELS -> onAction(PdfStructureAction.SaveLabels)
+                }
             }
-        }
-    }
-}
+            val job = jobFor(state = state, onAction = onAction, onRetry = onPrimary)
 
-@Composable
-private fun SearchableSection(state: PdfStructureUiState, onAction: (PdfStructureAction) -> Unit) {
-    val running = state.progress != null
-    OsSectionHeader(text = stringResource(R.string.os_feature_pdfstructure_impl_searchable_mode))
-    SearchableMode.entries.forEach { mode ->
-        OsChip(
-            text = stringResource(modeText(mode)),
-            selected = state.mode == mode,
-            enabled = !running,
-            onClick = { onAction(PdfStructureAction.SetMode(mode)) },
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
-    }
-    OsSectionHeader(text = stringResource(R.string.os_feature_pdfstructure_impl_sidecars))
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        SidecarFormat.entries.forEach { format ->
-            OsChip(
-                text = stringResource(sidecarText(format)),
-                selected = format in state.sidecars,
-                enabled = !running,
-                onClick = { onAction(PdfStructureAction.ToggleSidecar(format)) },
-                modifier = Modifier.padding(end = 8.dp),
-            )
-        }
-    }
-    OsPrimaryButton(
-        text = stringResource(R.string.os_feature_pdfstructure_impl_searchable_start),
-        onClick = { onAction(PdfStructureAction.StartSearchable) },
-        enabled = !running && state.pageCount > 0 && !state.loading,
-        modifier = Modifier.padding(top = 16.dp),
-    )
-    state.progress?.let { (done, total) ->
-        Text(
-            text = stringResource(R.string.os_feature_pdfstructure_impl_searchable_running, done + 1, total),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-    }
-    when (val result = state.searchable) {
-        is SearchableResult.Done -> {
-            Text(
-                text = stringResource(
-                    R.string.os_feature_pdfstructure_impl_searchable_done,
-                    result.pagesRead.size,
-                    result.pagesKept,
+            val optionsBlock: @Composable ColumnScope.() -> Unit = {
+                OsListRow(
+                    title = stringResource(R.string.os_feature_pdfstructure_impl_section_row),
+                    onClick = { chooseSection = true },
+                    trailing = { SubtleText(stringResource(sectionTitle(state.section))) },
+                )
+                when (state.section) {
+                    PdfStructureSection.SEARCHABLE -> OsListRow(
+                        title = stringResource(R.string.os_feature_pdfstructure_impl_searchable_mode),
+                        onClick = { chooseMode = true },
+                        trailing = { SubtleText(stringResource(modeText(state.mode))) },
+                    )
+
+                    PdfStructureSection.BOOKMARKS -> {
+                        OsTextField(
+                            value = bookmarkTitle,
+                            onValueChange = { bookmarkTitle = it },
+                            label = stringResource(R.string.os_feature_pdfstructure_impl_bookmark_title),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OsTextField(
+                            value = bookmarkPage,
+                            onValueChange = { bookmarkPage = it.filter(Char::isDigit) },
+                            label = stringResource(R.string.os_feature_pdfstructure_impl_bookmark_page),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OsSecondaryButton(
+                            text = stringResource(
+                                if (renaming == null) R.string.os_feature_pdfstructure_impl_bookmark_add_action else R.string.os_feature_pdfstructure_impl_bookmark_rename_action,
+                            ),
+                            onClick = {
+                                val index = renaming
+                                val pageIndex = (bookmarkPage.toIntOrNull() ?: 0) - 1
+                                if (index == null) {
+                                    onAction(PdfStructureAction.AddBookmark(bookmarkTitle, pageIndex))
+                                } else {
+                                    onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Rename(index, bookmarkTitle)))
+                                    renaming = null
+                                }
+                                bookmarkTitle = ""
+                            },
+                            enabled = bookmarkTitle.isNotBlank() && !state.loading,
+                        )
+                        if (state.autoBookmarksOffered) {
+                            OsSecondaryButton(
+                                text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_generate),
+                                onClick = { onAction(PdfStructureAction.GenerateBookmarks) },
+                                enabled = !state.loading,
+                            )
+                        }
+                        if (state.proposal != null) {
+                            OsSecondaryButton(
+                                text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_discard),
+                                onClick = { onAction(PdfStructureAction.DiscardProposal) },
+                            )
+                        }
+                        if (state.undoable) {
+                            OsTextButton(
+                                text = stringResource(R.string.os_feature_pdfstructure_impl_undo),
+                                onClick = { onAction(PdfStructureAction.UndoLastChange) },
+                            )
+                        }
+                    }
+
+                    PdfStructureSection.LABELS -> {
+                        OsTextField(
+                            value = startText,
+                            onValueChange = { startText = it.filter(Char::isDigit) },
+                            label = stringResource(R.string.os_feature_pdfstructure_impl_label_start_page),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OsSecondaryButton(
+                            text = stringResource(R.string.os_feature_pdfstructure_impl_label_add_action),
+                            onClick = {
+                                onAction(
+                                    PdfStructureAction.AddLabelRange(
+                                        startPage = (startText.toIntOrNull() ?: 0) - 1,
+                                        style = style,
+                                        prefix = prefix,
+                                        firstNumber = firstText.toIntOrNull() ?: 1,
+                                    ),
+                                )
+                            },
+                            enabled = startText.isNotBlank() && !state.loading,
+                        )
+                    }
+                }
+            }
+
+            val advancedInside = listOf(
+                stringResource(
+                    when (state.section) {
+                        PdfStructureSection.SEARCHABLE -> R.string.os_feature_pdfstructure_impl_sidecars
+                        PdfStructureSection.BOOKMARKS -> R.string.os_feature_pdfstructure_impl_advanced_outline
+                        PdfStructureSection.LABELS -> R.string.os_feature_pdfstructure_impl_advanced_numbering
+                    },
                 ),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 12.dp),
             )
-            if (result.garbledPages.isNotEmpty()) {
+            val advancedBlock: @Composable ColumnScope.() -> Unit = {
+                when (state.section) {
+                    PdfStructureSection.SEARCHABLE -> SidecarSwitches(state = state, onAction = onAction)
+                    PdfStructureSection.BOOKMARKS -> OutlineEditor(
+                        state = state,
+                        onAction = onAction,
+                        onRename = { index, entry ->
+                            renaming = index
+                            bookmarkTitle = entry.title
+                        },
+                    )
+                    PdfStructureSection.LABELS -> NumberingEditor(
+                        state = state,
+                        onAction = onAction,
+                        prefix = prefix,
+                        onPrefix = { prefix = it },
+                        firstText = firstText,
+                        onFirst = { firstText = it.filter(Char::isDigit) },
+                        style = style,
+                        onStyle = { style = it },
+                    )
+                }
+            }
+
+            OsWorkbench(
+                title = title,
+                onBack = onBack,
+                primaryLabel = primaryLabel,
+                onPrimary = onPrimary,
+                primaryEnabled = primaryEnabled,
+                page = { SectionPage(state = state, modifier = Modifier.fillMaxSize()) },
+                options = optionsBlock,
+                modifier = modifier,
+                job = job,
+                sheetState = sheetState,
+                advancedInside = advancedInside,
+                advanced = advancedBlock,
+                belowPage = { SectionNotes(state = state) },
+                pageDescription = title,
+            )
+        }
+    }
+}
+
+/**
+ * The job state for the section: real progress while a read runs, the result when it is done (with Undo where the change can be
+ * undone), and a failure in plain words with Try again. Anything else is Ready.
+ */
+@Composable
+private fun jobFor(
+    state: PdfStructureUiState,
+    onAction: (PdfStructureAction) -> Unit,
+    onRetry: () -> Unit,
+): WorkbenchJob {
+    val progress = state.progress
+    val searchable = state.searchable
+    val undo: () -> Unit = { onAction(PdfStructureAction.UndoLastChange) }
+    return when {
+        progress != null && progress.second > 0 -> WorkbenchJob.Working(
+            title = stringResource(R.string.os_feature_pdfstructure_impl_working_reading),
+            fraction = progressFraction(done = progress.first, total = progress.second),
+            count = osPageOf(progress.first + 1, progress.second),
+        )
+
+        state.section == PdfStructureSection.SEARCHABLE && searchable is SearchableResult.Done -> WorkbenchJob.Done(
+            title = stringResource(
+                R.string.os_feature_pdfstructure_impl_searchable_done,
+                searchable.pagesRead.size,
+                searchable.pagesKept,
+            ),
+            whereItWent = stringResource(R.string.os_feature_pdfstructure_impl_searchable_where),
+            onUndo = if (state.undoable) undo else null,
+        )
+
+        state.message == PdfStructureMessage.FAILED -> WorkbenchJob.Failed(
+            reason = stringResource(R.string.os_feature_pdfstructure_impl_message_failed),
+            onTryAgain = onRetry,
+        )
+
+        else -> WorkbenchJob.Ready
+    }
+}
+
+/** The share of a read done, 0 to 1: pages done over pages in all. Zero pages in all is zero, never a division by zero. */
+internal fun progressFraction(done: Int, total: Int): Float =
+    if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
+
+/** The page on the desk: the document's pages for the searchable read, the outline, or the page labels as they will print. */
+@Composable
+private fun SectionPage(state: PdfStructureUiState, modifier: Modifier = Modifier) {
+    when (state.section) {
+        PdfStructureSection.SEARCHABLE -> Column(
+            modifier.padding(OsSpacing.md),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.os_feature_pdfstructure_impl_pages_figure, state.pageCount),
+                style = MaterialTheme.typography.headlineMedium,
+                color = OsTheme.colors.ink,
+            )
+        }
+
+        PdfStructureSection.BOOKMARKS -> Column(modifier.verticalScroll(rememberScrollState()).padding(OsSpacing.md)) {
+            val entries = state.proposal ?: state.bookmarks
+            if (state.proposal != null) {
                 Text(
-                    text = stringResource(
-                        R.string.os_feature_pdfstructure_impl_searchable_garbled,
-                        result.garbledPages.map { it + 1 }.joinToString(", "),
-                    ),
-                    color = OsTheme.colors.inkFaint,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_preview),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = OsTheme.colors.inkMuted,
                 )
             }
-            if (result.failedPages.isNotEmpty()) {
+            if (entries.isEmpty()) {
                 Text(
-                    text = stringResource(
-                        R.string.os_feature_pdfstructure_impl_searchable_failed_pages,
-                        result.failedPages.map { it + 1 }.joinToString(", "),
-                    ),
-                    color = OsTheme.colors.inkFaint,
+                    text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_empty),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.inkFaint,
+                )
+            }
+            entries.forEach { OutlineLine(entry = it) }
+        }
+
+        PdfStructureSection.LABELS -> Column(modifier.verticalScroll(rememberScrollState()).padding(OsSpacing.md)) {
+            // Only the labels the preview shows are worked out, once per change, rather than every page's label on each redraw.
+            val labels = remember(state.pageCount, state.labelRanges) {
+                if (state.pageCount > 0) {
+                    val normal = PageLabels.normalise(state.labelRanges, state.pageCount)
+                    (0 until minOf(PREVIEW_LABELS, state.pageCount)).map { PageLabels.labelOf(it, normal) }
+                } else {
+                    emptyList()
+                }
+            }
+            labels.forEachIndexed { index, label ->
+                Text(
+                    text = stringResource(R.string.os_feature_pdfstructure_impl_page_label_row, index + 1, label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.ink,
+                    modifier = Modifier.padding(vertical = OsSpacing.xxs),
                 )
             }
         }
-        SearchableResult.NothingToDo -> Text(
-            text = stringResource(R.string.os_feature_pdfstructure_impl_searchable_nothing),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        is SearchableResult.Failed, null -> Unit
     }
-    OsSecondaryButton(
-        text = stringResource(R.string.os_feature_pdfstructure_impl_undo),
-        onClick = { onAction(PdfStructureAction.UndoLastChange) },
-        enabled = state.undoable && !running,
-        modifier = Modifier.padding(top = 12.dp),
-    )
 }
 
+/** One bookmark on the page: indented by its depth, with its page number at the end. */
 @Composable
-private fun BookmarksSection(state: PdfStructureUiState, onAction: (PdfStructureAction) -> Unit) {
-    var title by rememberSaveable { mutableStateOf("") }
-    var page by rememberSaveable { mutableStateOf("1") }
-    var renaming by rememberSaveable { mutableStateOf<Int?>(null) }
+private fun OutlineLine(entry: OutlineEntry) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = (entry.depth * 16).dp, top = OsSpacing.xxs, bottom = OsSpacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = entry.title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = OsTheme.colors.ink,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(R.string.os_feature_pdfstructure_impl_page_number, entry.pageIndex + 1),
+            style = MaterialTheme.typography.bodySmall,
+            color = OsTheme.colors.inkFaint,
+        )
+    }
+}
 
-    OsSectionHeader(text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_add))
-    OsTextField(
-        value = title,
-        onValueChange = { title = it },
-        label = stringResource(R.string.os_feature_pdfstructure_impl_bookmark_title),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    OsTextField(
-        value = page,
-        onValueChange = { page = it.filter(Char::isDigit) },
-        label = stringResource(R.string.os_feature_pdfstructure_impl_bookmark_page),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    val pageIndex = (page.toIntOrNull() ?: 0) - 1
-    OsSecondaryButton(
-        text = stringResource(
-            if (renaming == null) R.string.os_feature_pdfstructure_impl_bookmark_add_action else R.string.os_feature_pdfstructure_impl_bookmark_rename_action,
-        ),
-        onClick = {
-            val index = renaming
-            if (index == null) {
-                onAction(PdfStructureAction.AddBookmark(title, pageIndex))
-            } else {
-                onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Rename(index, title)))
-                renaming = null
-            }
-            title = ""
-        },
-        enabled = title.isNotBlank() && !state.loading,
-        modifier = Modifier.padding(top = 8.dp),
-    )
+/** The sidecar files the read also writes beside the PDF (hOCR and ALTO are the expert formats; W2 keeps them here). */
+@Composable
+private fun SidecarSwitches(state: PdfStructureUiState, onAction: (PdfStructureAction) -> Unit) {
+    SidecarFormat.entries.forEach { format ->
+        OsSwitchRow(
+            title = stringResource(sidecarText(format)),
+            checked = format in state.sidecars,
+            onCheckedChange = { onAction(PdfStructureAction.ToggleSidecar(format)) },
+        )
+    }
+}
 
-    OsSectionHeader(text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_list))
+/** The outline editor under Advanced: each bookmark's name and page, with indent, outdent, move and delete. */
+@Composable
+private fun OutlineEditor(
+    state: PdfStructureUiState,
+    onAction: (PdfStructureAction) -> Unit,
+    onRename: (Int, OutlineEntry) -> Unit,
+) {
+    state.bookmarks.forEachIndexed { index, entry ->
+        BookmarkRow(
+            entry = entry,
+            index = index,
+            onAction = onAction,
+            onRename = { onRename(index, entry) },
+        )
+    }
     if (state.bookmarks.isEmpty()) {
         Text(
             text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_empty),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.bodyMedium,
         )
-    }
-    state.bookmarks.forEachIndexed { index, entry ->
-        BookmarkRow(
-            entry = entry,
-            index = index,
-            onAction = onAction,
-            onRename = {
-                renaming = index
-                title = entry.title
-            },
-        )
-    }
-    if (state.unmappedBookmarks > 0) {
-        Text(
-            text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_unmapped, state.unmappedBookmarks),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-    }
-
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp)) {
-        if (state.autoBookmarksOffered) {
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_generate),
-                onClick = { onAction(PdfStructureAction.GenerateBookmarks) },
-                modifier = Modifier.padding(end = 8.dp),
-            )
-        }
-        OsPrimaryButton(
-            text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_save),
-            onClick = { onAction(PdfStructureAction.SaveBookmarks) },
-            enabled = !state.loading,
-        )
-    }
-    OsTextButton(
-        text = stringResource(R.string.os_feature_pdfstructure_impl_undo),
-        onClick = { onAction(PdfStructureAction.UndoLastChange) },
-        enabled = state.undoable,
-        modifier = Modifier.padding(top = 4.dp),
-    )
-
-    state.proposal?.let { proposal ->
-        OsSectionHeader(text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_preview))
-        proposal.forEach { entry ->
-            OsListRow(
-                title = "${"    ".repeat(entry.depth)}${entry.title}",
-                subtitle = stringResource(R.string.os_feature_pdfstructure_impl_page_number, entry.pageIndex + 1),
-            )
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp)) {
-            OsPrimaryButton(
-                text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_use),
-                onClick = { onAction(PdfStructureAction.UseProposal) },
-                modifier = Modifier.padding(end = 8.dp),
-            )
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_discard),
-                onClick = { onAction(PdfStructureAction.DiscardProposal) },
-            )
-        }
     }
 }
 
@@ -353,13 +477,13 @@ private fun BookmarkRow(
     onAction: (PdfStructureAction) -> Unit,
     onRename: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        OsListRow(
-            title = "${"    ".repeat(entry.depth)}${entry.title}",
-            subtitle = stringResource(R.string.os_feature_pdfstructure_impl_page_number, entry.pageIndex + 1),
+    Column(Modifier.fillMaxWidth().padding(vertical = OsSpacing.xxs)) {
+        AdvancedOptionRow(
+            name = entry.title,
+            description = stringResource(R.string.os_feature_pdfstructure_impl_page_number, entry.pageIndex + 1),
             onClick = onRename,
         )
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
             BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_nest) { onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Nest(index))) }
             BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_outdent) { onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Outdent(index))) }
             BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_up) { onAction(PdfStructureAction.EditBookmark(BookmarkEdit.MoveUp(index))) }
@@ -371,62 +495,43 @@ private fun BookmarkRow(
 
 @Composable
 private fun BookmarkChip(text: Int, onClick: () -> Unit) {
-    OsChip(text = stringResource(text), onClick = onClick, modifier = Modifier.padding(end = 6.dp))
+    OsChip(text = stringResource(text), onClick = onClick, modifier = Modifier.padding(end = OsSpacing.xs))
 }
 
+/** The numbering under Advanced: the prefix, the first number and the style for a new range, and the ranges already made. */
 @Composable
-private fun LabelsSection(state: PdfStructureUiState, onAction: (PdfStructureAction) -> Unit) {
-    var startText by rememberSaveable { mutableStateOf("1") }
-    var prefix by rememberSaveable { mutableStateOf("") }
-    var firstText by rememberSaveable { mutableStateOf("1") }
-    var style by rememberSaveable { mutableStateOf(PageLabelStyle.DECIMAL) }
-
-    OsSectionHeader(text = stringResource(R.string.os_feature_pdfstructure_impl_labels_add))
-    OsTextField(
-        value = startText,
-        onValueChange = { startText = it.filter(Char::isDigit) },
-        label = stringResource(R.string.os_feature_pdfstructure_impl_label_start_page),
-        modifier = Modifier.fillMaxWidth(),
-    )
+private fun NumberingEditor(
+    state: PdfStructureUiState,
+    onAction: (PdfStructureAction) -> Unit,
+    prefix: String,
+    onPrefix: (String) -> Unit,
+    firstText: String,
+    onFirst: (String) -> Unit,
+    style: PageLabelStyle,
+    onStyle: (PageLabelStyle) -> Unit,
+) {
     OsTextField(
         value = prefix,
-        onValueChange = { prefix = it },
+        onValueChange = onPrefix,
         label = stringResource(R.string.os_feature_pdfstructure_impl_label_prefix),
         modifier = Modifier.fillMaxWidth(),
     )
     OsTextField(
         value = firstText,
-        onValueChange = { firstText = it.filter(Char::isDigit) },
+        onValueChange = onFirst,
         label = stringResource(R.string.os_feature_pdfstructure_impl_label_first_number),
         modifier = Modifier.fillMaxWidth(),
     )
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
         PageLabelStyle.entries.forEach { option ->
             OsChip(
                 text = stringResource(styleText(option)),
                 selected = style == option,
-                onClick = { style = option },
-                modifier = Modifier.padding(end = 8.dp),
+                onClick = { onStyle(option) },
+                modifier = Modifier.padding(end = OsSpacing.xs),
             )
         }
     }
-    OsSecondaryButton(
-        text = stringResource(R.string.os_feature_pdfstructure_impl_label_add_action),
-        onClick = {
-            onAction(
-                PdfStructureAction.AddLabelRange(
-                    startPage = (startText.toIntOrNull() ?: 0) - 1,
-                    style = style,
-                    prefix = prefix,
-                    firstNumber = firstText.toIntOrNull() ?: 1,
-                ),
-            )
-        },
-        enabled = startText.isNotBlank() && !state.loading,
-        modifier = Modifier.padding(top = 8.dp),
-    )
-
-    OsSectionHeader(text = stringResource(R.string.os_feature_pdfstructure_impl_labels_list))
     if (state.labelRanges.isEmpty()) {
         Text(
             text = stringResource(R.string.os_feature_pdfstructure_impl_labels_empty),
@@ -446,21 +551,93 @@ private fun LabelsSection(state: PdfStructureUiState, onAction: (PdfStructureAct
             },
         )
     }
-    if (state.pageCount > 0) {
-        val preview = PageLabels.labels(state.pageCount, state.labelRanges).take(PREVIEW_LABELS).joinToString(", ")
+}
+
+/** The notes under the page: the last message, the searchable read's garbled and failed pages, the outline's unmapped bookmarks. */
+@Composable
+private fun SectionNotes(state: PdfStructureUiState) {
+    val message = state.message
+    val searchable = state.searchable
+    if (message != null && message != PdfStructureMessage.FAILED) {
         Text(
-            text = stringResource(R.string.os_feature_pdfstructure_impl_labels_preview, preview),
+            text = stringResource(messageText(message)),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(horizontal = OsSpacing.md, vertical = OsSpacing.xxs),
         )
     }
-    OsPrimaryButton(
-        text = stringResource(R.string.os_feature_pdfstructure_impl_labels_save),
-        onClick = { onAction(PdfStructureAction.SaveLabels) },
-        enabled = !state.loading,
-        modifier = Modifier.padding(top = 12.dp),
-    )
+    if (state.section == PdfStructureSection.SEARCHABLE) {
+        if (searchable is SearchableResult.Done && searchable.garbledPages.isNotEmpty()) {
+            Text(
+                text = stringResource(
+                    R.string.os_feature_pdfstructure_impl_searchable_garbled,
+                    searchable.garbledPages.map { it + 1 }.joinToString(", "),
+                ),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = OsSpacing.md, vertical = OsSpacing.xxs),
+            )
+        }
+        if (searchable is SearchableResult.Done && searchable.failedPages.isNotEmpty()) {
+            Text(
+                text = stringResource(
+                    R.string.os_feature_pdfstructure_impl_searchable_failed_pages,
+                    searchable.failedPages.map { it + 1 }.joinToString(", "),
+                ),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = OsSpacing.md, vertical = OsSpacing.xxs),
+            )
+        }
+        if (searchable == SearchableResult.NothingToDo) {
+            Text(
+                text = stringResource(R.string.os_feature_pdfstructure_impl_searchable_nothing),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = OsSpacing.md, vertical = OsSpacing.xxs),
+            )
+        }
+    }
+    if (state.section == PdfStructureSection.BOOKMARKS && state.unmappedBookmarks > 0) {
+        Text(
+            text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_unmapped, state.unmappedBookmarks),
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = OsSpacing.md, vertical = OsSpacing.xxs),
+        )
+    }
+}
+
+/** A sheet of one choice per row, the chosen one marked. Choosing closes it. */
+@Composable
+private fun <T> ChoiceSheet(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val chosen: @Composable () -> Unit = {
+        Icon(imageVector = OsIcons.Check, contentDescription = null, tint = OsTheme.colors.accent)
+    }
+    OsBottomSheet(onDismiss = onDismiss, title = title) {
+        options.forEach { (value, label) ->
+            OsListRow(
+                title = label,
+                onClick = {
+                    onSelect(value)
+                    onDismiss()
+                },
+                trailing = if (value == selected) chosen else null,
+            )
+        }
+    }
+}
+
+/** A quiet value at the end of a row. */
+@Composable
+private fun SubtleText(text: String) {
+    Text(text = text, style = MaterialTheme.typography.bodyMedium, color = OsTheme.colors.inkMuted)
 }
 
 private fun sectionTitle(section: PdfStructureSection): Int = when (section) {
@@ -499,5 +676,5 @@ private fun messageText(message: PdfStructureMessage): Int = when (message) {
     PdfStructureMessage.NO_PAGE -> R.string.os_feature_pdfstructure_impl_message_no_page
 }
 
-/** How many page labels the preview shows: enough to see the numbering change, few enough to fit a phone. */
+/** How many page labels the page shows: enough to see the numbering change, few enough to fit a phone. */
 private const val PREVIEW_LABELS = 12

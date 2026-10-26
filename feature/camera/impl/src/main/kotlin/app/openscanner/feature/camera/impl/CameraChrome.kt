@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -46,6 +48,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.CameraChrome
@@ -60,31 +63,32 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.AutoCaptureRing
 import app.openscanner.core.designsystem.motion.SharedKeys
 import app.openscanner.core.designsystem.motion.osSharedElement
+import app.openscanner.feature.editor.api.reviewPageSharedKey
 import app.openscanner.core.designsystem.motion.rememberAutoCaptureProgress
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.core.domain.stack.Duplex
+import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.PageThumbnail
+import app.openscanner.feature.camera.contract.CaptureMode
 
 /**
- * The camera's controls, laid out as the Camera artboard draws them (M1 1.4-17).
+ * The camera's controls (Milestone R, R.10, the C1 call).
  *
- * Top: close, the auto-capture state, the torch. Bottom: a frosted sheet carrying the mode, the page stack, the
- * shutter and Done. Everything that the artboard does not draw - grid, level, lens, shutter sound - sits in one
- * small row of chips in that sheet, so the viewfinder itself stays clear. The camera is always frosted glass
- * (ARD 6): over a live preview a blur is both the most expensive and the least legible choice.
+ * Top: Close, the auto-capture state, Camera settings and the torch, every one 48dp. Bottom: a frosted sheet carrying the
+ * carousel of five modes with More modes after them, the page stack, the shutter and Done. The settings and the other modes
+ * open in sheets, so the viewfinder itself stays clear. The camera is always frosted glass (ARD 6): over a live preview a
+ * blur is both the most expensive and the least legible choice.
  */
 @Composable
 internal fun CameraTopBar(
     state: CameraUiState,
-    glass: GlassState,
     onAction: (CameraAction) -> Unit,
     onClose: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    moreOpen: Boolean = false,
-    onToggleMore: () -> Unit = {},
+    settingsOpen: Boolean = false,
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         CamCircleButton(
@@ -93,14 +97,26 @@ internal fun CameraTopBar(
             onClick = onClose,
         )
         Spacer(Modifier.weight(1f))
-        // A mode that reads codes takes no photographs, and Text grab and ID photo are taken by hand, so there is
-        // nothing
-        // for auto-capture to arm.
-        if (!state.readsBarcodes && state.offersAutoCapture) {
+        if (state.firstRun) {
+            // The first scan says where the page goes, and has no auto-capture control to offer yet.
+            Row(
+                Modifier
+                    .height(48.dp)
+                    .cameraChrome(RoundedCornerShape(percent = 50))
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.os_feature_camera_impl_stays_on_phone),
+                    color = CameraChrome.ink,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+        } else if (!state.readsBarcodes && state.offersAutoCapture) {
             // The board's auto-capture pill: a dot (saffron while armed) and the state in words.
             Row(
                 Modifier
-                    .height(44.dp)
+                    .height(48.dp)
                     .cameraChrome(RoundedCornerShape(percent = 50))
                     .clickable(role = Role.Switch) { onAction(CameraAction.ToggleAutoCapture) }
                     .padding(horizontal = 16.dp),
@@ -127,21 +143,25 @@ internal fun CameraTopBar(
             }
         }
         Spacer(Modifier.weight(1f))
-        // Grid, level, lens, stacks and the shutter sound are not on the board; they live behind this one button so
-        // the viewfinder stays clear.
-        CamCircleButton(
-            icon = OsIcons.Settings,
-            contentDescription = stringResource(R.string.os_feature_camera_impl_more_controls),
-            onClick = onToggleMore,
-            selected = moreOpen,
-        )
-        Spacer(Modifier.width(8.dp))
-        CamCircleButton(
-            icon = OsIcons.Flash,
-            contentDescription = stringResource(R.string.os_feature_camera_impl_torch),
-            onClick = { onAction(CameraAction.ToggleTorch) },
-            selected = state.session?.torchOn == true,
-        )
+        if (!state.firstRun) {
+            // Grid, level, lens, stacks and the shutter sound live in one sheet behind this button.
+            CamCircleButton(
+                icon = OsIcons.Sliders,
+                contentDescription = stringResource(R.string.os_feature_camera_impl_more_controls),
+                onClick = onOpenSettings,
+                selected = settingsOpen,
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        // A device without a flash has no light for the button to switch on, so the button is not offered there.
+        if ((state.camera as? CameraState.Previewing)?.torchAvailable != false) {
+            CamCircleButton(
+                icon = OsIcons.Flash,
+                contentDescription = stringResource(R.string.os_feature_camera_impl_torch),
+                onClick = { onAction(CameraAction.ToggleTorch) },
+                selected = state.session?.torchOn == true,
+            )
+        }
     }
 }
 
@@ -154,7 +174,7 @@ private fun CamCircleButton(
 ) {
     Box(
         Modifier
-            .size(44.dp)
+            .size(48.dp)
             .cameraChrome(CircleShape)
             .then(if (selected) Modifier.background(CameraChrome.ink) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
@@ -178,14 +198,14 @@ internal fun CameraBottomSheet(
     thumbnails: Map<PageId, String>,
     onAction: (CameraAction) -> Unit,
     onOpenBarcodeHistory: () -> Unit,
+    onOpenMoreModes: () -> Unit,
     modifier: Modifier = Modifier,
-    moreOpen: Boolean = false,
     /** Where the tray's stack is on the screen, for the page lift to land on (idea board 19). */
-    onTrayBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    onTrayBounds: (Rect) -> Unit = {},
     /**
      * The controls on the trailing edge, as a panel, rather than along the bottom: a landscape window (ChromeOS, DeX,
-      * a phone turned sideways) has the width for a column and not the height for a bar (FR-UX-008). The caller places
-      * it.
+     * a phone turned sideways) has the width for a column and not the height for a bar (FR-UX-008). The caller places
+     * it.
      */
     side: Boolean = false,
 ) {
@@ -204,11 +224,7 @@ internal fun CameraBottomSheet(
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)) {
             if (state.readsBarcodes) {
                 // No shutter, no pages, no tray: the mode row, and the log of what was read.
-                ModeRow(
-                    modes = state.modes,
-                    activeModeId = state.activeModeId,
-                    onPick = { onAction(CameraAction.SelectMode(it)) },
-                )
+                CarouselRow(state = state, onAction = onAction, onOpenMoreModes = onOpenMoreModes)
                 Spacer(Modifier.height(8.dp))
                 OsChip(
                     text = stringResource(R.string.os_feature_camera_impl_barcode_history),
@@ -217,10 +233,6 @@ internal fun CameraBottomSheet(
                 )
                 Spacer(Modifier.height(8.dp))
                 return@Column
-            }
-            if (moreOpen) {
-                SecondaryControls(state, onAction)
-                Spacer(Modifier.height(4.dp))
             }
             if (trayOpen && pages.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -232,12 +244,36 @@ internal fun CameraBottomSheet(
                     onAction = onAction,
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            ModeRow(
-                modes = state.modes,
-                activeModeId = state.activeModeId,
-                onPick = { onAction(CameraAction.SelectMode(it)) },
-            )
+            if (!state.firstRun) {
+                Spacer(Modifier.height(8.dp))
+                CarouselRow(state = state, onAction = onAction, onOpenMoreModes = onOpenMoreModes)
+            }
+            // The viewfinder's own notes, above the shutter: the book's pages, and the backs once the fronts are taken.
+            val book = state.activeModeId == BOOK_MODE || state.activeModeId == BOOK_RTL_MODE
+            val backsNow = !state.firstRun && state.duplexPhase == DuplexPhase.FRONTS && state.addedCount > 0
+            if (book || backsNow) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (book) {
+                        val (first, last) = BookCounter.nextSpread(state.bookStartPage, state.addedCount)
+                        OsChip(
+                            text = stringResource(R.string.os_feature_camera_impl_book_pages, first, last),
+                            onClick = { onAction(CameraAction.EditBookStart(true)) },
+                        )
+                    }
+                    if (book && backsNow) Spacer(Modifier.width(8.dp))
+                    if (backsNow) {
+                        OsChip(
+                            text = stringResource(R.string.os_feature_camera_impl_now_the_backs),
+                            onClick = { onAction(CameraAction.StartDuplexBacks) },
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -261,21 +297,52 @@ internal fun CameraBottomSheet(
 }
 
 /**
+ * The carousel of the modes on it, in the order the person pinned them, then the sixth stop. The stop reads "More modes"
+ * and opens the sheet; when the mode in use is not on the carousel (chosen from the sheet), it reads that mode's name, so the
+ * mode in use is never hidden.
+ */
+@Composable
+private fun CarouselRow(
+    state: CameraUiState,
+    onAction: (CameraAction) -> Unit,
+    onOpenMoreModes: () -> Unit,
+) {
+    val carousel = state.pinnedModeIds.mapNotNull { id -> state.modes.firstOrNull { it.id == id } }
+    val offCarousel = state.modes.firstOrNull { it.id == state.activeModeId }
+        ?.takeIf { mode -> state.pinnedModeIds.none { it == mode.id } }
+    ModeRow(
+        modes = carousel,
+        activeModeId = state.activeModeId,
+        onPick = { onAction(CameraAction.SelectMode(it)) },
+        moreLabel = offCarousel?.let { modeTitle(it.id) } ?: stringResource(R.string.os_feature_camera_impl_more_modes),
+        moreSelected = offCarousel != null,
+        onMore = onOpenMoreModes,
+    )
+}
+
+/**
  * The scan modes, one row above the shutter, as the Camera artboard draws it: a radio group of labels with the chosen
  * one bright and a dot under it, kept in the middle of the row (M1 1.7-01). One swipe reaches any neighbour, and a tap
  * chooses. The labels are the modes' own titles, so a mode added by a module appears without this file changing.
  */
 @Composable
 internal fun ModeRow(
-    modes: List<app.openscanner.feature.camera.contract.CaptureMode>,
+    modes: List<CaptureMode>,
     activeModeId: String,
     onPick: (String) -> Unit,
+    moreLabel: String,
+    moreSelected: Boolean,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (modes.size < 2) return
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val index = modes.indexOfFirst { it.id == activeModeId }.coerceAtLeast(0)
-    androidx.compose.runtime.LaunchedEffect(index, modes.size) {
+    if (modes.isEmpty()) return
+    val listState = rememberLazyListState()
+    val index = if (moreSelected) {
+        modes.size
+    } else {
+        modes.indexOfFirst { it.id == activeModeId }.coerceAtLeast(0)
+    }
+    LaunchedEffect(index, modes.size) {
         // Bring the chosen label into view, then slide it to the middle of the row, where the artboard keeps it.
         listState.animateScrollToItem(index)
         val info = listState.layoutInfo
@@ -295,128 +362,60 @@ internal fun ModeRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items(items = modes, key = { it.id }) { mode ->
-            val selected = mode.id == activeModeId
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(mode.id) })
-                    .padding(horizontal = 10.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = modeTitle(mode.id),
-                    color = CameraChrome.ink.copy(alpha = if (selected) 1f else MODE_DIM_ALPHA),
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) OsTheme.colors.accent else OsTheme.colors.accent.copy(alpha = 0f)),
-                )
-            }
+            ModeStop(
+                label = modeTitle(mode.id),
+                selected = mode.id == activeModeId && !moreSelected,
+                onClick = { onPick(mode.id) },
+            )
         }
+        item(key = MORE_STOP_KEY) {
+            ModeStop(label = moreLabel, selected = moreSelected, onClick = onMore, isButton = true)
+        }
+    }
+}
+
+/** One stop of the carousel: the label, and a dot under the chosen one. At least 48dp tall, so it is easy to hit. */
+@Composable
+private fun ModeStop(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    isButton: Boolean = false,
+) {
+    val tap = if (isButton) {
+        Modifier.clickable(role = Role.Button, onClick = onClick).semantics { this.selected = selected }
+    } else {
+        Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .then(tap)
+            .padding(horizontal = 10.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = label,
+            color = CameraChrome.ink.copy(alpha = if (selected) 1f else MODE_DIM_ALPHA),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(if (selected) OsTheme.colors.accent else OsTheme.colors.accent.copy(alpha = 0f)),
+        )
     }
 }
 
 private const val MODE_DIM_ALPHA = 0.5f
-
-@Composable
-private fun SecondaryControls(state: CameraUiState, onAction: (CameraAction) -> Unit) {
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // A book's page counter first: in a book mode it is the one thing here that changes with every shot (1.7-04).
-        if (state.activeModeId == "book" || state.activeModeId == "book_rtl") {
-            val (first, last) = BookCounter.nextSpread(state.bookStartPage, state.addedCount)
-            OsChip(
-                text = stringResource(R.string.os_feature_camera_impl_book_pages, first, last),
-                onClick = { onAction(CameraAction.EditBookStart(true)) },
-            )
-        }
-        if (state.lenses.size > 1) {
-            OsChip(
-                text = stringResource(R.string.os_feature_camera_impl_lens),
-                onClick = { onAction(CameraAction.NextLens) },
-            )
-        }
-        OsChip(
-            text = stringResource(R.string.os_feature_camera_impl_grid),
-            onClick = { onAction(CameraAction.ToggleGrid) },
-            selected = state.session?.gridVisible == true,
-        )
-        OsChip(
-            text = stringResource(R.string.os_feature_camera_impl_level),
-            onClick = { onAction(CameraAction.ToggleLevel) },
-            selected = state.session?.levelVisible == true,
-        )
-        // Stacks (M1 1.16): continuous capture, and the two passes of a double-sided pile.
-        if (!state.readsBarcodes && state.modes.firstOrNull { it.id == state.activeModeId }?.createsDocument != false) {
-            OsChip(
-                text = stringResource(R.string.os_feature_camera_impl_continuous),
-                onClick = { onAction(CameraAction.ToggleContinuous) },
-                selected = state.continuous,
-            )
-            if (state.canSplit) {
-                OsChip(
-                    text = stringResource(R.string.os_feature_camera_impl_several),
-                    onClick = { onAction(CameraAction.ToggleMultiDocument) },
-                    selected = state.multiDocument,
-                )
-            }
-            if (state.modes.firstOrNull { it.id == state.activeModeId }?.pageTurnCapture == true) {
-                OsChip(
-                    text = stringResource(R.string.os_feature_camera_impl_hands_free),
-                    onClick = { onAction(CameraAction.ToggleHandsFree) },
-                    selected = state.handsFree,
-                )
-            }
-            if (state.duplexPhase != DuplexPhase.BACKS) {
-                OsChip(
-                    text = stringResource(R.string.os_feature_camera_impl_two_sides),
-                    onClick = { onAction(CameraAction.ToggleDuplex) },
-                    selected = state.duplexPhase == DuplexPhase.FRONTS,
-                )
-            }
-            if (state.duplexPhase != DuplexPhase.OFF) {
-                // The order only matters at the merge, so it can be changed until Done.
-                OsChip(
-                    text = stringResource(
-                        if (state.backOrder == Duplex.BackOrder.SAME) {
-                            R.string.os_feature_camera_impl_backs_each_sheet
-                        } else {
-                            R.string.os_feature_camera_impl_backs_whole_stack
-                        },
-                    ),
-                    onClick = { onAction(CameraAction.ToggleBackOrder) },
-                )
-            }
-            if (state.duplexPhase == DuplexPhase.FRONTS && state.addedCount > 0) {
-                OsChip(
-                    text = stringResource(R.string.os_feature_camera_impl_now_the_backs),
-                    onClick = { onAction(CameraAction.StartDuplexBacks) },
-                )
-            }
-        }
-        if (state.canFinish) {
-            OsChip(
-                text = stringResource(R.string.os_feature_camera_impl_discard),
-                onClick = { onAction(CameraAction.Discard) },
-            )
-        }
-        OsChip(
-            text = stringResource(R.string.os_feature_camera_impl_shutter_sound),
-            onClick = { onAction(CameraAction.ToggleShutterSound) },
-            selected = state.session?.shutterSoundEnabled == true,
-        )
-    }
-}
+private const val MORE_STOP_KEY = "more_modes"
+private const val BOOK_MODE = "book"
+private const val BOOK_RTL_MODE = "book_rtl"
 
 /**
  * The shutter is the Scan orb itself in a white ring (idea board 18): the orb tapped on the library travels down into
@@ -438,7 +437,8 @@ private fun ShutterButton(state: CameraUiState, onClick: () -> Unit) {
             onClick = onClick,
             contentDescription = label,
             size = SHUTTER_ORB,
-            busy = state.capturing,
+            // The orb keeps its shape while a shot is taken or the session is being joined; the ViewModel refuses the shot.
+            busy = state.capturing || state.busy,
             ringColor = CameraChrome.ink,
             modifier = Modifier.osSharedElement(SharedKeys.SCAN_ORB),
         )
@@ -447,10 +447,10 @@ private fun ShutterButton(state: CameraUiState, onClick: () -> Unit) {
 
 @Composable
 private fun DoneButton(onClick: () -> Unit) {
-    // The board's Done: a camera-chrome pill, the word and a chevron.
+    // The board's Done: a camera-chrome pill, the word and a chevron. It only leaves capture for the Review, so it stays Done.
     Row(
         Modifier
-            .height(46.dp)
+            .height(48.dp)
             .cameraChrome(RoundedCornerShape(percent = 50))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = 20.dp, end = 14.dp),
@@ -522,11 +522,12 @@ private fun PageTray(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(horizontal = 2.dp),
     ) {
-        items(items = pages, key = { it.id.value }) { page ->
+        // Indexed: looking each page's place up with indexOf made a long tray quadratic on every recomposition.
+        itemsIndexed(items = pages, key = { _, page -> page.id.value }) { index, page ->
             TrayThumbnail(
                 page = page,
                 thumbnail = thumbnails[page.id],
-                index = pages.indexOf(page),
+                index = index,
                 total = pages.size,
                 focused = page.id == focusedPageId,
                 needsRetake = (quality[page.id] ?: 0) != 0,
@@ -562,7 +563,12 @@ private fun TrayThumbnail(
                 }
                 .semantics { contentDescription = label },
         ) {
-            PageThumbnail(path = thumbnail, contentDescription = null, modifier = Modifier.matchParentSize())
+            // The page lifts from here onto the Review stack (R.11): the Review draws it under the same key.
+            PageThumbnail(
+                path = thumbnail,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize().osSharedElement(reviewPageSharedKey(page.id.value)),
+            )
         }
         if (needsRetake) {
             // A suggestion, never a gate: one tap retakes in place, the cross says the page is fine as it is.
@@ -576,32 +582,34 @@ private fun TrayThumbnail(
                     icon = OsIcons.Close,
                     contentDescription = stringResource(R.string.os_feature_camera_impl_keep_page),
                     onClick = { onAction(CameraAction.DismissQuality(page.id)) },
-                    size = 32.dp,
+                    size = 48.dp,
                     tint = OsTheme.colors.onGlass,
                 )
             }
-        } else if (focused) {
+        }
+        // A page the quality check flagged is still a page: its move and delete buttons are offered beside the prompt.
+        if (focused) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OsIconButton(
                     icon = OsIcons.Back,
                     contentDescription = stringResource(R.string.os_feature_camera_impl_move_left),
                     onClick = { onAction(CameraAction.MovePage(page.id, -1)) },
                     enabled = index > 0,
-                    size = 32.dp,
+                    size = 48.dp,
                     tint = OsTheme.colors.onGlass,
                 )
                 OsIconButton(
                     icon = OsIcons.Camera,
                     contentDescription = stringResource(R.string.os_feature_camera_impl_retake_page),
                     onClick = { onAction(CameraAction.RetakePage(page.id)) },
-                    size = 32.dp,
+                    size = 48.dp,
                     tint = OsTheme.colors.onGlass,
                 )
                 OsIconButton(
                     icon = OsIcons.Delete,
                     contentDescription = stringResource(R.string.os_feature_camera_impl_delete_page),
                     onClick = { onAction(CameraAction.DeletePage(page.id)) },
-                    size = 32.dp,
+                    size = 48.dp,
                     tint = OsTheme.colors.onGlass,
                 )
                 OsIconButton(
@@ -609,7 +617,7 @@ private fun TrayThumbnail(
                     contentDescription = stringResource(R.string.os_feature_camera_impl_move_right),
                     onClick = { onAction(CameraAction.MovePage(page.id, 1)) },
                     enabled = index < total - 1,
-                    size = 32.dp,
+                    size = 48.dp,
                     tint = OsTheme.colors.onGlass,
                 )
             }
@@ -652,4 +660,25 @@ internal fun modeTitle(modeId: String): String = when (modeId) {
     "table" -> stringResource(R.string.os_feature_camera_impl_mode_table)
     "evidence" -> stringResource(R.string.os_feature_camera_impl_mode_evidence)
     else -> modeId
+}
+
+/** The short line under a mode's title in More modes, or null for a mode this build does not describe. */
+@Composable
+internal fun modeLine(modeId: String): String? = when (modeId) {
+    "receipt" -> stringResource(R.string.os_feature_camera_impl_line_receipt)
+    "idcard" -> stringResource(R.string.os_feature_camera_impl_line_idcard)
+    "document" -> stringResource(R.string.os_feature_camera_impl_line_document)
+    "book" -> stringResource(R.string.os_feature_camera_impl_line_book)
+    "barcode" -> stringResource(R.string.os_feature_camera_impl_line_barcode)
+    "whiteboard" -> stringResource(R.string.os_feature_camera_impl_line_whiteboard)
+    "book_rtl" -> stringResource(R.string.os_feature_camera_impl_line_book_rtl)
+    "long" -> stringResource(R.string.os_feature_camera_impl_line_long)
+    "table" -> stringResource(R.string.os_feature_camera_impl_line_table)
+    "passport" -> stringResource(R.string.os_feature_camera_impl_line_passport)
+    "businesscard" -> stringResource(R.string.os_feature_camera_impl_line_businesscard)
+    "idphoto" -> stringResource(R.string.os_feature_camera_impl_line_idphoto)
+    "textgrab" -> stringResource(R.string.os_feature_camera_impl_line_textgrab)
+    "evidence" -> stringResource(R.string.os_feature_camera_impl_line_evidence)
+    "photo" -> stringResource(R.string.os_feature_camera_impl_line_photo)
+    else -> null
 }

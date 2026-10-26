@@ -7,6 +7,11 @@ import app.openscanner.core.database.OpenScannerDatabase
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
@@ -26,6 +31,9 @@ class BackupMaker(
     private val source: LibrarySource,
     private val dispatchers: AppDispatchers,
 ) {
+    /** Held while a backup is written: there is one snapshot file, and two backups at once would share it. */
+    private val writing = Mutex()
+
     /** The bytes a backup reads: the live database and the library files. The snapshot and an upload's file need about as much. */
     suspend fun librarySize(): Long = withContext(dispatchers.io) {
         BackupArchive.sizeOf(context.getDatabasePath(OpenScannerDatabase.NAME), source.filesRoot)
@@ -41,7 +49,24 @@ class BackupMaker(
         out: OutputStream,
         passphrase: CharArray,
         onProgress: (done: Long, total: Long) -> Unit = { _, _ -> },
+    ): BackupManifest = try {
+        writing.withLock { writeAlone(out, passphrase, onProgress) }
+    } catch (cancelled: CancellationException) {
+        // Stopped while waiting for another backup: [out] was never handed on, and is closed here as the contract says.
+        runCatching { out.close() }
+        throw cancelled
+    }
+
+    /**
+     * [write], with the snapshot to itself: [writing] is held, so a scheduled backup and one the person started cannot both use
+     * the one snapshot file, where each deleted the other's copy of the database.
+     */
+    private suspend fun writeAlone(
+        out: OutputStream,
+        passphrase: CharArray,
+        onProgress: (done: Long, total: Long) -> Unit,
     ): BackupManifest = withContext(dispatchers.io) {
+        val job = coroutineContext.job
         val workDir = File(context.cacheDir, WORK_DIR).apply { mkdirs() }
         val live = context.getDatabasePath(OpenScannerDatabase.NAME)
         if (workDir.usableSpace < live.length() + File(live.path + "-wal").length() + SPACE_MARGIN) {
@@ -51,6 +76,7 @@ class BackupMaker(
         val snapshot = File(workDir, "snapshot.db")
         try {
             source.copyDatabase(snapshot)
+            StagedDatabase.emptyBarcodeHistory(snapshot)
             val counts = source.counts()
             val (versionName, versionCode) = source.appVersion()
             val meta = BackupMeta(
@@ -61,7 +87,15 @@ class BackupMaker(
                 documents = counts.documents,
                 pages = counts.pages,
             )
-            BackupArchive.write(out, passphrase, snapshot, source.filesRoot, meta, onProgress = onProgress)
+            BackupArchive.write(
+                out,
+                passphrase,
+                snapshot,
+                source.filesRoot,
+                meta,
+                onProgress = onProgress,
+                checkCancelled = { job.ensureActive() },
+            )
         } finally {
             snapshot.delete()
         }
@@ -96,10 +130,21 @@ class BackupMaker(
             input.close()
             throw BackupException(BackupError.NO_SPACE)
         }
+        val job = coroutineContext.job
         try {
-            val manifest = BackupArchive.read(input, passphrase, layout.staging, source.schemaVersion, onProgress)
+            // Cancellation is checked as the archive is read, so a person who leaves the screen stops the decryption, and the
+            // catch below deletes what was staged: the backup's documents in clear.
+            val manifest = BackupArchive.read(
+                input,
+                passphrase,
+                layout.staging,
+                source.schemaVersion,
+                onProgress = onProgress,
+                checkCancelled = { job.ensureActive() },
+            )
             if (!StagedDatabase.isHealthy(layout.stagedDatabase)) throw BackupException(BackupError.VERIFY_FAILED)
             StagedDatabase.rebase(layout.stagedDatabase, manifest.filesRoot, source.filesRoot.absolutePath)
+            job.ensureActive()
             manifest
         } catch (failure: Throwable) {
             layout.staging.deleteRecursively()

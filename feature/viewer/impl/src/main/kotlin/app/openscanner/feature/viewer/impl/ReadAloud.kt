@@ -2,6 +2,8 @@
 package app.openscanner.feature.viewer.impl
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import app.openscanner.engine.pdf.viewer.reflow.ReflowBlock
@@ -259,27 +261,39 @@ internal class AndroidSpeaker(context: Context) : Speaker {
     private var isReady = false
     private var engine: TextToSpeech? = null
 
+    /**
+     * The engine reports from its own thread, and the controller is read and written on the main thread only. Every report is
+     * posted to the main thread in the order it arrives, so the controller never sees two of them at once.
+     */
+    private val main = Handler(Looper.getMainLooper())
+
+    private fun onMain(report: (Speaker.Listener) -> Unit) {
+        main.post { listener?.let(report) }
+    }
+
     init {
         engine = TextToSpeech(context.applicationContext) { status ->
-            isReady = status == TextToSpeech.SUCCESS
-            listener?.onReady(isReady)
+            main.post {
+                isReady = status == TextToSpeech.SUCCESS
+                listener?.onReady(isReady)
+            }
         }
         engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                utteranceId?.let { listener?.onStarted(it) }
+                utteranceId?.let { id -> onMain { it.onStarted(id) } }
             }
 
             override fun onDone(utteranceId: String?) {
-                utteranceId?.let { listener?.onDone(it) }
+                utteranceId?.let { id -> onMain { it.onDone(id) } }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                utteranceId?.let { listener?.onFailed(it) }
+                utteranceId?.let { id -> onMain { it.onFailed(id) } }
             }
 
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-                utteranceId?.let { listener?.onRange(it, start, end) }
+                utteranceId?.let { id -> onMain { it.onRange(id, start, end) } }
             }
         })
     }

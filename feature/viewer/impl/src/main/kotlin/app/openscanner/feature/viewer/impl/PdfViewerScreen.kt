@@ -3,6 +3,7 @@ package app.openscanner.feature.viewer.impl
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +19,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -25,16 +27,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -59,14 +65,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.navigation3.runtime.NavKey
-import app.openscanner.core.designsystem.component.OsEmptyState
-import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.navigation.AllToolsRoute
+import app.openscanner.core.navigation.DocumentHistoryRoute
+import app.openscanner.core.navigation.DoMoreOffer
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.viewer.ViewerOverlayContext
 import app.openscanner.core.ui.viewer.ViewerPageOverlay
@@ -77,6 +86,7 @@ import app.openscanner.feature.viewer.impl.R as ViewerR
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -113,8 +123,9 @@ fun PdfViewerScreen(
     // The tools of phase 4.4 and the page tools of phase 3.5 work on a library document; an outside file has neither.
     // Only a library document has a DocumentId: the page layers, the page tools and the tool menu are for it, not for an outside file.
     val libraryId = (source as? ViewerSource.Library)?.documentId
-    val tools by produceState(initialValue = emptyList<ViewerTool>(), libraryId, toolMenu) {
-        value = if (libraryId == null) emptyList() else toolMenu?.toolsFor(libraryId).orEmpty()
+    // The page tools, ranked as the document screen's Do more sheet ranks them (R.fixB2).
+    val doMore by produceState<DoMoreOffer?>(initialValue = null, libraryId, toolMenu) {
+        value = if (libraryId == null) null else toolMenu?.doMoreFor(libraryId)
     }
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
@@ -131,10 +142,22 @@ fun PdfViewerScreen(
     // The exchange files (FR-ANN-012): the person names the file first, then its bytes are written or read. The bytes are moved on the IO
     // dispatcher; the annotations themselves are read and written by the ViewModel.
     val exchangeName = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_exchange_name)
+    // A file that could not be written is said on screen, so the person does not believe the annotations were exported.
+    var exportFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(exportFailed) {
+        if (exportFailed) {
+            delay(EXPORT_NOTE_MILLIS)
+            exportFailed = false
+        }
+    }
     val writeExport: (Uri, Boolean) -> Unit = { uri, xfdf ->
         viewModel.exportAnnotations(xfdf) { bytes ->
-            scope.launch(Dispatchers.IO) {
-                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+            scope.launch {
+                // A null stream means the provider gave no place to write to, which is as much a failure as an exception.
+                val written = withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }.getOrNull() != null
+                }
+                exportFailed = !written
             }
         }
     }
@@ -158,6 +181,14 @@ fun PdfViewerScreen(
     val importFdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { readImport(it, false) }
     }
+    // An outside file that cannot be shown can be handed to another app that reads PDFs (R.14d2); a library document has no address to hand.
+    val chooserTitle = stringResource(ViewerR.string.os_feature_viewer_impl_failure_other_app)
+    val openElsewhere: (() -> Unit)? = (source as? ViewerSource.External)?.let { external ->
+        {
+            openInAnotherApp(context, external.uri, chooserTitle)
+            Unit
+        }
+    }
     // A page whose own text is unusable reads its OCR text (M3 5.2, FR-OCR-008); the viewer says so in one quiet line.
     val ocrPages by viewModel.ocrPages.collectAsStateWithLifecycle()
     Box(modifier) {
@@ -166,7 +197,8 @@ fun PdfViewerScreen(
             images = images,
             onAction = viewModel::onAction,
             onBack = onBack,
-            onOpenExternal = { uri -> uriHandler.openUri(uri) },
+            // Only a web or mail address leaves the app. The question offers no other, and this keeps it so if one is asked.
+            onOpenExternal = { uri -> if (isOpenableLink(uri)) uriHandler.openUri(uri) },
             overlay = { glass ->
                 if (libraryId != null) {
                     ViewerProHost(documentId = libraryId, state = state, onAction = viewModel::onAction, glass = glass)
@@ -176,7 +208,7 @@ fun PdfViewerScreen(
             modifier = Modifier.fillMaxSize(),
             documentId = libraryId,
             overlays = overlays,
-            tools = tools,
+            doMore = doMore,
             onOpenTool = onOpenTool,
             onExportAnnotations = { xfdf ->
                 if (xfdf) exportXfdf.launch("$exchangeName.xfdf") else exportFdf.launch("$exchangeName.fdf")
@@ -188,6 +220,7 @@ fun PdfViewerScreen(
                     importFdf.launch(arrayOf(FDF_MIME, OCTET_STREAM_MIME))
                 }
             },
+            onOpenElsewhere = openElsewhere,
         )
         if (ocrPages.isNotEmpty()) {
             Text(
@@ -197,6 +230,58 @@ fun PdfViewerScreen(
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
             )
         }
+        // Unsaved annotations went with the old copy of the file when it changed: the person is told, until they dismiss it.
+        if (state.annotationsDiscarded) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 36.dp, start = 16.dp, end = 16.dp)
+                    .background(OsTheme.colors.surfaceRaised, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotations_discarded),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.ink,
+                )
+                OsTextButton(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotations_discarded_dismiss),
+                    onClick = { viewModel.onAction(PdfViewerAction.DismissDiscardNotice) },
+                )
+            }
+        }
+        if (exportFailed) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_export_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OsTheme.colors.ink,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 24.dp)
+                    .background(OsTheme.colors.surfaceRaised, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+/** The viewer while its document opens: the back control and a spinner, so the screen is never blank with no way out. */
+@Composable
+private fun ViewerLoading(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier) {
+        OsIconButton(
+            icon = OsIcons.Back,
+            contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_back),
+            onClick = onBack,
+            modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+        )
+        val opening = stringResource(ViewerR.string.os_feature_viewer_impl_opening)
+        CircularProgressIndicator(
+            modifier = Modifier.align(Alignment.Center).semantics { contentDescription = opening },
+            color = OsTheme.colors.accent,
+        )
     }
 }
 
@@ -223,12 +308,15 @@ fun PdfViewerContent(
     documentId: DocumentId? = null,
     overlays: List<ViewerPageOverlay> = emptyList(),
     onPickImage: () -> Unit = {},
-    tools: List<ViewerTool> = emptyList(),
+    /** The "Do more" offer for the library document: the page tools, ranked (R.fixB2). Null when there is no document. */
+    doMore: DoMoreOffer? = null,
     onOpenTool: (NavKey) -> Unit = {},
     /** Writes the annotations to an XFDF (true) or FDF (false) file the person names (FR-ANN-012). */
     onExportAnnotations: (Boolean) -> Unit = {},
     /** Reads the annotations of an XFDF (true) or FDF (false) file the person picks (FR-ANN-012). */
     onImportAnnotations: (Boolean) -> Unit = {},
+    /** Hands the file to another app that reads PDFs; null when it has no address to hand (a library document). R.14d2. */
+    onOpenElsewhere: (() -> Unit)? = null,
 ) {
     val glass = rememberGlassState()
     val context = LocalContext.current
@@ -239,6 +327,16 @@ fun PdfViewerContent(
         onDispose { view.keepScreenOn = false }
     }
     val shareTitle = stringResource(ViewerR.string.os_feature_viewer_impl_share_title)
+    val mode = modeOf(state)
+    // A mode is left with the header's back arrow or the system back (R.14d2): annotate returns to reading; Fill and sign is opened as
+    // its own tool, so leaving it leaves the screen, and the session saves what is unsaved when the screen goes.
+    val leaveMode: () -> Unit = {
+        when (mode) {
+            ViewerMode.ANNOTATE -> onAction(PdfViewerAction.Annotate(AnnotateAction.Activate(false)))
+            ViewerMode.FILL_SIGN, null -> onBack()
+        }
+    }
+    BackHandler(enabled = mode == ViewerMode.ANNOTATE) { leaveMode() }
     // The paper runs under the system bars; the pages and the chrome stop at them. The app gives screens no insets, and the viewer's
     // top bar sat under the status bar (its buttons could not be tapped) and its bottom bar under the navigation bar.
     Box(modifier = modifier.fillMaxSize().background(OsTheme.colors.background).systemBarsPadding()) {
@@ -253,8 +351,24 @@ fun PdfViewerContent(
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (failure != null) {
-            FailureMessage(failure = failure, onBack = onBack)
-        } else if (!state.loading) {
+            // A failure is a state to fix, not a dead end (P1, R.14d2): plain words, the fix first, and another way out.
+            ViewerFailureState(
+                failure = failure,
+                library = documentId != null,
+                canOpenElsewhere = onOpenElsewhere != null,
+                onWay = { way ->
+                    when (way) {
+                        FailureWay.ENTER_PASSWORD -> onAction(PdfViewerAction.AskPassword)
+                        FailureWay.VERSIONS -> if (documentId != null) onOpenTool(DocumentHistoryRoute(documentId.value)) else onBack()
+                        FailureWay.OTHER_APP -> if (onOpenElsewhere != null) onOpenElsewhere() else onBack()
+                        FailureWay.BACK -> onBack()
+                    }
+                },
+            )
+        } else if (state.loading) {
+            // The document is still opening, or reloading after a save: the way out stays in reach, and the work is visible.
+            ViewerLoading(onBack = onBack, modifier = Modifier.fillMaxSize())
+        } else {
             PagesCanvas(
                 state = state,
                 images = images,
@@ -284,15 +398,31 @@ fun PdfViewerContent(
                 state.loupe?.let { loupe -> FillLoupeBubble(loupe = loupe, glass = glass) }
             }
             SelectionHandles(state = state, onAction = onAction)
-            ChromeTop(
-                state = state,
-                onBack = onBack,
-                onAction = onAction,
-                glass = glass,
-                modifier = Modifier.align(Alignment.TopCenter),
-                tools = tools,
-                onOpenTool = onOpenTool,
-            )
+            if (mode != null) {
+                ViewerModeHeader(
+                    mode = mode,
+                    documentTitle = state.title,
+                    onBack = leaveMode,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            } else {
+                ChromeTop(
+                    state = state,
+                    onBack = onBack,
+                    onAction = onAction,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    doMore = doMore,
+                    onOpenTool = onOpenTool,
+                    // All tools opens on this document, as the document screen's sheet opens it (R.6).
+                    onAllTools = { documentId?.let { onOpenTool(AllToolsRoute(it.value)) } },
+                )
+            }
+            // A change over the whole document shows how far it has got, under the header (R.14d2).
+            state.annotate.work?.let { work ->
+                AnnotateWorkCard(work = work, modifier = Modifier.align(Alignment.TopCenter).padding(top = WORK_CARD_TOP))
+            }
             if (state.annotate.active) {
                 AnnotateToolbar(
                     state = state,
@@ -438,7 +568,7 @@ private fun PagesCanvas(
                     pans = { type -> !latest.annotate.active || (type == PointerType.Touch && !latest.annotate.fingerDraws) },
                     onGestureStart = { fling.stop() },
                     onMove = { centroid, pan, zoom ->
-                        if (zoom != 1f) onAction(PdfViewerAction.Zoom(latest.zoom * zoom, centroid.x, centroid.y))
+                        if (zoom != 1f) onAction(PdfViewerAction.ZoomBy(zoom, centroid.x, centroid.y))
                         // The finger moves the content with it, so the scroll moves the other way.
                         onAction(PdfViewerAction.Moved(dx = -pan.x, dy = -pan.y))
                     },
@@ -687,7 +817,7 @@ private suspend fun PointerInputScope.detectViewerGestures(
 }
 
 /** Keeps a fling running after the finger lifts; the next touch stops it. */
-private class FlingState {
+internal class FlingState {
     private var job: Job? = null
 
     /** Each axis decays on its own; [onDelta] is told how far each one moved, one axis at a time, in the order they report. */
@@ -720,31 +850,7 @@ private class FlingState {
     }
 }
 
-@Composable
-private fun FailureMessage(failure: ViewerFailure, onBack: () -> Unit) {
-    val message = when (failure) {
-        ViewerFailure.NOT_FOUND -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_missing)
-        ViewerFailure.PASSWORD -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_password)
-        ViewerFailure.UNREADABLE -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_unreadable)
-        ViewerFailure.NO_PAGES -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_no_pages)
-        ViewerFailure.UNSAFE -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_unsafe)
-        ViewerFailure.NO_ACCESS -> stringResource(ViewerR.string.os_feature_viewer_impl_failure_no_access)
-    }
-    OsEmptyState(
-        title = stringResource(ViewerR.string.os_feature_viewer_impl_failure_title),
-        message = message,
-        icon = OsIcons.Warning,
-        modifier = Modifier.fillMaxSize().padding(horizontal = SCREEN_GUTTER),
-        action = {
-            OsSecondaryButton(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_back),
-                onClick = onBack,
-            )
-        },
-    )
-}
-
-private val SCREEN_GUTTER = 16.dp
+private val WORK_CARD_TOP = 88.dp
 private val HANDLE_TOUCH = 48.dp
 private val HANDLE_KNOB = 14.dp
 private const val FALLBACK_WIDTH = 612f
@@ -753,6 +859,7 @@ private const val HIT_ALPHA = 0.28f
 private const val ACTIVE_HIT_ALPHA = 0.6f
 private const val SELECTION_ALPHA = 0.32f
 private const val MIN_FLING_PX_PER_SECOND = 120f
+private const val EXPORT_NOTE_MILLIS = 4_000L
 private const val XFDF_MIME = "application/xml"
 private const val FDF_MIME = "application/vnd.fdf"
 private const val TEXT_XML_MIME = "text/xml"

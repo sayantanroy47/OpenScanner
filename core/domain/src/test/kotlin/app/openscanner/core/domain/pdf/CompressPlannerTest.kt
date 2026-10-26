@@ -80,6 +80,18 @@ class CompressPlannerTest {
     }
 
     @Test
+    fun `when the smallest rung misses but a lower one fits, that rung is chosen rather than the target called unreachable`() = runTest {
+        // A scan that is black and white at 300 dpi can come out larger than a grey one at 50 dpi, so the last rung is not the smallest.
+        val rung = CompressPlanner.LADDER[9]
+        val target = (sizeOf(rung) / CompressPlanner.SAFETY_MARGIN).toLong() + 1_000L
+
+        val fit = CompressPlanner.fit(target) { if (it.colorMode == PdfColorMode.BLACK_AND_WHITE) 9_000_000L else sizeOf(it) }
+
+        assertThat(fit).isInstanceOf(CompressFit.Fits::class.java)
+        assertThat(fit.setting).isEqualTo(rung)
+    }
+
+    @Test
     fun `the search asks the predictor about few settings, not the whole ladder`() = runTest {
         var asked = 0
         CompressPlanner.fit(targetBytes = sizeOf(CompressPlanner.LADDER[6])) {

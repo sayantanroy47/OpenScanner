@@ -109,6 +109,15 @@ class RuleEvaluatorTest {
     }
 
     @Test
+    fun `a regular expression that backtracks for ever gives up as no match`() {
+        val text = receipt.copy(text = "a".repeat(40) + "!")
+        val condition = RuleCondition.TextContains(matcher = TextMatcher.REGEX, terms = "(a+)+$")
+        val started = System.nanoTime()
+        assertThat(RuleEvaluator.evaluate(condition, text)).isEqualTo(Verdict.NO_MATCH)
+        assertThat(System.nanoTime() - started).isLessThan(5_000_000_000L)
+    }
+
+    @Test
     fun `fuzzy matching tolerates a typo in a longer word`() {
         val text = receipt.copy(text = "Pharmacy Rosen, receipt")
         assertThat(RuleEvaluator.evaluate(RuleCondition.TextContains(matcher = TextMatcher.FUZZY, terms = "pharmacyy"), text))

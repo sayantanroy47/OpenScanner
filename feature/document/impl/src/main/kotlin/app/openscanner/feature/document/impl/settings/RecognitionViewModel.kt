@@ -3,6 +3,8 @@ package app.openscanner.feature.document.impl.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.data.undo.PendingDeleteKinds
+import app.openscanner.core.data.undo.PendingDeletes
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
@@ -11,6 +13,7 @@ import app.openscanner.core.domain.ocr.BackfillStatus
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.EgressPurpose
 import app.openscanner.core.security.LanguagePack
 import app.openscanner.core.security.LanguagePackManager
 import app.openscanner.core.security.LanguagePackStatus
@@ -22,11 +25,14 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Text-recognition settings state (M1 task 1.2-07, FR-OCR-001, FR-OCR-005; the language packs 1.9-07).
@@ -65,7 +71,6 @@ sealed interface RecognitionAction {
     data object ConfirmInstall : RecognitionAction
     data object CancelConfirm : RecognitionAction
     data class CancelPack(val packId: String) : RecognitionAction
-    data class RemovePack(val packId: String) : RecognitionAction
     data class SetMobileData(val allowed: Boolean) : RecognitionAction
     data object DismissSideloadResult : RecognitionAction
 }
@@ -106,6 +111,8 @@ class RecognitionViewModel(
     private val backfill: OcrBackfillScheduler,
     private val privacy: TypedSettingsStore<PrivacySettings>,
     @Named("egressConsentSink") private val setConsent: (EgressConsent) -> Unit,
+    /** The held deletes (Milestone R D4): a removed pack goes when its undo window closes, not at the tap. */
+    private val pending: PendingDeletes,
 ) : ViewModel() {
     private val store = factory.create(
         name = "recognition",
@@ -121,14 +128,19 @@ class RecognitionViewModel(
         viewModelScope.launch {
             combine(
                 store.flow,
-                languagePacks.registry,
+                combine(languagePacks.registry, pending.pendingIds(PendingDeleteKinds.LANGUAGE_PACK)) { registry, held ->
+                    registry to held
+                },
                 privacy.flow,
                 local,
                 backfill.status(),
-            ) { settings, registry, stored, extra, reading ->
+            ) { settings, (registry, held), stored, extra, reading ->
                 extra.copy(
                     settings = settings,
-                    packs = registry.statuses(),
+                    // A pack whose removal is held reads as not installed: it is gone as far as the person is concerned.
+                    packs = registry.statuses().map { status ->
+                        if (status.pack.id in held) status.copy(state = PackState.AVAILABLE) else status
+                    },
                     consent = EgressConsent.entries.firstOrNull { it.name == stored.consent } ?: EgressConsent.None,
                     mobileData = stored.downloadOnMobileData,
                     backfill = reading,
@@ -137,7 +149,28 @@ class RecognitionViewModel(
         }
         // The store's own first emission may be a frame away; seeding from `get()` means the section does not
         // render the defaults and then correct itself.
-        viewModelScope.launch { _state.value = _state.value.copy(settings = store.get()) }
+        // Read first and merged in with update: the state was read before the suspension and written after it, the collector
+        // above could have written pack statuses in between, and assigning that stale copy would drop them.
+        viewModelScope.launch {
+            val settings = store.get()
+            _state.update { it.copy(settings = settings) }
+        }
+    }
+
+    /**
+     * Holds the removal of [packId] (Y1: act now, Undo for 8 seconds): the row reads as removed at once, and the pack goes when
+     * the window closes ([commitRemove]) or after a restart. Persisted before the snackbar shows, so a quick Undo finds it.
+     */
+    suspend fun holdRemove(packId: String) = pending.schedule(packId, PendingDeleteKinds.LANGUAGE_PACK)
+
+    /** The undo window closed: the pack goes, in the application's scope, so it goes even if this screen has. */
+    fun commitRemove(packId: String) {
+        pending.commitLater(packId, PendingDeleteKinds.LANGUAGE_PACK)
+    }
+
+    /** Undo: the pack stays. */
+    suspend fun undoRemove(packId: String) {
+        pending.cancel(packId, PendingDeleteKinds.LANGUAGE_PACK)
     }
 
     fun onAction(action: RecognitionAction) {
@@ -149,7 +182,10 @@ class RecognitionViewModel(
             RecognitionAction.ConfirmInstall -> {
                 val pack = local.value.confirming ?: return
                 local.value = local.value.copy(confirming = null)
-                if (_state.value.consent == EgressConsent.None) setConsent(EgressConsent.DownloadsOnly)
+                // A consent that already covers downloads is kept as it is. One that does not (none, or a destination alone)
+                // is widened to allow them, and a connected destination stays connected, so its upload is not refused.
+                val consent = _state.value.consent
+                if (!consent.allows(EgressPurpose.LANGUAGE_PACK_DOWNLOAD)) setConsent(consent.withDownloads())
                 start(pack)
             }
 
@@ -160,10 +196,6 @@ class RecognitionViewModel(
             is RecognitionAction.CancelPack -> {
                 downloads.cancel(action.packId)
                 languagePacks.markIdle(action.packId)
-            }
-
-            is RecognitionAction.RemovePack -> {
-                viewModelScope.launch { languagePacks.remove(action.packId) }
             }
 
             is RecognitionAction.SetMobileData -> {
@@ -180,10 +212,14 @@ class RecognitionViewModel(
         }
     }
 
-    /** Installs whatever the offered files complete, with no network; reports what happened. */
-    fun sideload(files: List<PackSideloader.Offered>) {
+    /**
+     * Installs whatever the offered files complete, with no network; reports what happened. [offer] reads the picked
+     * files (a ZIP is opened, a folder walked) and runs on the IO dispatcher with the install, so a large pack does not
+     * freeze the screen.
+     */
+    fun sideload(offer: suspend () -> List<PackSideloader.Offered>) {
         viewModelScope.launch {
-            val outcome = languagePacks.sideload(files)
+            val outcome = withContext(Dispatchers.IO) { languagePacks.sideload(offer()) }
             local.value = local.value.copy(
                 sideload = SideloadReport(outcome.installed, outcome.incomplete, outcome.unrecognised),
             )
@@ -192,7 +228,7 @@ class RecognitionViewModel(
 
     private fun request(packId: String) {
         val pack = _state.value.packs.firstOrNull { it.pack.id == packId }?.pack ?: return
-        val mustAsk = _state.value.consent == EgressConsent.None || !pack.isSmall
+        val mustAsk = !_state.value.consent.allows(EgressPurpose.LANGUAGE_PACK_DOWNLOAD) || !pack.isSmall
         if (mustAsk) local.value = local.value.copy(confirming = pack) else start(pack)
     }
 
@@ -244,6 +280,16 @@ class RecognitionViewModel(
         }
         // The languages or the switch changed what there is to read: ask the backfill to look, or to stop (M1 1.21-03).
         when (action) {
+            // Off stops the background reading at once, and the pages it had not reached wait; on resumes it, if reading in
+            // the background is on. This action does not change the other backfill settings, so the state's copies are current.
+            is RecognitionAction.SetEnabled -> {
+                if (action.enabled) {
+                    if (state.value.settings.backfill) backfill.enqueue(state.value.settings.backfillWhileCharging)
+                } else {
+                    backfill.cancel()
+                }
+            }
+
             is RecognitionAction.SetBackfill -> {
                 if (action.enabled) backfill.enqueue(state.value.settings.backfillWhileCharging) else backfill.cancel()
             }

@@ -24,6 +24,7 @@ import androidx.work.ForegroundInfo
  */
 class BackupNotifications(private val context: Context) {
     /** The foreground notice while a backup runs; [percent] is null until the size is known. */
+    @SuppressLint("SpecifyForegroundServiceType") // Pre-Q branch has no service type; the Q+ branch sets DATA_SYNC.
     fun progress(percent: Int?): ForegroundInfo {
         ensureChannels()
         val notification = NotificationCompat.Builder(context, CHANNEL_PROGRESS)

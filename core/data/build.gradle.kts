@@ -10,6 +10,8 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:datastore"))
     implementation(project(":core:security"))
+    // The `ocr.json` format: a page's recognised text is written back from its file when the page returns (Undo, Put back).
+    implementation(project(":engine:ocr:api"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.core)

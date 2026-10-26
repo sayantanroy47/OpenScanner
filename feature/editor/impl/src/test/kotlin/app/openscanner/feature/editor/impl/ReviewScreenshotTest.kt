@@ -3,6 +3,8 @@ package app.openscanner.feature.editor.impl
 
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.filter.FilterRegistry
@@ -15,6 +17,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.FakeImageOps
+import app.openscanner.core.testing.FakeTrashItemDao
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
@@ -141,10 +144,12 @@ class ReviewScreenshotTest(
             ReviewViewModel::class to {
                 ReviewViewModel(
                     documentId, page.id, repository, renderer, PageOperations(repository), { _, _ -> null },
-                    FilterSwatches(renderer, FakeImageOps(), temp.store, dispatchers), FilterRegistry.defaults().all,
+                    FilterSwatches(renderer, FakeImageOps(), temp.store, dispatchers),
                     PageQualities(
                         OcrJob(RecognizerRegistry(emptyList()), temp.store, { OsResult.success(Unit) }, dispatchers),
                     ),
+                    trash = TrashRepository(FakeTrashItemDao(), repository, emptySet(), dispatchers),
+                    folders = FolderRepository(folders = store.folders, documents = store.documents, dispatchers = dispatchers),
                 )
                     .also { created = it }
             },

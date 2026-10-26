@@ -184,7 +184,13 @@ class DocumentVersions(
             work.delete()
             return false
         }
-        snapshotPdf(documentId, TOOL_RESTORE)
+        // The state being replaced is kept first. When that copy cannot be written the restore stops here, because adopting the
+        // old file would leave no way back. A document with no current file has nothing to keep, so it is not blocked.
+        val hasCurrent = files.currentFile(documentId)?.isFile == true
+        if (hasCurrent && snapshotPdf(documentId, TOOL_RESTORE) == null) {
+            work.delete()
+            return false
+        }
         val adopted = files.adopt(documentId, work, pages)
         work.delete()
         return adopted
@@ -193,7 +199,8 @@ class DocumentVersions(
     private suspend fun restoreManifest(documentId: String, source: File): Boolean {
         val manifest = files.readText(source) ?: return false
         if (files.currentManifest(documentId) == null) return false
-        snapshotManifest(documentId, TOOL_RESTORE)
+        // Without the copy of the state being replaced, the restore would have no way back: it does not go ahead.
+        if (snapshotManifest(documentId, TOOL_RESTORE) == null) return false
         return files.applyManifest(documentId, manifest)
     }
 

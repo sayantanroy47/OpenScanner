@@ -8,6 +8,9 @@ package app.openscanner.engine.office
  * quote, a CR or an LF is wrapped in double quotes, and a double quote inside is written twice; every record has as many fields
  * as the widest one. A UTF-8 byte order mark is optional and off by default - Excel on Windows needs it to read accents as
  * UTF-8, almost everything else wants it absent - so the caller says.
+ *
+ * A value a spreadsheet would run as a formula is written with a leading apostrophe, which is how a spreadsheet itself
+ * stores text typed after one, so it opens as text and does not compute.
  */
 object CsvWriter {
     /** UTF-8 byte order mark, as bytes. */
@@ -34,9 +37,20 @@ object CsvWriter {
     }
 
     private fun field(value: String): String {
-        val needsQuotes = value.any { it == ',' || it == '"' || it == '\r' || it == '\n' }
-        return if (needsQuotes) "\"" + value.replace("\"", "\"\"") + "\"" else value
+        val safe = if (startsAsFormula(value)) "'$value" else value
+        val needsQuotes = safe.any { it == ',' || it == '"' || it == '\r' || it == '\n' }
+        return if (needsQuotes) "\"" + safe.replace("\"", "\"\"") + "\"" else safe
     }
+
+    /**
+     * Whether a spreadsheet would read [value] as a formula: it starts with a character that opens one. A signed number is still a
+     * number (a receipt's negative amount), so it is not one.
+     */
+    private fun startsAsFormula(value: String): Boolean =
+        value.isNotEmpty() && value[0] in FORMULA_STARTS && value.toDoubleOrNull() == null
+
+    /** The characters a spreadsheet reads as the start of a formula: `=`, `+`, `-`, `@` and a tab. */
+    private const val FORMULA_STARTS = "=+-@\t"
 }
 
 /** Reads CSV back; for tests and for anything that wants its own export as rows (it accepts what [CsvWriter] writes). */

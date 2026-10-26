@@ -74,6 +74,21 @@ class SuggestionRepository(
     }
 
     /**
+     * The custom-field kinds the person cleared and has not filled since: the latest change to the field that is not undone is a clear
+     * the person made. A field cleared this way is not filled again by the pipeline, the same as a rejected suggestion stays rejected
+     * (library-organise #4). The history is newest first, so the first change of a kind is its latest.
+     */
+    suspend fun clearedFieldKinds(documentId: DocumentId): Set<String> = withContext(dispatchers.io) {
+        history.forDocument(documentId.value)
+            .filter { it.undoneAt == null && SuggestionKinds.fieldIdOf(it.kind) != null }
+            .groupBy { it.kind }
+            .mapNotNull { (kind, changes) ->
+                kind.takeIf { changes.first().source == ChangeSource.PERSON.name && changes.first().newValue.isEmpty() }
+            }
+            .toSet()
+    }
+
+    /**
      * Replaces the pending suggestions of [kind] for [documentId] with [proposals]. Resolved ones stay, so a rejected suggestion does
      * not come back: its id is the same and the insert leaves the existing row alone.
      */

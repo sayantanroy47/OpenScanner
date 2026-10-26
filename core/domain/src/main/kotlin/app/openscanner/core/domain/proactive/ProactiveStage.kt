@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.proactive
 
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.domain.extract.ExtractionPage
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.engine.imaging.PixelImage
 import app.openscanner.engine.ocr.OcrPageResult
+import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 import java.util.Locale
 
@@ -38,22 +40,33 @@ class ProactiveStage(
         val extraction = pages.mapNotNull { page ->
             texts[page.id.value]?.let { ExtractionPage(page.id.value, page.index, it) }
         }
-        val candidates = DueDateFinder.find(extraction, locale(), today())
-        store.applyDue(documentId, DueMerge.plan(store.dueOf(documentId), candidates), now())
-        val actions = ActionItemFinder.find(extraction)
-        store.applyActions(documentId, ActionMerge.plan(store.actionsOf(documentId), actions), now())
+        // A page with no text this time has not been read, so the reading says nothing about its dates or requests. Its suggestions
+        // are kept: only the ones on pages that were read can be found gone.
+        val unread = pages.filter { texts[it.id.value] == null }.mapTo(HashSet()) { it.index }
+        val existingDue = store.dueOf(documentId)
+        val due = DueMerge.plan(existingDue, DueDateFinder.find(extraction, locale(), today()))
+        val keptDue = existingDue.filter { it.pageIndex in unread }.mapTo(HashSet()) { it.id }
+        store.applyDue(documentId, due.copy(delete = due.delete.filterNot { it in keptDue }), now())
+        val existingActions = store.actionsOf(documentId)
+        val actions = ActionMerge.plan(existingActions, ActionItemFinder.find(extraction))
+        val keptActions = existingActions.filter { it.pageIndex in unread }.mapTo(HashSet()) { it.id }
+        store.applyActions(documentId, actions.copy(delete = actions.delete.filterNot { it in keptActions }), now())
 
         val fingerprints = pages.mapNotNull { page ->
             val image = imageOf(page) ?: return@mapNotNull null
-            val words = texts[page.id.value]?.words?.size ?: 0
+            // A page with no text has an unknown word count, which is not the same as no words: it is not called blank on that account.
+            val words = texts[page.id.value]?.words?.size
             PageFingerprint(
                 pageId = page.id.value,
                 pageIndex = page.index,
                 dhash = PerceptualHash.dHash(image),
-                blank = BlankPages.isBlank(image, words),
+                blank = words != null && BlankPages.isBlank(image, words),
             )
         }
-        store.replaceFingerprints(documentId, fingerprints, now())
+        // A document none of whose pages could be read keeps a marker row. Without it the backfill would find the document without
+        // fingerprints and try it again at every start.
+        val rows = if (fingerprints.isEmpty() && pages.isNotEmpty()) listOf(unreadMarker(documentId)) else fingerprints
+        store.replaceFingerprints(documentId, rows, now())
 
         val text = texts.values.filterNotNull().joinToString("\n") { it.text }
         store.replaceReferences(documentId, ReferenceNumbers.find(text))
@@ -62,11 +75,29 @@ class ProactiveStage(
     /**
      * Runs the stage for every document that has pages and no fingerprint, and returns how many it ran for. Until the thumbnails
      * could be decoded no fingerprint was kept, so the documents made before then could never be found as duplicates; this reads
-     * them once. A document whose pictures still cannot be read stays without, and is tried again at the next start.
+     * them once. A document whose pictures cannot be read gets a marker row (see [run]), so it is not tried again at every start.
      */
     suspend fun backfill(): Int {
         val missing = store.documentsWithoutFingerprints()
-        missing.forEach { documentId -> run(documentId) }
+        missing.forEach { documentId ->
+            // One document that throws must not stop the rest: the next start would begin with it again, and the others would never
+            // get fingerprints (library-organise #24).
+            try {
+                run(documentId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                OsLog.w("Proactive", "fingerprint backfill failed for ${documentId.value}: ${failure.javaClass.simpleName}")
+            }
+        }
         return missing.size
     }
+
+    private fun unreadMarker(documentId: DocumentId): PageFingerprint = PageFingerprint(
+        pageId = "unread:${documentId.value}",
+        pageIndex = -1,
+        dhash = 0L,
+        // Blank, so the marker is never offered as a duplicate; it has no page, so it is never listed as a blank page either.
+        blank = true,
+    )
 }

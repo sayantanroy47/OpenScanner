@@ -6,6 +6,8 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -27,30 +29,39 @@ internal class VoiceRecorder(private val context: Context) {
     /** True while a recording is running. */
     val isRecording: Boolean get() = recorder != null
 
-    /** Starts recording. False when the microphone could not be opened, in which case nothing is left behind. */
-    fun start(): Boolean {
+    /**
+     * Starts recording. False when the microphone could not be opened, in which case nothing is left behind. Opening the microphone can
+     * block for a long time on a busy device, so it is done on the IO dispatcher and not on the caller's (library-organise #22).
+     */
+    suspend fun start(): Boolean {
         if (recorder != null) return true
         val folder = File(context.cacheDir, VOICE_FOLDER).apply { mkdirs() }
         val target = File(folder, "${UUID.randomUUID()}.m4a")
         val candidate = newRecorder()
-        return try {
-            candidate.setAudioSource(MediaRecorder.AudioSource.MIC)
-            candidate.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            candidate.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            candidate.setAudioEncodingBitRate(BIT_RATE)
-            candidate.setAudioSamplingRate(SAMPLING_RATE)
-            candidate.setOutputFile(target.absolutePath)
-            candidate.prepare()
-            candidate.start()
-            recorder = candidate
-            file = target
-            startedAt = SystemClock.elapsedRealtime()
-            true
-        } catch (refused: RuntimeException) {
-            candidate.release()
-            target.delete()
-            false
+        val opened = withContext(Dispatchers.IO) {
+            try {
+                candidate.setAudioSource(MediaRecorder.AudioSource.MIC)
+                candidate.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                candidate.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                candidate.setAudioEncodingBitRate(BIT_RATE)
+                candidate.setAudioSamplingRate(SAMPLING_RATE)
+                candidate.setOutputFile(target.absolutePath)
+                candidate.prepare()
+                candidate.start()
+                true
+            } catch (refused: Exception) {
+                // prepare() reports a busy microphone or an unwritable file as an IOException, and start() reports a refused
+                // recorder as an IllegalStateException; both mean the note cannot be taken, so none of them may reach the screen.
+                candidate.release()
+                target.delete()
+                false
+            }
         }
+        if (!opened) return false
+        recorder = candidate
+        file = target
+        startedAt = SystemClock.elapsedRealtime()
+        return true
     }
 
     /**
@@ -103,31 +114,40 @@ internal class VoiceRecorder(private val context: Context) {
 internal class VoicePlayer {
     private var player: MediaPlayer? = null
 
-    /** Starts [path]. [onFinished] runs when it ends, or when it cannot be played. */
-    fun play(path: String, onFinished: () -> Unit) {
+    /**
+     * Starts [path]. [onFinished] runs when it ends, or when it cannot be played. The file is prepared on the IO dispatcher, since reading
+     * and decoding it can block (library-organise #22).
+     */
+    suspend fun play(path: String, onFinished: () -> Unit) {
         stop()
         val next = MediaPlayer()
-        try {
-            next.setDataSource(path)
-            next.setOnCompletionListener {
-                stop()
-                onFinished()
-            }
-            next.setOnErrorListener { _, _, _ ->
-                stop()
-                onFinished()
+        val ready = withContext(Dispatchers.IO) {
+            try {
+                next.setDataSource(path)
+                next.prepare()
                 true
+            } catch (refused: java.io.IOException) {
+                false
+            } catch (refused: IllegalStateException) {
+                false
             }
-            next.prepare()
-            next.start()
-            player = next
-        } catch (refused: java.io.IOException) {
+        }
+        if (!ready) {
             next.release()
             onFinished()
-        } catch (refused: IllegalStateException) {
-            next.release()
+            return
+        }
+        next.setOnCompletionListener {
+            stop()
             onFinished()
         }
+        next.setOnErrorListener { _, _, _ ->
+            stop()
+            onFinished()
+            true
+        }
+        next.start()
+        player = next
     }
 
     /** Stops whatever is playing and releases it. */

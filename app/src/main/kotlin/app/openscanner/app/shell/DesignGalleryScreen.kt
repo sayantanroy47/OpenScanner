@@ -6,49 +6,84 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.openscanner.app.R
+import app.openscanner.core.designsystem.component.ConfirmDeleteForeverSheet
 import app.openscanner.core.designsystem.component.CountdownRing
+import app.openscanner.core.designsystem.component.DockFade
 import app.openscanner.core.designsystem.component.OsBanner
+import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsDangerButton
 import app.openscanner.core.designsystem.component.OsDivider
+import app.openscanner.core.designsystem.component.OsDoneCard
 import app.openscanner.core.designsystem.component.OsEmptyState
+import app.openscanner.core.designsystem.component.OsFailure
+import app.openscanner.core.designsystem.component.OsFailureCard
 import app.openscanner.core.designsystem.component.OsGap
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.OsLoadingGate
+import app.openscanner.core.designsystem.component.OsMenuButton
+import app.openscanner.core.designsystem.component.OsMenuDivider
+import app.openscanner.core.designsystem.component.OsMenuItem
+import app.openscanner.core.designsystem.component.OsPageSheet
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsProgressCard
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
+import app.openscanner.core.designsystem.component.OsSegmentedControl
+import app.openscanner.core.designsystem.component.OsSkeletonChip
+import app.openscanner.core.designsystem.component.OsSkeletonPageStack
+import app.openscanner.core.designsystem.component.OsSkeletonRow
+import app.openscanner.core.designsystem.component.OsSkeletonText
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.PageRing
 import app.openscanner.core.designsystem.component.PageStackThumbnail
+import app.openscanner.core.designsystem.component.PaperSurface
 import app.openscanner.core.designsystem.component.ScanOrb
+import app.openscanner.core.designsystem.component.osPageOf
 import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.developSweep
@@ -57,8 +92,21 @@ import app.openscanner.core.designsystem.motion.riseIn
 import app.openscanner.core.designsystem.motion.settle
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.GlassTier
+import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.ThemeMode
+import app.openscanner.core.ui.AdvancedOptionRow
+import app.openscanner.core.ui.AdvancedRow
+import app.openscanner.core.ui.OsBackButton
+import app.openscanner.core.ui.OsBeforeAfter
+import app.openscanner.core.ui.OsCollapsedTitleBar
+import app.openscanner.core.ui.OsPagePager
 import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbench
+import app.openscanner.core.ui.OsWorkbenchListFrame
+import app.openscanner.core.ui.WorkbenchJob
+import app.openscanner.core.ui.rememberSplit
+import kotlinx.coroutines.delay
 
 /**
  * The design-system gallery: a debug-only screen that mirrors the prototype's DesignSystem board.
@@ -84,24 +132,442 @@ import app.openscanner.core.ui.OsScreen
  */
 @Composable
 fun DesignGalleryScreen(modifier: Modifier = Modifier) {
+    // "Preview as" (R.1): the gallery can show every part in either theme, any glass tier, right to left and at 200 %
+    // text without changing the app's settings. 0 means "as the app is".
+    var themeChoice by rememberSaveable { mutableIntStateOf(0) }
+    var tierChoice by rememberSaveable { mutableIntStateOf(0) }
+    var rtl by rememberSaveable { mutableStateOf(false) }
+    var largeText by rememberSaveable { mutableStateOf(false) }
     OsScreen(
         title = stringResource(R.string.os_gallery_title),
         subtitle = stringResource(R.string.os_gallery_subtitle),
         modifier = modifier,
     ) { contentModifier ->
-        LazyColumn(contentModifier.fillMaxSize()) {
-            item { ColourSection() }
-            item { TypeSection() }
-            item { GlassSection() }
-            item { MotionSection() }
-            item { ButtonsSection() }
-            item { RowsSection() }
-            item { FeedbackSection() }
-            item { OrbSection() }
-            item { Spacer(Modifier.height(96.dp)) }
+        Column(contentModifier.fillMaxSize()) {
+            PreviewAsControls(
+                themeChoice = themeChoice,
+                onTheme = { themeChoice = it },
+                tierChoice = tierChoice,
+                onTier = { tierChoice = it },
+                rtl = rtl,
+                onRtl = { rtl = it },
+                largeText = largeText,
+                onLargeText = { largeText = it },
+            )
+            PreviewAs(themeChoice = themeChoice, tierChoice = tierChoice, rtl = rtl, largeText = largeText) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    item { ColourSection() }
+                    item { TypeSection() }
+                    item { GlassSection() }
+                    item { MotionSection() }
+                    item { ButtonsSection() }
+                    item { RowsSection() }
+                    item { FeedbackSection() }
+                    item { OrbSection() }
+                    item { TitleBarsSection() }
+                    item { MenusAndSheetsSection() }
+                    item { StatesSection() }
+                    item { WorkbenchSection() }
+                    item { AdvancedSection() }
+                    item { Spacer(Modifier.height(96.dp)) }
+                }
+            }
         }
     }
 }
+
+/** The "Preview as" controls: theme, glass tier, right to left and 200 % text, each defaulting to the app's own. */
+@Composable
+private fun PreviewAsControls(
+    themeChoice: Int,
+    onTheme: (Int) -> Unit,
+    tierChoice: Int,
+    onTier: (Int) -> Unit,
+    rtl: Boolean,
+    onRtl: (Boolean) -> Unit,
+    largeText: Boolean,
+    onLargeText: (Boolean) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.os_gallery_r1_preview_as),
+            color = OsTheme.colors.inkFaint,
+            style = AppType.sectionHeader,
+        )
+        val themeLabels = listOf(
+            R.string.os_gallery_r1_preview_app,
+            R.string.os_gallery_r1_preview_light,
+            R.string.os_gallery_r1_preview_dark,
+        )
+        OsSegmentedControl(
+            options = themeLabels.indices.toList(),
+            selected = themeChoice,
+            onSelect = onTheme,
+            label = { stringResource(themeLabels[it]) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val tierLabels = listOf(R.string.os_gallery_r1_preview_app, R.string.glass_full, R.string.glass_reduced, R.string.glass_frosted)
+        OsSegmentedControl(
+            options = tierLabels.indices.toList(),
+            selected = tierChoice,
+            onSelect = onTier,
+            label = { stringResource(tierLabels[it]) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    OsSwitchRow(title = stringResource(R.string.os_gallery_r1_preview_rtl), checked = rtl, onCheckedChange = onRtl)
+    OsSwitchRow(title = stringResource(R.string.os_gallery_r1_preview_large_text), checked = largeText, onCheckedChange = onLargeText)
+}
+
+/** Draws [content] in the chosen theme, tier, direction and text size; with every choice at 0/off it changes nothing. */
+@Composable
+private fun PreviewAs(
+    themeChoice: Int,
+    tierChoice: Int,
+    rtl: Boolean,
+    largeText: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val spec = OsTheme.spec
+    val density = LocalDensity.current
+    val direction = if (rtl) LayoutDirection.Rtl else LocalLayoutDirection.current
+    val scaled = if (largeText) Density(density.density, fontScale = 2f) else density
+    val inner: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalLayoutDirection provides direction, LocalDensity provides scaled) { content() }
+    }
+    if (themeChoice == 0 && tierChoice == 0) {
+        inner()
+        return
+    }
+    val dark = when (themeChoice) {
+        1 -> false
+        2 -> true
+        else -> spec.dark
+    }
+    val tier = when (tierChoice) {
+        1 -> GlassTier.FULL
+        2 -> GlassTier.REDUCED
+        3 -> GlassTier.FROSTED
+        else -> spec.glass.tier
+    }
+    OpenScannerTheme(
+        themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT,
+        themeFamily = spec.familyId,
+        glassTier = tier,
+        reduceMotion = !spec.motion.animationsEnabled,
+        forceDark = dark,
+    ) {
+        PaperSurface { inner() }
+    }
+}
+
+/** R.1: the solid collapsed title bar (with a subtitle and a back arrow) beside the clear one it replaces, and chips. */
+@Composable
+private fun TitleBarsSection() {
+    OsSectionHeader(stringResource(R.string.os_gallery_r1_section_bars))
+    val glass = rememberGlassState()
+    val clearGlass = rememberGlassState()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            // The bars pad for the status bar in a real screen; here they sit mid-list.
+            .consumeWindowInsets(WindowInsets.systemBars)
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(OsTheme.shape.card))) {
+            // Rows under the bar, so the reviewer can see they do not read through it.
+            Column(Modifier.fillMaxSize().glassSource(glass).padding(top = 30.dp, start = 16.dp)) {
+                repeat(4) {
+                    Text(stringResource(R.string.os_gallery_r1_sample_document), color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            OsCollapsedTitleBar(
+                title = stringResource(R.string.os_gallery_r1_sample_library),
+                subtitle = stringResource(R.string.os_gallery_r1_sample_month),
+                collapse = { 1f },
+                glassState = glass,
+                trailing = {
+                    OsIconButton(icon = OsIcons.Search, contentDescription = stringResource(R.string.os_gallery_cd_search), onClick = {})
+                },
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(OsTheme.shape.card))) {
+            Column(Modifier.fillMaxSize().glassSource(clearGlass).padding(top = 30.dp, start = 16.dp)) {
+                repeat(4) {
+                    Text(stringResource(R.string.os_gallery_r1_sample_document), color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            OsCollapsedTitleBar(
+                title = stringResource(R.string.os_gallery_r1_sample_document),
+                collapse = { 1f },
+                glassState = clearGlass,
+                solid = false,
+                leading = { OsBackButton(onClick = {}) },
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OsChip(text = stringResource(R.string.os_gallery_selected), selected = true, onClick = {})
+            OsChip(text = stringResource(R.string.os_gallery_unselected), onClick = {})
+            OsChip(text = stringResource(R.string.os_gallery_r1_sample_newest), leading = OsIcons.Sliders, onClick = {})
+            OsChip(text = stringResource(R.string.os_gallery_disabled), enabled = false, onClick = {})
+        }
+        // The dock fade over a few rows: the last row softens before the dock would sit on it.
+        Box(Modifier.fillMaxWidth().height(140.dp)) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(5) { OsSkeletonRow() }
+            }
+            DockFade(Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+/** R.1: the anchored menu, the shared bottom sheet and the confirm sheet (each opens for real). */
+@Composable
+private fun MenusAndSheetsSection() {
+    OsSectionHeader(stringResource(R.string.os_gallery_r1_section_menus))
+    var sheetOpen by remember { mutableStateOf(false) }
+    var confirmOpen by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OsMenuButton {
+            OsMenuItem(stringResource(R.string.os_gallery_r1_menu_select), onClick = {}, icon = OsIcons.Check)
+            OsMenuItem(stringResource(R.string.os_gallery_r1_menu_import), onClick = {}, icon = OsIcons.Download)
+            OsMenuItem(stringResource(R.string.os_gallery_r1_menu_trash), onClick = {}, icon = OsIcons.Delete, trailing = "3")
+            OsMenuDivider()
+            OsMenuItem(stringResource(R.string.os_gallery_r1_menu_delete_folder), onClick = {}, danger = true)
+        }
+        OsSecondaryButton(text = stringResource(R.string.os_gallery_r1_open_sheet), onClick = { sheetOpen = true })
+        OsSecondaryButton(text = stringResource(R.string.os_gallery_r1_open_confirm), onClick = { confirmOpen = true })
+    }
+    if (sheetOpen) {
+        OsBottomSheet(
+            onDismiss = { sheetOpen = false },
+            title = stringResource(R.string.os_gallery_r1_sheet_title),
+            subtitle = stringResource(R.string.os_gallery_r1_sheet_subtitle),
+        ) {
+            OsListRow(title = stringResource(R.string.os_gallery_row_title_subtitle), subtitle = stringResource(R.string.os_gallery_row_subtitle))
+            OsPrimaryButton(text = stringResource(R.string.os_gallery_button_primary), onClick = { sheetOpen = false }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+    if (confirmOpen) {
+        ConfirmDeleteForeverSheet(
+            name = stringResource(R.string.os_gallery_r1_sample_document),
+            pageCount = 2,
+            onConfirm = { confirmOpen = false },
+            onDismiss = { confirmOpen = false },
+        )
+    }
+    // The danger button on its own, as the confirm draws it.
+    OsDangerButton(
+        text = stringResource(R.string.os_gallery_r1_menu_delete_folder),
+        onClick = {},
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+    )
+}
+
+/** R.1: the states kit: skeletons, a load that can be replayed, progress with numbers, done, and both failures. */
+@Composable
+private fun StatesSection() {
+    OsSectionHeader(stringResource(R.string.os_gallery_r1_section_states))
+    var loadKey by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(loadKey) {
+        if (loadKey > 0) {
+            loading = true
+            delay(GALLERY_LOAD_MILLIS)
+            loading = false
+        }
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+            OsSkeletonPageStack(Modifier.width(76.dp), tilt = -1.4f)
+            OsSkeletonPageStack(Modifier.width(76.dp), tilt = 0.7f)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OsSkeletonText(lines = 3)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OsSkeletonChip()
+                    OsSkeletonChip(width = 56.dp)
+                }
+            }
+        }
+        // Replay a 1.5 s load through the loading gate: nothing for 300 ms, then the skeleton, then the content.
+        OsTextButton(text = stringResource(R.string.os_gallery_motion_replay), onClick = { loadKey++ })
+        OsLoadingGate(
+            loading = loading,
+            skeleton = { OsSkeletonRow() },
+            loadingLabel = stringResource(R.string.os_gallery_r1_loading_label),
+        ) {
+            OsListRow(title = stringResource(R.string.os_gallery_r1_sample_document), subtitle = stringResource(R.string.os_gallery_r1_sample_month))
+        }
+        OsProgressCard(
+            title = stringResource(R.string.os_gallery_r1_reading_text),
+            fraction = 0.25f,
+            count = osPageOf(3, 12),
+            icon = OsIcons.Text,
+            secondsLeft = 37,
+            onStop = {},
+        )
+        OsDoneCard(
+            title = stringResource(R.string.os_gallery_r1_made_smaller),
+            detail = stringResource(R.string.os_gallery_r1_made_smaller_detail),
+            nextStep = stringResource(R.string.os_gallery_r1_share_smaller),
+            onNextStep = {},
+            onUndo = {},
+        )
+        OsFailureCard(
+            reason = stringResource(R.string.os_gallery_r1_page_unreadable),
+            onFix = {},
+            details = stringResource(R.string.os_gallery_r1_failure_details),
+        )
+    }
+    OsFailure(
+        title = stringResource(R.string.os_gallery_r1_locked_title),
+        reason = stringResource(R.string.os_gallery_r1_locked_reason),
+        fixLabel = stringResource(R.string.os_gallery_r1_enter_password),
+        onFix = {},
+        otherWayLabel = stringResource(R.string.os_gallery_r1_open_elsewhere),
+        onOtherWay = {},
+        details = stringResource(R.string.os_gallery_r1_failure_details),
+        art = { OsPageSheet(Modifier.size(width = 72.dp, height = 96.dp), ring = PageRing.FAILED) },
+    )
+}
+
+/** R.1: the workbench with a before/after split, its pager and Advanced, and the list frame. */
+@Composable
+private fun WorkbenchSection() {
+    OsSectionHeader(stringResource(R.string.os_gallery_r1_section_workbench))
+    val split = rememberSplit()
+    var quality by remember { mutableIntStateOf(1) }
+    var page by remember { mutableIntStateOf(1) }
+    val qualities = listOf(R.string.os_gallery_r1_quality_best, R.string.os_gallery_r1_quality_balanced, R.string.os_gallery_r1_quality_smallest)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(680.dp)
+            .padding(horizontal = 12.dp)
+            .clip(RoundedCornerShape(OsTheme.shape.card))
+            .consumeWindowInsets(WindowInsets.systemBars),
+    ) {
+        OsWorkbench(
+            title = stringResource(R.string.os_gallery_r1_compress_title),
+            meta = stringResource(R.string.os_gallery_r1_sample_document),
+            onBack = {},
+            primaryLabel = stringResource(R.string.os_gallery_r1_compress_run),
+            onPrimary = {},
+            sheetHeading = stringResource(R.string.os_gallery_r1_size_after),
+            sheetHeadingMeta = stringResource(R.string.os_gallery_r1_size_before),
+            advancedInside = listOf(
+                stringResource(R.string.os_gallery_r1_adv_fonts),
+                stringResource(R.string.os_gallery_r1_adv_images),
+                stringResource(R.string.os_gallery_r1_adv_streams),
+                stringResource(R.string.os_gallery_r1_adv_archive),
+            ),
+            advanced = {
+                AdvancedOptionRow(
+                    name = stringResource(R.string.os_gallery_r1_adv_archive_name),
+                    term = stringResource(R.string.os_gallery_r1_adv_archive_term),
+                    description = stringResource(R.string.os_gallery_r1_adv_archive_description),
+                    trailing = { Switch(checked = false, onCheckedChange = {}) },
+                )
+            },
+            page = {
+                OsBeforeAfter(
+                    before = { Box(Modifier.fillMaxSize().background(OsTheme.colors.surfaceRaised)) },
+                    after = { Box(Modifier.fillMaxSize().background(OsTheme.colors.field)) },
+                    split = split.value,
+                    onSplitChange = split.onChange,
+                    beforeFigure = stringResource(R.string.os_gallery_r1_figure_before),
+                    afterFigure = stringResource(R.string.os_gallery_r1_figure_after),
+                )
+            },
+            belowPage = { OsPagePager(page = page, pageCount = 12, onPageChange = { page = it }) },
+            options = {
+                OsSegmentedControl(
+                    options = qualities.indices.toList(),
+                    selected = quality,
+                    onSelect = { quality = it },
+                    label = { stringResource(qualities[it]) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+        )
+    }
+    OsGap(2)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(300.dp)
+            .padding(horizontal = 12.dp)
+            .clip(RoundedCornerShape(OsTheme.shape.card))
+            .consumeWindowInsets(WindowInsets.systemBars),
+    ) {
+        OsWorkbenchListFrame(
+            title = stringResource(R.string.os_gallery_r1_list_title),
+            onBack = {},
+            meta = stringResource(R.string.os_gallery_r1_sample_month),
+            primaryLabel = stringResource(R.string.os_gallery_r1_list_primary),
+            onPrimary = {},
+            job = WorkbenchJob.Working(
+                title = stringResource(R.string.os_gallery_r1_reading_text),
+                fraction = 0.58f,
+                count = osPageOf(7, 12),
+            ),
+        ) { listModifier ->
+            Column(listModifier) { repeat(3) { OsSkeletonRow() } }
+        }
+    }
+}
+
+/** R.1: the Advanced row (always last in its group) and an option inside, with its searchable term. */
+@Composable
+private fun AdvancedSection() {
+    OsSectionHeader(stringResource(R.string.os_gallery_r1_section_advanced))
+    OsListRow(
+        title = stringResource(R.string.os_gallery_row_title_subtitle),
+        subtitle = stringResource(R.string.os_gallery_row_subtitle),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OsDivider()
+    AdvancedRow(
+        inside = listOf(
+            stringResource(R.string.os_gallery_r1_adv_archive),
+            stringResource(R.string.os_gallery_r1_adv_password),
+            stringResource(R.string.os_gallery_r1_adv_fonts),
+            stringResource(R.string.os_gallery_r1_adv_images),
+            stringResource(R.string.os_gallery_r1_adv_streams),
+            stringResource(R.string.os_gallery_r1_adv_text_layer),
+        ),
+        onClick = {},
+    )
+    OsDivider()
+    AdvancedOptionRow(
+        name = stringResource(R.string.os_gallery_r1_adv_archive_name),
+        term = stringResource(R.string.os_gallery_r1_adv_archive_term),
+        description = stringResource(R.string.os_gallery_r1_adv_archive_description),
+        trailing = { Switch(checked = true, onCheckedChange = {}) },
+    )
+}
+
+/** How long the gallery's replayable load takes: long enough to pass the 300 ms gate and show the skeleton. */
+private const val GALLERY_LOAD_MILLIS = 1_500L
 
 /**
  * The motion vocabulary, each piece replayable (M1 task 1.2-09).

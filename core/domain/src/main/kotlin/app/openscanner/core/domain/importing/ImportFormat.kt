@@ -30,8 +30,8 @@ enum class ImportFormat(val isPicture: Boolean) {
 
 /** Recognises a file by its first bytes. */
 object ImportSniffer {
-    /** The number of bytes [detect] needs to see. */
-    const val HEAD_BYTES = 32
+    /** The number of bytes [detect] needs to see: a PDF's header may sit anywhere in the first kilobyte. */
+    const val HEAD_BYTES = 1024
 
     fun detect(head: ByteArray): ImportFormat {
         fun starts(vararg bytes: Int, at: Int = 0): Boolean =
@@ -55,12 +55,15 @@ object ImportSniffer {
 
             starts(0x49, 0x49, 0x2A, 0x00) || starts(0x4D, 0x4D, 0x00, 0x2A) -> ImportFormat.TIFF
 
-            // The header may be preceded by a few bytes of junk; the specification allows the first 1024.
-            ascii("%PDF-", 0) -> ImportFormat.PDF
+            // The header may be preceded by a few bytes of junk; the specification allows the first 1024, and readers accept it
+            // there, so a PDF that a mail program prefixed with a line of its own is still a PDF.
+            (0..minOf(head.size, HEAD_BYTES) - PDF_MAGIC.length).any { ascii(PDF_MAGIC, it) } -> ImportFormat.PDF
 
             else -> ImportFormat.UNKNOWN
         }
     }
+
+    private const val PDF_MAGIC = "%PDF-"
 
     /** The ISO base media file brands: `avif` and `avis` are AVIF, the `he*` and `mif1` family are HEIC. */
     private fun brand(head: ByteArray): ImportFormat {

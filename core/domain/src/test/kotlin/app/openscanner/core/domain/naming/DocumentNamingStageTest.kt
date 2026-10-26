@@ -140,6 +140,19 @@ class DocumentNamingStageTest {
     }
 
     @Test
+    fun `a name that is only the first line of the page is not applied on its own`() = runTest {
+        // Nothing here reads as a company, a date or a document kind, so the name would be the first line, which has no confidence.
+        val id = document(
+            listOf(
+                ocrLine("Dear Sam", top = 0.03f, height = 0.045f),
+                ocrLine("Thank you for your letter", top = 0.2f, height = 0.03f),
+            ),
+        )
+        assertThat(run(id)).isFalse()
+        assertThat(titleOf(id)).isEqualTo("Scan 14:03")
+    }
+
+    @Test
     fun `a document with no text is left with the title it had`() = runTest {
         val id = document(emptyList(), title = "Scan 14:03")
         assertThat(run(id)).isFalse()

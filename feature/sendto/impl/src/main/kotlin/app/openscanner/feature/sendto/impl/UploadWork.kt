@@ -62,6 +62,31 @@ class WorkUploadScheduler(
         WorkManager.getInstance(context).cancelUniqueWork(UploadWorker.uniqueName(id))
     }
 
+    /**
+     * The next attempt for a destination that named a wait, under the send's own constraints and after the wait. The unique name
+     * makes it replace the attempt that asked, which ends as soon as this is queued.
+     */
+    override suspend fun scheduleAfter(job: UploadJob, delayMillis: Long) {
+        val destination = profiles.destinationOf(job.destinationId)
+        val request: OneTimeWorkRequest = OneTimeWorkRequestBuilder<UploadWorker>()
+            .setInputData(workDataOf(UploadWorker.KEY_JOB_ID to job.id))
+            .setConstraints(UploadConstraints.forDestination(destination, settings.get()))
+            .setInitialDelay(delayMillis.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(UploadWorker.uniqueName(job.id), ExistingWorkPolicy.REPLACE, request)
+    }
+
+    /** "Send now": the same worker, without the Wi-Fi or charging constraints the settings ask for (Milestone R, R.9). */
+    override suspend fun scheduleNow(job: UploadJob) {
+        val request: OneTimeWorkRequest = OneTimeWorkRequestBuilder<UploadWorker>()
+            .setInputData(workDataOf(UploadWorker.KEY_JOB_ID to job.id))
+            .setConstraints(Constraints.NONE)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(UploadWorker.uniqueName(job.id), ExistingWorkPolicy.REPLACE, request)
+    }
+
     private companion object {
         const val BACKOFF_SECONDS = 30L
     }
@@ -87,6 +112,13 @@ object UploadConstraints {
             .setRequiresCharging(needsNetwork && settings.chargingOnly)
             .build()
     }
+
+    /**
+     * True when a send to [destinationId] is held for Wi-Fi or for charging under [settings], so it can sit in Sending for a while
+     * (Milestone R, R.fix1: the share sheet's snackbar says so). A folder on the phone is never held.
+     */
+    fun waits(destinationId: String, settings: SendToSettings): Boolean =
+        destinationId != DestinationIds.FOLDER && (settings.wifiOnly || settings.chargingOnly)
 }
 
 /**
@@ -125,8 +157,15 @@ class UploadWorker(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            OsLog.i("Send", "attempt for job $jobId raised ${failure::class.simpleName}; retrying")
-            Result.retry()
+            OsLog.i("Send", "attempt for job $jobId raised ${failure::class.simpleName}")
+            // The row is settled here, so it does not stay Running while no worker is: failed once its attempts are used up, otherwise
+            // waiting for the retry. The outcome is announced as for any other attempt.
+            val step = sendQueue.attemptCrashed(jobId)
+            sendQueue.jobFor(jobId)?.let { job -> notifications.post(jobId, noticeFor(job)) }
+            when (step) {
+                SendStep.DONE -> Result.failure()
+                SendStep.RETRY -> Result.retry()
+            }
         }
     }
 
@@ -136,12 +175,23 @@ class UploadWorker(
     /** Shows a send in progress as this worker's foreground notice. The system may refuse a background start; the send goes on. */
     private suspend fun showProgress(notice: UploadNotice) {
         val sending = notice as? UploadNotice.Sending ?: return
-        runCatching { setForeground(notifications.progress(sending)) }
+        // A refused start is not an error: the send goes on without the notice. A cancellation is not swallowed, so the worker stops.
+        try {
+            setForeground(notifications.progress(sending))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (refused: Exception) {
+            OsLog.i("Send", "foreground notice refused: ${refused::class.simpleName}")
+        }
     }
 
     private fun showProgressInBackground(notice: UploadNotice) {
         val sending = notice as? UploadNotice.Sending ?: return
-        runCatching { setForegroundAsync(notifications.progress(sending)) }
+        try {
+            setForegroundAsync(notifications.progress(sending))
+        } catch (refused: Exception) {
+            OsLog.i("Send", "foreground notice refused: ${refused::class.simpleName}")
+        }
     }
 
     companion object {

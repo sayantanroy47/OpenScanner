@@ -3,6 +3,9 @@ package app.openscanner.feature.editor.impl
 
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.datastore.SettingsStoreFactory
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.onboarding.FirstSaveSettings
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
@@ -38,8 +41,14 @@ class EditorEntries(
     private val navigator: AppNavigator,
     /** The filters the review screen's strip offers. */
     private val filters: List<FilterSpec>,
+    private val settings: SettingsStoreFactory,
 ) : EntryInstaller {
     override val order: Int = 80
+
+    /** The privacy promise that waits for the first saved page (R.10): the Review reads it on save and clears it. */
+    private val firstSaveStore: TypedSettingsStore<FirstSaveSettings> by lazy {
+        settings.create(FirstSaveSettings.STORE, FirstSaveSettings.serializer(), FirstSaveSettings.Default)
+    }
 
     override fun EntryProviderScope<NavKey>.install() {
         entry<EditorRoute> { route ->
@@ -48,15 +57,21 @@ class EditorEntries(
                 startPageId = route.pageId.takeIf { it.isNotBlank() }?.let(::PageId),
                 filters = filters,
                 onDone = { navigator.replaceTop(DocumentRoute(route.documentId)) },
-                onAddPages = { navigator.goTo(CameraRoute(documentId = route.documentId)) },
+                // The camera replaces this review rather than opening over it. When the camera is done it opens a review of the
+                // document, so a camera stacked over this one would leave two reviews on the back stack, and Back would walk
+                // through the old one.
+                onAddPages = { navigator.replaceTop(CameraRoute(documentId = route.documentId)) },
                 onRetake = { pageId ->
                     navigator.goTo(CameraRoute(documentId = route.documentId, retakePageId = pageId.value))
                 },
                 onBack = { navigator.back() },
-                // Saved, then shared: the document is what the back button finds after the share (FR-UX-003).
-                onShare = {
+                // The snackbar after a save offers Share. The save has already landed on the document, so the share sheet
+                // opens over it and the back button finds the document (FR-UX-003).
+                onShare = { navigator.goTo(ShareRoute(route.documentId, quick = true)) },
+                firstSave = firstSaveStore,
+                onScanAnother = {
                     navigator.replaceTop(DocumentRoute(route.documentId))
-                    navigator.goTo(ShareRoute(route.documentId, quick = true))
+                    navigator.goTo(CameraRoute())
                 },
             )
         }

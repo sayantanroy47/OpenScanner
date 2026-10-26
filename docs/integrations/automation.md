@@ -8,7 +8,7 @@ Requirement FR-WFL-004. Decision D10 in `docs/implementation/M7-connected.md` se
 
 ## Before anything works
 
-1. Open OpenScanner, go to **Settings → Automation** and turn on **Allow automation apps**. While it is off, every command
+1. Open OpenScanner, go to **Automations (under Tools) → Other apps** and turn on **Allow automation apps**. While it is off, every command
    from another app is ignored, and nothing is answered.
 2. Tap **Copy key**. The key is 43 characters, kept in the Android Keystore, and it is never shown on screen.
 3. Tick the automation apps that should be told of events (Tasker, MacroDroid, Automate, when installed).

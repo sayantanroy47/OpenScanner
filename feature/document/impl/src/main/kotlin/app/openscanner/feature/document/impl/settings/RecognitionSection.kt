@@ -4,6 +4,7 @@ package app.openscanner.feature.document.impl.settings
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -29,17 +34,28 @@ import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
+import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.security.EgressPermissions
 import app.openscanner.core.security.LanguagePack
 import app.openscanner.core.security.LanguagePackStatus
 import app.openscanner.core.security.PackSideloader
 import app.openscanner.core.security.PackState
 import app.openscanner.core.security.Script
 import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.SettingEntry
+import app.openscanner.core.ui.SettingKind
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.rememberPendingDelete
+import app.openscanner.core.ui.settingsRowHighlight
 import app.openscanner.feature.document.impl.R
+import java.io.IOException
+import java.io.InputStream
+import java.util.Locale
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.launch
 
 /**
  * Settings → Text recognition, and the Languages inside it (M1 tasks 1.2-07, 1.9-07; FR-OCR-001, FR-OCR-005).
@@ -56,10 +72,15 @@ import java.util.zip.ZipInputStream
  *
  * Latin is part of the app. Every other script is a download, listed with what it costs and where it stands - not
  * installed, downloading, ready - and installed, cancelled or removed from here. A download is explained before it starts
- * (see [RecognitionViewModel]), and a person who would rather not use the network can bring the files themselves and
- * install them from storage, with no connection at all.
+ * (see [RecognitionViewModel]). Whether a download may use mobile data is a row here that leads to the Network page (R.13b);
+ * installing from files, which needs no connection at all, is an expert row on the Advanced page.
+ *
+ * [onOpenNetwork] opens the Network page, where the mobile data consent is set.
  */
-class RecognitionSection : SettingsSection {
+class RecognitionSection(
+    /** Opens the Network page, where the mobile data consent for language packs is set. */
+    private val onOpenNetwork: () -> Unit = {},
+) : SettingsSection {
     override val id: String = "recognition"
 
     /** After Scanning (100): the board puts it third, after Appearance and Scanning. */
@@ -70,17 +91,88 @@ class RecognitionSection : SettingsSection {
         "pack", "offline",
     )
 
+    /** The Scanning and text room (R.13): text recognition, and the languages it reads. */
+    override val group: SettingsGroup = SettingsGroup.SCANNING
+
     @Composable
     override fun title(): String = stringResource(R.string.os_feature_document_impl_recognition_title)
 
     @Composable
-    override fun Content(modifier: Modifier) {
+    override fun entries(): List<SettingEntry> = listOf(
+        SettingEntry(
+            id = "recognition.enabled",
+            title = stringResource(R.string.os_feature_document_impl_recognition_enabled_title),
+            keywords = listOf("ocr", "text", "searchable", "read", "recognition"),
+        ),
+        SettingEntry(
+            id = "recognition.backfill",
+            title = stringResource(R.string.os_feature_document_impl_backfill_title),
+            keywords = listOf("older", "background", "pages", "read"),
+        ),
+        SettingEntry(
+            id = "recognition.backfill_charging",
+            title = stringResource(R.string.os_feature_document_impl_backfill_charging_title),
+            keywords = listOf("charging", "battery", "older", "pages"),
+        ),
+        SettingEntry(
+            id = "recognition.languages",
+            title = stringResource(R.string.os_feature_document_impl_languages_label),
+            kind = SettingKind.CHOICE,
+            keywords = listOf("language", "languages", "script", "hindi", "arabic", "cyrillic", "english"),
+        ),
+        SettingEntry(
+            id = "recognition.packs",
+            title = stringResource(R.string.os_feature_document_impl_packs_title),
+            kind = SettingKind.LINK,
+            keywords = listOf("language pack", "download", "remove", "model", "ocr", "script"),
+        ),
+        SettingEntry(
+            id = "document.network",
+            title = stringResource(R.string.os_feature_document_impl_network_row),
+            kind = SettingKind.LINK,
+            keywords = listOf("mobile data", "cellular", "network", "wifi", "wi-fi", "download"),
+        ),
+        SettingEntry(
+            id = "document.install_files",
+            title = stringResource(R.string.os_feature_document_impl_packs_sideload_title),
+            kind = SettingKind.CHOICE,
+            keywords = listOf("offline", "no connection", "file", "install"),
+            advanced = true,
+        ),
+        SettingEntry(
+            id = "document.install_folder",
+            title = stringResource(R.string.os_feature_document_impl_packs_sideload_folder_title),
+            kind = SettingKind.CHOICE,
+            keywords = listOf("offline", "no connection", "folder", "install", "copied"),
+            advanced = true,
+        ),
+    )
+
+    /** Whether text recognition runs at all, read from the same store the switch writes. */
+    @Composable
+    override fun summary(): String? {
         val viewModel = osViewModel<RecognitionViewModel>(key = "recognition")
         val state by viewModel.state.collectAsStateWithLifecycle()
+        return stringResource(
+            if (state.settings.enabled) {
+                R.string.os_feature_document_impl_summary_recognition_on
+            } else {
+                R.string.os_feature_document_impl_summary_recognition_off
+            },
+        )
+    }
+
+    @Composable
+    override fun Content(modifier: Modifier, highlightEntryId: String?) {
+        val viewModel = osViewModel<RecognitionViewModel>(key = "recognition")
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        // A removed pack goes when the undo window closes (Y1, D4); Undo keeps it. It is not put in Trash: downloading it again
+        // is how a person gets one back, from this same list.
+        val removal = rememberPendingDelete()
+        val removalScope = rememberCoroutineScope()
+        val removedMessage = stringResource(R.string.os_feature_document_impl_pack_removed)
+        val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
         val context = LocalContext.current
-        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            if (uris.isNotEmpty()) viewModel.sideload(offeredFrom(context, uris))
-        }
         // A download shows its progress in the shade (1.9-05); the permission for that is asked when one starts, and a no only
         // means the download runs without the notice.
         val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -90,10 +182,6 @@ class RecognitionSection : SettingsSection {
             val granted =
                 context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
             if (!granted) notifications.launch(permission)
-        }
-        // A folder of packs copied from a computer or a card (M1 1.9-06): every file under it is offered, at any depth.
-        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-            if (tree != null) viewModel.sideload(offeredFromTree(context, tree))
         }
 
         Column(modifier.fillMaxWidth()) {
@@ -106,6 +194,7 @@ class RecognitionSection : SettingsSection {
                     subtitle = stringResource(R.string.os_feature_document_impl_recognition_enabled_subtitle),
                     checked = state.settings.enabled,
                     onCheckedChange = { viewModel.onAction(RecognitionAction.SetEnabled(it)) },
+                    modifier = Modifier.settingsRowHighlight("recognition.enabled", highlightEntryId),
                 )
                 OsSwitchRow(
                     title = stringResource(R.string.os_feature_document_impl_backfill_title),
@@ -120,6 +209,7 @@ class RecognitionSection : SettingsSection {
                     },
                     checked = state.settings.backfill,
                     onCheckedChange = { viewModel.onAction(RecognitionAction.SetBackfill(it)) },
+                    modifier = Modifier.settingsRowHighlight("recognition.backfill", highlightEntryId),
                 )
                 if (state.settings.backfill) {
                     OsSwitchRow(
@@ -127,6 +217,7 @@ class RecognitionSection : SettingsSection {
                         subtitle = stringResource(R.string.os_feature_document_impl_backfill_charging_subtitle),
                         checked = state.settings.backfillWhileCharging,
                         onCheckedChange = { viewModel.onAction(RecognitionAction.SetBackfillWhileCharging(it)) },
+                        modifier = Modifier.settingsRowHighlight("recognition.backfill_charging", highlightEntryId),
                     )
                 }
             }
@@ -146,12 +237,19 @@ class RecognitionSection : SettingsSection {
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         },
+                        modifier = Modifier.settingsRowHighlight("recognition.languages", highlightEntryId),
                     )
                 } else {
                     chosen.forEach { tag ->
                         val status = state.packFor(tag)
                         OsListRow(
-                            title = tag,
+                            title = languageNameOf(tag),
+                            trailing = {
+                                OsTextButton(
+                                    text = stringResource(R.string.os_feature_document_impl_language_remove),
+                                    onClick = { viewModel.onAction(RecognitionAction.RemoveLanguage(tag)) },
+                                )
+                            },
                             subtitle = when (status?.state) {
                                 PackState.INSTALLED -> scriptLabel(status.pack.script)
 
@@ -170,9 +268,15 @@ class RecognitionSection : SettingsSection {
                                 // who was told it was set would have no way to find out why.
                                 else -> stringResource(R.string.os_feature_document_impl_language_missing)
                             },
+                            modifier = Modifier.settingsRowHighlight("recognition.languages", highlightEntryId),
                         )
                     }
                 }
+                LanguageChooser(
+                    chosen = chosen,
+                    packs = state.packs,
+                    onAdd = { viewModel.onAction(RecognitionAction.AddLanguage(it)) },
+                )
             }
 
             OsSettingsSectionFrame(title = stringResource(R.string.os_feature_document_impl_packs_title)) {
@@ -185,12 +289,24 @@ class RecognitionSection : SettingsSection {
                 state.packs.forEach { status ->
                     PackRow(
                         status = status,
+                        highlightEntryId = highlightEntryId,
                         onInstall = {
                             askForNotice()
                             viewModel.onAction(RecognitionAction.InstallPack(status.pack.id))
                         },
                         onCancel = { viewModel.onAction(RecognitionAction.CancelPack(status.pack.id)) },
-                        onRemove = { viewModel.onAction(RecognitionAction.RemovePack(status.pack.id)) },
+                        onRemove = {
+                            val id = status.pack.id
+                            removalScope.launch {
+                                viewModel.holdRemove(id)
+                                removal.offer(
+                                    message = removedMessage,
+                                    undoLabel = undoLabel,
+                                    onCommit = { viewModel.commitRemove(id) },
+                                    onUndo = { viewModel.undoRemove(id) },
+                                )
+                            }
+                        },
                     )
                     state.confirming?.takeIf { it.id == status.pack.id }?.let { pack ->
                         Confirm(
@@ -201,24 +317,55 @@ class RecognitionSection : SettingsSection {
                     }
                     OsDivider()
                 }
-                // A build with no INTERNET permission (`fossOffline`, M7 7.6) cannot download: packs come from storage only.
-                if (app.openscanner.core.security.EgressPermissions.isDeclared) {
-                    OsSwitchRow(
-                        title = stringResource(R.string.os_feature_document_impl_packs_mobile_title),
-                        subtitle = stringResource(R.string.os_feature_document_impl_packs_mobile_subtitle),
-                        checked = state.mobileData,
-                        onCheckedChange = { viewModel.onAction(RecognitionAction.SetMobileData(it)) },
+                // A build with no INTERNET permission (`fossOffline`, M7 7.6) cannot download: packs come from storage only, and
+                // the row that would choose mobile data is not offered.
+                if (EgressPermissions.isDeclared) {
+                    OsListRow(
+                        title = stringResource(R.string.os_feature_document_impl_network_row),
+                        subtitle = stringResource(
+                            if (state.mobileData) {
+                                R.string.os_feature_document_impl_network_row_on
+                            } else {
+                                R.string.os_feature_document_impl_network_row_off
+                            },
+                        ),
+                        onClick = onOpenNetwork,
+                        modifier = Modifier.settingsRowHighlight("document.network", highlightEntryId),
                     )
                 }
+            }
+        }
+    }
+
+    /** The install rows (M1 1.9-06): the packs a person brings from files or a folder, which needs no connection. */
+    @Composable
+    override fun AdvancedContent(modifier: Modifier, highlightEntryId: String?) {
+        val viewModel = osViewModel<RecognitionViewModel>(key = "recognition")
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        // Reading a ZIP's entries, or listing a folder through a cloud provider, can take a while: the view model does the
+        // reading and the install on the IO dispatcher, so the screen does not freeze on the pick.
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNotEmpty()) viewModel.sideload { offeredFrom(context, uris) }
+        }
+        // A folder of packs copied from a computer or a card (M1 1.9-06): every file under it is offered, at any depth.
+        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+            if (tree != null) viewModel.sideload { offeredFromTree(context, tree) }
+        }
+
+        Column(modifier.fillMaxWidth()) {
+            OsSettingsSectionFrame(title = stringResource(R.string.os_feature_document_impl_packs_title)) {
                 OsListRow(
                     title = stringResource(R.string.os_feature_document_impl_packs_sideload_title),
                     subtitle = stringResource(R.string.os_feature_document_impl_packs_sideload_subtitle),
                     onClick = { picker.launch(arrayOf("*/*")) },
+                    modifier = Modifier.settingsRowHighlight("document.install_files", highlightEntryId),
                 )
                 OsListRow(
                     title = stringResource(R.string.os_feature_document_impl_packs_sideload_folder_title),
                     subtitle = stringResource(R.string.os_feature_document_impl_packs_sideload_folder_subtitle),
                     onClick = { folderPicker.launch(null) },
+                    modifier = Modifier.settingsRowHighlight("document.install_folder", highlightEntryId),
                 )
                 state.sideload?.let { report ->
                     Text(
@@ -242,6 +389,8 @@ class RecognitionSection : SettingsSection {
 @Composable
 private fun PackRow(
     status: LanguagePackStatus,
+    /** The row a search result named, when it is a language pack row (R.13b). */
+    highlightEntryId: String?,
     onInstall: () -> Unit,
     onCancel: () -> Unit,
     onRemove: () -> Unit,
@@ -263,9 +412,13 @@ private fun PackRow(
             else -> stringResource(
                 R.string.os_feature_document_impl_pack_size,
                 Formatter.formatShortFileSize(context, pack.downloadBytes),
-                pack.languageTags.take(SHOWN_LANGUAGES).joinToString(", "),
+                // The languages by name ("Russian, Ukrainian"), not by code ("ru, uk").
+                pack.languageTags.take(SHOWN_LANGUAGES).joinToString(", ") { tag ->
+                    java.util.Locale.forLanguageTag(tag).getDisplayLanguage(java.util.Locale.getDefault()).ifBlank { tag }
+                },
             )
         },
+        modifier = Modifier.settingsRowHighlight("recognition.packs", highlightEntryId),
         trailing = {
             when {
                 pack.bundled -> Unit
@@ -281,7 +434,7 @@ private fun PackRow(
                     color = OsTheme.colors.error,
                 )
 
-                !app.openscanner.core.security.EgressPermissions.isDeclared -> Unit
+                !EgressPermissions.isDeclared -> Unit
 
                 else -> OsTextButton(
                     text = stringResource(
@@ -307,7 +460,7 @@ private fun Confirm(pack: LanguagePack, onYes: () -> Unit, onNo: () -> Unit) {
             text = stringResource(
                 R.string.os_feature_document_impl_pack_confirm,
                 Formatter.formatShortFileSize(context, pack.downloadBytes),
-                hostOf(pack),
+                hostsOf(pack),
             ),
             color = OsTheme.colors.ink,
             style = MaterialTheme.typography.bodyMedium,
@@ -323,9 +476,72 @@ private fun Confirm(pack: LanguagePack, onYes: () -> Unit, onNo: () -> Unit) {
     }
 }
 
-/** The host a pack is fetched from first, so what the person agrees to is a name they can recognise. */
-private fun hostOf(pack: LanguagePack): String =
-    pack.files.firstOrNull()?.urls?.firstOrNull()?.substringAfter("://")?.substringBefore('/').orEmpty()
+/**
+ * Every host a pack is fetched from, in the order the pack names them, so what the person agrees to is every name they
+ * could recognise. A pack with a mirror or a second file names the mirror too; a first-host-only line would say less
+ * than the download will reach.
+ */
+private fun hostsOf(pack: LanguagePack): String = pack.files
+    .flatMap { file -> file.urls }
+    .map { url -> url.substringAfter("://").substringBefore('/') }
+    .distinct()
+    .joinToString(", ")
+
+/** The language a tag names, in the phone's language, as the platform spells it; the tag itself when no name is known. */
+private fun languageNameOf(tag: String): String = Locale.forLanguageTag(tag).displayLanguage.ifEmpty { tag }
+
+/**
+ * The choice of languages (1.9-07): a row to add one, which opens the languages the packs read, and a note where the bound
+ * ([RecognitionSettings.MAX_LANGUAGES]) stops a fourth. Adding is the only way in; a language is taken out from its own row.
+ */
+@Composable
+private fun LanguageChooser(
+    chosen: List<String>,
+    packs: List<LanguagePackStatus>,
+    onAdd: (String) -> Unit,
+) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (chosen.size >= RecognitionSettings.MAX_LANGUAGES) {
+        Text(
+            text = stringResource(R.string.os_feature_document_impl_languages_full, RecognitionSettings.MAX_LANGUAGES),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+        )
+        return
+    }
+    if (!choosing) {
+        OsListRow(
+            title = stringResource(R.string.os_feature_document_impl_languages_add),
+            onClick = { choosing = true },
+        )
+        return
+    }
+    val candidates = packs.flatMap { it.pack.languageTags }.distinct().filter { it !in chosen }.sortedBy { languageNameOf(it) }
+    if (candidates.isEmpty()) {
+        Text(
+            text = stringResource(R.string.os_feature_document_impl_languages_none_left),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+        )
+    }
+    candidates.forEach { tag ->
+        OsListRow(
+            title = languageNameOf(tag),
+            onClick = {
+                onAdd(tag)
+                choosing = false
+            },
+        )
+    }
+    OsTextButton(
+        text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_cancel),
+        onClick = { choosing = false },
+        modifier = Modifier.padding(horizontal = 12.dp),
+        color = OsTheme.colors.inkMuted,
+    )
+}
 
 @Composable
 private fun sideloadSummary(report: SideloadReport): String = when {
@@ -347,25 +563,54 @@ private fun sideloadSummary(report: SideloadReport): String = when {
  * files, so the cost is small and nothing is held in memory.
  */
 private fun offeredFrom(context: Context, uris: List<Uri>): List<PackSideloader.Offered> = uris.flatMap { uri ->
-    val name = uri.lastPathSegment.orEmpty()
-    if (name.endsWith(".zip", ignoreCase = true)) {
+    val name = nameOf(context, uri)
+    if (name.endsWith(".zip", ignoreCase = true) || context.contentResolver.getType(uri) == ZIP_MIME) {
         val entries = runCatching {
             context.contentResolver.openInputStream(uri)?.use { raw ->
                 val zip = ZipInputStream(raw)
                 generateSequence { zip.nextEntry }.filter { !it.isDirectory }.map { it.name }.toList()
             }
         }.getOrNull().orEmpty()
-        entries.map { entry ->
-            PackSideloader.Offered(entry) {
-                val stream = ZipInputStream(context.contentResolver.openInputStream(uri)!!)
-                while (stream.nextEntry?.name != entry) Unit
-                stream
-            }
-        }
+        entries.map { entry -> PackSideloader.Offered(entry) { zipEntryStream(context, uri, entry) } }
     } else {
-        listOf(PackSideloader.Offered(name) { context.contentResolver.openInputStream(uri)!! })
+        listOf(PackSideloader.Offered(name) { openOrFail(context, uri) })
     }
 }
+
+/**
+ * The stream of one ZIP entry, read up to where it is. An entry that is no longer in the archive (it changed since it was
+ * listed) fails the open: the sideloader counts the file as not opened, rather than the read going on for ever at the end.
+ */
+private fun zipEntryStream(context: Context, uri: Uri, name: String): InputStream {
+    val stream = ZipInputStream(openOrFail(context, uri))
+    var entry = stream.nextEntry
+    while (entry != null && entry.name != name) entry = stream.nextEntry
+    if (entry == null) {
+        stream.close()
+        throw IOException("The archive has no entry $name")
+    }
+    return stream
+}
+
+/** The file's stream; a provider that gives none fails the open, the same way a file that cannot be read does. */
+private fun openOrFail(context: Context, uri: Uri): InputStream =
+    context.contentResolver.openInputStream(uri) ?: throw IOException("The provider gave no stream for the file")
+
+/**
+ * The name the provider gives the file, which is what its type is judged by. The path of a document URI is often an
+ * opaque id with no extension, so the provider's name is asked for first, and the path is only the fallback.
+ */
+private fun nameOf(context: Context, uri: Uri): String {
+    val named = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+    return named ?: uri.lastPathSegment.orEmpty()
+}
+
+/** The type a ZIP file is given by the platform, so a ZIP that was renamed is still read as one. */
+private const val ZIP_MIME = "application/zip"
 
 /**
  * Every file under the folder the person picked, at any depth, by its name; a ZIP inside it is opened like a picked one. The walk

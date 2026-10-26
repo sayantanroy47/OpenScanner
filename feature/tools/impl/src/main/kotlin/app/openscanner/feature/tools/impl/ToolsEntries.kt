@@ -3,6 +3,7 @@ package app.openscanner.feature.tools.impl
 
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.navigation.AllToolsRoute
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ToolsRoute
@@ -26,10 +27,18 @@ class ToolsEntries(
     override val order: Int = 220
 
     override fun EntryProviderScope<NavKey>.install() {
+        // The Tools stop is a top-level destination, so it has no back: the dock's stops are the way between them (R.4).
         entry<ToolsRoute> {
             ToolsScreen(
-                onBack = { navigator.back() },
                 onOpen = { route -> navigator.goTo(route) },
+            )
+        }
+        entry<AllToolsRoute> { route ->
+            AllToolsScreen(
+                documentId = route.documentId,
+                openToolId = route.openToolId,
+                onBack = { navigator.back() },
+                onOpen = { next -> navigator.goTo(next) },
             )
         }
     }

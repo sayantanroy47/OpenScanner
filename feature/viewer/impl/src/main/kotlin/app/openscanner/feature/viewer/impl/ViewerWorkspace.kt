@@ -2,26 +2,47 @@
 package app.openscanner.feature.viewer.impl
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -58,15 +79,24 @@ fun ViewerWorkspaceScreen(
     LaunchedEffect(documentId) { tabs.open(documentId) }
     val state by tabs.state.collectAsStateWithLifecycle()
     val wide = LocalOsWindowSize.current.width == OsWindowClass.EXPANDED
+    // Each tab's viewer keeps its ViewModel in the tab's own store, so a closed tab clears its ViewModel and the document it has open.
+    // A test that draws its own panes has no use for the stores.
+    val stores: ViewerTabStores? = if (pane == null) viewModel<ViewerTabStores>() else null
+    LaunchedEffect(state.tabs) { stores?.retain(state.tabs) }
     val paneContent: @Composable (DocumentId, Modifier, () -> Unit) -> Unit = pane ?: { id, paneModifier, paneBack ->
-        PdfViewerScreen(
-            source = ViewerSource.Library(id),
-            onBack = paneBack,
-            modifier = paneModifier,
-            overlays = overlays,
-            toolMenu = toolMenu,
-            onOpenTool = onOpenTool,
-        )
+        val owner = stores?.let { kept -> remember(kept, id) { kept.ownerOf(id) } }
+        val screen: @Composable () -> Unit = {
+            PdfViewerScreen(
+                source = ViewerSource.Library(id),
+                onBack = paneBack,
+                modifier = paneModifier,
+                overlays = overlays,
+                toolMenu = toolMenu,
+                onOpenTool = onOpenTool,
+            )
+        }
+        // Without a store of its own (a test's panes) the viewer uses whatever owner is already in scope.
+        if (owner != null) CompositionLocalProvider(LocalViewModelStoreOwner provides owner, content = screen) else screen()
     }
     WorkspaceLayout(
         state = state,
@@ -81,6 +111,33 @@ fun ViewerWorkspaceScreen(
         onBack = onBack,
         modifier = modifier,
     )
+}
+
+/**
+ * The ViewModel stores of the viewer's tabs: one store for each open document, which holds that document's viewer ViewModel. Clearing a
+ * store clears the ViewModel, whose close releases the document. The stores belong to the workspace's own ViewModel, so they survive a
+ * rotation, and every store is cleared when the workspace leaves the screen.
+ */
+internal class ViewerTabStores : ViewModel() {
+    private val owners = HashMap<DocumentId, ViewModelStoreOwner>()
+
+    /** The store of tab [id], made the first time the tab is drawn and kept while the tab is open. */
+    fun ownerOf(id: DocumentId): ViewModelStoreOwner = owners.getOrPut(id) { TabStore() }
+
+    /** Clears the stores of the tabs that are no longer open, so their viewers are closed. */
+    fun retain(open: Collection<DocumentId>) {
+        val keep = open.toSet()
+        owners.keys.filter { it !in keep }.forEach { id -> owners.remove(id)?.let { it.viewModelStore.clear() } }
+    }
+
+    override fun onCleared() {
+        owners.values.forEach { it.viewModelStore.clear() }
+        owners.clear()
+    }
+
+    private class TabStore : ViewModelStoreOwner {
+        override val viewModelStore: ViewModelStore = ViewModelStore()
+    }
 }
 
 /**
@@ -142,7 +199,7 @@ private fun TabStrip(
     ) {
         for (id in state.tabs) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OsChip(
+                TabChip(
                     text = titleOf(id).ifBlank { stringResource(ViewerR.string.os_feature_viewer_impl_pro_workspace_tabs) },
                     selected = id == state.active,
                     onClick = { onSelect(id) },
@@ -179,6 +236,58 @@ private fun TabStrip(
     }
 }
 
+/**
+ * A tab's pill (R.fixB2): the look of [OsChip], with its title on one line that ends in an ellipsis past [TAB_MAX_WIDTH], so the start
+ * of a long title stays readable. OsChip has no line limit, so a long title did not end in one.
+ */
+@Composable
+private fun TabChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = OsTheme.colors
+    val pill = RoundedCornerShape(percent = 50)
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = TAB_TOUCH_HEIGHT)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { this.selected = selected },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = TAB_MAX_WIDTH)
+                .defaultMinSize(minHeight = TAB_PILL_HEIGHT)
+                .then(
+                    if (selected) {
+                        // Raised paper, the same lift the chip gives its chosen pill.
+                        Modifier
+                            .shadow(1.dp, pill)
+                            .clip(pill)
+                            .background(colors.paper)
+                            .border(1.dp, colors.inkFaint, pill)
+                    } else {
+                        Modifier
+                            .clip(pill)
+                            .background(colors.field)
+                    },
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                color = if (selected) colors.ink else colors.inkMuted,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /** The document's title for its tab. Empty until the library has read it. */
 @Composable
 private fun titleOf(library: ViewerLibrary, id: DocumentId): String {
@@ -189,3 +298,10 @@ private fun titleOf(library: ViewerLibrary, id: DocumentId): String {
 private val STRIP_GUTTER = 16.dp
 private val STRIP_TOP = 8.dp
 private val CLOSE_SIZE = 40.dp
+
+/** A tab's pill is at most this wide, padding included; a longer title ends in an ellipsis (R.fixB2). */
+private val TAB_MAX_WIDTH = 200.dp
+
+/** The tab's touch target and the pill drawn inside it: the same 48 dp and 40 dp as [OsChip]. */
+private val TAB_TOUCH_HEIGHT = 48.dp
+private val TAB_PILL_HEIGHT = 40.dp

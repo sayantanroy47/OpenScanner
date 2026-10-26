@@ -83,15 +83,19 @@ fun decodePicture(bytes: ByteArray, maxWidthPt: Int, maxHeightPt: Int): FlowPict
     val sourceHeight = bounds.outHeight
     if (sourceWidth <= 0 || sourceHeight <= 0) return null
 
-    // Decode at a size that is at least as large as the page needs, so the picture is sharp when printed.
+    // A picture is only ever made smaller: one that already fits keeps its pixel size, as a page would show it.
+    val scale = min(1f, min(maxWidthPt.toFloat() / sourceWidth, maxHeightPt.toFloat() / sourceHeight))
+    val fittedWidth = sourceWidth * scale
+    val fittedHeight = sourceHeight * scale
+
+    // Decode at a size that is still at least the fitted size in both directions, so the picture is sharp when printed. The
+    // test is against the fitted height as well as the width: a wide, short picture was once decoded at its full width.
     var sample = 1
-    while (sourceWidth / (sample * 2) >= maxWidthPt && sourceHeight / (sample * 2) >= maxHeightPt) sample *= 2
+    while (sourceWidth / (sample * 2f) >= fittedWidth && sourceHeight / (sample * 2f) >= fittedHeight) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
 
-    // A picture is only ever made smaller: one that already fits keeps its pixel size, as a page would show it.
-    val scale = min(1f, min(maxWidthPt.toFloat() / sourceWidth, maxHeightPt.toFloat() / sourceHeight))
-    val width = max(1, (sourceWidth * scale).roundToInt())
-    val height = max(1, (sourceHeight * scale).roundToInt())
+    val width = max(1, fittedWidth.roundToInt())
+    val height = max(1, fittedHeight.roundToInt())
     return FlowPicture(bitmap, width, height)
 }

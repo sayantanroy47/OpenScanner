@@ -5,6 +5,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.document.recipeWrites
 import app.openscanner.core.domain.evidence.EvidenceService
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.imaging.PageRenderer
@@ -18,12 +19,17 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.EngineVersions
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.ProcessingState
+import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RotationSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 /**
  * Turns a document's recipes into files: render, then thumbnail (M1 decision D5, 1.5-03).
@@ -66,6 +72,27 @@ class DocumentPipeline(
         val pages = repository.pages(documentId)
         if (pages.isEmpty()) return OsResult.success(0)
         repository.setProcessingState(documentId, ProcessingState.PROCESSING)
+        val settled: OsResult<Int> = try {
+            stages(documentId, pages)
+        } catch (cancelled: CancellationException) {
+            // A cancelled run is not a finished one, but the document must not be left PROCESSING: the state is written even so.
+            withContext(NonCancellable) { repository.setProcessingState(documentId, ProcessingState.FAILED) }
+            throw cancelled
+        } catch (error: Exception) {
+            // Something outside every stage's own handling: the document is marked failed, and the worker decides on a retry.
+            OsLog.e("Pipeline", "processing ${pages.size} pages threw", error)
+            OsResult.failure(OsError.Failed("error_pipeline_failed", error))
+        }
+        // Written whatever happened above, so a document is never left PROCESSING. The rules see a document only once it is
+        // whole, so they are told after this, and a failed rule never fails a document that was processed.
+        repository.setProcessingState(documentId, if (settled.isSuccess) ProcessingState.DONE else ProcessingState.FAILED)
+        OsLog.i("Pipeline", "processed ${pages.size} pages, ${if (settled.isSuccess) "done" else "failed"}")
+        if (settled.isSuccess) notifyFinished(documentId)
+        return settled
+    }
+
+    /** The pages and the stages that follow them, in order. Its result is the document's; the state is written by [process]. */
+    private suspend fun stages(documentId: DocumentId, pages: List<Page>): OsResult<Int> {
         // Every page is tried: one failure must not leave the rest unread. With room for more than one page at a time the
         // pages are worked in parallel, at most [pagesAtOnce] in flight; the results are read back in page order.
         val results = if (pagesAtOnce <= 1) {
@@ -87,15 +114,14 @@ class DocumentPipeline(
         // The proactive reads come after the name, because the issuer they match on is the one naming has just kept (M6 6.3).
         // A failure here must not mark a document whose pages are fine as failed, so it is logged and left.
         proactive?.let { stage ->
-            runCatching { stage.run(documentId) }.onFailure { OsLog.w("Pipeline", "proactive reads not kept") }
+            runCatching { stage.run(documentId) }.onFailure {
+                if (it is CancellationException) throw it
+                OsLog.w("Pipeline", "proactive reads not kept")
+            }
         }
         tables?.run(documentId)
         evidence?.sealIfNeeded(documentId)
-        repository.setProcessingState(documentId, if (failure == null) ProcessingState.DONE else ProcessingState.FAILED)
-        val outcome = if (failure == null) "done" else "failed"
-        OsLog.i("Pipeline", "processed ${pages.size} pages, $worked needed work, $outcome")
-        // The rules see a document only once it is whole, and a failed rule never fails a document that was processed.
-        if (failure == null) notifyFinished(documentId)
+        OsLog.i("Pipeline", "$worked of ${pages.size} pages needed work")
         return failure?.let { OsResult.failure(it) } ?: OsResult.success(worked)
     }
 
@@ -110,14 +136,34 @@ class DocumentPipeline(
         }
     }
 
-    /** One page: its render and thumbnail, then its text. Returns how the render went and the text's error, if any. */
+    /**
+     * One page: its render and thumbnail, then its text. Returns how the render went and the text's error, if any.
+     *
+     * Nothing a page throws leaves this function: an exception becomes that page's failure, so the pages after it are still
+     * worked, as [stages] promises. A cancellation still stops the run.
+     */
     private suspend fun workPage(page: Page): Pair<PageOutcome, OsError?> {
-        val outcome = processPage(page)
+        val outcome = try {
+            processPage(page)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            OsLog.e("Pipeline", "a page's render threw", error)
+            PageOutcome.Failed(OsError.Failed("error_render_failed", error))
+        }
         // The text comes after the render and the thumbnail, so the library shows the page before it is read, and a page
         // whose text fails still has both. It runs whatever happened to the render.
         val stage = text ?: return outcome to null
-        val fresh = repository.page(page.id) ?: return outcome to null
-        return outcome to stage.run(fresh).errorOrNull()
+        val textError = try {
+            val fresh = repository.page(page.id) ?: return outcome to null
+            stage.run(fresh).errorOrNull()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            OsLog.e("Pipeline", "a page's text threw", error)
+            OsError.Failed("error_text_failed", error)
+        }
+        return outcome to textError
     }
 
     private suspend fun processPage(original: Page): PageOutcome {
@@ -141,27 +187,56 @@ class DocumentPipeline(
      * never overwritten, and a page the model has already judged is not judged again on every render. The check
      * renders the page with no rotation first, because the turn has to be judged on the page as it is cropped.
      */
-    private suspend fun settleOrientation(page: Page): Page {
+    private suspend fun settleOrientation(page: Page): Page = try {
+        orient(page)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        // The turn is a refinement: a classifier that falls over leaves the page as it was, and it is still rendered.
+        OsLog.e("Pipeline", "orientation check threw", error)
+        page
+    }
+
+    private suspend fun orient(page: Page): Page {
         val stage = orientation
         val recipe = page.recipe
         val mine = recipe.rotationSource == RotationSource.AUTO && !recipe.orientationChecked
         if (stage == null || !stage.isAvailable || !mine) return page
         // A photograph has no lines of text to level and no "upright" a page model can judge: it is left as it was taken.
         if (repository.document(page.documentId)?.docType == DocumentType.PHOTO) {
-            val settled = recipe.copy(orientationChecked = true)
-            repository.updateRecipe(page.id, settled)
-            return page.copy(recipe = settled)
+            return page.copy(recipe = writeOrientation(page) { it.copy(orientationChecked = true) })
         }
         val flat = renderer.render(page.copy(recipe = recipe.copy(rotation = 0))).getOrNull() ?: return page
         val bytes = runCatching { java.io.File(flat.path).readBytes() }.getOrNull() ?: return page
         val decision = stage.decide(bytes)
-        val settled = recipe.copy(
-            rotation = decision.quarterTurn ?: recipe.rotation,
-            straighten = decision.straighten ?: recipe.straighten,
-            orientationChecked = true,
+        return page.copy(
+            recipe = writeOrientation(page) { current ->
+                // The model judged the page as it was shown. A turn the person made while it was deciding is theirs, so only the
+                // crop-and-straighten verdict is written in that case; the page is still marked as judged.
+                if (current.rotationSource != RotationSource.AUTO) {
+                    current.copy(orientationChecked = true)
+                } else {
+                    current.copy(
+                        rotation = decision.quarterTurn ?: current.rotation,
+                        straighten = decision.straighten ?: current.straighten,
+                        orientationChecked = true,
+                    )
+                }
+            },
         )
-        repository.updateRecipe(page.id, settled)
-        return page.copy(recipe = settled)
+    }
+
+    /**
+     * Applies [change] to the page's recipe as it is stored now, under the lock every other recipe write takes. The verdict is
+     * written onto what is there, not onto the copy this step started from, so a crop, filter or turn saved while the model was
+     * deciding is kept. Returns the recipe written.
+     */
+    private suspend fun writeOrientation(page: Page, change: (Recipe) -> Recipe): Recipe = recipeWrites.withLock {
+        val current = repository.page(page.id)?.recipe ?: page.recipe
+        val settled = change(current)
+        // The pipeline settles the orientation on its own: the document was not edited, so its "changed" time stays.
+        repository.updateRecipe(page.id, settled, touch = false)
+        settled
     }
 
     /** The page's `engineVersion` column after a render: which engines made it, so a build change shows up. */

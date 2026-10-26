@@ -91,7 +91,7 @@ object MoneyText {
      * "over 500" match every document with a long number in it.
      */
     fun amountsIn(text: String): List<Double> = AMOUNT_IN_TEXT.findAll(text)
-        .mapNotNull { parse(it.value) }
+        .mapNotNull { parse(it.value.trimEnd('.', ',')) }
         .toList()
 
     /**

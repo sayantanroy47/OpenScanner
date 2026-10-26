@@ -92,4 +92,28 @@ class LedgerViewModelTest {
         assertThat(state.entries).isEmpty()
         assertThat(fixture.expenses.entry(entry.id)).isNull()
     }
+
+    @Test
+    fun a_second_delete_does_not_take_the_first_undo_away() = runTest {
+        val first = fixture.add(LocalDate.of(2026, 10, 2), 1250, vendor = "Rail")
+        val second = fixture.add(LocalDate.of(2026, 10, 3), 400, vendor = "Lunch")
+        val vm = viewModel()
+        vm.state.first { it.entries.size == 2 }
+
+        vm.delete(first)
+        vm.state.first { it.lastDeleted == first }
+        vm.delete(second)
+        val bothGone = vm.state.first { it.entries.isEmpty() }
+        assertThat(bothGone.lastDeleted).isEqualTo(first)
+
+        // The first delete stands once its undo is dismissed; the second one's undo is then the one offered.
+        vm.dismissUndo()
+        vm.state.first { it.lastDeleted == second }
+        assertThat(fixture.expenses.entry(first.id)).isNull()
+
+        vm.undoDelete()
+        val restored = vm.state.first { it.lastDeleted == null && it.entries.isNotEmpty() }
+        assertThat(restored.entries.single()).isEqualTo(second)
+        assertThat(fixture.expenses.entry(first.id)).isNull()
+    }
 }

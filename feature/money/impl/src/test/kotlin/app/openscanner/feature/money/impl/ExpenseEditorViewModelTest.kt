@@ -222,4 +222,31 @@ class ExpenseEditorViewModelTest {
 
         assertThat(state.categoryId).isNull()
     }
+
+    @Test
+    fun a_refused_category_name_does_not_report_that_it_was_added() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        var added = false
+
+        vm.addCategory("travel") { added = true }
+        vm.state.first { it.problem == FormProblem.CATEGORY }
+
+        // The screen clears its name field only when onAdded runs, so a refused name stays in the field.
+        assertThat(added).isFalse()
+    }
+
+    @Test
+    fun saving_twice_writes_the_new_entry_once() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        vm.onField(ExpenseField.VENDOR, "Acme")
+        vm.onField(ExpenseField.AMOUNT, "12,50")
+
+        vm.save()
+        vm.save()
+        vm.state.first { it.saved }
+
+        assertThat(fixture.expenses.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31))).hasSize(1)
+    }
 }

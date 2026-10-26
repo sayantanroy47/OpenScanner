@@ -24,11 +24,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.data.send.UploadJob
 import app.openscanner.core.database.UploadJobState
 import app.openscanner.core.designsystem.component.OsEmptyState
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
-import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.feature.sendto.api.ReasonKeys
 import app.openscanner.feature.sendto.impl.R
@@ -47,16 +45,10 @@ fun SendingScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    OsScreen(
+    OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_sendto_impl_sending_title),
+        onBack = onBack,
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
-                onClick = onBack,
-            )
-        },
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
             when {

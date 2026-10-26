@@ -9,6 +9,7 @@ import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
+import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import kotlinx.coroutines.CoroutineDispatcher
@@ -329,6 +330,7 @@ private suspend fun TestScope.viewModelFor(
             noSeparators(),
             noCustomFields(),
             suggestionActionsOver(repository),
+            trashOver(repository),
         )
     backgroundScope.launch { viewModel.state.collect { } }
     // `UnconfinedTestDispatcher` runs the collector to its first suspension eagerly, but the combine

@@ -40,11 +40,15 @@ data class TransferUiState(
     val selected: Set<DocumentId> = emptySet(),
     /** The phone's Wi-Fi address now, or null with no Wi-Fi. */
     val wifi: LanAddress? = null,
+    /** True when the phone is on Wi-Fi with no address a computer can reach: the screen says that, not that Wi-Fi is missing. */
+    val wifiWithoutAddress: Boolean = false,
     val phase: TransferPhase = TransferPhase.Idle,
     /** True while the chosen documents are being made into PDFs for the system share sheet. */
     val sharing: Boolean = false,
     /** Files ready for the share sheet; the screen opens it once and says so with [TransferAction.ShareOpened]. */
     val shareFiles: List<File>? = null,
+    /** True when the files were made but the share sheet could not be opened, so the screen says so instead of going quiet. */
+    val shareOpenFailed: Boolean = false,
     val shareFailed: Boolean = false,
 )
 
@@ -64,6 +68,9 @@ sealed interface TransferAction {
     data object Share : TransferAction
 
     data object ShareOpened : TransferAction
+
+    /** The share sheet could not be opened for the files [TransferUiState.shareFiles] named; the screen says so. */
+    data object ShareNotOpened : TransferAction
 
     /** Back to choosing, after a session ended. */
     data object Dismiss : TransferAction
@@ -89,6 +96,8 @@ class TransferViewModel(
     private val dispatchers: AppDispatchers,
     policy: TransferPolicy,
     debugLoopback: TransferDebugLoopback,
+    /** The session as the work chip reads it: each phase is published here, and its Stop reaches the controller (Milestone R, P2). */
+    private val work: TransferWorkState,
 ) : ViewModel() {
     private val allowed = runCatching { policy.allowed() }.getOrDefault(false)
     private val files = ExportedTransferFiles(context, repository, exportDocument)
@@ -104,12 +113,26 @@ class TransferViewModel(
         io = dispatchers.io,
     )
 
+    init {
+        // The work chip reads the session as it moves (Milestone R, P2), and its Stop ends the controller as the screen's own does.
+        work.stopSession = { controller.stop() }
+        viewModelScope.launch { controller.phase.collect { phase -> work.publish(phase) } }
+    }
+
     private val query = MutableStateFlow("")
     private val selected = MutableStateFlow<Set<DocumentId>>(emptySet())
     private val wifi = MutableStateFlow<LanAddress?>(null)
+
+    /** True while a Wi-Fi network is up but has no address a computer can reach, so the screen says so rather than "no Wi-Fi". */
+    private val wifiWithoutAddress = MutableStateFlow(false)
     private val share = MutableStateFlow(ShareState())
 
-    private data class ShareState(val busy: Boolean = false, val files: List<File>? = null, val failed: Boolean = false)
+    private data class ShareState(
+        val busy: Boolean = false,
+        val files: List<File>? = null,
+        val failed: Boolean = false,
+        val openFailed: Boolean = false,
+    )
 
     private val library = repository.observeLive()
         .catch { failure ->
@@ -122,14 +145,16 @@ class TransferViewModel(
         Listing(
             documents = offered.filter { text.isBlank() || it.title.contains(text.trim(), ignoreCase = true) },
             query = text,
-            // A document that left the library (trashed elsewhere) leaves the selection too.
-            selected = chosen.filterTo(LinkedHashSet()) { id -> offered.any { it.id == id } },
+            // A document that left the library (trashed elsewhere) leaves the selection too. The selection is kept in library order, and
+            // a search does not drop a document from it: a ticked document the search hides is still sent.
+            selected = offered.filter { it.id in chosen }.mapTo(LinkedHashSet()) { it.id },
         )
     }
 
     private data class Listing(val documents: List<Document>, val query: String, val selected: Set<DocumentId>)
 
-    val state: StateFlow<TransferUiState> = combine(listing, wifi, controller.phase, share) { list, address, phase, sharing ->
+    val state: StateFlow<TransferUiState> = combine(listing, wifi, wifiWithoutAddress, controller.phase, share) {
+        list, address, noAddress, phase, sharing ->
         TransferUiState(
             allowed = allowed,
             loaded = true,
@@ -137,10 +162,12 @@ class TransferViewModel(
             documents = list.documents,
             selected = list.selected,
             wifi = address,
+            wifiWithoutAddress = noAddress,
             phase = phase,
             sharing = sharing.busy,
             shareFiles = sharing.files,
             shareFailed = sharing.failed,
+            shareOpenFailed = sharing.openFailed,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -152,9 +179,10 @@ class TransferViewModel(
         if (allowed) {
             viewModelScope.launch {
                 WifiWatcher(context).addresses()
-                    .onEach { address ->
-                        wifi.value = address
-                        controller.onWifi(address)
+                    .onEach { reading ->
+                        wifi.value = reading.address
+                        wifiWithoutAddress.value = reading.onWifi && reading.address == null
+                        controller.onWifi(reading.address)
                     }
                     .catch { failure -> OsLog.w(TAG, "Wi-Fi watch failed: ${failure.javaClass.simpleName}") }
                     .collect {}
@@ -181,20 +209,22 @@ class TransferViewModel(
 
             TransferAction.Share -> share()
 
-            TransferAction.ShareOpened -> share.value = share.value.copy(files = null)
+            TransferAction.ShareOpened -> share.value = share.value.copy(files = null, openFailed = false)
+
+            TransferAction.ShareNotOpened -> share.value = share.value.copy(files = null, openFailed = true)
 
             TransferAction.Dismiss -> {
                 controller.dismiss()
-                share.value = share.value.copy(failed = false)
+                share.value = share.value.copy(failed = false, openFailed = false)
             }
         }
     }
 
-    /** The chosen documents in the order the list shows them, so the computer's list matches the phone's. */
-    private fun chosenInOrder(): List<DocumentId> {
-        val chosen = state.value.selected
-        return state.value.documents.map { it.id }.filter { it in chosen }
-    }
+    /**
+     * The chosen documents in library order, so the computer's list matches the phone's. It is the whole selection, not the rows the search
+     * shows: the screen counts the same selection, so Start and the count agree.
+     */
+    private fun chosenInOrder(): List<DocumentId> = state.value.selected.toList()
 
     private fun share() {
         if (share.value.busy || controller.isActive) return
@@ -204,11 +234,15 @@ class TransferViewModel(
         viewModelScope.launch {
             val made = try {
                 withContext(dispatchers.io) {
-                    // The share sheet reads the files after this screen has stopped, so they cannot be deleted on stop. They stay in
-                    // the export cache, like the share sheet's own named copies, and the next share replaces them.
-                    shareRoot.deleteRecursively()
-                    shareRoot.mkdirs()
-                    files.prepare(ids, shareRoot).map { it.file }
+                    // The share sheet reads the files after this screen has stopped, so they cannot be deleted on stop. Each share has its own
+                    // folder, so a share made a moment ago is not deleted while its chooser's receivers may still be reading it. Folders that
+                    // are older than [SHARE_KEEP_MILLIS] are removed here, so the export cache does not grow without end.
+                    val now = System.currentTimeMillis()
+                    shareRoot.listFiles()
+                        ?.filter { it.isDirectory && now - it.lastModified() > SHARE_KEEP_MILLIS }
+                        ?.forEach { it.deleteRecursively() }
+                    val folder = File(shareRoot, "share-$now").apply { mkdirs() }
+                    files.prepare(ids, folder).map { it.file }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -221,11 +255,25 @@ class TransferViewModel(
     }
 
     override fun onCleared() {
+        // A session that failed is kept in the work sheet after the screen closes, as its failure row, so the person can still see why it
+        // stopped. It is cleared by the next session starting, which replaces the row. Any other session ends with the screen.
+        val failure = (controller.phase.value as? TransferPhase.Ended)?.takeIf { it.reason in FAILED_REASONS }
         controller.stop()
+        work.stopSession = null
+        work.publish(failure ?: TransferPhase.Idle)
         super.onCleared()
     }
 
     private companion object {
+        /** The endings that were failures, which the work sheet keeps after the screen closes (see [onCleared]). */
+        val FAILED_REASONS = setOf(
+            TransferEnd.WIFI_LOST,
+            TransferEnd.NO_WIFI,
+            TransferEnd.TOO_MANY_PINS,
+            TransferEnd.EXPORT_FAILED,
+            TransferEnd.START_FAILED,
+        )
+
         const val TAG = "Transfer"
         const val STOP_TIMEOUT_MILLIS = 5_000L
 
@@ -233,5 +281,8 @@ class TransferViewModel(
         const val EXPORT_FOLDER = "export"
         const val SESSION_FOLDER = "transfer"
         const val SHARE_FOLDER = "transfer-share"
+
+        /** How long a share's folder is kept for the share sheet's receivers to read it: an hour. */
+        const val SHARE_KEEP_MILLIS = 60L * 60 * 1000
     }
 }

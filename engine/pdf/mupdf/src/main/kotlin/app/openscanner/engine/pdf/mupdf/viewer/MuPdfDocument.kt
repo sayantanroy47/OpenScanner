@@ -37,6 +37,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -91,6 +92,15 @@ internal class MuPdfDocument private constructor(
     @Volatile
     private var closed = false
 
+    /** Set by the first [close] only, so two closers on different threads cannot both reach the native close. */
+    private val closing = AtomicBoolean(false)
+
+    /**
+     * Actor-confined: true once [flattenInto] has baked the widgets into this open document. The baked state must never be
+     * written back into the original (a failed flatten would otherwise strip its fields on the next save), so saves refuse.
+     */
+    private var baked = false
+
     override suspend fun pageSize(index: Int): PdfSize {
         checkPage(index)
         return onActor { sizes[index] ?: readSize(index).also { sizes[index] = it } }
@@ -144,6 +154,7 @@ internal class MuPdfDocument private constructor(
 
     override suspend fun saveEditsInPlace(): Boolean = onActor {
         val file = path ?: return@onActor false
+        if (baked) return@onActor false
         tools.saveIncremental(handle, file)
     }
 
@@ -251,6 +262,8 @@ internal class MuPdfDocument private constructor(
     }
 
     override suspend fun flattenInto(destination: File): Boolean = onActor {
+        // Baking changes the open document whether or not the write succeeds, so from here it is only fit to be reopened.
+        baked = true
         val written = forms.flattenTo(handle, destination.absolutePath)
         // The page content changed under the open document: its display lists are stale, and the document is to be reopened.
         lists.clear()
@@ -384,6 +397,7 @@ internal class MuPdfDocument private constructor(
         if (!annots.hasUnsavedChanges(handle)) return@onActor false
         // A document opened from a descriptor (from another app) has no path to write back to: the changes stay unsaved.
         val target = path ?: throw PdfAnnotationException("This PDF was opened from another app and cannot be saved in place")
+        if (baked) throw PdfAnnotationException("This PDF was flattened in memory; reopen it before saving")
         if (!annots.saveIncremental(handle, target)) throw PdfAnnotationException(native.lastError(handle))
         true
     }
@@ -444,12 +458,14 @@ internal class MuPdfDocument private constructor(
     }
 
     override suspend fun close() {
-        if (closed) return
+        if (!closing.compareAndSet(false, true)) return
         closed = true
         registration?.unregister()
         trimScope.cancel()
         renders.toList().forEach { it.abort() }
-        withContext(actor) {
+        // Closing must reach the native side even when the caller has been cancelled: the caller that cancelled is often the one
+        // closing, and a document never closed here leaks its native context and document for the life of the process.
+        withContext(actor + NonCancellable) {
             lists.clear()
             native.close(handle)
         }
@@ -527,8 +543,10 @@ internal class MuPdfDocument private constructor(
             tools: PdfNativeTools = JniPdfNativeTools,
             annots: PdfAnnotNative = JniPdfAnnotNative,
             forms: PdfFormNative = JniPdfFormNative,
-        ): MuPdfDocument =
-            withContext(actor) {
+        ): MuPdfDocument {
+            // The open runs to the end even when the caller is cancelled meanwhile: a cancelled withContext would drop the
+            // document it made, and nothing would ever close its native context. A document nobody is waiting for is closed here.
+            val document = withContext(actor + NonCancellable) {
                 val handle = when (source) {
                     is PdfSource.FilePath -> native.open(source.path.absolutePath)
                     is PdfSource.Descriptor -> native.openDescriptor(source.fd)
@@ -565,6 +583,14 @@ internal class MuPdfDocument private constructor(
                 MuPdfDocument(native, handle, actor, count, tools, annots, path, forms)
                     .also { it.registration = EngineMemory.register(it) }
             }
+            try {
+                currentCoroutineContext().ensureActive()
+            } catch (cancelled: CancellationException) {
+                document.close()
+                throw cancelled
+            }
+            return document
+        }
     }
 }
 

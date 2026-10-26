@@ -15,6 +15,7 @@ import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.ReasonKeys
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -59,7 +60,9 @@ internal class BoxClient(
             is Step.Ok -> step.value
             is Step.Stop -> return step.result
         }
-        val target = when (val chosen = chooseTarget(request, file, folder)) {
+        // Read at most once per attempt: a same-name conflict needs it to tell a retry from a copy, and a single-request upload sends it.
+        val localSha1 = lazy { BoxDigest.sha1Hex(file) }
+        val target = when (val chosen = chooseTarget(request, localSha1, folder)) {
             is Target.Done -> return chosen.result
             is Target.Write -> chosen
         }
@@ -69,7 +72,7 @@ internal class BoxClient(
             val result = resumeSession(resume, request, total)
             if (!isSessionLost(result)) return result
         }
-        return if (total < singleMaxBytes) single(request, target, total) else chunked(request, target, total)
+        return if (total < singleMaxBytes) single(request, target, total, localSha1) else chunked(request, target, total)
     }
 
     /** The display name of the signed-in account, or null when Box does not say. Read once after the sign-in. */
@@ -187,8 +190,7 @@ internal class BoxClient(
     // ------------------------------------------------------------------------------------------------------------
 
     /** Where the file is written, or the result to report instead of writing it. */
-    private suspend fun chooseTarget(request: UploadRequest, file: File, folderId: String): Target {
-        val localSha1 by lazy { BoxDigest.sha1Hex(file) }
+    private suspend fun chooseTarget(request: UploadRequest, localSha1: Lazy<String>, folderId: String): Target {
         var copy = 0
         while (true) {
             val name = if (copy == 0) request.displayName else copyName(request.displayName, copy)
@@ -205,7 +207,7 @@ internal class BoxClient(
                     is Step.Ok -> step.value
                     is Step.Stop -> return Target.Done(step.result)
                 }
-                if (remoteSha1 != null && remoteSha1 == localSha1) {
+                if (remoteSha1 != null && remoteSha1 == localSha1.value) {
                     return Target.Done(UploadResult.Stored(conflict.id, conflict.size))
                 }
                 when (request.conflict) {
@@ -276,8 +278,8 @@ internal class BoxClient(
     // One multipart request for a small file
     // ------------------------------------------------------------------------------------------------------------
 
-    private suspend fun single(request: UploadRequest, target: Target.Write, total: Long): UploadResult {
-        val sha1 = BoxDigest.sha1Hex(request.file)
+    private suspend fun single(request: UploadRequest, target: Target.Write, total: Long, localSha1: Lazy<String>): UploadResult {
+        val sha1 = localSha1.value
         val attributes = buildJsonObject {
             put("name", target.name)
             if (target.replaceId == null) putJsonObject("parent") { put("id", target.folderId) }
@@ -426,10 +428,11 @@ internal class BoxClient(
                     }
 
                     PartOutcome.Gone -> return UploadResult.Retry(BoxReasons.SESSION_EXPIRED)
-                    PartOutcome.Limited -> return partial(session, partSize, parts)
+                    is PartOutcome.Limited -> return partial(session, partSize, parts, outcome.afterMillis)
                     // The same part is sent again: moving on would leave a hole that Box refuses at the commit.
                     PartOutcome.Lost -> {
                         if (++failures > maxTransferFailures) return partial(session, partSize, parts)
+                        backoff(failures)
                         continue
                     }
                     is PartOutcome.Stop -> return stopped(outcome.result, session, partSize, parts)
@@ -467,8 +470,9 @@ internal class BoxClient(
                     }
 
                     reply.code == HTTP_NOT_FOUND -> PartOutcome.Gone
-                    reply.code == HTTP_TOO_MANY_REQUESTS -> PartOutcome.Limited
-                    reply.code >= HTTP_SERVER_ERROR -> PartOutcome.Lost
+                    reply.code == HTTP_TOO_MANY_REQUESTS -> PartOutcome.Limited(BoxJson.retryAfterMillis(reply))
+                    reply.code >= HTTP_SERVER_ERROR -> BoxJson.retryAfterMillis(reply)
+                        ?.let { PartOutcome.Limited(it) } ?: PartOutcome.Lost
                     else -> PartOutcome.Stop(failureFor(reply))
                 }
             }
@@ -558,14 +562,25 @@ internal class BoxClient(
         }
     }
 
-    private fun partial(session: String, partSize: Long, parts: Map<Long, Part>): UploadResult.Partial =
-        UploadResult.Partial(resumeToken = tokenOf(session, partSize), sentBytes = bytesOf(parts))
+    private fun partial(session: String, partSize: Long, parts: Map<Long, Part>, afterMillis: Long? = null): UploadResult.Partial =
+        UploadResult.Partial(resumeToken = tokenOf(session, partSize), sentBytes = bytesOf(parts), afterMillis = afterMillis)
 
-    /** A stop in the middle of a transfer keeps the session when trying again later can still finish it. */
+    /**
+     * A stop in the middle of a transfer keeps the session when trying again later can still finish it. The service's wait travels
+     * with it, so the next attempt does not start before the service asked.
+     */
     private fun stopped(result: UploadResult, session: String, partSize: Long, parts: Map<Long, Part>): UploadResult =
-        if (result is UploadResult.Retry) partial(session, partSize, parts) else result
+        if (result is UploadResult.Retry) partial(session, partSize, parts, result.afterMillis) else result
 
     private fun bytesOf(parts: Map<Long, Part>): Long = parts.values.sumOf { it.size }
+
+    /**
+     * Waits before a lost part is sent again: 1 s, 2 s, 4 s, capped, so a busy service is given a moment instead of the same request
+     * straight away.
+     */
+    private suspend fun backoff(failures: Int) {
+        delay(minOf(RETRY_CAP_MILLIS, RETRY_BASE_MILLIS shl (failures - 1).coerceIn(0, MAX_BACKOFF_SHIFT)))
+    }
 
     private fun tokenOf(session: String, partSize: Long): String = "$session:$partSize"
 
@@ -594,8 +609,9 @@ internal class BoxClient(
         build: (accessToken: String) -> HttpCall,
     ): Exchange {
         var forceRefresh = false
+        var rejected: String? = null
         for (attempt in 1..2) {
-            val token = when (val granted = tokens.accessToken(forceRefresh)) {
+            val token = when (val granted = tokens.accessToken(forceRefresh, rejected)) {
                 is AccessToken.Granted -> granted.value
                 is AccessToken.Refused -> return Exchange.Stop(granted.result)
             }
@@ -605,6 +621,7 @@ internal class BoxClient(
                 is EgressResult.Sent -> if (result.value.code != HTTP_UNAUTHORIZED) return Exchange.Reply(result.value)
             }
             forceRefresh = true
+            rejected = token
         }
         return Exchange.Stop(UploadResult.NeedsSignIn)
     }
@@ -673,7 +690,8 @@ internal class BoxClient(
 
         data object Gone : PartOutcome
 
-        data object Limited : PartOutcome
+        /** A rate limit or an outage that named a wait: the attempt ends, and the queue waits for [afterMillis]. */
+        class Limited(val afterMillis: Long?) : PartOutcome
 
         data object Lost : PartOutcome
 
@@ -689,6 +707,11 @@ internal class BoxClient(
 
         /** How many "name (n).ext" copies KEEP_BOTH looks through before it gives up. */
         const val MAX_COPIES = 100
+
+        /** The first wait before a lost part is sent again, doubled after each failure up to [RETRY_CAP_MILLIS]. */
+        const val RETRY_BASE_MILLIS = 1_000L
+        const val RETRY_CAP_MILLIS = 16_000L
+        private const val MAX_BACKOFF_SHIFT = 10
 
         /** Items per page when listing a folder or the parts of a session. */
         const val PAGE_SIZE = 1_000

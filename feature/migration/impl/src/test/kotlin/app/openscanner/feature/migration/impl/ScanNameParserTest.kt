@@ -140,6 +140,13 @@ class ScanNameParserTest {
         assertThat(name.remainder).isEqualTo("Scan 12 Oct 2025")
     }
 
+    @Test
+    fun aPersonsOwnFileWithScanInItsNameIsNotCreditedToAnApp() {
+        // "Scan" is Genius Scan's default name only at the start; a file that merely contains it is the person's own.
+        val name = parse("Passport Scan 2024-05-01")
+        assertThat(name.app).isEqualTo(ScanApp.UNKNOWN)
+    }
+
     // Lens
 
     @Test

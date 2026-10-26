@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <!-- Shared -->
-    <string name="os_feature_shelves_impl_back">Back</string>
     <string name="os_feature_shelves_impl_cancel">Cancel</string>
     <string name="os_feature_shelves_impl_error_generic">That did not save. Nothing else was changed.</string>
     <string name="os_feature_shelves_impl_pin_home">Pin to Home</string>
@@ -11,6 +10,7 @@
 
     <!-- IDs and Cards shelf (FR-LIB-016) -->
     <string name="os_feature_shelves_impl_shelf_title">IDs and cards</string>
+    <string name="os_feature_shelves_impl_action_add_card">Add to IDs and cards</string>
     <string name="os_feature_shelves_impl_shelf_subtitle">Show a card at a till without digging for it</string>
     <string name="os_feature_shelves_impl_shelf_empty_title">No cards yet</string>
     <string name="os_feature_shelves_impl_shelf_empty_message">Scan an ID, a passport, a business card or a loyalty code and it appears here.</string>
@@ -23,7 +23,7 @@
     <string name="os_feature_shelves_impl_card_unlock">Unlock</string>
     <string name="os_feature_shelves_impl_card_needs_lock">Set up an app lock in Settings to protect a sensitive card.</string>
     <string name="os_feature_shelves_impl_card_gone_title">This card is gone</string>
-    <string name="os_feature_shelves_impl_card_gone_message">It was moved to the trash or removed from this device.</string>
+    <string name="os_feature_shelves_impl_card_gone_message">It is in Trash, or was removed from this device.</string>
     <string name="os_feature_shelves_impl_card_picture">Picture of %1$s</string>
     <string name="os_feature_shelves_impl_card_code_description">Code for scanning: %1$s</string>
     <string name="os_feature_shelves_impl_card_no_code">This card has no code to show. Its picture is above.</string>
@@ -42,6 +42,7 @@
     <string name="os_feature_shelves_impl_people_subtitle">Documents belong to someone or something</string>
     <string name="os_feature_shelves_impl_people_name_hint">Name</string>
     <string name="os_feature_shelves_impl_people_add">Add</string>
+    <string name="os_feature_shelves_impl_people_kind_row">Kind</string>
     <string name="os_feature_shelves_impl_people_empty_title">Nobody here yet</string>
     <string name="os_feature_shelves_impl_people_empty_message">Add a person, a pet, a car or the house, then give documents to them.</string>
     <string name="os_feature_shelves_impl_kind_person">Person</string>
@@ -60,9 +61,8 @@
     <string name="os_feature_shelves_impl_person_add_documents">Add a document</string>
     <string name="os_feature_shelves_impl_person_add_row">Assign to this</string>
     <string name="os_feature_shelves_impl_person_delete">Delete</string>
-    <string name="os_feature_shelves_impl_person_delete_title">Delete this?</string>
-    <string name="os_feature_shelves_impl_person_delete_message">Its documents stay in your library. Only the link to this is removed.</string>
-    <string name="os_feature_shelves_impl_person_delete_confirm">Delete</string>
+    <string name="os_feature_shelves_impl_person_in_trash">In Trash. Its documents stay in your library.</string>
+    <string name="os_feature_shelves_impl_trash_kind_person">Person</string>
     <string name="os_feature_shelves_impl_reminder_expired">A document here has expired.</string>
     <string name="os_feature_shelves_impl_reminder_soon">A document here expires within two months.</string>
     <string name="os_feature_shelves_impl_expiry_none">No expiry date</string>
@@ -97,8 +97,8 @@
     <string name="os_feature_shelves_impl_kit_format_heading">Format</string>
     <string name="os_feature_shelves_impl_kit_format_pdf">One PDF</string>
     <string name="os_feature_shelves_impl_kit_format_zip">Separate files</string>
-    <string name="os_feature_shelves_impl_kit_export_pdf">Export one PDF</string>
-    <string name="os_feature_shelves_impl_kit_export_zip">Export separate files</string>
+    <string name="os_feature_shelves_impl_kit_export_pdf">Share one PDF</string>
+    <string name="os_feature_shelves_impl_kit_export_zip">Share separate files</string>
     <string name="os_feature_shelves_impl_kit_exporting">Making the file…</string>
     <string name="os_feature_shelves_impl_kit_line_hint">Add a line, such as Employment letter</string>
     <string name="os_feature_shelves_impl_kit_add_line">Add line</string>
@@ -112,9 +112,8 @@
     <string name="os_feature_shelves_impl_kit_line_down">Move down</string>
     <string name="os_feature_shelves_impl_kit_line_remove">Remove line</string>
     <string name="os_feature_shelves_impl_kit_delete">Delete kit</string>
-    <string name="os_feature_shelves_impl_kit_delete_title">Delete this kit?</string>
-    <string name="os_feature_shelves_impl_kit_delete_message">The documents stay in your library. Only the checklist is removed.</string>
-    <string name="os_feature_shelves_impl_kit_delete_confirm">Delete</string>
+    <string name="os_feature_shelves_impl_kit_in_trash">Kit in Trash. Its documents stay in your library.</string>
+    <string name="os_feature_shelves_impl_trash_kind_kit">Kit</string>
     <string name="os_feature_shelves_impl_kit_item_passport_photo">Passport photo</string>
     <string name="os_feature_shelves_impl_kit_item_passport_bio_page">Passport photo page</string>
     <string name="os_feature_shelves_impl_kit_item_passport_old">Old passport</string>

@@ -2,12 +2,14 @@
 package app.openscanner.core.data.rules
 
 import app.openscanner.core.common.AppDispatchers
-import app.openscanner.core.database.AutomationRuleDao
-import app.openscanner.core.database.AutomationRuleEntity
+import app.openscanner.core.database.AutomationDao
+import app.openscanner.core.database.AutomationEntity
 import app.openscanner.core.database.RuleLogDao
 import app.openscanner.core.database.RuleLogEntity
+import app.openscanner.core.model.Automation
+import app.openscanner.core.model.AutomationCodec
+import app.openscanner.core.model.AutomationId
 import app.openscanner.core.model.DocumentId
-import app.openscanner.core.model.Rule
 import app.openscanner.core.model.RuleCodec
 import app.openscanner.core.model.RuleId
 import app.openscanner.core.model.RuleLogEntry
@@ -17,29 +19,30 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
- * Where rules and their log are kept. The engine depends on this interface, so its tests use an in-memory store and the app
- * uses [RuleRepository].
+ * Where automations and their log are kept (Milestone R, R.7). It keeps the name it had when it held rules, because the log, the
+ * inbox's held matches and the engine all reach it by that name; since R.7 it holds every automation, rules and recipes alike.
+ * The engine depends on this interface, so its tests use an in-memory store and the app uses [RuleRepository].
  */
 interface RuleStore {
-    /** The rules in the order they run, as they change. A row this build cannot read is left out, not an error. */
-    fun observeRules(): Flow<List<Rule>>
+    /** The automations in the order they run, as they change. A row this build cannot read is left out, not an error. */
+    fun observeAutomations(): Flow<List<Automation>>
 
-    suspend fun rules(): List<Rule>
+    suspend fun automations(): List<Automation>
 
-    suspend fun rule(id: RuleId): Rule?
+    suspend fun automation(id: AutomationId): Automation?
 
-    /** Adds [rule] at the end, or replaces the rule with its id and keeps its place. */
-    suspend fun save(rule: Rule)
+    /** Adds [automation] at the end, or replaces the one with its id and keeps its place. */
+    suspend fun save(automation: Automation)
 
-    suspend fun delete(id: RuleId)
+    suspend fun delete(id: AutomationId)
 
-    /** Puts [ids] first, in that order. Rules not listed keep their relative order after them. */
-    suspend fun reorder(ids: List<RuleId>)
+    /** Puts [ids] first, in that order. Automations not listed keep their relative order after them. */
+    suspend fun reorder(ids: List<AutomationId>)
 
-    /** Records that a scheduled rule ran at [at]. */
-    suspend fun markRun(id: RuleId, at: Long)
+    /** Records that a scheduled automation ran at [at]. */
+    suspend fun markRun(id: AutomationId, at: Long)
 
-    /** Records [entry] and returns its id, or -1 when the rule already logged this document for this event. */
+    /** Records [entry] and returns its id, or -1 when the automation already logged this document for this event. */
     suspend fun append(entry: RuleLogEntry): Long
 
     /** Writes back a changed entry: its status, changes or undo time. */
@@ -55,49 +58,52 @@ interface RuleStore {
     suspend fun hasEntry(ruleId: RuleId, documentId: DocumentId, eventKey: String): Boolean
 }
 
-/** [RuleStore] over Room (FR-WFL-001). Rules are JSON rows in `automation_rule`; the log is `rule_log`. */
+/**
+ * [RuleStore] over Room (R.7). Automations are JSON rows in `automation` (`AutomationCodec`); the log is `rule_log`, whose
+ * `ruleId` is the automation's id (a converted rule kept its id, so its old log lines still belong to it).
+ */
 class RuleRepository(
-    private val ruleDao: AutomationRuleDao,
+    private val automationDao: AutomationDao,
     private val logDao: RuleLogDao,
     private val dispatchers: AppDispatchers,
 ) : RuleStore {
-    override fun observeRules(): Flow<List<Rule>> =
-        ruleDao.observeAll().map { rows -> rows.mapNotNull { RuleCodec.decodeRule(it.definition) } }
+    override fun observeAutomations(): Flow<List<Automation>> =
+        automationDao.observeAll().map { rows -> rows.mapNotNull { it.toDomain() } }
 
-    override suspend fun rules(): List<Rule> = withContext(dispatchers.io) {
-        ruleDao.all().mapNotNull { RuleCodec.decodeRule(it.definition) }
+    override suspend fun automations(): List<Automation> = withContext(dispatchers.io) {
+        automationDao.all().mapNotNull { it.toDomain() }
     }
 
-    override suspend fun rule(id: RuleId): Rule? = withContext(dispatchers.io) {
-        ruleDao.byId(id.value)?.let { RuleCodec.decodeRule(it.definition) }
+    override suspend fun automation(id: AutomationId): Automation? = withContext(dispatchers.io) {
+        automationDao.byId(id.value)?.toDomain()
     }
 
-    override suspend fun save(rule: Rule) {
+    override suspend fun save(automation: Automation) {
         withContext(dispatchers.io) {
-            val existing = ruleDao.byId(rule.id.value)
-            val position = existing?.position ?: (ruleDao.maxPosition() + 1)
-            write(rule, position)
+            val existing = automationDao.byId(automation.id.value)
+            val position = existing?.position ?: (automationDao.maxPosition() + 1)
+            write(automation, position)
         }
     }
 
-    override suspend fun delete(id: RuleId) {
-        withContext(dispatchers.io) { ruleDao.delete(id.value) }
+    override suspend fun delete(id: AutomationId) {
+        withContext(dispatchers.io) { automationDao.delete(id.value) }
     }
 
-    override suspend fun reorder(ids: List<RuleId>) {
+    override suspend fun reorder(ids: List<AutomationId>) {
         withContext(dispatchers.io) {
             val listed = ids.map { it.value }
-            listed.forEachIndexed { index, id -> ruleDao.setPosition(id, index) }
-            val rest = ruleDao.all().map { it.id }.filterNot { it in listed }
-            rest.forEachIndexed { index, id -> ruleDao.setPosition(id, listed.size + index) }
+            listed.forEachIndexed { index, id -> automationDao.setPosition(id, index) }
+            val rest = automationDao.all().map { it.id }.filterNot { it in listed }
+            rest.forEachIndexed { index, id -> automationDao.setPosition(id, listed.size + index) }
         }
     }
 
-    override suspend fun markRun(id: RuleId, at: Long) {
+    override suspend fun markRun(id: AutomationId, at: Long) {
         withContext(dispatchers.io) {
-            val row = ruleDao.byId(id.value) ?: return@withContext
-            val rule = RuleCodec.decodeRule(row.definition) ?: return@withContext
-            write(rule.copy(lastRunAt = at), row.position)
+            val row = automationDao.byId(id.value) ?: return@withContext
+            val automation = row.toDomain() ?: return@withContext
+            write(automation.copy(lastRunAt = at), row.position)
         }
     }
 
@@ -123,19 +129,24 @@ class RuleRepository(
     override suspend fun hasEntry(ruleId: RuleId, documentId: DocumentId, eventKey: String): Boolean =
         withContext(dispatchers.io) { logDao.countFor(ruleId.value, documentId.value, eventKey) > 0 }
 
-    private suspend fun write(rule: Rule, position: Int) {
-        ruleDao.upsert(
-            AutomationRuleEntity(
-                id = rule.id.value,
+    private suspend fun write(automation: Automation, position: Int) {
+        automationDao.upsert(
+            AutomationEntity(
+                id = automation.id.value,
                 position = position,
-                enabled = rule.enabled,
-                name = rule.name,
-                definition = RuleCodec.encodeRule(rule),
-                updatedAt = rule.updatedAt,
+                enabled = automation.enabled,
+                name = automation.name,
+                triggerKind = AutomationCodec.triggerKind(automation.trigger),
+                definition = AutomationCodec.encode(automation),
+                createdAt = automation.createdAt,
+                updatedAt = automation.updatedAt,
             ),
         )
     }
 }
+
+/** The row's automation. The switch column is the one the list writes, so it wins over the copy inside the JSON. */
+private fun AutomationEntity.toDomain(): Automation? = AutomationCodec.decode(definition)?.copy(enabled = enabled)
 
 private fun RuleLogEntry.toEntity(): RuleLogEntity = RuleLogEntity(
     id = id,

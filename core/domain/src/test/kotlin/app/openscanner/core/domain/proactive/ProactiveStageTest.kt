@@ -118,6 +118,17 @@ class ProactiveStageTest {
     }
 
     @Test
+    fun a_suggestion_on_a_page_with_no_text_this_time_is_kept_because_that_page_was_not_read() {
+        texts[page0.id] = read("Payment due 17.10.2026")
+        runStage()
+
+        texts.remove(page0.id)
+        runStage()
+
+        assertThat(runBlocking { store.dueOf(doc) }.map { it.pageIndex }).containsExactly(page0.index)
+    }
+
+    @Test
     fun a_dismissed_date_is_not_offered_again_when_the_text_is_read_again() {
         texts[page0.id] = read("Payment due 17.10.2026")
         runStage()
@@ -163,12 +174,12 @@ class ProactiveStageTest {
     }
 
     @Test
-    fun a_page_that_has_no_recorded_text_is_still_fingerprinted_and_counts_no_words() {
+    fun a_page_that_has_no_recorded_text_is_fingerprinted_but_not_called_blank_because_its_words_are_unknown() {
         images[page0.id] = white
 
         runStage()
 
-        assertThat(runBlocking { store.fingerprintsOf(doc) }.single().blank).isTrue()
+        assertThat(runBlocking { store.fingerprintsOf(doc) }.single().blank).isFalse()
     }
 
     @Test
@@ -212,6 +223,17 @@ class ProactiveStageTest {
         assertThat(ran).isEqualTo(1)
         assertThat(runBlocking { store.fingerprintsOf(doc) }).hasSize(2)
         assertThat(runBlocking { store.fingerprintsOf(done) }.single().dhash).isEqualTo(7L)
+    }
+
+    @Test
+    fun a_document_whose_pictures_cannot_be_read_is_not_tried_again_by_every_backfill() {
+        store.documentsWithPages += setOf(doc)
+
+        val first = runBlocking { stage().backfill() }
+        val second = runBlocking { stage().backfill() }
+
+        assertThat(first).isEqualTo(1)
+        assertThat(second).isEqualTo(0)
     }
 
     private companion object {

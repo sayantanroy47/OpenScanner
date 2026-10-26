@@ -70,8 +70,9 @@ interface CaptureMode {
 
     /**
      * What the camera should tell the person before the next capture, as a key the camera maps to a string, or null
-     * for "nothing beyond the usual guidance". [pagesCaptured] is how many pages the session holds; an ID card says
-     * "front" at 0 and "flip the card" at 1, which is how a two-sided item is walked through without a wizard.
+     * for "nothing beyond the usual guidance". [pagesCaptured] is how many pages this camera session has taken, without the
+     * pages a reopened document already had (the pages [CaptureContext.capturedThisSession] lists); an ID card says "front"
+     * at 0 and "flip the card" at 1, which is how a two-sided item is walked through without a wizard.
      */
     fun promptKey(pagesCaptured: Int): String? = null
 

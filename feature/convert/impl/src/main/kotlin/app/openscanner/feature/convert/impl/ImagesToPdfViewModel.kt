@@ -48,6 +48,9 @@ data class ImagesToPdfUiState(
     val phase: ConvertPhase = ConvertPhase.Choosing,
     /** How many pictures the finished PDF left out because they could not be read. */
     val skipped: Int = 0,
+    /** Pages made so far while the PDF is being made, out of [pagesTotal]; both 0 until the job reports. */
+    val pagesDone: Int = 0,
+    val pagesTotal: Int = 0,
 )
 
 /** Everything the Images to PDF screen can ask for. */
@@ -142,11 +145,13 @@ class ImagesToPdfViewModel
             if (!current.plan.canCreate || current.phase == ConvertPhase.Working) return
             val plan = current.plan
             val title = plan.titleAt(now())
-            state.update { it.copy(phase = ConvertPhase.Working, skipped = 0) }
+            state.update { it.copy(phase = ConvertPhase.Working, skipped = 0, pagesDone = 0, pagesTotal = plan.images.size) }
             viewModelScope.launch {
                 try {
                     val pdf = workspace.newFile("pdf")
-                    val made = converter.build(plan.images, plan.options, title, pdf)
+                    val made = converter.build(plan.images, plan.options, title, pdf) { done, total ->
+                        state.update { it.copy(pagesDone = done, pagesTotal = total) }
+                    }
                     val queued = queue.enqueue(
                         ImportRequest(
                             files = listOf(StagedFile(File(made.path), "$title.pdf")),

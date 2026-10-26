@@ -24,7 +24,7 @@ import dev.zacsweers.metro.binding
 @Inject
 class LedgerTool : ToolDescriptor {
     override val id: String = "money.ledger"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.RECORDS
     override val titleRes: Int = R.string.os_feature_money_impl_ledger_title
     override val subtitleRes: Int = R.string.os_feature_money_impl_ledger_subtitle
     override val icon: ImageVector = OsIcons.Book
@@ -41,10 +41,10 @@ class LedgerTool : ToolDescriptor {
 @Inject
 class ExpenseReportTool : ToolDescriptor {
     override val id: String = "money.report"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.RECORDS
     override val titleRes: Int = R.string.os_feature_money_impl_report_title
     override val subtitleRes: Int = R.string.os_feature_money_impl_tool_report_subtitle
-    override val icon: ImageVector = OsIcons.Page
+    override val icon: ImageVector = OsIcons.Report
     override val order: Int = 41
 
     override fun routeFor(documentId: String?): NavKey = ExpenseReportRoute
@@ -58,7 +58,7 @@ class ExpenseReportTool : ToolDescriptor {
 @Inject
 class WarrantiesTool : ToolDescriptor {
     override val id: String = "money.warranties"
-    override val group: ToolGroup = ToolGroup.ORGANIZE
+    override val group: ToolGroup = ToolGroup.RECORDS
     override val titleRes: Int = R.string.os_feature_money_impl_warranties_title
     override val subtitleRes: Int = R.string.os_feature_money_impl_tool_warranties_subtitle
     override val icon: ImageVector = OsIcons.Shield
@@ -75,7 +75,7 @@ class WarrantiesTool : ToolDescriptor {
 @Inject
 class ReadReceiptTool : ToolDescriptor {
     override val id: String = "money.read"
-    override val group: ToolGroup = ToolGroup.AI
+    override val group: ToolGroup = ToolGroup.RECORDS
     override val titleRes: Int = R.string.os_feature_money_impl_action_read
     override val subtitleRes: Int = R.string.os_feature_money_impl_tool_read_subtitle
     override val icon: ImageVector = OsIcons.Receipt

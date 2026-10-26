@@ -14,6 +14,7 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.model.SourceMode
 import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.pdf.DocumentRasterizer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -47,6 +48,11 @@ class ImportJob(
      * Used for pictures only: a PDF page already is a page, edge to edge.
      */
     private val detector: StillPageDetector? = null,
+    /**
+     * The word a library title of pictures starts with ("Imported", then the time). The app passes its own language's word; the
+     * default is English, for tests and for a caller that does not.
+     */
+    private val pictureTitlePrefix: String = "Imported",
 ) {
     /** Imports [request]; [onProgress] is told `(pages done, pages expected)` as it goes. */
     suspend fun run(request: ImportRequest, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportOutcome =
@@ -54,14 +60,17 @@ class ImportJob(
             try {
                 import(request, onProgress)
             } finally {
-                // Staged files are copies; what was imported is in the library, and what was not is not worth keeping.
-                request.files.forEach { it.file.delete() }
+                // Staged files are copies; what was imported is in the library, and what was not is not worth keeping. Their
+                // staging folder goes with them, or every import would leave an empty folder behind.
+                ImportStager.discard(request.files)
             }
         }
 
     private suspend fun import(request: ImportRequest, onProgress: (Int, Int) -> Unit): ImportOutcome {
         val limits = ImportLimits.of(tier())
-        val failed = mutableListOf<String>()
+        // The files that could not be copied in are named as failed, the same as a file that cannot be read once it is in. When
+        // copying stopped because the phone was full they are not unreadable, and the outcome says the phone is full instead.
+        val failed = if (request.noSpace) mutableListOf() else request.unreadable.toMutableList()
         val classified = request.files.map { staged -> staged to sniff(staged.file) }
         classified.filter { it.second == ImportFormat.UNKNOWN }.forEach { failed += it.first.displayName }
 
@@ -109,15 +118,16 @@ class ImportJob(
         // Pictures first, in the order given: they are the pages of the one document the person chose them for. One picture
         // is named after its file, as a PDF is; several are "Imported" and the time, since no one file names them all.
         val pictures = classified.filter { it.second.isPicture }
-        val pictureTitle =
-            request.title ?: pictures.singleOrNull()?.let { stemOf(it.first.displayName) } ?: galleryTitle()
+        val namedTitle = request.title ?: pictures.singleOrNull()?.let { stemOf(it.first.displayName) }
+        val pictureTitle = namedTitle ?: galleryTitle()
         for ((staged, format) in classified) {
             if (!format.isPicture) continue
             val picture = images.import(staged.file, limits.pictureLongEdgePx)
             if (picture == null) {
                 failed += staged.displayName
             } else {
-                val document = gallery ?: newDocument(pictureTitle).also { gallery = it }
+                // "Imported" and the time is the app's stand-in, not a name anyone chose, so automatic naming may replace it.
+                val document = gallery ?: newDocument(pictureTitle, request.sourceApp, lockTitle = namedTitle != null).also { gallery = it }
                 if (!add(document, picture.jpeg, picture.widthPx, picture.heightPx, detect = true)) {
                     failed += staged.displayName
                 }
@@ -133,7 +143,7 @@ class ImportJob(
             if (pages > 0) {
                 val cover = documents.render(staged.file, 0, COVER_DPI, COVER_LONG_EDGE_PX)?.jpeg
                 val title = request.title ?: stemOf(staged.displayName)
-                val created = repository.createPdfDocument(title, staged.file, pages, cover)
+                val created = repository.createPdfDocument(title, staged.file, pages, cover, sourceApp = request.sourceApp)
                 if (created == null) {
                     failed += staged.displayName
                 } else {
@@ -156,7 +166,7 @@ class ImportJob(
                     failed += "${staged.displayName} (${index + 1})"
                 } else {
                     val into =
-                        document ?: newDocument(request.title ?: stemOf(staged.displayName)).also { document = it }
+                        document ?: newDocument(request.title ?: stemOf(staged.displayName), request.sourceApp).also { document = it }
                     if (!add(into, page.jpeg, page.widthPx, page.heightPx))
                         failed +=
                             "${staged.displayName} (${index + 1})"
@@ -170,7 +180,12 @@ class ImportJob(
         val summary = "${request.files.size} files, $imported pages into ${touched.size} documents, " +
             "${failed.size} failed"
         OsLog.i("Import", summary)
-        return ImportOutcome(documents = touched.toList(), pagesImported = imported, failed = failed)
+        return ImportOutcome(
+            documents = touched.toList(),
+            pagesImported = imported,
+            failed = failed,
+            noSpace = request.noSpace,
+        )
     }
 
     /**
@@ -181,15 +196,24 @@ class ImportJob(
      */
     private suspend fun cropToPage(pageId: PageId, path: String) {
         // A scan or a screenshot is already the page: a detected outline inside it would only cut into it or skew it.
-        if (runCatching { detector?.fillsFrame(path) }.getOrNull() == true) return
-        val found = runCatching { detector?.detect(path) }.getOrNull() ?: return
+        if (orNull { detector?.fillsFrame(path) } == true) return
+        val found = orNull { detector?.detect(path) } ?: return
         val page = repository.page(pageId) ?: return
         repository.updateRecipe(pageId, page.recipe.copy(quad = found.quad, capturedQuad = found.quad))
     }
 
-    private suspend fun newDocument(title: String): DocumentId =
-        // The title is the file's own name, which the person chose by saving it: automatic naming leaves it alone.
-        repository.create(title = title, sourceMode = SourceMode.IMPORT, isDraft = false, lockTitle = true).id
+    /** [block]'s result, or null when it fails; a cancellation is not a failure and still stops the import. */
+    private inline fun <T> orNull(block: () -> T): T? = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        null
+    }
+
+    private suspend fun newDocument(title: String, sourceApp: String?, lockTitle: Boolean = true): DocumentId =
+        // A title that is the file's own name was chosen by the person when they saved it: automatic naming leaves it alone.
+        repository.create(title = title, sourceMode = SourceMode.IMPORT, isDraft = false, lockTitle = lockTitle, sourceApp = sourceApp).id
 
     private fun sniff(file: File): ImportFormat = runCatching {
         file.inputStream().use { input ->
@@ -199,8 +223,11 @@ class ImportJob(
         }
     }.getOrDefault(ImportFormat.UNKNOWN)
 
-    private fun galleryTitle(): String =
-        "Imported " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(now()))
+    private fun galleryTitle(): String {
+        // In the phone's own way of writing a day and a time, as a scan's title is, not "2026-10-26 16:57" (critique 2026-10-26).
+        val stamp = app.openscanner.core.common.OsDates.dayMonthClock(app.openscanner.core.common.OsDates.at(now()))
+        return "$pictureTitlePrefix $stamp"
+    }
 
     private fun stemOf(name: String): String = name.substringBeforeLast('.').ifBlank { name }
 
@@ -224,6 +251,12 @@ data class ImportRequest(
     val title: String? = null,
     /** What a PDF becomes: a PDF document (the default), or a scan made of its pages (FR-CAP-012). Ignored for pictures. */
     val pdfs: PdfImportMode = PdfImportMode.DEFAULT,
+    /** The label of the app that shared the files in, or null when the person picked them here (Milestone R, R.5). */
+    val sourceApp: String? = null,
+    /** The names of files the person chose that could not be copied in; they are reported as failed, by name, with the rest. */
+    val unreadable: List<String> = emptyList(),
+    /** True when copying the files in stopped because the phone ran out of storage: [unreadable] are then not reported as failed. */
+    val noSpace: Boolean = false,
 )
 
 /** A file copied into the app's own storage, so the import does not depend on a grant that may be revoked. */
@@ -236,6 +269,8 @@ data class ImportOutcome(
     val pagesImported: Int,
     /** What could not be imported, by the name the person knows it by. */
     val failed: List<String>,
+    /** True when files were left out because the phone ran out of storage, so the screen says the phone is full. */
+    val noSpace: Boolean = false,
 ) {
     val isTotalFailure: Boolean get() = pagesImported == 0
 }

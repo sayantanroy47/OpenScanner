@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The library as a documents provider (M7 7.5, FR-INT-003): one root, OpenScanner, with the library's folders and its PDFs.
@@ -34,6 +35,9 @@ import java.io.FileNotFoundException
 class LibraryDocumentsProvider : DocumentsProvider() {
     private val watcher = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var watching = false
+
+    /** The folders the system has listed, by their document ids, so a change refreshes each one that may be open. */
+    private val listedFolders: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     override fun onCreate(): Boolean = true
 
@@ -66,7 +70,10 @@ class LibraryDocumentsProvider : DocumentsProvider() {
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         val folder: FolderId? = when (val parent = ProviderIds.parse(parentDocumentId)) {
             ProviderId.Root -> null
-            is ProviderId.Folder -> parent.id
+            is ProviderId.Folder -> {
+                listedFolders += parentDocumentId
+                parent.id
+            }
             else -> return documentCursor(projection, emptyList(), info = null)
         }
         val service = service() ?: return documentCursor(projection, emptyList(), info = lockedInfo())
@@ -146,6 +153,12 @@ class LibraryDocumentsProvider : DocumentsProvider() {
                 val authority = authority()
                 resolver.notifyChange(DocumentsContract.buildRootsUri(authority), null)
                 resolver.notifyChange(DocumentsContract.buildChildDocumentsUri(authority, ProviderIds.ROOT), null)
+                // A change does not say which folder it touched, so every folder the system has listed is told too.
+                for (folder in listedFolders) {
+                    resolver.notifyChange(DocumentsContract.buildChildDocumentsUri(authority, folder), null)
+                }
+                // Copies of documents that were deleted, trashed or marked sensitive are no longer needed.
+                context?.cacheDir?.let { service.removeHiddenCopies(File(it, CACHE_FOLDER)) }
             }
         }
     }
@@ -168,7 +181,7 @@ class LibraryDocumentsProvider : DocumentsProvider() {
     private fun rootValue(column: String, locked: Boolean): Any? = when (column) {
         DocumentsContract.Root.COLUMN_ROOT_ID, DocumentsContract.Root.COLUMN_DOCUMENT_ID -> ProviderIds.ROOT
         DocumentsContract.Root.COLUMN_FLAGS -> ROOT_FLAGS
-        DocumentsContract.Root.COLUMN_ICON -> R.drawable.ic_provider_root
+        DocumentsContract.Root.COLUMN_ICON -> R.drawable.os_feature_provider_impl_ic_provider_root
         DocumentsContract.Root.COLUMN_TITLE -> rootTitle()
         DocumentsContract.Root.COLUMN_SUMMARY -> if (locked) lockedInfo() else null
         DocumentsContract.Root.COLUMN_MIME_TYPES -> ProviderIds.MIME_PDF

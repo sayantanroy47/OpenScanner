@@ -3,7 +3,9 @@ package app.openscanner.feature.search.impl
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -16,6 +18,8 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SmartFolders
+import app.openscanner.core.domain.search.TimelineMonth
+import app.openscanner.core.domain.search.Timeline
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.HomeTileKind
 import app.openscanner.core.model.PageId
@@ -24,14 +28,20 @@ import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.SearchRoute
+import app.openscanner.core.navigation.ShelfRoute
 import app.openscanner.core.navigation.SmartFolderRoute
 import app.openscanner.core.navigation.TimelineRoute
+import app.openscanner.core.navigation.ToolDescriptor
+import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osScreenViewModel
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -73,15 +83,22 @@ class SearchEntries(
     private val folderRepository: FolderRepository,
     private val tagRepository: TagRepository,
     private val homeTiles: HomeTileRepository,
+    /** The questions the person opened a result for, for Find's Recent searches row (Milestone R, N2). */
+    private val recentSearches: RecentSearches,
+    /** Every tool the Tools hub lists: Find matches the typed words against them (Milestone R, N2). */
+    private val toolDescriptors: Set<ToolDescriptor>,
+    /** The settings sections, which Find matches against their names and search words (Milestone R, N2). */
+    private val settingsSections: List<SettingsSection>,
 ) : EntryInstaller {
     override val order: Int = 40
 
     override fun EntryProviderScope<NavKey>.install() {
+        // Find is the Search tab (Milestone R, N2): the same screen as before, with no back arrow and the sections under the field.
         entry<SearchRoute> {
-            SearchEntryScreen(openSmartFolderId = null)
+            SearchEntryScreen(openSmartFolderId = null, topLevel = true)
         }
         entry<SmartFolderRoute> { route ->
-            SearchEntryScreen(openSmartFolderId = route.folderId)
+            SearchEntryScreen(openSmartFolderId = route.folderId, topLevel = false)
         }
     }
 
@@ -95,17 +112,21 @@ class SearchEntries(
      * which caches it. `CameraScreen` uses the same helper for the same reason.
      */
     @Composable
-    private fun SearchEntryScreen(openSmartFolderId: String?) {
+    private fun SearchEntryScreen(openSmartFolderId: String?, topLevel: Boolean) {
         val viewModel = osScreenViewModel(key = "search-${openSmartFolderId.orEmpty()}") {
             SearchViewModel(
                 searchProvider = searchProvider,
                 search = naturalSearch,
                 smartFolders = smartFolders.observe(),
+                // The repository maps the library's rows on the default dispatcher: this runs on every change, and not on Main.
                 libraryChanges = repository.observeLive().map { Unit },
                 onSaveFolder = { name, query -> smartFolders.save(name, query) },
                 onRemoveFolder = { id -> smartFolders.delete(id) },
                 onDelete = { documentId -> actions.trash(documentId) },
+                onRestore = { documentId -> actions.restore(documentId) },
                 onOpen = { documentId, pageId, query ->
+                    // The question is a recent search once the person opens one of its results (a half-typed word never is).
+                    recentSearches.remember(query)
                     // A PDF document is found by its title row, which is no page: it opens as the library opens it.
                     if (isPdfIndexId(pageId)) {
                         navigator.goTo(DocumentRoute(documentId))
@@ -120,6 +141,23 @@ class SearchEntries(
                 documentsIn = { folders, tag -> repository.documentIdsIn(folders, tag) },
                 folderAndDescendants = { folder -> folderRepository.folderAndDescendants(folder) },
             )
+        }
+        // Find's By month tiles: the three newest months with documents, read from the live library.
+        // The months are grouped on the default dispatcher, so a change to the library is not grouped on the main thread in composition.
+        val months by remember(repository) {
+            repository.observeLive()
+                .map { Timeline.byMonth(it, ZoneId.systemDefault()).take(FIND_MONTHS) }
+                .flowOn(Dispatchers.Default)
+        }.collectAsStateWithLifecycle(initialValue = emptyList<TimelineMonth>())
+        val recent by recentSearches.queries.collectAsStateWithLifecycle()
+        // The tools and settings Find can open, as the typed words are matched against them (N2).
+        val context = LocalContext.current
+        // A section's title is read in composition (it is a composable). The candidates are built once per change of those labels, not on
+        // every recomposition, so the strings are not looked up again for each keystroke.
+        val sectionLabels = settingsSections.map { it.title() to it.subtitle() }
+        val actionCandidates = remember(context, toolDescriptors, settingsSections, sectionLabels) {
+            val namedSections = settingsSections.zip(sectionLabels) { section, (title, subtitle) -> Triple(section, title, subtitle) }
+            findActionCandidates(context, toolDescriptors, namedSections, navigator)
         }
         // The Home tile state for the folder open on this screen, so its pin chip reads what the Home row reads.
         val tiles by homeTiles.observeTiles().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -139,6 +177,13 @@ class SearchEntries(
                     }
                 }
             },
+            topLevel = topLevel,
+            onOpenShelf = { navigator.goTo(ShelfRoute) },
+            months = months,
+            recentSearches = recent,
+            onRecentSearch = { query -> viewModel.onAction(SearchAction.SetQuery(query)) },
+            onForgetRecent = { recentSearches.forgetAll() },
+            actionCandidates = actionCandidates,
             openSmartFolderId = openSmartFolderId,
             smartPin = openSmartFolderId?.let { id ->
                 SmartPin(

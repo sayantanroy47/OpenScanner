@@ -17,12 +17,12 @@
     <string name="os_core_enterprise_rule_default_email">Email to yourself goes to %1$s unless you set another address.</string>
 
     <string name="os_core_enterprise_export_heading">Network log</string>
-    <string name="os_core_enterprise_export_title">Export network log</string>
-    <string name="os_core_enterprise_export_subtitle">Save a CSV file of what the app sent, and what it refused to send.</string>
+    <string name="os_core_enterprise_export_title">Share network log</string>
+    <string name="os_core_enterprise_export_subtitle">Share a CSV file of what the app sent, and what it refused to send.</string>
     <string name="os_core_enterprise_export_saved">Network log saved.</string>
     <string name="os_core_enterprise_export_failed">The network log could not be saved.</string>
 
-    <!-- The restrictions screen an administrator sees (app_restrictions.xml). -->
+    <!-- The restrictions screen an administrator sees (os_core_enterprise_app_restrictions.xml). -->
     <string name="os_core_enterprise_restriction_allowed_destinations_title">Allowed destinations</string>
     <string name="os_core_enterprise_restriction_allowed_destinations_description">Only the ticked destinations can be used. Leave all unticked to allow every destination.</string>
     <string name="os_core_enterprise_restriction_disable_cloud_title">Turn off cloud destinations</string>

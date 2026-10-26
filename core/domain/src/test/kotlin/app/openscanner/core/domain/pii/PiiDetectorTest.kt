@@ -57,6 +57,12 @@ class PiiDetectorTest {
     }
 
     @Test
+    fun a_birth_date_is_found_when_its_label_is_on_the_line_above_or_below() {
+        assertThat(kindsOf("Date of birth", "14/08/1990")).containsExactly(PiiKind.DATE_OF_BIRTH)
+        assertThat(kindsOf("14/08/1990", "DOB")).containsExactly(PiiKind.DATE_OF_BIRTH)
+    }
+
+    @Test
     fun a_luhn_valid_card_number_is_found_as_one_word_or_in_groups() {
         assertThat(kindsOf("Visa 4111111111111111 exp 12/27")).containsExactly(PiiKind.CARD_NUMBER)
         assertThat(kindsOf("Card 4111 1111 1111 1111")).containsExactly(PiiKind.CARD_NUMBER)
@@ -125,6 +131,24 @@ class PiiDetectorTest {
             "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
             "L898902C36UTO7408129F1204159ZE184226B<<<<<10",
         )
+
+        assertThat(findings.none { it.kind == PiiKind.PASSPORT_ZONE }).isTrue()
+    }
+
+    @Test
+    fun a_passport_zone_with_a_line_that_has_no_box_is_not_reported_as_a_part_masked_zone() {
+        val page = pageOf(
+            listOf(
+                "PASSPORT PASSEPORT",
+                "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+                "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
+            ),
+        )
+        // The second zone line has words the recogniser gave no usable box for.
+        val unboxed = page.lines[2].copy(
+            words = page.lines[2].words.map { word -> word.copy(corners = List(4) { Point(0f, 0f) }) },
+        )
+        val findings = PiiDetector.detect(0, page.copy(lines = page.lines.take(2) + unboxed), today)
 
         assertThat(findings.none { it.kind == PiiKind.PASSPORT_ZONE }).isTrue()
     }

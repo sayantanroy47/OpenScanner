@@ -26,10 +26,20 @@ class RenderedPageSource(
     private val dispatchers: AppDispatchers,
     /** Re-encodes and thresholds a render to the size the export asked for (M1 1.11-06); null leaves renders alone. */
     private val imageOps: ImageOps? = null,
+    /**
+     * What a page's recognised text is, as a string that changes when the text does (the engine, its version and the words).
+     * The export cache is keyed on it, so a text layer read after an export is in the next one. Empty when there is no text.
+     */
+    private val textStateOf: suspend (Page) -> String = { "" },
 ) : PageSource {
     override suspend fun pages(document: Document, spec: ExportSpec, rendered: Boolean): List<ExportPage> =
         withContext(dispatchers.io) {
             selected(document, spec).mapNotNull { page ->
+                // A caller that needs no picture (a text export) gets the original's descriptor, read only if it is asked for.
+                if (!rendered) {
+                    val original = { File(page.originalPath).readBytes() }
+                    return@mapNotNull ExportPage(page.index, original, page.width, page.height, page.recipe)
+                }
                 val render = renderer.render(page).getOrNull() ?: return@mapNotNull null
                 val file = File(render.path)
                 if (!file.isFile || file.length() == 0L) return@mapNotNull null
@@ -85,9 +95,9 @@ class RenderedPageSource(
     }
 
     override suspend fun contentKey(document: Document, spec: ExportSpec): String = withContext(dispatchers.io) {
-        val parts = selected(document, spec).joinToString("|") { page ->
-            "${page.id.value}:${page.originalHash()}:${renderer.renderKey(page, page.recipe)}"
-        }
+        val parts = selected(document, spec).map { page ->
+            "${page.id.value}:${page.originalHash()}:${renderer.renderKey(page, page.recipe)}:${textStateOf(page)}"
+        }.joinToString("|")
         MessageDigest.getInstance("SHA-256").digest(parts.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 

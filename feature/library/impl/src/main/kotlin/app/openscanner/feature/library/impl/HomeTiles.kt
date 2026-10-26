@@ -34,6 +34,7 @@ import app.openscanner.core.model.HomeTile
 import app.openscanner.core.model.HomeTileKind
 import app.openscanner.core.model.KitId
 import app.openscanner.core.model.PersonId
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.osViewModel
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -45,7 +46,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -68,6 +72,9 @@ sealed interface HomeTilesAction {
     data class Move(val tile: HomeTile, val delta: Int) : HomeTilesAction
 
     data class Unpin(val tile: HomeTile) : HomeTilesAction
+
+    /** The Undo of [Unpin] (Milestone R, Y1): the tile goes back where it was. A pin is a shortcut, so it needs no Trash. */
+    data class Repin(val tile: HomeTile) : HomeTilesAction
 
     /** Pins a folder to Home, or takes it off. */
     data class ToggleFolder(val folder: FolderId) : HomeTilesAction
@@ -96,7 +103,23 @@ class HomeTilesViewModel(
     private val documents: DocumentRepository,
 ) : ViewModel() {
     private val arranging = MutableStateFlow(false)
-    private val counts = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /**
+     * Each smart folder's count, read again when the folders change and when the library does. It runs only while the tiles are
+     * subscribed, so a library write made while the tiles are off screen costs nothing. A burst of writes (a scan saves a page at a
+     * time) is counted once, because the change is debounced, and a newer count cancels the one it overtakes (library-organise #11).
+     * The question itself runs on the IO dispatcher inside [NaturalSearch.ask].
+     */
+    private val counts: StateFlow<Map<String, Int>> = combine(
+        searches.observe().distinctUntilChanged(),
+        documents.observeLive().map { Unit }.debounce(COUNT_DEBOUNCE_MILLIS),
+    ) { list, _ -> list }
+        .mapLatest { list -> smartCounts(list) { query -> hitsOf(query) } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyMap(),
+        )
 
     /** The names of every live target, keyed by what it is, so a tile can show its name and a missing target can be hidden. */
     private val names: Flow<Map<Pair<HomeTileKind, String>, String>> = combine(
@@ -110,14 +133,6 @@ class HomeTilesViewModel(
             kitList.forEach { put(HomeTileKind.KIT to it.id.value, it.name) }
             personList.forEach { put(HomeTileKind.PERSON to it.id.value, it.name) }
             smartList.forEach { put(HomeTileKind.SMART to it.id, it.name) }
-        }
-    }
-
-    init {
-        // Each smart folder's count is read again when the folders change and when the library does.
-        viewModelScope.launch {
-            combine(searches.observe(), documents.observeLive().map { Unit }) { list, _ -> list }
-                .collect { list -> counts.value = smartCounts(list) { query -> hitsOf(query) } }
         }
     }
 
@@ -145,6 +160,7 @@ class HomeTilesViewModel(
             when (action) {
                 is HomeTilesAction.Move -> tiles.move(action.tile.id, action.delta)
                 is HomeTilesAction.Unpin -> tiles.unpin(action.tile.kind, action.tile.targetId)
+                is HomeTilesAction.Repin -> tiles.pinAt(action.tile.kind, action.tile.targetId, action.tile.position)
                 is HomeTilesAction.ToggleFolder -> {
                     val pinned = state.value.pinnedFolders.contains(action.folder.value)
                     if (pinned) {
@@ -165,6 +181,9 @@ class HomeTilesViewModel(
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        /** How long the library must stay still before the smart folders are counted again. */
+        const val COUNT_DEBOUNCE_MILLIS = 400L
 
         /** The same cap the search screen counts to, so a tile and the folder it opens agree on a large number. */
         const val COUNT_CAP = 500
@@ -219,6 +238,8 @@ internal fun HomeTilesContent(
     modifier: Modifier = Modifier,
 ) {
     val shelfTitle = stringResource(R.string.os_feature_library_impl_home_cards)
+    val undoHost = LocalUndoHost.current
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
     Row(
         modifier
             .fillMaxWidth()
@@ -257,10 +278,15 @@ internal fun HomeTilesContent(
                     contentDescription = stringResource(R.string.os_feature_library_impl_home_move_later, label),
                     onClick = { onAction(HomeTilesAction.Move(tile, 1)) },
                 )
+                val removedMessage = stringResource(R.string.os_feature_library_impl_home_removed, label)
                 OsIconButton(
                     icon = OsIcons.Remove,
                     contentDescription = stringResource(R.string.os_feature_library_impl_home_unpin, label),
-                    onClick = { onAction(HomeTilesAction.Unpin(tile)) },
+                    onClick = {
+                        // Off Home at once, with Undo (Y1); what the tile opened is not touched.
+                        onAction(HomeTilesAction.Unpin(tile))
+                        undoHost?.showUndo(removedMessage, undoLabel) { onAction(HomeTilesAction.Repin(tile)) }
+                    },
                 )
             }
             Spacer(Modifier.width(8.dp))

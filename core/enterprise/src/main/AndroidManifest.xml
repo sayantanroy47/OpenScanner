@@ -10,6 +10,6 @@
     <application>
         <meta-data
             android:name="android.content.APP_RESTRICTIONS"
-            android:resource="@xml/app_restrictions" />
+            android:resource="@xml/os_core_enterprise_app_restrictions" />
     </application>
 </manifest>

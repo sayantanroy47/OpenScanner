@@ -130,6 +130,7 @@ class AnnotateSessionTest {
         document: FakeAnnotations = FakeAnnotations(),
         styles: RecentStyles = RecentStyles(),
         now: LocalDateTime = LocalDateTime.of(2026, 10, 17, 14, 5),
+        keepVersion: Boolean = true,
     ): Harness {
         val written = mutableListOf<Int>()
         val styleChanges = mutableListOf<RecentStyles>()
@@ -140,7 +141,7 @@ class AnnotateSessionTest {
             styles = styles,
             onStylesChanged = { styleChanges += it },
             onPageWritten = { written += it },
-            snapshot = { true },
+            snapshot = { keepVersion },
             now = { now },
         )
         return Harness(document, session, written, styleChanges)
@@ -455,6 +456,26 @@ class AnnotateSessionTest {
     }
 
     @Test
+    fun the_undo_of_a_stroke_still_works_after_an_erase_was_undone_and_the_stroke_came_back_under_a_new_id() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(100f, 100f), PdfPoint(200f, 180f))
+        h.session.tool(AnnotateTool.ERASER)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(100f, 140f), 1f, stylus = true))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(100f, 140f)))
+        runCurrent()
+        // The undo of the erase writes the rectangle back under a new number; the undo after it must remove that number.
+        h.session.onAction(AnnotateAction.Undo)
+        runCurrent()
+        h.session.onAction(AnnotateAction.Undo)
+        runCurrent()
+        assertThat(h.document.on(0)).isEmpty()
+        assertThat(h.session.state.value.message).isNotEqualTo(AnnotateMessage.WRITE_REFUSED)
+        assertThat(h.session.state.value.canUndo).isFalse()
+    }
+
+    @Test
     fun delete_removes_the_selected_annotation() = runTest {
         val h = harness()
         h.session.on()
@@ -516,6 +537,47 @@ class AnnotateSessionTest {
         runCurrent()
         assertThat(h.session.state.value.unsaved).isTrue()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.SAVE_FAILED)
+    }
+
+    @Test
+    fun leaving_annotate_mode_stays_on_when_the_save_fails_so_the_changes_are_not_left_behind() = runTest {
+        val document = FakeAnnotations()
+        document.failSave = true
+        val h = harness(document)
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        h.session.onAction(AnnotateAction.Activate(false))
+        runCurrent()
+        assertThat(h.session.state.value.active).isTrue()
+        assertThat(h.session.state.value.unsaved).isTrue()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.SAVE_FAILED)
+    }
+
+    @Test
+    fun finish_does_not_write_the_file_when_its_version_cannot_be_kept() = runTest {
+        val h = harness(keepVersion = false)
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        runCurrent()
+        h.session.finish()
+        assertThat(h.document.saves).isEqualTo(0)
+    }
+
+    @Test
+    fun a_link_address_that_is_refused_keeps_the_box_open_with_the_text_typed() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.LINK)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(90f, 40f))
+        runCurrent()
+        h.session.onAction(AnnotateAction.TextChanged("javascript:alert(1)"))
+        h.session.onAction(AnnotateAction.ConfirmText)
+        runCurrent()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.LINK_ADDRESS_INVALID)
+        assertThat(h.session.state.value.pending?.text).isEqualTo("javascript:alert(1)")
+        assertThat(h.document.on(0)).isEmpty()
     }
 
     @Test
@@ -972,6 +1034,21 @@ class AnnotateSessionTest {
     }
 
     @Test
+    fun a_horizontal_stroke_across_a_line_of_text_is_a_strike_out_of_the_characters_under_it() = runTest {
+        val document = FakeAnnotations(text = mutableMapOf(0 to helloWorld()))
+        val h = harness(document)
+        h.session.on()
+        h.session.tool(AnnotateTool.SMART_INK)
+        // A straight stroke through the middle of "hello", from its first letter to its fifth.
+        h.session.drawn(0, (0..30).map { PdfPoint(2f + it * 1.5f, 6f) })
+        runCurrent()
+        val strike = document.on(0).single()
+        assertThat(strike.kind).isEqualTo(AnnotationKind.STRIKE_OUT)
+        assertThat(strike.quads).hasSize(1)
+        assertThat(strike.rect.right).isWithin(1e-6f).of(50f)
+    }
+
+    @Test
     fun a_shape_the_document_refuses_leaves_the_rough_ink_on_the_page() = runTest {
         val h = harness()
         h.session.on()
@@ -1129,6 +1206,8 @@ class AnnotateSessionTest {
         h.session.onAction(AnnotateAction.RemoveAll)
         runCurrent()
         assertThat(h.document.all()).isEmpty()
+        // The page-by-page progress is gone once the change is done (R.14d2).
+        assertThat(h.session.state.value.work).isNull()
         h.session.onAction(AnnotateAction.Undo)
         runCurrent()
         assertThat(h.document.all()).hasSize(2)
@@ -1329,6 +1408,7 @@ class AnnotateSessionTest {
         assertThat(h.document.all().map { it.page }).containsExactly(0, 1).inOrder()
         assertThat(h.document.on(0).single().inReplyTo).isEqualTo(0)
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORTED)
+        assertThat(h.session.state.value.work).isNull()
         h.session.onAction(AnnotateAction.Undo)
         runCurrent()
         assertThat(h.document.all()).isEmpty()
@@ -1342,6 +1422,7 @@ class AnnotateSessionTest {
         runCurrent()
         assertThat(h.document.all()).isEmpty()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORT_EMPTY)
+        assertThat(h.session.state.value.work).isNull()
     }
 
     @Test

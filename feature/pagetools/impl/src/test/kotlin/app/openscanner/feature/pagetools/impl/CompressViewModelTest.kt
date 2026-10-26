@@ -44,29 +44,63 @@ class CompressViewModelTest {
     }
 
     @Test
-    fun `choosing a preset sets its setting and predicts the size before anything is written`() {
+    fun `the default choice is made when the document opens, so a size is on the page at once`() {
+        tools.predictedBytes = 1_100_000L
+
+        val model = CompressViewModel(id, tools)
+
+        assertThat(model.state.value.quality).isEqualTo(CompressQuality.BALANCED)
+        assertThat(model.state.value.colour).isEqualTo(CompressColour.IN_COLOUR)
+        assertThat(model.state.value.chosen).isEqualTo(CompressPreset.BALANCED.setting)
+        assertThat(model.state.value.predictedBytes).isEqualTo(1_100_000L)
+    }
+
+    @Test
+    fun `choosing a quality sets its setting and predicts the size before anything is written`() {
         tools.predictedBytes = 777_000L
         val model = CompressViewModel(id, tools)
 
-        model.onAction(CompressAction.ChoosePreset(CompressPreset.BALANCED))
+        model.onAction(CompressAction.ChooseQuality(CompressQuality.SMALLEST))
 
-        assertThat(model.state.value.preset).isEqualTo(CompressPreset.BALANCED)
-        assertThat(model.state.value.chosen).isEqualTo(CompressPreset.BALANCED.setting)
+        assertThat(model.state.value.quality).isEqualTo(CompressQuality.SMALLEST)
+        assertThat(model.state.value.chosen).isEqualTo(CompressPreset.SMALLEST.setting)
         assertThat(model.state.value.predictedBytes).isEqualTo(777_000L)
         assertThat(tools.compressCalls).isEmpty()
     }
 
     @Test
-    fun `switching to the target mode clears the preset and asks for a target`() {
+    fun `a colour is written into the setting of the chosen quality`() {
         val model = CompressViewModel(id, tools)
-        model.onAction(CompressAction.ChoosePreset(CompressPreset.SMALL))
+
+        model.onAction(CompressAction.ChooseQuality(CompressQuality.SMALLEST))
+        model.onAction(CompressAction.ChooseColour(CompressColour.BLACK_AND_WHITE))
+
+        assertThat(model.state.value.colour).isEqualTo(CompressColour.BLACK_AND_WHITE)
+        assertThat(model.state.value.chosen)
+            .isEqualTo(CompressChoice(CompressQuality.SMALLEST, CompressColour.BLACK_AND_WHITE).setting)
+    }
+
+    @Test
+    fun `switching to the target mode clears the choice and asks for a target`() {
+        val model = CompressViewModel(id, tools)
+        model.onAction(CompressAction.ChooseQuality(CompressQuality.SMALLEST))
 
         model.onAction(CompressAction.ChooseTarget)
 
         assertThat(model.state.value.targetMode).isTrue()
-        assertThat(model.state.value.preset).isNull()
         assertThat(model.state.value.chosen).isNull()
         assertThat(model.state.value.predictedBytes).isNull()
+    }
+
+    @Test
+    fun `leaving the target mode by choosing a quality picks that quality again`() {
+        val model = CompressViewModel(id, tools)
+        model.onAction(CompressAction.ChooseTarget)
+
+        model.onAction(CompressAction.ChooseQuality(CompressQuality.BALANCED))
+
+        assertThat(model.state.value.targetMode).isFalse()
+        assertThat(model.state.value.chosen).isEqualTo(CompressPreset.BALANCED.setting)
     }
 
     @Test
@@ -112,7 +146,7 @@ class CompressViewModelTest {
     @Test
     fun `compressing writes the chosen setting as a new document`() {
         val model = CompressViewModel(id, tools)
-        model.onAction(CompressAction.ChoosePreset(CompressPreset.HIGH_QUALITY))
+        model.onAction(CompressAction.ChooseQuality(CompressQuality.BEST))
 
         model.onAction(CompressAction.Compress)
 
@@ -122,8 +156,9 @@ class CompressViewModelTest {
     }
 
     @Test
-    fun `compressing without a chosen setting writes nothing`() {
+    fun `compressing in the target mode, before a size is found, writes nothing`() {
         val model = CompressViewModel(id, tools)
+        model.onAction(CompressAction.ChooseTarget)
 
         model.onAction(CompressAction.Compress)
 
@@ -134,7 +169,7 @@ class CompressViewModelTest {
     fun `a failed write shows its reason and keeps the setting for another try`() {
         tools.compressResult = OsResult.failure(OsError.Failed("pdf_write_failed"))
         val model = CompressViewModel(id, tools)
-        model.onAction(CompressAction.ChoosePreset(CompressPreset.SMALLEST))
+        model.onAction(CompressAction.ChooseQuality(CompressQuality.SMALLEST))
 
         model.onAction(CompressAction.Compress)
 
@@ -150,7 +185,7 @@ class CompressViewModelTest {
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.PASSWORD_REQUIRED)
 
         model.onAction(CompressAction.Unlock("pw"))
-        model.onAction(CompressAction.ChoosePreset(CompressPreset.BALANCED))
+        model.onAction(CompressAction.ChooseQuality(CompressQuality.BALANCED))
         model.onAction(CompressAction.Compress)
 
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.READY)

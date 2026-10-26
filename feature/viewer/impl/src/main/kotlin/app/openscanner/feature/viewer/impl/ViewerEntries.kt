@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.DocumentId
@@ -11,6 +12,7 @@ import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.PdfFillSignRoute
 import app.openscanner.core.navigation.ViewerRoute
 import app.openscanner.core.ui.viewer.ViewerPageOverlay
+import app.openscanner.feature.signature.api.SignatureMaker
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -32,6 +34,8 @@ class ViewerEntries(
     private val library: ViewerLibrary,
     private val overlays: Set<ViewerPageOverlay>,
     private val toolMenu: ViewerToolMenu,
+    /** Fill and sign's Draw and Type: the signature feature's maker, by its contract (R.14d2). */
+    private val signatureMaker: SignatureMaker,
 ) : EntryInstaller {
     override val order: Int = 155
 
@@ -49,14 +53,16 @@ class ViewerEntries(
             )
         }
         entry<PdfFillSignRoute> { route ->
-            PdfViewerScreen(
-                source = ViewerSource.Library(DocumentId(route.documentId)),
-                onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
-                overlays = overlays.toList(),
-                toolMenu = toolMenu,
-                onOpenTool = { destination -> navigator.goTo(destination) },
-                startFillSign = true,
-            )
+            CompositionLocalProvider(LocalSignatureMaker provides signatureMaker) {
+                PdfViewerScreen(
+                    source = ViewerSource.Library(DocumentId(route.documentId)),
+                    onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
+                    overlays = overlays.toList(),
+                    toolMenu = toolMenu,
+                    onOpenTool = { destination -> navigator.goTo(destination) },
+                    startFillSign = true,
+                )
+            }
         }
         entry<ExternalViewerRoute> { route ->
             PdfViewerScreen(

@@ -46,6 +46,7 @@ class MoneyScreenshotTest(
         screenshot.setContent {
             LedgerScreen(
                 viewModel = viewModel,
+                onBack = {},
                 onAdd = {},
                 onOpenEntry = {},
                 onReport = {},
@@ -65,6 +66,7 @@ class MoneyScreenshotTest(
         screenshot.setContent {
             LedgerScreen(
                 viewModel = viewModel,
+                onBack = {},
                 onAdd = {},
                 onOpenEntry = {},
                 onReport = {},
@@ -115,7 +117,7 @@ class MoneyScreenshotTest(
         }
         val viewModel = WarrantiesViewModel(warranties, today = { today })
         screenshot.setContent {
-            WarrantiesScreen(viewModel = viewModel, onAdd = {}, onOpen = {})
+            WarrantiesScreen(viewModel = viewModel, onBack = {}, onAdd = {}, onOpen = {})
         }
         screenshot.capture("money_warranties_list")
     }
@@ -125,7 +127,7 @@ class MoneyScreenshotTest(
         val fixture = LedgerFixture(today)
         runBlocking { fixture.add(LocalDate.of(2026, 10, 2), 1250, vendor = "Rail") }
         val viewModel = ReportViewModel(fixture.expenses, FakeMoneyUseCases(), today = { today })
-        screenshot.setContent { ReportScreen(viewModel = viewModel) }
+        screenshot.setContent { ReportScreen(viewModel = viewModel, onBack = {}) }
         screenshot.capture("money_report_totals")
     }
 

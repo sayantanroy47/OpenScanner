@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -19,10 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.common.OsResult
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsEmptyState
-import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsScreen
 
@@ -46,25 +47,33 @@ fun LicensesScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
+    /** True when the bundle could not be read: a failure to report, not an empty list. The screen offers to try again. */
+    failed: Boolean = false,
+    onRetry: () -> Unit = {},
 ) {
-    val backLabel = stringResource(R.string.os_feature_settings_impl_cd_back)
-
     OsScreen(
         title = stringResource(R.string.os_feature_settings_impl_licenses_screen_title),
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = backLabel,
-                onClick = onBack,
-            )
-        },
+        onBack = onBack,
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
             when {
                 loading -> {
                     // Nothing yet: rendering an empty state during the read would flash "No notices" for
                     // one frame, which reads as a failure rather than as waiting.
+                }
+
+                failed -> {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_settings_impl_licenses_unreadable_title),
+                        message = stringResource(R.string.os_feature_settings_impl_licenses_unreadable_message),
+                        action = {
+                            OsSecondaryButton(
+                                text = stringResource(R.string.os_feature_settings_impl_licenses_unreadable_retry),
+                                onClick = onRetry,
+                            )
+                        },
+                    )
                 }
 
                 licenses.isEmpty() -> {
@@ -139,16 +148,22 @@ fun LicensesEntryScreen(
 ) {
     val context = LocalContext.current
     val repository = remember(context) { LicenseRepository(context) }
-    var licenses by remember { mutableStateOf<List<LicenseEntry>?>(null) }
+    // The result is kept whole: a failed read is reported as a failure, not shown as an empty list ("No notices").
+    var result by remember { mutableStateOf<OsResult<List<LicenseEntry>>?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(repository) {
-        licenses = repository.load().getOrNull().orEmpty()
+    LaunchedEffect(repository, attempt) {
+        result = null
+        result = repository.load()
     }
 
+    val licenses = result?.getOrNull()
     LicensesScreen(
         licenses = licenses.orEmpty(),
         onBack = onBack,
         modifier = modifier,
-        loading = licenses == null,
+        loading = result == null,
+        failed = result != null && licenses == null,
+        onRetry = { attempt++ },
     )
 }

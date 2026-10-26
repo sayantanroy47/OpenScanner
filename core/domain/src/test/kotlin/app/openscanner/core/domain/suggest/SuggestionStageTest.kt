@@ -139,12 +139,32 @@ class SuggestionStageTest {
 
     @Test
     fun `an identifier the document shows is kept on its correspondent when the correspondent has none`() = runTest {
-        val doc = world.document(listOf(ocrLine("Pay GB82 WEST 1234 5698 7654 32 now", top = 0.5f)), title = "Scan 14:03")
+        // The bank line sits under the issuer's name, as a payment block does.
+        val doc = world.document(
+            listOf(
+                ocrLine("Acme Ltd", top = 0.03f, height = 0.045f),
+                ocrLine("Pay GB82 WEST 1234 5698 7654 32 now", top = 0.12f),
+            ),
+            title = "Scan 14:03",
+        )
         val acme = world.correspondents.ensure("Acme Ltd")!!
         world.correspondents.assign(doc, acme.id)
         readAndName(doc)
         stage().run(doc)
         assertThat(world.correspondents.findByIdentifier(iban = "GB82WEST12345698765432", taxId = null)?.id).isEqualTo(acme.id)
+    }
+
+    @Test
+    fun `an account number far below the issuer's name is the customer's, and is not kept on the correspondent`() = runTest {
+        val lines = listOf(ocrLine("Acme Ltd", top = 0.03f, height = 0.045f)) +
+            (1..6).map { ocrLine("Item $it, quantity one", top = 0.1f + it * 0.08f) } +
+            listOf(ocrLine("Your account GB82 WEST 1234 5698 7654 32", top = 0.9f))
+        val doc = world.document(lines, title = "Scan 14:03")
+        val acme = world.correspondents.ensure("Acme Ltd")!!
+        world.correspondents.assign(doc, acme.id)
+        readAndName(doc)
+        stage().run(doc)
+        assertThat(world.correspondents.findByIdentifier(iban = "GB82WEST12345698765432", taxId = null)).isNull()
     }
 
     @Test

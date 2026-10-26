@@ -22,6 +22,11 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
+    // R.7: a file step's settings are JSON (`AutomationStep.FileStep.params`), and the import and export pickers are
+    // Activity Result contracts.
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.metrox.viewmodel)
 
     // The screenshot fixture (1.1-11): `OsScreenshotRule`, `ThemeVariant`. Test-only.
     testImplementation(project(":core:testing"))

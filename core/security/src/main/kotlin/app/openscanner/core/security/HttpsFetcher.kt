@@ -111,8 +111,10 @@ class HttpsFetcher(
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(BUFFER_BYTES)
                     var total = have
+                    var reported = have
                     while (true) {
                         currentCoroutineContext().ensureActive()
+                        meter.ensureAllowed()
                         val read = input.read(buffer)
                         if (read < 0) break
                         out.write(buffer, 0, read)
@@ -122,8 +124,14 @@ class HttpsFetcher(
                             expectedBytes + SLACK_BYTES
                         )
                             throw IOException("More bytes than the catalogue promised")
-                        onProgress(total)
+                        // Reported every [PROGRESS_STEP_BYTES], not every piece: a caller that records progress (WorkManager writes
+                        // it to its database) did that some 1,600 times for 100 MB.
+                        if (total - reported >= PROGRESS_STEP_BYTES || total >= expectedBytes) {
+                            reported = total
+                            onProgress(total)
+                        }
                     }
+                    if (reported != total) onProgress(total)
                 }
             }
         } finally {
@@ -138,6 +146,8 @@ class HttpsFetcher(
             if (requireTls && !url.startsWith("https://", ignoreCase = true)) {
                 throw SecurityException("Refusing a non-TLS address")
             }
+            // Every host the download tries is named to the ledger, mirror or redirect alike, before the connection is made.
+            meter.connectingTo(URL(url).host)
             val connection = URL(url).openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
             connection.connectTimeout = connectTimeoutMillis
@@ -166,6 +176,9 @@ class HttpsFetcher(
         const val READ_TIMEOUT_MILLIS = 30_000
         const val MAX_REDIRECTS = 5
         const val BUFFER_BYTES = 64 * 1024
+
+        /** How many bytes are received between two progress reports. */
+        const val PROGRESS_STEP_BYTES = 1L shl 20
         const val SLACK_BYTES = 4_096L
         const val REQUEST_OVERHEAD_BYTES = 120
         const val HTTP_RANGE_NOT_SATISFIABLE = 416

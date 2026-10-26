@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.common.OsLog
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
@@ -61,17 +62,23 @@ internal class AnnotateSession(
     private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private val history = UndoHistory<AnnotateEdit>()
 
-    /** The annotations of each page as last read. Only the queue touches it. */
-    private val pages = HashMap<Int, List<PdfAnnotation>>()
+    /**
+     * The annotations of each page as last read. Only the queue touches it. A page not kept is read from the document again, which
+     * holds every write, so the cache is bounded to the pages used most recently.
+     */
+    private val pages = boundedCache<Int, List<PdfAnnotation>>(PAGE_CACHE)
 
-    /** The characters of each page, read once for text markup. Only the queue touches it. */
-    private val characters = HashMap<Int, PdfTextQuads>()
+    /** The characters of each page, read once for text markup. Only the queue touches it; bounded as [pages] is. */
+    private val characters = boundedCache<Int, PdfTextQuads>(PAGE_CACHE)
 
     /**
      * The pictures of the image stamps this session wrote, by object number. A stamp read back from the file has no picture here,
      * so a removal of one is refused: an undo could not put its picture back.
      */
     private val pictures = HashMap<Int, PdfImage>()
+
+    /** The number slot of each annotation in the document now, by its object number. Only the queue touches it. */
+    private val numbers = HashMap<Int, LiveNumber>()
 
     /** The ink stroke being drawn, and whether its pen is a stylus. Only the queue touches them. */
     private var stroke: InkStroke? = null
@@ -90,7 +97,7 @@ internal class AnnotateSession(
                     throw cancelled
                 } catch (failed: Exception) {
                     // A write that failed leaves the document as it was; the person is told, and the next action runs.
-                    mutable.update { it.copy(message = AnnotateMessage.WRITE_REFUSED, draft = null) }
+                    mutable.update { it.copy(message = AnnotateMessage.WRITE_REFUSED, draft = null, work = null) }
                 }
             }
         }
@@ -150,10 +157,37 @@ internal class AnnotateSession(
 
     /**
      * Writes what is unsaved, for when the viewer closes. It is awaited by the caller, so it runs even after the screen's scope
-     * has been cancelled; the queue is not used because it stops with that scope.
+     * has been cancelled, and the steps still queued are run first, in the order they were sent: the queue itself stops with that
+     * scope. Returns false when the changes were not saved; the file is then as it was before the failed write.
      */
-    suspend fun finish() {
-        if (mutable.value.unsaved) runCatching { document.save() }
+    suspend fun finish(): Boolean {
+        drainQueue()
+        if (!document.hasUnsavedChanges()) return true
+        // The version comes first, as in save(): when it cannot be kept the file is not written (FR-LIB-012).
+        if (!snapshot()) return false
+        return try {
+            document.save()
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            OsLog.e("AnnotateSession", "save on close failed", failed)
+            false
+        }
+    }
+
+    /** Runs the steps still in the queue, in order. A step that fails leaves the document as it was, as it does while the queue runs. */
+    private suspend fun drainQueue() {
+        while (true) {
+            val step = queue.tryReceive().getOrNull() ?: break
+            try {
+                step()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                OsLog.w("AnnotateSession", "a queued step failed on close: ${failed.javaClass.simpleName}")
+            }
+        }
     }
 
     private fun send(step: suspend () -> Unit) {
@@ -167,7 +201,8 @@ internal class AnnotateSession(
             mutable.update { it.copy(active = true, message = null) }
             return
         }
-        save(quietWhenClean = true)
+        // A save that failed keeps the person in annotate mode, so the changes are not left unsaved behind the closed toolbar.
+        if (!save(quietWhenClean = true)) return
         mutable.update {
             it.copy(
                 active = false,
@@ -551,7 +586,8 @@ internal class AnnotateSession(
         val points = if (draft.points.size == 1) {
             listOf(draft.points[0], PdfPoint(draft.points[0].x + DOT_OFFSET, draft.points[0].y + DOT_OFFSET))
         } else {
-            draft.points
+            // The draft's points are a view of the stroke, which is let go here: the annotation keeps its own copy.
+            draft.points.toList()
         }
         val tool = mutable.value.tool
         val chosen = if (tool == AnnotateTool.HIGHLIGHTER) max(draft.width, AnnotateTool.HIGHLIGHTER_MIN_WIDTH) else draft.width
@@ -579,6 +615,7 @@ internal class AnnotateSession(
     /**
      * Replaces the rough ink [raw] with the clean shape the smart pen finds in [points] (FR-ANN-008), as one undoable step. A stroke
      * that fits no shape stays as ink. Undoing the step writes the rough stroke back, so an undo returns the ink the person drew.
+     * A stroke across a line of text is a strike-through of the characters under it, as a text selection would mark them.
      */
     private suspend fun convertToShape(
         raw: PdfAnnotation,
@@ -587,13 +624,20 @@ internal class AnnotateSession(
         opacity: Float,
         width: Float,
     ) {
-        val recognised = SmartPen.recognise(points) ?: return
-        val shape = SmartPen.annotationFor(recognised, raw.page, raw.color, opacity, width) ?: return
+        val text = charactersOf(raw.page)
+        val recognised = SmartPen.recognise(points, AnnotateTextSelection.lineBounds(text)) ?: return
+        val shape = (
+            if (recognised.kind == RecognisedKind.STRIKE_THROUGH) {
+                strikeThroughOf(recognised, raw.page, text, raw.color, opacity)
+            } else {
+                SmartPen.annotationFor(recognised, raw.page, raw.color, opacity, width)
+            }
+            ) ?: return
         if (rawEdit.liveId == 0 || !document.remove(raw.page, rawEdit.liveId)) {
             refuse()
             return
         }
-        rawEdit.liveId = 0
+        setNumber(rawEdit.live, 0)
         val added = try {
             document.add(shape)
         } catch (refused: PdfAnnotationException) {
@@ -603,12 +647,40 @@ internal class AnnotateSession(
             } catch (again: PdfAnnotationException) {
                 null
             }
-            rawEdit.liveId = restored?.id ?: 0
+            setNumber(rawEdit.live, restored?.id ?: 0)
             refuse()
             return
         }
-        history.record(AnnotateEdit(raw.page, before = raw, after = added, liveId = added.id, rawEdit = rawEdit))
+        history.record(AnnotateEdit(raw.page, before = raw, after = added, live = newSlot(added.id), rawEdit = rawEdit))
         afterWrite(raw.page, selection = null)
+    }
+
+    /**
+     * The strike-through a horizontal stroke across text makes (FR-ANN-008): the characters from the one nearest the stroke's
+     * start to the one nearest its end, one quad per line, as a text markup. Null when no character lies under the stroke.
+     */
+    private fun strikeThroughOf(
+        shape: RecognisedShape,
+        page: Int,
+        text: PdfTextQuads,
+        color: PdfColor,
+        opacity: Float,
+    ): PdfAnnotation? {
+        val start = shape.start ?: return null
+        val end = shape.end ?: return null
+        val from = AnnotateTextSelection.nearestCharacter(text, start) ?: return null
+        val to = AnnotateTextSelection.nearestCharacter(text, end) ?: return null
+        val quads = AnnotateTextSelection.quadsBetween(text, from, to)
+        if (quads.isEmpty()) return null
+        return PdfAnnotation(
+            id = 0,
+            page = page,
+            kind = AnnotationKind.STRIKE_OUT,
+            rect = AnnotateGeometry.boundsOfPoints(quads.flatMap { cornersOf(it) }),
+            color = color,
+            opacity = opacity,
+            quads = quads,
+        )
     }
 
     /** Undoes a smart-pen conversion: the clean shape is removed and the rough stroke written back under its new object number. */
@@ -616,9 +688,9 @@ internal class AnnotateSession(
         val before = edit.before ?: return false
         if (edit.liveId != 0) {
             if (!document.remove(edit.page, edit.liveId)) return false
-            edit.liveId = 0
+            setNumber(edit.live, 0)
         }
-        rawEdit.liveId = document.add(before).id
+        setNumber(rawEdit.live, document.add(before).id)
         return true
     }
 
@@ -627,9 +699,9 @@ internal class AnnotateSession(
         val after = edit.after ?: return false
         if (rawEdit.liveId != 0) {
             if (!document.remove(rawEdit.page, rawEdit.liveId)) return false
-            rawEdit.liveId = 0
+            setNumber(rawEdit.live, 0)
         }
-        edit.liveId = document.add(after).id
+        setNumber(edit.live, document.add(after).id)
         return true
     }
 
@@ -735,7 +807,7 @@ internal class AnnotateSession(
     /** Writes a new annotation and records it, so it can be undone. Null when MuPDF refused it. */
     private suspend fun addAnnotation(annotation: PdfAnnotation): PdfAnnotation? {
         val written = writeNew(annotation) ?: return null
-        history.record(AnnotateEdit(annotation.page, before = null, after = written, liveId = written.id))
+        history.record(AnnotateEdit(annotation.page, before = null, after = written, live = newSlot(written.id)))
         afterWrite(annotation.page, selection = null, keepSettling = true)
         return written
     }
@@ -768,7 +840,7 @@ internal class AnnotateSession(
             refuse()
             return
         }
-        history.record(AnnotateEdit(before.page, before = before, after = after, liveId = before.id))
+        history.record(AnnotateEdit(before.page, before = before, after = after, live = slotOf(before)))
         afterWrite(before.page, selection = after)
     }
 
@@ -783,11 +855,13 @@ internal class AnnotateSession(
     private suspend fun eraseAt(page: Int, point: PdfPoint) {
         val hit = AnnotateGeometry.topmostAt(annotationsOf(page), point) ?: return
         if (!removable(hit)) return
+        val slot = slotOf(hit)
         if (!document.remove(page, hit.id)) {
             refuse()
             return
         }
-        history.record(AnnotateEdit(page, before = hit, after = null, liveId = 0))
+        setNumber(slot, 0)
+        history.record(AnnotateEdit(page, before = hit, after = null, live = slot))
         val selection = mutable.value.selection
         afterWrite(page, selection = if (selection?.id == hit.id) null else selection)
     }
@@ -809,26 +883,29 @@ internal class AnnotateSession(
     private suspend fun deleteSelection() {
         val selected = mutable.value.selection ?: return
         if (!removable(selected)) return
+        val slot = slotOf(selected)
         if (!document.remove(selected.page, selected.id)) {
             refuse()
             return
         }
-        history.record(AnnotateEdit(selected.page, before = selected, after = null, liveId = 0))
+        setNumber(slot, 0)
+        history.record(AnnotateEdit(selected.page, before = selected, after = null, live = slot))
         afterWrite(selected.page, selection = null)
     }
 
     private suspend fun confirmText() {
         val pending = mutable.value.pending ?: return
-        mutable.update { it.copy(pending = null) }
         val text = pending.text.trim()
+        // A refused address keeps the box open with the text in it, so the person can correct the address rather than retype it.
+        if (pending.kind == AnnotationKind.LINK && text.isNotEmpty() && LinkAddress.normalise(text) == null) {
+            mutable.update { it.copy(message = AnnotateMessage.LINK_ADDRESS_INVALID) }
+            return
+        }
+        mutable.update { it.copy(pending = null) }
         if (text.isEmpty()) return
         val editing = pending.editing
         if (pending.kind == AnnotationKind.LINK) {
-            val address = LinkAddress.normalise(text)
-            if (address == null) {
-                mutable.update { it.copy(message = AnnotateMessage.LINK_ADDRESS_INVALID) }
-                return
-            }
+            val address = LinkAddress.normalise(text) ?: return
             if (editing != null) {
                 val before = annotationsOf(pending.page).firstOrNull { it.id == editing } ?: return
                 replace(before = before, after = before.copy(linkUri = address))
@@ -964,7 +1041,7 @@ internal class AnnotateSession(
                     linkUri = url.address,
                 ),
             ) ?: break
-            members += AnnotateEdit(page, before = null, after = written, liveId = written.id)
+            members += AnnotateEdit(page, before = null, after = written, live = newSlot(written.id))
         }
         if (members.isEmpty()) {
             mutable.update { it.copy(message = AnnotateMessage.NO_LINKS_FOUND) }
@@ -981,18 +1058,22 @@ internal class AnnotateSession(
         val members = ArrayList<AnnotateEdit>()
         var kept = false
         var refused = false
+        mutable.update { it.copy(work = AnnotateWork(AnnotateWorkKind.REMOVING, done = 0, total = pageCount)) }
         try {
             pages@ for (page in 0 until pageCount) {
+                mutable.update { it.copy(work = AnnotateWork(AnnotateWorkKind.REMOVING, done = page + 1, total = pageCount)) }
                 for (annotation in annotationsOf(page)) {
                     if (!isRemovable(annotation)) {
                         kept = true
                         continue
                     }
+                    val slot = slotOf(annotation)
                     if (!document.remove(page, annotation.id)) {
                         refused = true
                         break@pages
                     }
-                    members += AnnotateEdit(page, before = annotation, after = null, liveId = 0)
+                    setNumber(slot, 0)
+                    members += AnnotateEdit(page, before = annotation, after = null, live = slot)
                 }
             }
         } catch (refusedWrite: PdfAnnotationException) {
@@ -1001,6 +1082,7 @@ internal class AnnotateSession(
         recordBatch(members)
         mutable.update {
             it.copy(
+                work = null,
                 message = when {
                     refused -> AnnotateMessage.WRITE_REFUSED
                     kept -> AnnotateMessage.SOME_KEPT
@@ -1031,6 +1113,7 @@ internal class AnnotateSession(
         history.clear()
         pages.clear()
         pictures.clear()
+        numbers.clear()
         characters.clear()
         for (page in 0 until pageCount) onPageWritten(page)
         mutable.update {
@@ -1056,17 +1139,18 @@ internal class AnnotateSession(
      */
     private suspend fun importAll(imported: List<PdfAnnotation>) {
         val members = ArrayList<AnnotateEdit>()
-        for (annotation in imported) {
-            if (annotation.page !in 0 until pageCount) continue
-            val written = writeNew(annotation.copy(id = 0, inReplyTo = 0)) ?: continue
-            members += AnnotateEdit(written.page, before = null, after = written, liveId = written.id)
+        imported.forEachIndexed { index, annotation ->
+            mutable.update { it.copy(work = AnnotateWork(AnnotateWorkKind.IMPORTING, done = index + 1, total = imported.size)) }
+            if (annotation.page !in 0 until pageCount) return@forEachIndexed
+            val written = writeNew(annotation.copy(id = 0, inReplyTo = 0)) ?: return@forEachIndexed
+            members += AnnotateEdit(written.page, before = null, after = written, live = newSlot(written.id))
         }
         if (members.isEmpty()) {
-            mutable.update { it.copy(message = AnnotateMessage.IMPORT_EMPTY) }
+            mutable.update { it.copy(work = null, message = AnnotateMessage.IMPORT_EMPTY) }
             return
         }
         recordBatch(members)
-        mutable.update { it.copy(message = AnnotateMessage.IMPORTED) }
+        mutable.update { it.copy(work = null, message = AnnotateMessage.IMPORTED) }
     }
 
     /** Every annotation of the document, read on the queue, since only the queue reads the document (FR-ANN-012). */
@@ -1131,7 +1215,7 @@ internal class AnnotateSession(
     /** Records a batch of changes already made, as one undoable step; nothing is recorded for an empty batch. */
     private suspend fun recordBatch(members: List<AnnotateEdit>) {
         if (members.isEmpty()) return
-        history.record(AnnotateEdit(members.first().page, before = null, after = null, liveId = 0, members = members))
+        history.record(AnnotateEdit(members.first().page, before = null, after = null, live = LiveNumber(0), members = members))
         for (page in members.map { it.page }.distinct()) afterWrite(page, selection = null)
     }
 
@@ -1143,37 +1227,53 @@ internal class AnnotateSession(
         if (target == null) {
             if (edit.liveId == 0) return true
             val removed = document.remove(edit.page, edit.liveId)
-            if (removed) edit.liveId = 0
+            if (removed) setNumber(edit.live, 0)
             return removed
         }
         if (edit.liveId == 0) {
             val written = document.add(target)
-            edit.liveId = written.id
+            setNumber(edit.live, written.id)
             target.image?.let { pictures[written.id] = it }
             return true
         }
         return document.update(target.withId(edit.liveId))
     }
 
-    private suspend fun save(quietWhenClean: Boolean) {
+    /** The slot of [annotation], which every step about it shares. An annotation this session has not seen gets a new one. */
+    private fun slotOf(annotation: PdfAnnotation): LiveNumber = numbers[annotation.id] ?: newSlot(annotation.id)
+
+    /** A slot for an annotation just written under [number]. The number is kept in [numbers] while the annotation is in the document. */
+    private fun newSlot(number: Int): LiveNumber = LiveNumber(number).also { if (number != 0) numbers[number] = it }
+
+    /** Sets the object number of [slot] and keeps [numbers] in step: 0 once the annotation is no longer in the document. */
+    private fun setNumber(slot: LiveNumber, number: Int) {
+        if (numbers[slot.number] === slot) numbers.remove(slot.number)
+        slot.number = number
+        if (number != 0) numbers[number] = slot
+    }
+
+    /** Writes the changes to the file. False when they were not saved: the version could not be kept, or the file refused. */
+    private suspend fun save(quietWhenClean: Boolean): Boolean {
         if (!document.hasUnsavedChanges()) {
             mutable.update {
                 it.copy(unsaved = false, message = if (quietWhenClean) null else AnnotateMessage.NOTHING_TO_SAVE)
             }
-            return
+            return true
         }
         // The version comes first: if it cannot be kept, the file is not written (FR-LIB-012).
         if (!snapshot()) {
             mutable.update { it.copy(message = AnnotateMessage.SAVE_FAILED) }
-            return
+            return false
         }
-        try {
+        return try {
             document.save()
             mutable.update {
                 it.copy(unsaved = false, message = if (quietWhenClean) null else AnnotateMessage.SAVED)
             }
+            true
         } catch (refused: PdfAnnotationException) {
             mutable.update { it.copy(message = AnnotateMessage.SAVE_FAILED) }
+            false
         }
     }
 
@@ -1241,6 +1341,9 @@ internal class AnnotateSession(
 
         /** The offset that turns a tap with the pen into a two-point dot. */
         private const val DOT_OFFSET = 0.5f
+
+        /** How many pages' annotations and text are kept for the page being worked on and the ones next to it. */
+        private const val PAGE_CACHE = 64
 
         /** The least opacity a person can choose: an annotation that is almost invisible is not an annotation anyone can find. */
         private const val MIN_OPACITY = 0.1f

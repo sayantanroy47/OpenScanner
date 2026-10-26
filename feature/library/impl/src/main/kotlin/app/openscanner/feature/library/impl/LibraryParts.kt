@@ -54,12 +54,15 @@ import app.openscanner.core.designsystem.motion.pressScale
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.export.ExportArtifact
+import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.LibrarySort
 import app.openscanner.core.ui.PageThumbnail
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -105,143 +108,6 @@ internal fun Breadcrumb(crumbs: List<Folder>, onOpen: (FolderId?) -> Unit) {
                     onClick = { onOpen(folder.id) },
                 )
             }
-        }
-    }
-}
-
-/**
- * The row of controls over the list: the sort and filter sheet (with a count of what is narrowing the list), the layout switch,
- * and New folder. Every control is at least 48 dp.
- */
-@Composable
-internal fun ToolbarRow(
-    sort: LibrarySort,
-    filterCount: Int,
-    grid: Boolean,
-    onSortAndFilter: () -> Unit,
-    onLayout: (LibraryLayout) -> Unit,
-    onNewFolder: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OsChip(
-            text = if (filterCount > 0) {
-                stringResource(R.string.os_feature_library_impl_sort_and_filter_count, filterCount)
-            } else {
-                stringResource(R.string.os_feature_library_impl_sort_and_filter)
-            },
-            selected = filterCount > 0,
-            onClick = onSortAndFilter,
-            leading = OsIcons.Sliders,
-        )
-        Text(
-            text = stringResource(sort.key.labelRes()),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.bodySmall,
-            // Two lines: on a 360 dp phone the label has about 60 dp beside the chip and the buttons, and one line cut
-            // "Date modified" to "Date m…". Two lines of this size still fit the row's 48 dp.
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        OsIconButton(
-            icon = OsIcons.Add,
-            contentDescription = stringResource(R.string.os_feature_library_impl_new_folder),
-            onClick = onNewFolder,
-            tint = OsTheme.colors.inkMuted,
-        )
-        OsIconButton(
-            icon = if (grid) OsIcons.ListView else OsIcons.Grid,
-            contentDescription = stringResource(
-                if (grid) R.string.os_feature_library_impl_layout_to_list else R.string.os_feature_library_impl_layout_to_grid,
-            ),
-            onClick = { onLayout(if (grid) LibraryLayout.LIST else LibraryLayout.GRID) },
-            tint = OsTheme.colors.inkMuted,
-        )
-    }
-}
-
-/**
- * A folder as a tile in the grid: its name and how many documents sit in it. A tap opens it; a long press offers Rename and
- * Delete, so the grid carries no per-tile buttons.
- */
-@Composable
-internal fun FolderTile(
-    folder: Folder,
-    onOpen: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    var menuOpen by remember { mutableStateOf(false) }
-    val count = pluralStringResource(
-        R.plurals.os_feature_library_impl_folder_documents,
-        folder.documentCount,
-        folder.documentCount,
-    )
-    val description = stringResource(R.string.os_feature_library_impl_cd_folder, folder.name, count)
-    Box(modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .pressScale(interaction)
-                .clip(RoundedCornerShape(16.dp))
-                .background(OsTheme.colors.field)
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onLongClickLabel = stringResource(R.string.os_feature_library_impl_folder_menu),
-                    onLongClick = { menuOpen = true },
-                    onClick = onOpen,
-                )
-                .semantics { contentDescription = description }
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = OsIcons.Folder,
-                contentDescription = null,
-                tint = OsTheme.colors.inkMuted,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = folder.name,
-                    color = OsTheme.colors.ink,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = count,
-                    color = OsTheme.colors.inkFaint,
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    maxLines = 1,
-                )
-            }
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.os_feature_library_impl_rename_folder)) },
-                onClick = {
-                    menuOpen = false
-                    onRename()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.os_feature_library_impl_delete_folder)) },
-                onClick = {
-                    menuOpen = false
-                    onDelete()
-                },
-            )
         }
     }
 }
@@ -342,7 +208,7 @@ internal fun DocumentListRow(
     Row(
         modifier
             .fillMaxWidth()
-            .height(72.dp)
+            .height(80.dp)
             .pressScale(interaction)
             .clip(RoundedCornerShape(14.dp))
             .libraryCardDrag(documentId = document.id, title = document.title, selected = selected, selection = selection)
@@ -360,7 +226,7 @@ internal fun DocumentListRow(
     ) {
         Box(
             Modifier
-                .size(width = 48.dp, height = 60.dp)
+                .size(width = 52.dp, height = 66.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .background(OsTheme.colors.paper)
                 .then(if (selected) Modifier.background(OsTheme.colors.ink.copy(alpha = 0.18f)) else Modifier),
@@ -415,6 +281,8 @@ internal fun SelectionBar(
     modifier: Modifier = Modifier,
 ) {
     var overflow by remember { mutableStateOf(false) }
+    // Choosing from the menu's Select starts with nothing chosen: the actions wait until something is, rather than doing nothing.
+    val actionable = count > 0
     GlassSurface(state = glass, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
         Row(
             Modifier
@@ -438,22 +306,26 @@ internal fun SelectionBar(
                 icon = OsIcons.Folder,
                 contentDescription = stringResource(R.string.os_feature_library_impl_move_action),
                 onClick = onMove,
+                enabled = actionable,
             )
             OsIconButton(
                 icon = OsIcons.Tag,
                 contentDescription = stringResource(R.string.os_feature_library_impl_tag_action),
                 onClick = onTag,
+                enabled = actionable,
             )
             OsIconButton(
                 icon = OsIcons.Share,
                 contentDescription = stringResource(R.string.os_feature_library_impl_share_action),
                 onClick = onShare,
+                enabled = actionable,
             )
             Box {
                 OsIconButton(
                     icon = OsIcons.More,
                     contentDescription = stringResource(R.string.os_feature_library_impl_more_action),
                     onClick = { overflow = true },
+                    enabled = actionable,
                 )
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(
@@ -538,13 +410,55 @@ internal fun shareIntentFor(context: Context, artifacts: List<ExportArtifact>): 
 
 private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
 
-/** The share sheet itself, for an intent [shareIntentFor] built. Started from the screen's own context. */
+/**
+ * The folder, under the export cache the file provider serves, where a share's files are named for the people who receive them.
+ */
+private const val SHARE_FOLDER = "export/share"
+
+/**
+ * The copies a share offers, each under the name the person reads (Milestone R, R.5 fix). The share sheet shows the name the file has
+ * on disk, and the export cache keeps storage names, so each file is copied into [SHARE_FOLDER] as its document's title. A folder of
+ * parts (a PDF cut to fit a size) contributes its parts, which are already named. Runs off the main thread: a copy is the file's size.
+ */
+internal fun stagedForShare(context: Context, artifacts: List<ExportArtifact>): List<ExportArtifact> {
+    val folder = File(context.cacheDir, SHARE_FOLDER).apply {
+        deleteRecursively()
+        mkdirs()
+    }
+    val sources = artifacts.flatMap { artifact ->
+        val source = File(artifact.path)
+        if (source.isDirectory) {
+            source.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }.map { it.name to it }
+        } else {
+            listOf(artifact.displayName to source)
+        }
+    }
+    val names = shareFileNames(sources.map { it.first }, ExportFormat.PDF)
+    return sources.zip(names) { (_, source), name ->
+        val target = File(folder, name)
+        source.copyTo(target, overwrite = true)
+        ExportArtifact(
+            path = target.absolutePath,
+            format = ExportFormat.PDF,
+            mimeType = ExportFormat.PDF.mimeType,
+            sizeBytes = target.length(),
+            displayName = name,
+        )
+    }
+}
+
+/**
+ * The share sheet itself, for an intent [shareIntentFor] built. Started from the screen's own context: the copies are made on the IO
+ * dispatcher, then the sheet opens on the caller's (the screen's) coroutine.
+ */
 @Composable
-internal fun rememberShareStarter(): (List<ExportArtifact>) -> Unit {
+internal fun rememberShareStarter(): suspend (List<ExportArtifact>) -> Unit {
     val context = LocalContext.current
     return remember(context) {
-        { artifacts: List<ExportArtifact> ->
-            context.startActivity(Intent.createChooser(shareIntentFor(context, artifacts), null))
+        val starter: suspend (List<ExportArtifact>) -> Unit = { artifacts ->
+            val files = withContext(Dispatchers.IO) { stagedForShare(context, artifacts) }
+            context.startActivity(Intent.createChooser(shareIntentFor(context, files), null))
         }
+        starter
     }
 }

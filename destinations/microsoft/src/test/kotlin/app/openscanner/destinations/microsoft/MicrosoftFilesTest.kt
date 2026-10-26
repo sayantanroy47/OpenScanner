@@ -281,7 +281,7 @@ class MicrosoftFilesTest {
         assertThat(first).isInstanceOf(UploadResult.Partial::class.java)
         val partial = first as UploadResult.Partial
         assertThat(partial.sentBytes).isEqualTo(327_680L)
-        assertThat(partial.resumeToken).startsWith("${server.base}/upload/session/")
+        assertThat(partial.resumeToken).contains("${server.base}/upload/session/")
         assertThat(server.items).isEmpty()
 
         server.faults.clear()
@@ -302,7 +302,7 @@ class MicrosoftFilesTest {
     @Test
     fun `a session Microsoft no longer knows is started again in the same attempt`() = runTest {
         val file = source(SIZE)
-        val stale = "${server.base}/upload/session/gone"
+        val stale = "${sha256(file.readBytes())}|${server.base}/upload/session/gone"
 
         val result = files(small = 1_024).upload(request(file, resumeToken = stale), location)
 
@@ -316,7 +316,7 @@ class MicrosoftFilesTest {
         val file = source(SIZE)
 
         val result = files(small = 1_024).upload(
-            request(file, resumeToken = "https://attacker.example/upload?session=1"),
+            request(file, resumeToken = "${sha256(file.readBytes())}|https://attacker.example/upload?session=1"),
             location,
         )
 
@@ -446,6 +446,14 @@ class MicrosoftFilesTest {
         assertThat(entries.first().purpose).isEqualTo(EgressPurpose.DESTINATION_AUTH)
         assertThat(entries.sumOf { it.bytesSent }).isAtLeast(SIZE.toLong())
         assertThat(entries.map { it.destination }.toSet()).containsExactly("127.0.0.1")
+    }
+
+    @Test
+    fun `a personal OneDrive upload session on up dot 1drv dot com is a trusted session address`() {
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("https://sn3302.up.1drv.com/up/abc?tempauth=x")).isTrue()
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("https://example.sharepoint.com/_api/upload")).isTrue()
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("https://evil-1drv.com.example.net/up")).isFalse()
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("http://sn3302.up.1drv.com/up/abc")).isFalse()
     }
 
     private companion object {

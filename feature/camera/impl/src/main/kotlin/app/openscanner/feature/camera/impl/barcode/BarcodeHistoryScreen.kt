@@ -13,10 +13,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -24,12 +30,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.data.barcode.BarcodeHistory
+import app.openscanner.core.data.trash.TrashKindHandler
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.BarcodeScan
+import app.openscanner.core.model.TrashItem
+import app.openscanner.core.model.TrashItemId
+import app.openscanner.core.model.TrashKinds
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.engine.barcode.BarcodeContent
@@ -38,9 +50,13 @@ import app.openscanner.engine.barcode.Symbology
 import app.openscanner.feature.camera.impl.R
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -50,25 +66,89 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-/** What the history screen reads and does (M1 1.7-09). */
+/** One delete just sent to Trash, for the snackbar's Undo. [token] tells two deletes in a row apart. */
+data class TrashedScans(val itemId: TrashItemId, val count: Int, val token: Long)
+
+/**
+ * What the history screen reads and does (M1 1.7-09).
+ *
+ * A delete, of one entry or of the whole list, goes to Trash at once with Undo (Milestone R, Y1 + Y2): the rows go into Trash
+ * first, still sealed, then out of the history. The undo is a plain suspend call rather than a launch in this model's scope,
+ * so it still puts the entries back after the screen has closed.
+ */
 @ViewModelKey
 @Inject
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
-class BarcodeHistoryViewModel(private val history: BarcodeHistory) : ViewModel() {
+class BarcodeHistoryViewModel(
+    private val history: BarcodeHistory,
+    private val trash: TrashRepository,
+) : ViewModel() {
     val scans: StateFlow<List<BarcodeScan>?> = history.observe()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
-    fun delete(id: String) {
-        viewModelScope.launch { history.delete(id) }
+    private val _trashed = MutableStateFlow<TrashedScans?>(null)
+
+    /** The last delete, for its Undo; null once offered. */
+    val trashed: StateFlow<TrashedScans?> = _trashed
+    private var token = 0L
+
+    /** Deletes one entry to Trash. [title] names its Trash row without its text ("Code read 12 Oct"). */
+    fun delete(id: String, title: String) {
+        viewModelScope.launch { moveToTrash(listOf(id), ownerRef = id, title = title) { history.delete(id) } }
     }
 
-    fun clear() {
-        viewModelScope.launch { history.clear() }
+    /** Deletes every entry to Trash, as one row that Put back restores whole. */
+    fun clear(title: String) {
+        viewModelScope.launch { moveToTrash(null, ownerRef = ALL, title = title) { history.clear() } }
+    }
+
+    /** The snackbar's Undo. */
+    suspend fun putBack(itemId: TrashItemId): Boolean = trash.putBack(itemId)
+
+    fun undoOffered() {
+        _trashed.value = null
+    }
+
+    private suspend fun moveToTrash(ids: List<String>?, ownerRef: String, title: String, remove: suspend () -> Unit) {
+        val payload = history.trashPayload(ids) ?: return
+        val item = trash.add(kind = TrashKinds.BARCODE_SCAN, ownerRef = ownerRef, title = title, payload = payload)
+        // The two writes are in different stores with no transaction between them. A removal that fails takes the Trash
+        // row back out, so the entries are not both in the history and in Trash, where Put back would write them twice.
+        try {
+            remove()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            trash.deleteForever(item.id)
+            app.openscanner.core.common.OsLog.w("BarcodeHistory", "not moved to Trash: ${failure::class.simpleName}")
+            return
+        }
+        token++
+        _trashed.value = TrashedScans(item.id, history.trashCount(payload), token)
     }
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        /** The owner reference of a whole history in Trash. */
+        const val ALL = "all"
     }
+}
+
+/**
+ * QR and barcode history entries in Trash (Milestone R D3). Put back writes the rows back as they were, still sealed; Delete
+ * forever has nothing more to remove, because the Trash row is all that is left of them.
+ */
+@ContributesIntoSet(AppScope::class, binding<TrashKindHandler>())
+@SingleIn(AppScope::class)
+@Inject
+class BarcodeScanTrashHandler(private val history: BarcodeHistory) : TrashKindHandler {
+    override val kind: String = TrashKinds.BARCODE_SCAN
+    override val labelRes: Int = R.string.os_feature_camera_impl_trash_kind_barcode
+
+    override suspend fun putBack(item: TrashItem): Boolean = history.putBack(item.payload)
+
+    override suspend fun deleteForever(item: TrashItem) = Unit
 }
 
 /**
@@ -83,7 +163,20 @@ class BarcodeHistoryViewModel(private val history: BarcodeHistory) : ViewModel()
 fun BarcodeHistoryScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val viewModel = osViewModel<BarcodeHistoryViewModel>()
     val scans by viewModel.scans.collectAsStateWithLifecycle()
+    val trashed by viewModel.trashed.collectAsStateWithLifecycle()
     val runner = BarcodeActionRunner(LocalContext.current)
+    val undoHost = LocalUndoHost.current
+    val resources = LocalResources.current
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    val allTitle = pluralStringResource(R.plurals.os_feature_camera_impl_history_trash_all, scans?.size ?: 0, scans?.size ?: 0)
+
+    // Every delete goes to Trash with Undo (Y1 + Y2); the snackbar counts what went.
+    LaunchedEffect(trashed?.token) {
+        val went = trashed ?: return@LaunchedEffect
+        val message = resources.getQuantityString(R.plurals.os_feature_camera_impl_history_in_trash, went.count, went.count)
+        undoHost?.showUndo(message, undoLabel) { viewModel.putBack(went.itemId) }
+        viewModel.undoOffered()
+    }
 
     OsScreen(
         title = stringResource(R.string.os_feature_camera_impl_history_title),
@@ -92,7 +185,7 @@ fun BarcodeHistoryScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             if (!scans.isNullOrEmpty()) {
                 OsTextButton(
                     text = stringResource(R.string.os_feature_camera_impl_history_clear),
-                    onClick = viewModel::clear,
+                    onClick = { viewModel.clear(allTitle) },
                     color = OsTheme.colors.error,
                 )
             }
@@ -115,10 +208,12 @@ fun BarcodeHistoryScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.id }) { scan ->
+                        // The Trash row is named by when the code was read, never by its text: the text stays sealed.
+                        val trashTitle = stringResource(R.string.os_feature_camera_impl_history_trash_one, whenOf(scan.scannedAtEpochMillis))
                         HistoryRow(
                             scan = scan,
                             onCopy = { runner.run(BarcodeAction.Copy(scan.text)) },
-                            onDelete = { viewModel.delete(scan.id) },
+                            onDelete = { viewModel.delete(scan.id, trashTitle) },
                         )
                     }
                 }
@@ -128,12 +223,20 @@ fun BarcodeHistoryScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun HistoryRow(scan: BarcodeScan, onCopy: () -> Unit, onDelete: () -> Unit) {
+private fun HistoryRow(scan: BarcodeScan, onCopy: () -> Boolean, onDelete: () -> Unit) {
     val summary = summaryOf(scan)
+    // Tapping a row copies its text; the row says so for a moment, so the tap is not taken for a dead one.
+    var copied by remember(scan.id) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(COPIED_FEEDBACK_MILLIS)
+            copied = false
+        }
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onCopy)
+            .clickable { copied = onCopy() }
             .padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -147,11 +250,17 @@ private fun HistoryRow(scan: BarcodeScan, onCopy: () -> Unit, onDelete: () -> Un
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = stringResource(
-                    R.string.os_feature_camera_impl_history_row_detail,
-                    Symbology.entries.firstOrNull { it.name == scan.symbology }?.label.orEmpty(),
-                    whenOf(scan.scannedAtEpochMillis),
-                ),
+                text = if (copied) {
+                    stringResource(R.string.os_feature_camera_impl_barcode_copied)
+                } else {
+                    // Formatted once per row, not on every recomposition of the list.
+                    val scannedAt = remember(scan.scannedAtEpochMillis) { whenOf(scan.scannedAtEpochMillis) }
+                    stringResource(
+                        R.string.os_feature_camera_impl_history_row_detail,
+                        Symbology.entries.firstOrNull { it.name == scan.symbology }?.label.orEmpty(),
+                        scannedAt,
+                    )
+                },
                 color = OsTheme.colors.inkMuted,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -163,8 +272,12 @@ private fun HistoryRow(scan: BarcodeScan, onCopy: () -> Unit, onDelete: () -> Un
 /** A line a person can recognise a code by, with no secret in it. */
 @Composable
 private fun summaryOf(scan: BarcodeScan): String {
-    val symbology = Symbology.entries.firstOrNull { it.name == scan.symbology } ?: Symbology.OTHER
-    return when (val content = BarcodeContentParser.parse(scan.text, symbology)) {
+    // Parsed once per row: the list recomposes as rows scroll and as one is copied.
+    val content = remember(scan.text, scan.symbology) {
+        val symbology = Symbology.entries.firstOrNull { it.name == scan.symbology } ?: Symbology.OTHER
+        BarcodeContentParser.parse(scan.text, symbology)
+    }
+    return when (content) {
         is BarcodeContent.WiFi -> stringResource(R.string.os_feature_camera_impl_barcode_wifi, content.ssid)
         is BarcodeContent.Url -> content.url
         is BarcodeContent.Contact -> content.name ?: stringResource(R.string.os_feature_camera_impl_barcode_contact)
@@ -177,3 +290,6 @@ private fun whenOf(epochMillis: Long): String =
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
         .withLocale(Locale.getDefault())
         .format(java.time.Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()))
+
+/** How long a history row says it copied its text. */
+private const val COPIED_FEEDBACK_MILLIS = 1_500L

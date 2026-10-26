@@ -55,6 +55,13 @@ class BarcodeEncoderTest {
     }
 
     @Test
+    fun aRetailNumberWithSpacesAroundItIsStillDrawn() {
+        // The format is chosen from the trimmed digits, so the drawing must use the same ones: the writer refuses 14 characters.
+        assertNotNull(BarcodeEncoder.encode(" 4006381333931 ", EncodableFormat.EAN_13))
+        assertNotNull(BarcodeEncoder.encodeAuto("4006381333931 "))
+    }
+
+    @Test
     fun aQrCodeIsAGridThatIsAsWideAsItIsTall() {
         val grid = BarcodeEncoder.encode("https://example.org/card/42", EncodableFormat.QR_CODE)
         assertNotNull(grid)

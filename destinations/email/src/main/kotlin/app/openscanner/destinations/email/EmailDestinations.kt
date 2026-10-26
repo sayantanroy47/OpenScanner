@@ -32,7 +32,7 @@ class EmailDestination(
 
     override val order: Int = 20
 
-    override val icon: ImageVector get() = OsIcons.Share
+    override val icon: ImageVector get() = OsIcons.Mail
 
     override fun label(context: Context): String = context.getString(R.string.os_destinations_email_label)
 
@@ -58,7 +58,7 @@ class EmailToSelfDestination(
 
     override val order: Int = 21
 
-    override val icon: ImageVector get() = OsIcons.Share
+    override val icon: ImageVector get() = OsIcons.Mail
 
     override fun label(context: Context): String = context.getString(R.string.os_destinations_email_self_label)
 

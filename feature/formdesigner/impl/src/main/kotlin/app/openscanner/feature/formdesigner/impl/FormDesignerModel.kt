@@ -65,6 +65,8 @@ data class FieldDraft(
     val format: String = "",
     val validate: String = "",
     val calculate: String = "",
+    /** The options the field already has, with the export values they store, so an edit keeps the value of an unchanged label. */
+    val knownOptions: List<FormFieldOption> = emptyList(),
 ) {
     /** The spec the panel's text describes. Only the flags that apply to [kind] are set, so the file never carries a stray one. */
     fun spec(): FormFieldSpec = FormFieldSpec(
@@ -81,7 +83,7 @@ data class FieldDraft(
         multiSelect = multiSelect && kind == FormDesignKind.LIST_BOX,
         defaultValue = defaultValue,
         maxLength = FormDesignerModel.parseLength(maxLength),
-        options = FormDesignerModel.parseOptions(options, kind),
+        options = FormDesignerModel.parseOptions(options, kind, knownOptions),
         onState = onState.trim(),
         scripts = FormFieldScripts(
             keystroke = keystroke.trim().ifEmpty { null },
@@ -118,6 +120,7 @@ data class FieldDraft(
                 format = field.scripts.format.orEmpty(),
                 validate = field.scripts.validate.orEmpty(),
                 calculate = field.scripts.calculate.orEmpty(),
+                knownOptions = field.options,
             )
         }
 
@@ -198,10 +201,15 @@ object FormDesignerModel {
         return trimmed.toIntOrNull() ?: -1
     }
 
-    /** The options of a choice, one per line, with blank lines dropped. Other kinds have none. */
-    fun parseOptions(text: String, kind: FormDesignKind): List<FormFieldOption> {
+    /**
+     * The options of a choice, one per line, with blank lines dropped. Other kinds have none. A label the field already has
+     * keeps the export value it stores (the form may store `R` for `Red`); only a new or renamed label stands for itself.
+     */
+    fun parseOptions(text: String, kind: FormDesignKind, known: List<FormFieldOption> = emptyList()): List<FormFieldOption> {
         if (kind != FormDesignKind.COMBO_BOX && kind != FormDesignKind.LIST_BOX) return emptyList()
-        return text.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { FormFieldOption(label = it, exportValue = it) }
+        return text.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { label ->
+            FormFieldOption(label = label, exportValue = known.firstOrNull { it.label == label }?.exportValue ?: label)
+        }
     }
 
     /** The spec a proposal makes: its kind and box, a name no other field uses, and the flags its kind needs. */

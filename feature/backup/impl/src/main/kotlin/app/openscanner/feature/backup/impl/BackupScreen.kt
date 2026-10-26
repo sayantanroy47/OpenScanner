@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.backup.impl
 
+import android.content.Intent
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,21 +37,29 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.ConfirmSheet
+import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsDivider
+import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
-import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.osViewModel
 
 /**
- * Back up now, and Restore (FR-SND-013): one screen, two flows.
+ * Back up now, Restore, and Settings → Backup's schedule (FR-SND-013): one screen, two modes and the schedule beside them.
  *
- * Backing up: a passphrase typed twice, then the system's save dialog for `OpenScanner-YYYY-MM-DD.osbackup`, then progress and
- * the result. Restoring: the system's file picker, the passphrase, then decrypting and checking every file (with progress), then
- * what the backup holds, a warning that it replaces this library, and a confirmation that restarts the app into it.
+ * The screen opens in the mode its route names. At the top of the idle screen are the two actions, Back up now and Restore from a
+ * backup, which switch between the modes. Backing up: a passphrase typed twice, then the system's save dialog for
+ * `OpenScanner-YYYY-MM-DD.osbackup`, then progress and the result. Restoring: the system's file picker, the passphrase, then
+ * decrypting and checking every file (with progress), then what the backup holds, a warning that it replaces this library, and
+ * a confirmation that restarts the app into it.
+ *
+ * Under the backup form sit the scheduled backups: the schedule, where the scheduled copies go, the passphrase that encrypts them,
+ * and the last result. They moved here from the Settings room's row (R.13b), so every backup control is on this one screen.
  */
 @Composable
 fun BackupScreen(
@@ -53,21 +67,23 @@ fun BackupScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val viewModel = osViewModel<BackupViewModel>(key = if (restore) "backup-restore" else "backup-now")
+    var restoring by rememberSaveable(restore) { mutableStateOf(restore) }
+    val viewModel = osViewModel<BackupViewModel>(key = if (restoring) "backup-restore" else "backup-now")
     val stage by viewModel.stage.collectAsStateWithLifecycle()
-    LaunchedEffect(restore) { if (restore) viewModel.startRestore() }
+    val settingsViewModel = osViewModel<BackupSettingsViewModel>(key = "backup-settings")
+    val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(restoring) { if (restoring) viewModel.startRestore() }
+
+    // The two actions and the restore notice show while nothing is running: at the start, and while a backup file is chosen.
+    val idle = stage == BackupStage.Ready || stage is BackupStage.Choose
 
     OsScreen(
-        title = stringResource(if (restore) R.string.os_feature_backup_impl_restore_title else R.string.os_feature_backup_impl_backup_title),
-        subtitle = stringResource(if (restore) R.string.os_feature_backup_impl_restore_screen_subtitle else R.string.os_feature_backup_impl_backup_subtitle),
+        title = stringResource(if (restoring) R.string.os_feature_backup_impl_restore_title else R.string.os_feature_backup_impl_backup_title),
+        subtitle = stringResource(
+            if (restoring) R.string.os_feature_backup_impl_restore_screen_subtitle else R.string.os_feature_backup_impl_backup_subtitle,
+        ),
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_backup_impl_back),
-                onClick = onBack,
-            )
-        },
+        onBack = onBack,
     ) { contentModifier ->
         Column(
             contentModifier
@@ -75,9 +91,17 @@ fun BackupScreen(
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 24.dp),
         ) {
+            if (idle) {
+                settingsState.lastRestore?.let { (outcome, at) -> RestoreNotice(outcome, at) }
+                ModeChoice(
+                    restoring = restoring,
+                    onBackUp = { restoring = false },
+                    onRestore = { restoring = true },
+                )
+            }
             when (val current = stage) {
                 // The restore screen's first frame, before startRestore has run, is already the restore form.
-                BackupStage.Ready -> if (restore) {
+                BackupStage.Ready -> if (restoring) {
                     RestoreForm(chosen = false, onChoose = viewModel::chooseFile, onOpen = viewModel::open)
                 } else {
                     BackUpForm(onSave = viewModel::backUp)
@@ -99,8 +123,194 @@ fun BackupScreen(
                 BackupStage.Restarting -> Line(stringResource(R.string.os_feature_backup_impl_restore_restarting))
                 is BackupStage.Failed -> Failed(current, onRetry = { viewModel.reset(current.restoring) })
             }
+            if (stage == BackupStage.Ready && !restoring) {
+                Spacer(Modifier.height(24.dp))
+                ScheduleFrame()
+            }
         }
     }
+}
+
+/**
+ * Back up or restore, chosen at the top of the idle screen, with what the chosen one does. Two chips, not two buttons: as a
+ * saffron "Back up now" above the passphrase it read as the action itself (critique 2026-10-26). The form below has the action.
+ */
+@Composable
+private fun ModeChoice(restoring: Boolean, onBackUp: () -> Unit, onRestore: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OsChip(
+            text = stringResource(R.string.os_feature_backup_impl_mode_back_up),
+            selected = !restoring,
+            onClick = onBackUp,
+        )
+        OsChip(
+            text = stringResource(R.string.os_feature_backup_impl_mode_restore),
+            selected = restoring,
+            onClick = onRestore,
+        )
+    }
+    Paragraph(
+        stringResource(
+            if (restoring) R.string.os_feature_backup_impl_restore_subtitle else R.string.os_feature_backup_impl_back_up_now_subtitle,
+        ),
+    )
+    Spacer(Modifier.height(16.dp))
+}
+
+/**
+ * Scheduled backups (FR-SND-013): the schedule, where the scheduled copies go, the passphrase that encrypts them and the last
+ * result. The schedule saves as it is changed; turning it on asks for the passphrase first.
+ */
+@Composable
+private fun ScheduleFrame() {
+    val viewModel = osViewModel<BackupSettingsViewModel>(key = "backup-settings")
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val settings = state.settings
+    // The schedule that waits for a passphrase, when the person turned scheduling on without one.
+    var askPassphraseFor by remember { mutableStateOf<BackupSchedule?>(null) }
+    var changingPassphrase by remember { mutableStateOf(false) }
+    // The chosen target is marked, and the mark is read out, so TalkBack says which one is chosen.
+    val checkMark: @Composable () -> Unit = {
+        Icon(
+            OsIcons.Check,
+            contentDescription = stringResource(R.string.os_feature_backup_impl_target_chosen),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        if (folder != null) {
+            // The grant outlives the screen only if it is persisted; without it a scheduled backup cannot reach the folder.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    folder,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            viewModel.setFolder(folder.toString())
+        }
+    }
+
+    OsSettingsSectionFrame(title = stringResource(R.string.os_feature_backup_impl_schedule_title)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(vertical = 8.dp),
+        ) {
+            BackupSchedule.entries.forEach { schedule ->
+                OsChip(
+                    text = stringResource(scheduleLabel(schedule)),
+                    selected = settings.scheduleValue == schedule,
+                    onClick = {
+                        if (schedule != BackupSchedule.OFF && !state.passphraseSet) {
+                            askPassphraseFor = schedule
+                        } else {
+                            viewModel.setSchedule(schedule)
+                        }
+                    },
+                )
+            }
+        }
+        // A schedule with nowhere to go queues nothing, so the screen says what is missing rather than showing it working.
+        if (settings.scheduleValue != BackupSchedule.OFF && settings.folderUri == null && settings.destinationId == null) {
+            Text(
+                text = stringResource(R.string.os_feature_backup_impl_reason_no_target),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OsTheme.colors.ink,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
+        if (settings.scheduleValue != BackupSchedule.OFF) {
+            Text(
+                text = stringResource(R.string.os_feature_backup_impl_target_label),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OsTheme.colors.inkMuted,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            OsListRow(
+                title = stringResource(R.string.os_feature_backup_impl_target_folder),
+                subtitle = stringResource(
+                    if (settings.folderUri != null && settings.destinationId == null) {
+                        R.string.os_feature_backup_impl_target_folder_chosen
+                    } else {
+                        R.string.os_feature_backup_impl_target_folder_none
+                    },
+                ),
+                trailing = checkMark.takeIf { settings.folderUri != null && settings.destinationId == null },
+                onClick = { folderPicker.launch(null) },
+            )
+            state.targets.forEach { target ->
+                OsDivider()
+                OsListRow(
+                    title = target.label,
+                    subtitle = stringResource(R.string.os_feature_backup_impl_target_destination),
+                    trailing = checkMark.takeIf { settings.destinationId == target.id },
+                    onClick = { viewModel.setDestination(target.id) },
+                )
+            }
+            OsDivider()
+            OsListRow(
+                title = stringResource(R.string.os_feature_backup_impl_passphrase_title),
+                subtitle = stringResource(
+                    if (state.passphraseSet) R.string.os_feature_backup_impl_passphrase_set else R.string.os_feature_backup_impl_passphrase_not_set,
+                ),
+                trailing = {
+                    Text(
+                        text = stringResource(R.string.os_feature_backup_impl_passphrase_change),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OsTheme.colors.inkMuted,
+                    )
+                },
+                onClick = { changingPassphrase = true },
+            )
+        }
+        OsDivider()
+        OsListRow(
+            title = stringResource(R.string.os_feature_backup_impl_last_title),
+            subtitle = backupLastLine(settings),
+        )
+    }
+
+    askPassphraseFor?.let { schedule ->
+        PassphraseDialog(
+            onSave = { passphrase ->
+                viewModel.setPassphrase(passphrase, then = schedule)
+                askPassphraseFor = null
+            },
+            onDismiss = { askPassphraseFor = null },
+        )
+    }
+    if (changingPassphrase) {
+        PassphraseDialog(
+            onSave = { passphrase ->
+                viewModel.setPassphrase(passphrase)
+                changingPassphrase = false
+            },
+            onDismiss = { changingPassphrase = false },
+        )
+    }
+}
+
+@Composable
+private fun RestoreNotice(outcome: RestoreOutcome, at: Long) {
+    val text = when (outcome) {
+        RestoreOutcome.APPLIED -> stringResource(
+            R.string.os_feature_backup_impl_restored_notice,
+            DateUtils.formatDateTime(LocalContext.current, at, DateUtils.FORMAT_SHOW_DATE),
+        )
+
+        RestoreOutcome.ROLLED_BACK -> stringResource(R.string.os_feature_backup_impl_rolled_back_notice)
+        RestoreOutcome.FAILED -> stringResource(R.string.os_feature_backup_impl_restore_failed_notice)
+        RestoreOutcome.NONE -> return
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (outcome == RestoreOutcome.APPLIED) OsTheme.colors.ink else OsTheme.colors.error,
+        // The notice sits inside the screen's own gutter, so it does not touch the edge (R.13 defect).
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
@@ -239,23 +449,18 @@ private fun Preview(manifest: BackupManifest, onConfirm: () -> Unit, onCancel: (
     )
 
     if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.os_feature_backup_impl_confirm_title)) },
-            text = { Text(stringResource(R.string.os_feature_backup_impl_confirm_text)) },
-            confirmButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_backup_impl_preview_confirm),
-                    color = OsTheme.colors.error,
-                    onClick = {
-                        confirming = false
-                        onConfirm()
-                    },
-                )
+        // Names what is replaced, and with what (Y1, "Restore a backup"): the one replacement with no Trash behind it.
+        val made = DateUtils.formatDateTime(context, manifest.createdAt, DateUtils.FORMAT_SHOW_DATE)
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_backup_impl_confirm_title, made),
+            consequence = stringResource(R.string.os_feature_backup_impl_confirm_text, documentsText(manifest.documents)),
+            confirmLabel = stringResource(R.string.os_feature_backup_impl_preview_confirm),
+            keepLabel = stringResource(R.string.os_feature_backup_impl_confirm_keep),
+            onConfirm = {
+                confirming = false
+                onConfirm()
             },
-            dismissButton = {
-                OsTextButton(text = stringResource(R.string.os_feature_backup_impl_cancel), onClick = { confirming = false })
-            },
+            onDismiss = { confirming = false },
         )
     }
 }

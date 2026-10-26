@@ -24,7 +24,11 @@ import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.SettingEntry
+import app.openscanner.core.ui.SettingKind
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
+import app.openscanner.core.ui.settingsRowHighlight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -53,20 +57,35 @@ class EnterpriseSection(
 
     override val searchKeywords: List<String> = listOf("managed", "organisation", "organization", "work profile", "network log", "policy")
 
+    /** The Privacy and security room (R.13): what the organisation enforces on a managed phone, shown only when it does. */
+    override val group: SettingsGroup = SettingsGroup.PRIVACY
+
     @Composable
     override fun title(): String = stringResource(R.string.os_core_enterprise_section_title)
 
     @Composable
     override fun subtitle(): String = stringResource(R.string.os_core_enterprise_section_subtitle)
 
+    /** The one row a person can search for: the network-log export, drawn only when the organisation allows it. */
     @Composable
-    override fun Content(modifier: Modifier) {
+    override fun entries(): List<SettingEntry> = listOf(
+        SettingEntry(
+            id = "enterprise.export",
+            title = stringResource(R.string.os_core_enterprise_export_title),
+            kind = SettingKind.LINK,
+            keywords = listOf("network log", "export", "audit", "log", "managed", "organisation"),
+        ),
+    )
+
+    @Composable
+    override fun Content(modifier: Modifier, highlightEntryId: String?) {
         val current by policy.collectAsState()
         EnterpriseContent(
             policy = current,
             workProfile = workProfile,
             auditLog = auditLog,
             modifier = modifier,
+            highlightEntryId = highlightEntryId,
         )
     }
 
@@ -85,6 +104,7 @@ private fun EnterpriseContent(
     workProfile: Boolean,
     auditLog: EgressAuditLog,
     modifier: Modifier,
+    highlightEntryId: String?,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -98,7 +118,8 @@ private fun EnterpriseContent(
             scope.launch {
                 saved = withContext(Dispatchers.IO) {
                     runCatching {
-                        val stream = context.contentResolver.openOutputStream(uri) ?: error("No output stream for $uri")
+                        // "wt" truncates: a provider may hand back an existing document, and its old bytes must not trail the new log.
+                        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: error("No output stream for $uri")
                         stream.use { exporter.writeTo(it) }
                     }.isSuccess
                 }
@@ -121,7 +142,10 @@ private fun EnterpriseContent(
             OsSettingsSectionFrame(title = stringResource(R.string.os_core_enterprise_enforced_heading)) {
                 rules.forEachIndexed { index, rule ->
                     if (index > 0) OsDivider()
-                    OsListRow(title = ruleText(rule, policy.defaultEmailRecipient))
+                    OsListRow(
+                        title = ruleText(rule, policy.defaultEmailRecipient),
+                        modifier = Modifier.settingsRowHighlight("enterprise.rule.${rule.name.lowercase()}", highlightEntryId),
+                    )
                 }
             }
         }
@@ -132,6 +156,7 @@ private fun EnterpriseContent(
                     title = stringResource(R.string.os_core_enterprise_export_title),
                     subtitle = stringResource(R.string.os_core_enterprise_export_subtitle),
                     onClick = { saveLauncher.launch(EgressLogExporter.FILE_NAME) },
+                    modifier = Modifier.settingsRowHighlight("enterprise.export", highlightEntryId),
                 )
             }
             saved?.let { ok ->

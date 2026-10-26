@@ -5,6 +5,7 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
+import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.PdfCompressRoute
@@ -50,7 +51,12 @@ class PagetoolsEntries
                 SplitScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
             }
             entry<PdfCompressRoute> { route ->
-                CompressScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
+                CompressScreen(
+                    documentId = DocumentId(route.documentId),
+                    onBack = { back() },
+                    onDone = { back() },
+                    onExpert = { navigator.goTo(PdfExpertCompressRoute(route.documentId)) },
+                )
             }
             entry<PdfExpertCompressRoute> { route ->
                 ExpertCompressScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
@@ -66,7 +72,9 @@ class PagetoolsEntries
                     initialDocumentId = route.documentId?.let { DocumentId(it) },
                     initialTab = route.tab,
                     onBack = { back() },
-                    onOpenDocument = { back() },
+                    // "Open the result" shows the document the run made, as the other tools' results do.
+                    onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
+                    onOrganize = { id -> navigator.goTo(PdfOrganizeRoute(id.value)) },
                 )
             }
         }

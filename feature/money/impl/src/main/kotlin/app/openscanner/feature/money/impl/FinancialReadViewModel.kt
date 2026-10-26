@@ -3,6 +3,8 @@ package app.openscanner.feature.money.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.OsLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import app.openscanner.core.data.money.ExpenseRepository
 import app.openscanner.core.domain.money.MoneyUseCases
@@ -11,6 +13,7 @@ import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ExpenseEntry
 import app.openscanner.core.model.FinancialRead
+import app.openscanner.core.model.Page
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +22,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /** Why a read could not be shown or filed. */
-enum class ReadProblem { NO_DOCUMENT, NOT_AN_INVOICE, NO_TOTAL, STORAGE }
+enum class ReadProblem { NO_DOCUMENT, NOT_AN_INVOICE, NO_TOTAL, STORAGE, READ }
 
 /**
  * What the read screen shows: the read (once there is one), the document it is about, the library's documents to choose from while none
@@ -34,7 +37,13 @@ data class FinancialReadUiState(
     val filed: ExpenseEntry? = null,
     val problem: ReadProblem? = null,
     val reading: Boolean = false,
+    /** True while the read is being filed, so a second tap on File does not file the same receipt again. */
+    val filing: Boolean = false,
     val loaded: Boolean = false,
+    /** The document's pages, in order, for the desk; empty for a file read, which has no page of its own. */
+    val pages: List<Page> = emptyList(),
+    /** The page on the desk, from 0. */
+    val pageIndex: Int = 0,
 )
 
 /**
@@ -51,6 +60,8 @@ class FinancialReadViewModel(
     private val expenses: ExpenseRepository,
     private val documentList: Flow<List<Document>>,
     private val defaultCurrency: String,
+    /** The pages a document has, read for the desk. A file read has none, so the default gives none. */
+    private val pagesOf: suspend (DocumentId) -> List<Page> = { emptyList() },
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(FinancialReadUiState())
@@ -76,7 +87,12 @@ class FinancialReadViewModel(
 
     /** Opens the document list again, so another document can be read. */
     fun chooseAnother() {
-        mutableState.update { it.copy(choosing = true, read = null, filed = null, problem = null) }
+        mutableState.update { it.copy(choosing = true, read = null, filed = null, problem = null, pages = emptyList(), pageIndex = 0) }
+    }
+
+    /** Puts another page of the document on the desk; an index past the last page keeps the nearest one. */
+    fun showPage(index: Int) {
+        mutableState.update { current -> current.copy(pageIndex = clampedPage(index, current.pages.size)) }
     }
 
     /** Reads the document again from its text, for when its pages were read again. */
@@ -87,8 +103,18 @@ class FinancialReadViewModel(
 
     private suspend fun readDocument(id: DocumentId) {
         mutableState.update { it.copy(reading = true, choosing = false, documentId = id, fromFile = false, problem = null) }
-        val read = actions.readDocument(id)
+        val read = try {
+            actions.readDocument(id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // A reader that throws must not leave the spinner on or end the app: the screen says the read failed, and can try again.
+            OsLog.e("Money", "document read failed", failure)
+            mutableState.update { it.copy(reading = false, loaded = true, problem = ReadProblem.READ) }
+            return
+        }
         val filed = expenses.entriesOfDocument(id).firstOrNull()
+        val pages = pagesOf(id)
         mutableState.update {
             it.copy(
                 read = read,
@@ -96,13 +122,23 @@ class FinancialReadViewModel(
                 reading = false,
                 loaded = true,
                 problem = if (read == null) ReadProblem.NO_DOCUMENT else null,
+                pages = pages,
+                pageIndex = read?.let { found -> clampedPage(firstReadPage(found), pages.size) } ?: 0,
             )
         }
     }
 
     private suspend fun readFile(path: String) {
         mutableState.update { it.copy(reading = true, fromFile = true, loaded = false) }
-        val read = actions.readInvoiceFile(path)
+        val read = try {
+            actions.readInvoiceFile(path)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            OsLog.e("Money", "invoice read failed", failure)
+            mutableState.update { it.copy(reading = false, loaded = true, problem = ReadProblem.READ) }
+            return
+        }
         mutableState.update {
             it.copy(
                 read = read,
@@ -119,6 +155,8 @@ class FinancialReadViewModel(
      */
     fun file() {
         val current = mutableState.value
+        // A filing already in flight, or a read already filed, is not filed a second time.
+        if (current.filing || current.filed != null) return
         val read = current.read ?: return
         val draft = ReadToLedger.draft(
             read = read,
@@ -131,10 +169,17 @@ class FinancialReadViewModel(
             mutableState.update { it.copy(problem = ReadProblem.NO_TOTAL) }
             return
         }
+        mutableState.update { it.copy(filing = true) }
         viewModelScope.launch {
+            // The receipt may have been filed from another screen since this one loaded; that entry is the one it has.
+            val existing = current.documentId?.let { expenses.entriesOfDocument(it).firstOrNull() }
+            if (existing != null) {
+                mutableState.update { it.copy(filed = existing, problem = null, filing = false) }
+                return@launch
+            }
             expenses.add(draft).fold(
-                onSuccess = { entry -> mutableState.update { it.copy(filed = entry, problem = null) } },
-                onFailure = { mutableState.update { it.copy(problem = ReadProblem.STORAGE) } },
+                onSuccess = { entry -> mutableState.update { it.copy(filed = entry, problem = null, filing = false) } },
+                onFailure = { mutableState.update { it.copy(problem = ReadProblem.STORAGE, filing = false) } },
             )
         }
     }

@@ -25,8 +25,13 @@ fun listPaneMetadata(): Map<String, Any> = ListDetailSceneStrategy.listPane()
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 fun detailPaneMetadata(): Map<String, Any> = ListDetailSceneStrategy.detailPane()
 
-/** Keys that open beside their list on a wide window. Everything else takes the whole window. */
-fun NavKey.isDetailRoute(): Boolean = this is DocumentRoute || this is SettingsSectionRoute
+/**
+ * Keys that open beside their list on a wide window. Everything else takes the whole window. A Settings room (R.13) opens in the
+ * detail pane beside the rooms' tiles, as a section did before.
+ */
+fun NavKey.isDetailRoute(): Boolean =
+    this is DocumentRoute || this is SettingsSectionRoute || this is SettingsGroupRoute ||
+        this is SettingsAdvancedRoute || this is SettingsNetworkRoute
 
 /**
  * Opens [key] from a list. When a detail of the same kind is already on top of the stack, it is replaced rather than
@@ -50,6 +55,8 @@ fun AppNavigator.openDetail(key: NavKey) {
 fun List<NavKey>.dockDestination(wide: Boolean): DockDestination? {
     DockDestination.forRoute(lastOrNull())?.let { return it }
     if (!wide) return null
+    // On a wide window a screen opened from a stop (Find's timeline, a tool) keeps that stop highlighted, as a document does.
+    lastOrNull()?.dockSubStop()?.let { return it }
     val listIndex = indexOfLast { DockDestination.forRoute(it) != null }
     if (listIndex < 0) return null
     val details = subList(listIndex + 1, size)

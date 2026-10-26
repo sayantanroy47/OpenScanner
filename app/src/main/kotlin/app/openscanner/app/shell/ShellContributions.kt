@@ -21,6 +21,10 @@ import app.openscanner.capture.whiteboard.whiteboardCaptureMode
 import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.InboxRoute
+import app.openscanner.core.navigation.SheetsAndLabelsRoute
+import app.openscanner.core.navigation.SettingsNetworkRoute
+import app.openscanner.core.navigation.AutomationOtherAppsRoute
+import app.openscanner.core.navigation.CrashReportRoute
 import app.openscanner.core.navigation.BackupRoute
 import app.openscanner.feature.backup.impl.BackupSection
 import app.openscanner.feature.inbox.impl.InboxSettingsSection
@@ -28,7 +32,6 @@ import app.openscanner.core.navigation.LicensesRoute
 import app.openscanner.core.navigation.StorageRoute
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.enterprise.EnterpriseSection
-import app.openscanner.feature.automation.impl.AutomationSection
 import app.openscanner.feature.applock.impl.AppLockSection
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
@@ -133,8 +136,9 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOfN
     // here rather than `@ContributesIntoSet` because a `SettingsSection` is a *value* the screen renders in
     // order and not a binding — and neither takes anything, so there is nothing to inject.
     AppearanceSection(),
-    ScanningSection(),
-    RecognitionSection(),
+    // The separator sheet and the numbered labels print from Sheets and labels (R.13), which the Scanning room links to.
+    ScanningSection(onOpenSheets = { container.navigator.goTo(SheetsAndLabelsRoute) }),
+    RecognitionSection(onOpenNetwork = { container.navigator.goTo(SettingsNetworkRoute()) }),
     NamingSection(),
     // The review inbox's row (M6 6.1): the count of suggestions waiting, and the way into the inbox.
     InboxSettingsSection(
@@ -142,22 +146,25 @@ fun settingsSectionsOf(container: AppContainer): List<SettingsSection> = listOfN
         onOpen = { container.navigator.goTo(InboxRoute) },
     ),
     RulesSection(),
-    DestinationsSection(),
-    // Encrypted backup and restore, now or on a schedule (M7 7.3, FR-SND-013).
-    BackupSection(
-        onBackUp = { container.navigator.goTo(BackupRoute(restore = false)) },
-        onRestore = { container.navigator.goTo(BackupRoute(restore = true)) },
+    DestinationsSection(
+        onOpenNetwork = { container.navigator.goTo(SettingsNetworkRoute()) },
+        onOpenAutomationApps = { container.navigator.goTo(AutomationOtherAppsRoute) },
     ),
+    // Encrypted backup and restore, now or on a schedule (M7 7.3, FR-SND-013).
+    BackupSection(onOpenBackup = { container.navigator.goTo(BackupRoute()) }),
     // What the organisation enforces (M7 7.6, FR-INT-004): only on a managed device or in a work profile.
     EnterpriseSection(container.enterprisePolicy, container.workProfile, container.egressAuditLog)
         .takeIf { EnterpriseSection.isShown(container.enterprisePolicy.value, container.workProfile) },
-    PrivacySection(),
+    PrivacySection(
+        onOpenNetwork = { container.navigator.goTo(SettingsNetworkRoute()) },
+        onOpenCrashReports = { container.navigator.goTo(CrashReportRoute) },
+    ),
     // The automation API's switch and key (M7 7.5, FR-WFL-004).
-    AutomationSection(),
     AppLockSection(),
     PerformanceSection(),
     StorageSection(
         onOpenStorage = { container.navigator.goTo(StorageRoute) },
+        usageBytes = { container.storageRepository.usage().totalBytes },
     ),
     // The "Keep versions" choice for the version history (FR-LIB-012), beside the storage it saves.
     VersionRetentionSection(),

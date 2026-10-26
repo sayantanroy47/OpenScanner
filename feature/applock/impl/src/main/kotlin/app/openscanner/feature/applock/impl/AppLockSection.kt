@@ -30,8 +30,12 @@ import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.security.secrets.PinPolicy
 import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.SettingEntry
+import app.openscanner.core.ui.SettingKind
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.settingsRowHighlight
 import app.openscanner.feature.applock.api.LockTimeout
 
 /**
@@ -49,14 +53,59 @@ class AppLockSection : SettingsSection {
 
     override val searchKeywords: List<String> = listOf("lock", "PIN", "biometric", "fingerprint", "face", "screenshot", "recents", "security")
 
+    /** The Privacy and security room (R.13): who can open the app, and what the task switcher shows. */
+    override val group: SettingsGroup = SettingsGroup.PRIVACY
+
     @Composable
     override fun title(): String = stringResource(R.string.os_feature_applock_impl_section_title)
 
     @Composable
     override fun subtitle(): String = stringResource(R.string.os_feature_applock_impl_section_subtitle)
 
+    /** The rows search finds. A password is a PIN here, so a search for "password" reaches the PIN row (see SettingsSearch). */
     @Composable
-    override fun Content(modifier: Modifier) {
+    override fun entries(): List<SettingEntry> = listOf(
+        SettingEntry(
+            id = "applock.lock",
+            title = stringResource(R.string.os_feature_applock_impl_switch_title),
+            keywords = listOf("lock", "pin", "passphrase", "password", "security", "privacy"),
+        ),
+        SettingEntry(
+            id = "applock.timeout",
+            title = stringResource(R.string.os_feature_applock_impl_timeout_label),
+            kind = SettingKind.CHOICE,
+            keywords = listOf("lock after", "timeout", "minutes", "idle", "away"),
+        ),
+        SettingEntry(
+            id = "applock.biometric",
+            title = stringResource(R.string.os_feature_applock_impl_biometric_title),
+            keywords = listOf("fingerprint", "face", "biometric", "unlock", "biometrics"),
+        ),
+        SettingEntry(
+            id = "applock.change_pin",
+            title = stringResource(R.string.os_feature_applock_impl_change_pin),
+            kind = SettingKind.LINK,
+            keywords = listOf("pin", "password", "passphrase", "passcode", "change", "code"),
+        ),
+        SettingEntry(
+            id = "applock.screenshots",
+            title = stringResource(R.string.os_feature_applock_impl_screenshots_title),
+            keywords = listOf("screenshot", "recents", "recent apps", "blank", "block", "task switcher"),
+        ),
+    )
+
+    /** Whether the lock is on, from the same store the switch writes. */
+    @Composable
+    override fun summary(): String? {
+        val viewModel = osViewModel<AppLockSettingsViewModel>(key = "app_lock_settings")
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        return stringResource(
+            if (state.lockEnabled) R.string.os_feature_applock_impl_summary_on else R.string.os_feature_applock_impl_summary_off,
+        )
+    }
+
+    @Composable
+    override fun Content(modifier: Modifier, highlightEntryId: String?) {
         val viewModel = osViewModel<AppLockSettingsViewModel>(key = "app_lock_settings")
         val state by viewModel.state.collectAsStateWithLifecycle()
         val onBiometric = rememberBiometricPrompt { viewModel.onAction(AppLockSettingsAction.BiometricSucceeded) }
@@ -65,6 +114,7 @@ class AppLockSection : SettingsSection {
             onAction = viewModel::onAction,
             onBiometric = onBiometric,
             modifier = modifier,
+            highlightEntryId = highlightEntryId,
         )
     }
 }
@@ -76,6 +126,7 @@ internal fun AppLockSettingsContent(
     onAction: (AppLockSettingsAction) -> Unit,
     onBiometric: () -> Unit,
     modifier: Modifier = Modifier,
+    highlightEntryId: String? = null,
 ) {
     val headline = stringResource(
         if (state.lockEnabled) R.string.os_feature_applock_impl_status_on else R.string.os_feature_applock_impl_status_off,
@@ -95,7 +146,7 @@ internal fun AppLockSettingsContent(
             )
 
             is SettingsPanel.ChoosePin -> ChoosePinPanel(panel = panel, onAction = onAction)
-            SettingsPanel.None -> SettingsRows(state = state, onAction = onAction)
+            SettingsPanel.None -> SettingsRows(state = state, onAction = onAction, highlightEntryId = highlightEntryId)
         }
     }
 }
@@ -104,12 +155,14 @@ internal fun AppLockSettingsContent(
 private fun SettingsRows(
     state: AppLockSettingsUiState,
     onAction: (AppLockSettingsAction) -> Unit,
+    highlightEntryId: String?,
 ) {
     OsSwitchRow(
         title = stringResource(R.string.os_feature_applock_impl_switch_title),
         subtitle = stringResource(R.string.os_feature_applock_impl_switch_subtitle),
         checked = state.lockEnabled,
         onCheckedChange = { onAction(AppLockSettingsAction.SetLockEnabled(it)) },
+        modifier = Modifier.settingsRowHighlight("applock.lock", highlightEntryId),
     )
     if (state.lockEnabled) {
         OsDivider()
@@ -122,6 +175,7 @@ private fun SettingsRows(
         Row(
             Modifier
                 .fillMaxWidth()
+                .settingsRowHighlight("applock.timeout", highlightEntryId)
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -147,11 +201,13 @@ private fun SettingsRows(
             checked = state.biometricOn,
             enabled = state.biometricAvailable,
             onCheckedChange = { onAction(AppLockSettingsAction.SetBiometric(it)) },
+            modifier = Modifier.settingsRowHighlight("applock.biometric", highlightEntryId),
         )
         OsDivider()
         OsListRow(
             title = stringResource(R.string.os_feature_applock_impl_change_pin),
             onClick = { onAction(AppLockSettingsAction.ChangePin) },
+            modifier = Modifier.settingsRowHighlight("applock.change_pin", highlightEntryId),
         )
     }
     OsDivider()
@@ -160,6 +216,7 @@ private fun SettingsRows(
         subtitle = stringResource(R.string.os_feature_applock_impl_screenshots_subtitle),
         checked = state.blockScreenshots,
         onCheckedChange = { onAction(AppLockSettingsAction.SetBlockScreenshots(it)) },
+        modifier = Modifier.settingsRowHighlight("applock.screenshots", highlightEntryId),
     )
     if (state.lockEnabled) {
         Text(

@@ -197,21 +197,45 @@ class TileRendererTest {
     }
 
     @Test
-    fun a_tile_the_document_cannot_draw_is_not_asked_for_again_on_every_refresh() = runTest {
+    fun a_tile_the_document_cannot_draw_is_given_up_after_a_few_tries_and_not_asked_for_again() = runTest {
         val document = UndrawableDocument()
         var finished = 0
         val renderer = renderer(document, this) { finished++ }
         val key = TileKey.preview(0, 3)
 
+        // The owner refreshes after every render ends, and asks for the same tile again each time. A render can fail for a moment's
+        // trouble, so the tile is tried a few times; after that it is no longer asked for.
+        repeat(TileRenderer.MAX_RENDER_ATTEMPTS + 3) {
+            renderer.update(listOf(key))
+            advanceUntilIdle()
+        }
+
+        assertThat(document.renders).isEqualTo(TileRenderer.MAX_RENDER_ATTEMPTS)
+        assertThat(finished).isEqualTo(TileRenderer.MAX_RENDER_ATTEMPTS)
+        assertThat(renderer.held).isEmpty()
+    }
+
+    @Test
+    fun a_tile_that_draws_after_a_transient_failure_is_held() = runTest {
+        var attempts = 0
+        val flaky = object : PdfDocument by UndrawableDocument() {
+            override val pageCount: Int = 10
+
+            override suspend fun renderTile(request: TileRequest): RenderedTile? {
+                attempts++
+                return if (attempts == 1) null else RenderedTile(request.width, request.height, ByteArray(request.width * request.height * 4))
+            }
+        }
+        val renderer = renderer(flaky, this) {}
+        val key = TileKey.preview(0, 3)
+
         renderer.update(listOf(key))
         advanceUntilIdle()
-        // The owner refreshes after every render ends, and asks for the same tile again each time.
-        repeat(5) { renderer.update(listOf(key)) }
+        renderer.update(listOf(key))
         advanceUntilIdle()
 
-        assertThat(document.renders).isEqualTo(1)
-        assertThat(finished).isEqualTo(1)
-        assertThat(renderer.held).isEmpty()
+        assertThat(attempts).isEqualTo(2)
+        assertThat(renderer.held.keys).containsExactly(key)
     }
 
     /** A page whose tiles draw at once, so a test can fill the renderer and then trim it. */
@@ -347,5 +371,28 @@ class TileRendererTest {
 
         assertThat(renderer.readyKeys()).containsExactly(key)
         assertThat(document.started).hasSize(2)
+    }
+
+    @Test
+    fun a_dropped_image_is_recycled_only_after_the_owner_has_been_told_the_set_without_it() = runTest {
+        val events = mutableListOf<String>()
+        val renderer = TileRenderer(
+            document = ImmediateDocument(),
+            scope = this,
+            sizeOf = { PdfSize(612f, 792f) },
+            budgetBytes = 1L shl 30,
+            sizeOfImage = { 1L },
+            toImage = { _, _ -> "image" },
+            onImagesChanged = { events += "told ${it.size}" },
+            onFinished = {},
+            recycle = { events += "recycled" },
+        )
+        renderer.update(fourTiles)
+        advanceUntilIdle()
+        events.clear()
+
+        renderer.reset()
+
+        assertThat(events).containsExactly("told 0", "recycled", "recycled", "recycled", "recycled").inOrder()
     }
 }

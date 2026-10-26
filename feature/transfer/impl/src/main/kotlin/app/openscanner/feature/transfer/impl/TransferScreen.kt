@@ -18,6 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,7 +40,6 @@ import app.openscanner.core.designsystem.component.OsBanner
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsCodeGrid
 import app.openscanner.core.designsystem.component.OsEmptyState
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
@@ -47,7 +49,9 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.Document
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.ui.OsWorkbenchListFrame
+import app.openscanner.core.ui.WorkbenchJob
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.engine.barcode.BarcodeEncoder
 import app.openscanner.engine.barcode.EncodableFormat
@@ -69,12 +73,21 @@ internal object TransferLifecycle {
 @Composable
 fun TransferScreen(
     onBack: () -> Unit,
+    /** A document the screen opens with chosen, from its Do more sheet ("Send to a computer"); chosen once. */
+    documentId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel = osViewModel<TransferViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var preselected by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(documentId) {
+        if (documentId != null && !preselected) {
+            preselected = true
+            viewModel.onAction(TransferAction.Toggle(DocumentId(documentId)))
+        }
+    }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -98,11 +111,11 @@ fun TransferScreen(
     LaunchedEffect(state.shareFiles) {
         val files = state.shareFiles ?: return@LaunchedEffect
         val chooser = runCatching { TransferShare.chooser(context, files, shareTitle) }.getOrNull()
-        if (chooser != null) {
-            runCatching { context.startActivity(chooser) }
-                .onFailure { OsLog.w("Transfer", "No share sheet: ${it.javaClass.simpleName}") }
-        }
-        viewModel.onAction(TransferAction.ShareOpened)
+        // A chooser that cannot be opened is said on the screen: the files are ready, so the banner says the sheet did not open.
+        val opened = chooser != null && runCatching { context.startActivity(chooser) }
+            .onFailure { OsLog.w("Transfer", "No share sheet: ${it.javaClass.simpleName}") }
+            .isSuccess
+        viewModel.onAction(if (opened) TransferAction.ShareOpened else TransferAction.ShareNotOpened)
     }
 
     TransferContent(state = state, onAction = viewModel::onAction, onBack = onBack, modifier = modifier)
@@ -116,17 +129,18 @@ internal fun TransferContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OsScreen(
+    // A list frame (R.14b): the one action at the foot is Start while choosing. A server's Stop sits in its own body, so the
+    // frame offers nothing while it serves or prepares.
+    val busy = state.phase is TransferPhase.Serving || state.phase is TransferPhase.Preparing
+    OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_transfer_impl_tool_title),
+        onBack = onBack,
         modifier = modifier,
-        subtitle = stringResource(R.string.os_feature_transfer_impl_tool_subtitle),
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_transfer_impl_back),
-                onClick = onBack,
-            )
-        },
+        meta = stringResource(R.string.os_feature_transfer_impl_tool_subtitle),
+        job = WorkbenchJob.Ready,
+        primaryLabel = if (state.allowed && !busy) stringResource(R.string.os_feature_transfer_impl_start) else null,
+        primaryEnabled = state.selected.isNotEmpty() && state.wifi != null,
+        onPrimary = if (state.allowed && !busy) ({ onAction(TransferAction.Start) }) else null,
     ) { contentModifier ->
         when {
             !state.allowed -> OsEmptyState(
@@ -149,13 +163,13 @@ internal fun TransferContent(
 private fun ChoosingBody(state: TransferUiState, onAction: (TransferAction) -> Unit, modifier: Modifier) {
     Column(modifier.fillMaxWidth()) {
         val ended = state.phase as? TransferPhase.Ended
-        OsBanner(visible = ended != null || state.shareFailed) {
+        OsBanner(visible = ended != null || state.shareFailed || state.shareOpenFailed) {
             Column(Modifier.padding(16.dp)) {
                 Text(
-                    text = if (ended != null) {
-                        stringResource(endMessage(ended.reason))
-                    } else {
-                        stringResource(R.string.os_feature_transfer_impl_share_failed)
+                    text = when {
+                        ended != null -> stringResource(endMessage(ended.reason))
+                        state.shareOpenFailed -> stringResource(R.string.os_feature_transfer_impl_share_not_opened)
+                        else -> stringResource(R.string.os_feature_transfer_impl_share_failed)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -169,7 +183,13 @@ private fun ChoosingBody(state: TransferUiState, onAction: (TransferAction) -> U
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(
                 text = state.wifi?.let { stringResource(R.string.os_feature_transfer_impl_wifi_on, it.dotted) }
-                    ?: stringResource(R.string.os_feature_transfer_impl_wifi_none),
+                    ?: stringResource(
+                        if (state.wifiWithoutAddress) {
+                            R.string.os_feature_transfer_impl_wifi_no_private_address
+                        } else {
+                            R.string.os_feature_transfer_impl_wifi_none
+                        },
+                    ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (state.wifi == null) OsTheme.colors.ink else OsTheme.colors.inkMuted,
             )
@@ -213,12 +233,6 @@ private fun ChoosingBody(state: TransferUiState, onAction: (TransferAction) -> U
             Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OsPrimaryButton(
-                text = stringResource(R.string.os_feature_transfer_impl_start),
-                onClick = { onAction(TransferAction.Start) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = state.selected.isNotEmpty() && state.wifi != null,
-            )
             OsSecondaryButton(
                 text = stringResource(R.string.os_feature_transfer_impl_share),
                 onClick = { onAction(TransferAction.Share) },

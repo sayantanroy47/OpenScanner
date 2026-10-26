@@ -27,7 +27,7 @@ internal object QuickXorHash {
     /** The hash of [bytes], base64 encoded as Microsoft reports it. */
     fun of(bytes: ByteArray): String {
         val hasher = Hasher()
-        bytes.forEach(hasher::update)
+        hasher.update(bytes)
         return hasher.base64()
     }
 
@@ -39,7 +39,7 @@ internal object QuickXorHash {
             while (true) {
                 val read = input.read(buffer)
                 if (read < 0) break
-                for (index in 0 until read) hasher.update(buffer[index])
+                hasher.update(buffer, 0, read)
             }
         }
         return hasher.base64()
@@ -50,16 +50,26 @@ internal object QuickXorHash {
         private val cells = ByteArray(WIDTH_BYTES)
         private var length = 0L
 
-        fun update(byte: Byte) {
-            val start = ((length % WIDTH_BITS) * SHIFT_BITS % WIDTH_BITS).toInt()
-            val value = byte.toInt() and 0xFF
-            for (bit in 0 until 8) {
-                if (((value shr bit) and 1) == 1) {
-                    val index = (start + bit) % WIDTH_BITS
-                    cells[index / 8] = (cells[index / 8].toInt() xor (1 shl (index % 8))).toByte()
+        fun update(byte: Byte) = update(byteArrayOf(byte), 0, 1)
+
+        /**
+         * Adds [count] bytes of [bytes] from [offset], in one call for a whole buffer: the same result as one [update] per byte, without a
+         * call for each byte of a large file.
+         */
+        fun update(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size - offset) {
+            var position = length
+            for (index in offset until offset + count) {
+                val start = ((position % WIDTH_BITS) * SHIFT_BITS % WIDTH_BITS).toInt()
+                val value = bytes[index].toInt() and 0xFF
+                for (bit in 0 until 8) {
+                    if (((value shr bit) and 1) == 1) {
+                        val cell = (start + bit) % WIDTH_BITS
+                        cells[cell / 8] = (cells[cell / 8].toInt() xor (1 shl (cell % 8))).toByte()
+                    }
                 }
+                position++
             }
-            length++
+            length = position
         }
 
         /** The hash of everything given so far, without changing the hasher. */

@@ -147,6 +147,7 @@ internal fun errorTextRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_range_empty", "pdf_range_invalid", "pdf_range_outside" -> R.string.os_feature_pagetools_impl_error_range
     "pdf_split_count_invalid" -> R.string.os_feature_pagetools_impl_error_split_count
     "pdf_split_target_invalid", "pdf_compress_target_invalid" -> R.string.os_feature_pagetools_impl_error_target
+    "pdf_crop_invalid" -> R.string.os_feature_pagetools_impl_error_crop_invalid
     "pdf_split_no_bookmarks" -> R.string.os_feature_pagetools_impl_error_split_no_bookmarks
     "pdf_password_empty" -> R.string.os_feature_pagetools_impl_error_password_empty
     "pdf_password_too_long" -> R.string.os_feature_pagetools_impl_error_password_long
@@ -158,6 +159,8 @@ internal fun errorTextRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_overlay_pages_only" -> R.string.os_feature_pagetools_impl_error_workbench_overlay
     "pdf_no_source" -> R.string.os_feature_pagetools_impl_error_workbench_no_source
     "pdf_workbench_form" -> R.string.os_feature_pagetools_impl_error_workbench_form
+    "pdf_workbench_unknown_token" -> R.string.os_feature_pagetools_impl_error_workbench_unknown_token
+    "pdf_workbench_grid_changed" -> R.string.os_feature_pagetools_impl_error_workbench_grid_changed
     "pdf_workbench_one_file" -> R.string.os_feature_pagetools_impl_error_workbench_one_file
     "pdf_workbench_replace_other" -> R.string.os_feature_pagetools_impl_error_workbench_replace_other
     "pdf_rasterize_encrypted" -> R.string.os_feature_pagetools_impl_error_workbench_rasterize_encrypted
@@ -165,6 +168,7 @@ internal fun errorTextRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_rasterize_dpi" -> R.string.os_feature_pagetools_impl_error_workbench_dpi
     "pdf_render_failed" -> R.string.os_feature_pagetools_impl_error_workbench_render
     "pdf_image_read_failed" -> R.string.os_feature_pagetools_impl_error_workbench_images
+    "pdf_watermark_image_unreadable" -> R.string.os_feature_pagetools_impl_error_watermark_image
     "pdf_workbench_not_classified" -> R.string.os_feature_pagetools_impl_error_workbench_not_classified
     "pdf_workbench_nothing_to_split" -> R.string.os_feature_pagetools_impl_error_workbench_nothing_to_split
     "pdf_separators_unavailable" -> R.string.os_feature_pagetools_impl_error_workbench_separators

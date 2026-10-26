@@ -1,24 +1,60 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
-    <string name="os_feature_document_impl_title">Document</string>
     <string name="os_feature_document_impl_rename_title">Rename</string>
     <string name="os_feature_document_impl_rename_hint">Document name</string>
+    <!-- Move to folder, from the overflow (Milestone R, R.fix1): the Library's own folder move, with Undo. -->
+    <string name="os_feature_document_impl_action_move_to_folder">Move to folder</string>
+    <string name="os_feature_document_impl_move_folder_title">Move to folder</string>
+    <string name="os_feature_document_impl_move_folder_top">Top level</string>
+    <string name="os_feature_document_impl_move_folder_new">New folder</string>
+    <string name="os_feature_document_impl_move_folder_name_hint">Folder name</string>
+    <string name="os_feature_document_impl_move_folder_create">Create and move</string>
+    <string name="os_feature_document_impl_moved_to">Moved to %1$s</string>
+    <string name="os_feature_document_impl_moved_to_top">Moved to the top level</string>
+    <string name="os_feature_document_impl_move_folder_failed">The document could not be moved.</string>
+    <string name="os_feature_document_impl_move_folder_made_not_moved">The folder was made, but the document could not be moved into it.</string>
+    <plurals name="os_feature_document_impl_folder_documents">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
     <string name="os_feature_document_impl_details_title">Details</string>
     <string name="os_feature_document_impl_details_pages">Pages</string>
     <string name="os_feature_document_impl_details_size">Size</string>
     <string name="os_feature_document_impl_details_source">Source</string>
     <string name="os_feature_document_impl_details_type">Type</string>
+    <!-- The labels the details rows and the judgements show, in place of raw ids and scores (SourceMode, DocumentType). -->
+    <string name="os_feature_document_impl_type_unknown">Unsorted</string>
+    <string name="os_feature_document_impl_type_document">Document</string>
+    <string name="os_feature_document_impl_type_receipt">Receipt</string>
+    <string name="os_feature_document_impl_type_id_card">ID card</string>
+    <string name="os_feature_document_impl_type_book">Book</string>
+    <string name="os_feature_document_impl_type_whiteboard">Whiteboard</string>
+    <string name="os_feature_document_impl_type_business_card">Business card</string>
+    <string name="os_feature_document_impl_type_barcode">Barcode</string>
+    <string name="os_feature_document_impl_type_passport">Passport</string>
+    <string name="os_feature_document_impl_type_photo">Photo</string>
+    <string name="os_feature_document_impl_type_table">Table</string>
+    <string name="os_feature_document_impl_type_evidence">Evidence</string>
+    <string name="os_feature_document_impl_source_text_grab">Text grab</string>
+    <string name="os_feature_document_impl_source_id_photo">ID photo</string>
+    <string name="os_feature_document_impl_source_long">Long image</string>
+    <string name="os_feature_document_impl_source_import">Imported file</string>
+    <string name="os_feature_document_impl_likely">likely</string>
+    <string name="os_feature_document_impl_very_likely">very likely</string>
     <string name="os_feature_document_impl_details_status">Processing</string>
     <string name="os_feature_document_impl_details_asn">Serial number</string>
     <string name="os_feature_document_impl_details_barcode">Barcode</string>
     <string name="os_feature_document_impl_delete_document">Delete document</string>
     <string name="os_feature_document_impl_rotate_pages">Rotate</string>
     <string name="os_feature_document_impl_duplicate_pages">Duplicate</string>
-    <string name="os_feature_document_impl_trashed">Moved to the trash</string>
+    <string name="os_feature_document_impl_trashed">In Trash</string>
+    <!-- A page in Trash (Milestone R D3): its kind on the Trash row, and its row's name. -->
+    <string name="os_feature_document_impl_trash_kind_page">Page</string>
+    <string name="os_feature_document_impl_trash_page_title">%1$s, page %2$d</string>
     <plurals name="os_feature_document_impl_pages_deleted">
-        <item quantity="one">Page deleted</item>
-        <item quantity="other">%1$d pages deleted</item>
+        <item quantity="one">Page in Trash</item>
+        <item quantity="other">%1$d pages in Trash</item>
     </plurals>
     <string name="os_feature_document_impl_cd_rename">Rename this document</string>
     <string name="os_feature_document_impl_cd_page">Page %1$d</string>
@@ -37,6 +73,10 @@
     <string name="os_feature_document_impl_language_downloading">Downloading\u2026</string>
     <string name="os_feature_document_impl_language_failed">Download failed</string>
     <string name="os_feature_document_impl_language_unsupported">Not supported in this build</string>
+    <string name="os_feature_document_impl_language_remove">Remove</string>
+    <string name="os_feature_document_impl_languages_add">Add a language</string>
+    <string name="os_feature_document_impl_languages_full">Up to %1$d languages can be read at once. Remove one to add another.</string>
+    <string name="os_feature_document_impl_languages_none_left">Every language the packs read is already chosen.</string>
     <string name="os_feature_document_impl_script_latin">Latin</string>
     <string name="os_feature_document_impl_script_cyrillic">Cyrillic</string>
     <string name="os_feature_document_impl_script_greek">Greek</string>
@@ -72,34 +112,35 @@
     <string name="os_feature_document_impl_viewer_save">Save</string>
     <!-- Language packs (M1 1.9-07). -->
     <string name="os_feature_document_impl_packs_title">Language packs</string>
-    <string name="os_feature_document_impl_packs_intro">Latin text is read with what comes in the app. Other scripts need a small model, downloaded once and kept on this phone. Nothing is sent while you read; only the download itself uses the internet.</string>
+    <string name="os_feature_document_impl_packs_intro">Latin text is read with what comes in the app. Other scripts need a language pack, downloaded once and kept on this phone. Nothing is sent while you read; only the download itself uses the internet.</string>
     <string name="os_feature_document_impl_pack_included">Included in the app</string>
     <string name="os_feature_document_impl_pack_downloading">Downloading, %1$d%%</string>
     <string name="os_feature_document_impl_pack_failed">The download did not finish</string>
-    <string name="os_feature_document_impl_pack_size">%1$s - %2$s</string>
+    <string name="os_feature_document_impl_pack_size">%1$s · %2$s</string>
     <string name="os_feature_document_impl_pack_install">Download</string>
     <string name="os_feature_document_impl_pack_retry">Try again</string>
-    <string name="os_feature_document_impl_pack_remove">Remove</string>
+    <string name="os_feature_document_impl_pack_remove">Delete</string>
+    <string name="os_feature_document_impl_pack_removed">Language pack deleted. You can download it again at any time.</string>
     <string name="os_feature_document_impl_pack_confirm">Download %1$s from %2$s? This is the only thing OpenScanner sends over the network, and it is recorded in the privacy ledger.</string>
     <string name="os_feature_document_impl_pack_confirm_yes">Allow and download</string>
     <string name="os_feature_document_impl_packs_mobile_title">Download on mobile data</string>
-    <string name="os_feature_document_impl_packs_mobile_subtitle">Off: packs wait for Wi-Fi.</string>
+    <string name="os_feature_document_impl_packs_mobile_subtitle">Off: language packs wait for Wi-Fi.</string>
     <string name="os_feature_document_impl_packs_sideload_title">Install from files</string>
-    <string name="os_feature_document_impl_packs_sideload_subtitle">Pick the downloaded model files, or a ZIP of them. No connection needed.</string>
+    <string name="os_feature_document_impl_packs_sideload_subtitle">Pick the downloaded language pack files, or a ZIP of them. No connection needed.</string>
     <string name="os_feature_document_impl_packs_sideload_folder_title">Install from a folder</string>
-    <string name="os_feature_document_impl_packs_sideload_folder_subtitle">Every pack file in a folder you copied to this phone</string>
+    <string name="os_feature_document_impl_packs_sideload_folder_subtitle">Every language pack file in a folder you copied to this phone</string>
     <plurals name="os_feature_document_impl_sideload_installed">
-        <item quantity="one">Installed %1$d pack from your files.</item>
-        <item quantity="other">Installed %1$d packs from your files.</item>
+        <item quantity="one">Installed %1$d language pack from your files.</item>
+        <item quantity="other">Installed %1$d language packs from your files.</item>
     </plurals>
-    <string name="os_feature_document_impl_sideload_incomplete">Some files were found, but a pack needs all of its files.</string>
+    <string name="os_feature_document_impl_sideload_incomplete">Some files were found, but a language pack needs all of its files.</string>
     <string name="os_feature_document_impl_sideload_nothing">None of those files belongs to a language pack.</string>
     <string name="os_feature_document_impl_action_insert_file">Insert from file</string>
     <string name="os_feature_document_impl_action_notes">Notes, voice notes and links</string>
     <string name="os_feature_document_impl_details_storage_pages">Scanned pages</string>
     <string name="os_feature_document_impl_details_storage_renders">Renders and thumbnails</string>
     <string name="os_feature_document_impl_details_storage_text">Searchable text</string>
-    <string name="os_feature_document_impl_details_storage_history">Undo history</string>
+    <string name="os_feature_document_impl_details_storage_history">Versions</string>
     <string name="os_feature_document_impl_details_storage_voice">Voice notes</string>
     <string name="os_feature_document_impl_details_storage_total">Storage used</string>
     <!-- Business card and passport fields (1.14). -->
@@ -187,6 +228,7 @@
     <string name="os_feature_document_impl_verify_app">App</string>
     <string name="os_feature_document_impl_verify_place">Place</string>
     <string name="os_feature_document_impl_verify_place_none">Not recorded</string>
+    <string name="os_feature_document_impl_verify_place_value">%1$s, %2$s (±%3$s m)</string>
     <string name="os_feature_document_impl_verify_key">Signing key</string>
     <string name="os_feature_document_impl_verify_key_this">This phone\'s</string>
     <string name="os_feature_document_impl_verify_key_other">Another phone\'s, or not known</string>
@@ -209,6 +251,8 @@
     <string name="os_feature_document_impl_table_delete_row">Delete row</string>
     <string name="os_feature_document_impl_table_delete_column">Delete column</string>
     <string name="os_feature_document_impl_table_read_again">Read again</string>
+    <string name="os_feature_document_impl_table_reread_title">Read this table again?</string>
+    <string name="os_feature_document_impl_table_reread_body">Your corrections to the cells, and the rows and columns you changed, are replaced by what the page reads now. This can\'t be undone.</string>
     <string name="os_feature_document_impl_table_cell">Row %1$d, column %2$d: %3$s</string>
     <!-- Checking the text of a page, a word at a time (1.21-02). -->
     <string name="os_feature_document_impl_proofread">Check text</string>
@@ -218,7 +262,7 @@
         <item quantity="other">%1$d words to check</item>
     </plurals>
     <string name="os_feature_document_impl_word_title">Check this word</string>
-    <string name="os_feature_document_impl_word_read_as">Read as “%1$s”, %2$d%% sure</string>
+    <string name="os_feature_document_impl_word_read_as">Read as “%1$s”, %2$s</string>
     <string name="os_feature_document_impl_word_reread">Read again</string>
     <string name="os_feature_document_impl_word_reading">Reading…</string>
     <string name="os_feature_document_impl_word_use">Use</string>
@@ -256,6 +300,10 @@
     <string name="os_feature_document_impl_split_part_title">%1$s (%2$d/%3$d)</string>
     <string name="os_feature_document_impl_no_separators">No separator sheet in this document</string>
     <string name="os_feature_document_impl_cut_failed">The document could not be split</string>
+    <string name="os_feature_document_impl_pages_delete_failed">The pages could not be deleted.</string>
+    <string name="os_feature_document_impl_pages_move_failed">The pages could not be moved.</string>
+    <string name="os_feature_document_impl_merge_failed">The documents could not be merged.</string>
+    <string name="os_feature_document_impl_split_title">%1$s (2)</string>
     <plurals name="os_feature_document_impl_notice_cut">
         <item quantity="one">Split into %1$d document</item>
         <item quantity="other">Split into %1$d documents</item>
@@ -276,7 +324,7 @@
     <string name="os_feature_document_impl_extracted_date">Date</string>
     <string name="os_feature_document_impl_extracted_issuer">Issuer</string>
     <string name="os_feature_document_impl_extracted_title_field">Title</string>
-    <string name="os_feature_document_impl_extracted_row">%1$s, page %2$d, %3$d%% sure. Tap to see the page.</string>
+    <string name="os_feature_document_impl_extracted_row">%1$s, page %2$d, %3$s. Tap to see the page.</string>
     <!-- The colour label in the details sheet (M2 2.1, FR-LIB-002). -->
     <string name="os_feature_document_impl_details_colour">Colour label</string>
     <string name="os_feature_document_impl_color_saffron">Saffron</string>
@@ -304,7 +352,7 @@
     <string name="os_feature_document_impl_proactive_no_app">No app can open this.</string>
     <string name="os_feature_document_impl_proactive_copied">Copied.</string>
     <string name="os_feature_document_impl_proactive_notice_reminder_set">Reminder set.</string>
-    <string name="os_feature_document_impl_proactive_notice_taken_back">Reminder taken back.</string>
+    <string name="os_feature_document_impl_proactive_notice_taken_back">Reminder removed.</string>
     <string name="os_feature_document_impl_proactive_notice_too_late">That time has passed, so no reminder was set.</string>
     <string name="os_feature_document_impl_proactive_notice_linked">Linked.</string>
     <string name="os_feature_document_impl_proactive_notice_unlinked">Link removed.</string>
@@ -315,7 +363,7 @@
     <string name="os_feature_document_impl_proactive_event_from_text">Date from a document</string>
     <string name="os_feature_document_impl_proactive_reminder_set_for">Reminder set for %1$s</string>
     <string name="os_feature_document_impl_proactive_remind">Remind me</string>
-    <string name="os_feature_document_impl_proactive_take_back">Take back reminder</string>
+    <string name="os_feature_document_impl_proactive_take_back">Remove reminder</string>
     <string name="os_feature_document_impl_proactive_calendar">Add to calendar</string>
     <string name="os_feature_document_impl_proactive_calendar_file">Share as calendar file</string>
     <!-- The DESCRIPTION of a calendar file shared from a due date (FR-SND-017). -->
@@ -333,6 +381,7 @@
     <string name="os_feature_document_impl_proactive_kind_appointment">Appointment</string>
     <string name="os_feature_document_impl_proactive_kind_renewal">Renewal</string>
     <string name="os_feature_document_impl_proactive_text_title">In the text</string>
+    <string name="os_feature_document_impl_proactive_show_all">Show all (%1$d)</string>
     <string name="os_feature_document_impl_proactive_kind_phone">Phone number</string>
     <string name="os_feature_document_impl_proactive_kind_email">E-mail address</string>
     <string name="os_feature_document_impl_proactive_kind_url">Web address</string>
@@ -376,4 +425,69 @@
     <string name="os_feature_document_impl_proactive_action_kind_bring">Bring</string>
     <string name="os_feature_document_impl_proactive_action_kind_call">Call</string>
     <string name="os_feature_document_impl_proactive_action_kind_confirm">Confirm</string>
-></resources>
+    <!-- The pull-up sheet, the floating bar and the top bar (Milestone R D2). -->
+    <string name="os_feature_document_impl_tab_text">Text</string>
+    <string name="os_feature_document_impl_tab_details">Details</string>
+    <string name="os_feature_document_impl_tab_todo">To do</string>
+    <string name="os_feature_document_impl_text_open">Open the page text</string>
+    <string name="os_feature_document_impl_action_text">Text</string>
+    <string name="os_feature_document_impl_action_do_more">Do more</string>
+    <string name="os_feature_document_impl_add_pages">Add pages</string>
+    <string name="os_feature_document_impl_merge_documents">Merge documents</string>
+    <string name="os_feature_document_impl_loading">Loading the pages</string>
+    <string name="os_feature_document_impl_cd_more_actions">More actions for this document</string>
+    <string name="os_feature_document_impl_cd_more_pages">More actions for these pages</string>
+    <string name="os_feature_document_impl_cd_search">Search in this document</string>
+    <string name="os_feature_document_impl_cd_show_grid">Show all pages in a grid</string>
+    <string name="os_feature_document_impl_cd_show_pages">Show one page at a time</string>
+    <string name="os_feature_document_impl_select_all">Select all</string>
+    <string name="os_feature_document_impl_search_title">Search this document</string>
+    <string name="os_feature_document_impl_search_hint">Words to find</string>
+    <string name="os_feature_document_impl_search_action">Search</string>
+
+    <!-- The Details tab in plain words; the ids and the storage sit behind Advanced (Milestone R D2, W2). -->
+    <string name="os_feature_document_impl_details_what">What it is</string>
+    <string name="os_feature_document_impl_details_scanned">Added</string>
+    <string name="os_feature_document_impl_details_scanned_value">%1$s, %2$s, %3$s</string>
+    <string name="os_feature_document_impl_details_scanned_camera">With the camera</string>
+    <string name="os_feature_document_impl_details_scanned_file">From a file</string>
+    <string name="os_feature_document_impl_details_from">From, read from the text</string>
+    <string name="os_feature_document_impl_details_on_phone">On this phone</string>
+    <string name="os_feature_document_impl_details_advanced">Advanced</string>
+    <plurals name="os_feature_document_impl_details_what_pages">
+        <item quantity="one">%1$s, 1 page</item>
+        <item quantity="other">%1$s, %2$d pages</item>
+    </plurals>
+    <plurals name="os_feature_document_impl_selected_count">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+
+    <!-- Milestone R, R.13: the Scanning and text room's status line. -->
+    <string name="os_feature_document_impl_summary_recognition_on">Text recognition is on</string>
+    <string name="os_feature_document_impl_summary_recognition_off">Text recognition is off</string>
+
+    <!-- Settings → Text recognition (R.13b): the mobile data consent moves to the Network page, and reads as a row here. -->
+    <string name="os_feature_document_impl_network_row">Mobile data</string>
+    <string name="os_feature_document_impl_network_row_off">Off, downloads wait for Wi-Fi</string>
+    <string name="os_feature_document_impl_network_row_on">On, language packs may download on mobile data</string>
+    <string name="os_feature_document_impl_network_slice_title">Mobile data</string>
+    <!-- The PDF copy step (critique 2026-10-26): a PDF tool chosen for a scan. -->
+    <string name="os_feature_document_impl_pdf_copy_title">Make a PDF copy?</string>
+    <string name="os_feature_document_impl_pdf_copy_needs">%1$s works on a PDF file. This document is a scan, so it needs a PDF copy first.</string>
+    <string name="os_feature_document_impl_pdf_copy_this_tool">This tool</string>
+    <plurals name="os_feature_document_impl_pdf_copy_what">
+        <item quantity="one">A searchable PDF of “%1$s” (%2$d page) is saved beside it in the library. The scan stays as it is.</item>
+        <item quantity="other">A searchable PDF of “%1$s” (%2$d pages) is saved beside it in the library. The scan stays as it is.</item>
+    </plurals>
+    <string name="os_feature_document_impl_pdf_copy_name">%1$s (PDF)</string>
+    <string name="os_feature_document_impl_pdf_copy_make">Make a PDF copy</string>
+    <string name="os_feature_document_impl_pdf_copy_working">Making the PDF…</string>
+    <string name="os_feature_document_impl_pdf_copy_cancel">Cancel</string>
+    <string name="os_feature_document_impl_pdf_copy_back">Back</string>
+    <string name="os_feature_document_impl_pdf_copy_try_again">Try again</string>
+    <string name="os_feature_document_impl_pdf_copy_failed_title">The PDF copy was not made</string>
+    <string name="os_feature_document_impl_pdf_copy_failed_reason">The scan is unchanged. Check that there is free space, then try again.</string>
+    <string name="os_feature_document_impl_pdf_copy_gone_title">This scan is no longer in the library</string>
+    <string name="os_feature_document_impl_pdf_copy_gone_reason">It may be in Trash. Put it back from there to use it.</string>
+</resources>

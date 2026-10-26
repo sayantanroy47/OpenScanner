@@ -33,8 +33,11 @@ class IdPhotoEntries(
             IdPhotoScreen(
                 documentId = DocumentId(route.documentId),
                 pageId = PageId(route.pageId),
-                onDismiss = { navigator.goTo(DocumentRoute(route.documentId)) },
-                onOpenSaved = { saved -> navigator.goTo(DocumentRoute(saved.value)) },
+                // The maker was opened over its document, so leaving it returns there; the document is put back only if the maker
+                // is somehow alone on the stack, so that leaving never leaves the screen empty.
+                onDismiss = { if (!navigator.back()) navigator.replaceTop(DocumentRoute(route.documentId)) },
+                // The saved document replaces the maker, so Back from it goes to the document the picture came from.
+                onOpenSaved = { saved -> navigator.replaceTop(DocumentRoute(saved.value)) },
             )
         }
     }

@@ -10,6 +10,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Currency
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** The periods the ledger and the report choose between. The names are the segmented control's labels. */
 enum class MoneyPeriod {
@@ -31,15 +32,23 @@ enum class MoneyPeriod {
 
 /** How money is written on the screen: in the person's locale, with the currency's own symbol and digits. */
 object MoneyFormat {
+    /**
+     * The currency formats already built, one per locale and code. Building one is the cost a list of ledger rows would pay on every
+     * composition. A format is not thread-safe, so each is used under its own lock.
+     */
+    private val formats = ConcurrentHashMap<Pair<Locale, String>, NumberFormat>()
+
     /** [minor] in [currency] as the locale writes it, such as `€12.50` or `¥1,250`. Falls back to the code when the code is unknown. */
     fun display(minor: Long, currency: String, locale: Locale): String {
+        val code = currency.uppercase(Locale.ROOT)
         val digits = Currencies.minorDigits(currency)
         val value = BigDecimal.valueOf(minor, digits)
         return runCatching {
-            NumberFormat.getCurrencyInstance(locale).apply {
-                this.currency = Currency.getInstance(currency.uppercase(Locale.ROOT))
-            }.format(value)
-        }.getOrElse { "${currency.uppercase(Locale.ROOT)} ${value.toPlainString()}" }
+            val format = formats.getOrPut(locale to code) {
+                NumberFormat.getCurrencyInstance(locale).apply { this.currency = Currency.getInstance(code) }
+            }
+            synchronized(format) { format.format(value) }
+        }.getOrElse { "$code ${value.toPlainString()}" }
     }
 
     /** The amount the person typed, in minor units of [currency], or null when it is not an amount of that currency. */

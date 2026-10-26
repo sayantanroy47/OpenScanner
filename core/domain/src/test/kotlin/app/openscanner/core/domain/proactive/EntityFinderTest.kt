@@ -37,6 +37,18 @@ class EntityFinderTest {
     }
 
     @Test
+    fun a_policy_number_of_digit_groups_is_not_a_phone_number() {
+        assertThat(find("Policy 1234-567890").filter { it.kind == EntityKind.PHONE }).isEmpty()
+    }
+
+    @Test
+    fun a_number_after_a_phone_label_is_a_phone_number_even_without_the_trunk_zero() {
+        val phone = only("Telefon: 30 123 45 67", EntityKind.PHONE)
+
+        assertThat(phone.value).isEqualTo("301234567")
+    }
+
+    @Test
     fun a_short_reference_number_is_not_a_phone_number() {
         assertThat(find("Ref 12345").filter { it.kind == EntityKind.PHONE }).isEmpty()
     }
@@ -119,6 +131,11 @@ class EntityFinderTest {
     }
 
     // ------------------------------------------------------------------ addresses
+
+    @Test
+    fun a_number_before_a_lower_case_street_word_is_not_an_address() {
+        assertThat(find("Send 2 via post").filter { it.kind == EntityKind.ADDRESS }).isEmpty()
+    }
 
     @Test
     fun a_street_address_with_a_house_number_is_an_address() {

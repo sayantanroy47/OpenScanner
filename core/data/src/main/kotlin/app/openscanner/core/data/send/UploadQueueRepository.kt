@@ -124,38 +124,45 @@ class UploadQueueRepository(
      * started for: it was sent, cancelled, or the document changed since. The worker then does nothing.
      */
     suspend fun claim(id: Long, contentHash: String): UploadJob? = withContext(dispatchers.io) {
-        val row = dao.byId(id) ?: return@withContext null
-        if (row.contentHash != contentHash) return@withContext null
-        val state = UploadJobState.valueOf(row.state)
-        if (state == UploadJobState.SENT || state == UploadJobState.CANCELLED) return@withContext null
-        val updated = row.copy(
-            state = UploadJobState.RUNNING.name,
-            attempts = row.attempts + 1,
-            nextAttemptAt = null,
-            updatedAt = clock(),
-        )
-        dao.update(updated)
-        updated.toJob()
+        // The check and the write are one statement, so two runners that claim at once cannot both pass the check.
+        if (dao.claim(id, contentHash, clock()) == 0) return@withContext null
+        dao.byId(id)?.toJob()
     }
 
-    /** Applies [change] to the job with [id], unless the content has moved on: a stale worker's result is dropped. */
+    /**
+     * Applies [change] to the job with [id], unless the content has moved on or the person cancelled it meanwhile: a stale
+     * worker's result is dropped. A result that says the file reached the destination is kept even after a Cancel, because it is
+     * there. The write is conditional in one statement, so a Cancel that lands between the read and the write still wins.
+     */
     suspend fun update(id: Long, contentHash: String, change: (UploadJob) -> UploadJob): UploadJob? =
         withContext(dispatchers.io) {
             val row = dao.byId(id) ?: return@withContext null
             if (row.contentHash != contentHash) return@withContext null
             val next = change(row.toJob()).copy(updatedAt = clock())
-            val entity = next.toEntity()
-            dao.update(entity)
-            next
+            val written = dao.updateUnlessCancelled(
+                id = id,
+                contentHash = contentHash,
+                displayName = next.displayName,
+                state = next.state.name,
+                inboxRemove = next.inboxRemove,
+                attempts = next.attempts,
+                remoteId = next.remoteId,
+                remoteSize = next.remoteSize,
+                resumeToken = next.resumeToken,
+                bytesDone = next.bytesDone,
+                bytesTotal = next.bytesTotal,
+                reasonKey = next.reasonKey,
+                nextAttemptAt = next.nextAttemptAt,
+                updatedAt = next.updatedAt,
+            )
+            if (written == 0) null else next
         }
 
     /** Stops a job the person cancelled. A send that is already at the destination is left as it is. */
     suspend fun cancel(id: Long): UploadJob? = withContext(dispatchers.io) {
-        val row = dao.byId(id) ?: return@withContext null
-        if (UploadJobState.valueOf(row.state).isTerminal) return@withContext row.toJob()
-        val updated = row.copy(state = UploadJobState.CANCELLED.name, nextAttemptAt = null, updatedAt = clock())
-        dao.update(updated)
-        updated.toJob()
+        // Conditional in one statement: a worker's write cannot land between a read of the state and this write.
+        dao.cancel(id, clock())
+        dao.byId(id)?.toJob()
     }
 
     /** Removes finished rows older than [olderThanMillis], so the Sending list does not grow without end. */

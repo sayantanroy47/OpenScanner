@@ -11,6 +11,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ReturnRoute
 import app.openscanner.core.ui.osScreenViewModel
+import kotlinx.coroutines.launch
 
 /**
  * The return screen as a destination (M1 1.13-05).
@@ -23,29 +24,46 @@ class ReturnEntries(private val container: AppContainer) : EntryInstaller {
 
     override fun EntryProviderScope<NavKey>.install() {
         entry<ReturnRoute> { route ->
-            val request = container.scanRequests.request
-            if (request != null) {
-                ReturnDestination(container, DocumentId(route.documentId), request)
+            val activity = hostOf(LocalContext.current)
+            val request = activity?.request
+            if (activity != null && request != null) {
+                ReturnDestination(container, activity, DocumentId(route.documentId), request)
             }
         }
     }
 }
 
-@Composable
-private fun ReturnDestination(container: AppContainer, documentId: DocumentId, request: ScanIntentRequest) {
-    val context = LocalContext.current
-    // The composition's context is often a wrapper around the activity, not the activity itself.
-    val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+/** The scan-for-result activity this composition is shown in; the composition's context is often a wrapper around it. */
+private fun hostOf(context: android.content.Context): ScanForResultActivity? =
+    generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
         .filterIsInstance<ScanForResultActivity>()
         .firstOrNull()
+
+@Composable
+private fun ReturnDestination(
+    container: AppContainer,
+    activity: ScanForResultActivity,
+    documentId: DocumentId,
+    request: ScanIntentRequest,
+) {
+    val context = LocalContext.current
     val delivery = remember(context) { ScanResultDelivery(context.applicationContext) }
     val viewModel = osScreenViewModel(key = "return-${documentId.value}") {
         ReturnViewModel(documentId, request, container.documentRepository, container.exportDocument, delivery)
     }
     ReturnScreen(
         viewModel = viewModel,
-        callerName = activity?.callerLabel,
-        onSend = { answer -> activity?.finishWith(answer) },
-        onCancel = { activity?.cancel() },
+        callerName = activity.callerLabel,
+        onSend = { answer -> activity.finishWith(answer) },
+        onCancel = {
+            val state = viewModel.uiState.value
+            // Nothing was handed over. A scan the person did not ask to keep goes to the Trash, where it can still be restored,
+            // rather than staying in the library with no sign of where it came from. The app's scope outlives this activity.
+            if (!state.keepCopy) {
+                container.applicationScope.launch { container.documentRepository.trash(documentId) }
+            }
+            // A failed export is answered as one, so the caller does not read the cancel as the person's choice.
+            if (state.failed) activity.finishWith(viewModel.failureResult()) else activity.cancel()
+        },
     )
 }

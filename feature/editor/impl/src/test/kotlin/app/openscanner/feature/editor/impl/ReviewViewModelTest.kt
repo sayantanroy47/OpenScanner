@@ -3,8 +3,12 @@ package app.openscanner.feature.editor.impl
 
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.trash.PageTrash
+import app.openscanner.core.data.trash.TrashKindHandler
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.domain.document.PageOperations
-import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.domain.document.UndoToken
 import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.PipelineStep
@@ -18,15 +22,20 @@ import app.openscanner.core.domain.ops.BrushPaths
 import app.openscanner.core.domain.ops.BrushStroke
 import app.openscanner.core.domain.ops.InpaintOp
 import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeOpIds
+import app.openscanner.core.model.TrashItem
+import app.openscanner.core.model.TrashKinds
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.FakeImageOps
+import app.openscanner.core.testing.FakeTrashItemDao
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.imaging.Detection
@@ -38,12 +47,17 @@ import app.openscanner.engine.ocr.OcrWord
 import app.openscanner.engine.ocr.QualityGrade
 import app.openscanner.engine.ocr.RecognizerRegistry
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -69,6 +83,22 @@ class ReviewViewModelTest {
         DocumentRepository(store.documents, store.pages, store.versions, temp.store, dispatchers)
     }
     private var detection: Detection? = Detection(found, 0.9f, DetectionSource.ML)
+
+    /** The Trash's page kind, as the document feature contributes it: put back and delete forever through [PageTrash]. */
+    private val pageHandler: TrashKindHandler by lazy {
+        val pages = PageTrash(repository)
+        object : TrashKindHandler {
+            override val kind: String = TrashKinds.PAGE
+            override val labelRes: Int = 0
+            override suspend fun putBack(item: TrashItem): Boolean = pages.putBack(item)
+            override suspend fun deleteForever(item: TrashItem) = pages.deleteForever(item)
+        }
+    }
+    private val trash by lazy { TrashRepository(FakeTrashItemDao(), repository, setOf(pageHandler), dispatchers) }
+    private val folders by lazy { FolderRepository(store.folders, store.documents, dispatchers) }
+
+    /** The title a deleted page takes in Trash, as the screen passes it (`os_feature_editor_impl_trash_page_title`). */
+    private val trashTitle = "%1\$s, page %2\$d"
 
     private val stamp = object : PipelineStep {
         override val id = "warp"
@@ -108,7 +138,11 @@ class ReviewViewModelTest {
 
     private val renderer by lazy { PageRenderer(temp.store, RenderPipeline(listOf(stamp)), dispatchers) }
 
-    private fun viewModel(id: DocumentId, start: PageId?): ReviewViewModel = ReviewViewModel(
+    private fun viewModel(
+        id: DocumentId,
+        start: PageId?,
+        renderer: PageRenderer = this.renderer,
+    ): ReviewViewModel = ReviewViewModel(
         documentId = id,
         startPageId = start,
         repository = repository,
@@ -116,10 +150,11 @@ class ReviewViewModelTest {
         operations = PageOperations(repository),
         stillDetector = { _, _ -> detection },
         swatchMaker = FilterSwatches(renderer, FakeImageOps(), temp.store, dispatchers),
-        filterSpecs = FilterRegistry.defaults().all,
         qualities = PageQualities(
             OcrJob(RecognizerRegistry(emptyList()), temp.store, { OsResult.success(Unit) }, dispatchers),
         ),
+        trash = trash,
+        folders = folders,
     )
 
     @Test
@@ -135,6 +170,41 @@ class ReviewViewModelTest {
         // The crop editor's picture is the original, never the render.
         assertThat(state.originalPath).isEqualTo(repository.page(pages[1])!!.originalPath)
         assertThat(state.resultPath).isNotEqualTo(state.originalPath)
+    }
+
+    @Test
+    fun a_page_retaken_by_the_camera_replaces_the_one_on_screen() = runTest {
+        val (id, pages) = document(2)
+        val vm = viewModel(id, pages[1])
+
+        // What the camera's retake does (CapturePersistence.replacePage): the new page takes the old one's place, and the
+        // old one goes.
+        val retaken = Ids.page()
+        val original = temp.store.originalFile(id, retaken).apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(9, 9))
+        }
+        repository.addPage(
+            documentId = id,
+            originalPath = original.absolutePath,
+            originalHash = "retaken",
+            engineVersion = "capture",
+            recipe = Recipe(quad = found, capturedQuad = found),
+            pageId = retaken,
+            width = 1000,
+            height = 1400,
+        )
+        repository.reorderPages(id, listOf(pages[0], retaken, pages[1]))
+        repository.deletePage(pages[1])
+        // The Review waits for the page list to settle before it shows the change.
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        val state = vm.uiState.value
+        assertThat(state.pages.map { it.id }).containsExactly(pages[0], retaken).inOrder()
+        assertThat(state.currentPage?.id).isEqualTo(retaken)
+        assertThat(state.originalPath).isEqualTo(original.absolutePath)
+        assertThat(state.quad).isEqualTo(found)
     }
 
     @Test
@@ -225,11 +295,14 @@ class ReviewViewModelTest {
         val (id, pages) = document(3)
         val vm = viewModel(id, pages[1])
 
-        vm.onAction(ReviewAction.DeleteCurrent)
+        vm.onAction(ReviewAction.DeleteCurrent(trashTitle))
         assertThat(vm.uiState.value.pages.map { it.id }).containsExactly(pages[0], pages[2]).inOrder()
+        // The page is in Trash by its name, not gone: the row was written before the page left its document.
+        assertThat(trash.itemsOf(TrashKinds.PAGE).map { it.title }).containsExactly("Doc, page 2")
 
         vm.onAction(ReviewAction.Undo(vm.uiState.value.undo!!))
         assertThat(vm.uiState.value.pages.map { it.id }).containsExactly(pages[0], pages[1], pages[2]).inOrder()
+        assertThat(trash.itemsOf(TrashKinds.PAGE)).isEmpty()
     }
 
     @Test
@@ -562,5 +635,170 @@ class ReviewViewModelTest {
         assertThat(read.uiState.value.retakeSuggested).isFalse()
         assertThat(unread.uiState.value.quality).isNull()
         assertThat(unread.uiState.value.retakeSuggested).isFalse()
+    }
+
+    @Test
+    fun the_summary_comes_after_the_last_page_and_saves_the_name_the_person_typed() = runTest {
+        val (id, _) = document(2)
+        val vm = viewModel(id, null)
+        assertThat(vm.uiState.value.title).isEqualTo("Doc")
+
+        vm.onAction(ReviewAction.ShowSummary)
+        assertThat(vm.uiState.value.summaryOpen).isTrue()
+        assertThat(vm.uiState.value.pageCount).isEqualTo(2)
+
+        vm.onAction(ReviewAction.SetTitle("Invoice March"))
+        var saved = false
+        vm.commitAndExit { saved = true }
+
+        assertThat(saved).isTrue()
+        assertThat(repository.document(id)!!.title).isEqualTo("Invoice March")
+    }
+
+    @Test
+    fun a_blank_name_keeps_the_name_the_document_had() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.SetTitle("   "))
+        vm.commitAndExit {}
+
+        assertThat(repository.document(id)!!.title).isEqualTo("Doc")
+    }
+
+    @Test
+    fun the_summary_shows_the_folder_and_choosing_one_moves_the_document_into_it() = runTest {
+        val (id, _) = document(1)
+        val folder = folders.create("Tax 2026", parent = null).getOrNull()!!
+        val vm = viewModel(id, null)
+        assertThat(vm.uiState.value.folder).isNull()
+        assertThat(vm.uiState.value.folders.map { it.name }).containsExactly("Tax 2026")
+
+        vm.onAction(ReviewAction.SetFolder(folder.id))
+
+        assertThat(vm.uiState.value.folder?.name).isEqualTo("Tax 2026")
+        assertThat(repository.document(id)!!.folder).isEqualTo(folder.id)
+    }
+
+    @Test
+    fun a_look_chosen_on_one_page_is_kept_by_that_page_and_not_the_next() = runTest {
+        val (id, pages) = document(2)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.SetFilter(FilterIds.BLACK_AND_WHITE))
+        vm.onAction(ReviewAction.SelectPage(1))
+
+        assertThat(repository.page(pages[0])!!.recipe.filter.id).isEqualTo(FilterIds.BLACK_AND_WHITE)
+        assertThat(repository.page(pages[1])!!.recipe.filter.id).isNotEqualTo(FilterIds.BLACK_AND_WHITE)
+        assertThat(vm.uiState.value.filter.id).isNotEqualTo(FilterIds.BLACK_AND_WHITE)
+    }
+
+    @Test
+    fun use_on_all_pages_gives_every_page_the_look_on_the_screen_behind_one_undo() = runTest {
+        val (id, pages) = document(3)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.SetFilter(FilterIds.GRAYSCALE))
+        vm.onAction(ReviewAction.ApplyLookToAll)
+
+        assertThat(vm.uiState.value.pages.map { it.recipe.filter.id }).containsExactly(
+            FilterIds.GRAYSCALE,
+            FilterIds.GRAYSCALE,
+            FilterIds.GRAYSCALE,
+        ).inOrder()
+        assertThat(vm.uiState.value.undo!!.operation).isEqualTo(UndoToken.Operation.FILTER)
+    }
+
+    @Test
+    fun the_crop_says_no_edges_only_after_the_detector_has_looked_and_found_none() = runTest {
+        val (id, pages) = document(1)
+        detection = null
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.EnterCrop)
+
+        assertThat(vm.uiState.value.edgesSearched).isTrue()
+        assertThat(vm.uiState.value.detectedQuad).isNull()
+    }
+
+    @Test
+    fun a_new_render_supersedes_the_one_running_and_two_never_run_at_once() = runTest {
+        // R.fixA1: each switch asked for a full render and none was cancelled, so three or four ran side by side on a two-core
+        // phone and the screen stopped answering. A pass here behaves like the native one: once started, it runs to its end.
+        val (id, pages) = document(1)
+        val gate = CompletableDeferred<Unit>()
+        var running = 0
+        var most = 0
+        val pass = object : PipelineStep {
+            override val id = "warp"
+
+            override suspend fun process(input: StepInput): OsResult<StepOutput> {
+                running++
+                most = maxOf(most, running)
+                // Only a page with a look waits, so the plain renders of the swatches and the live preview pass straight through.
+                if (!input.recipe.adjust.isDefault) withContext(NonCancellable) { gate.await() }
+                running--
+                return OsResult.success(StepOutput(input.jpeg + byteArrayOf(1), 10, 20))
+            }
+        }
+        val vm = viewModel(id, pages[0], PageRenderer(temp.store, RenderPipeline(listOf(pass)), dispatchers))
+
+        vm.onAction(ReviewAction.SetAdjustments(Adjustments(paperWhitening = true)))
+        vm.onAction(ReviewAction.Render)
+        vm.onAction(ReviewAction.SetAdjustments(Adjustments(paperWhitening = true, whiteBalance = true)))
+        vm.onAction(ReviewAction.Render)
+
+        // The second waits for the first's pass to end instead of starting beside it.
+        assertThat(most).isEqualTo(1)
+        assertThat(vm.uiState.value.rendering).isTrue()
+
+        gate.complete(Unit)
+
+        assertThat(most).isEqualTo(1)
+        val state = vm.uiState.value
+        assertThat(state.rendering).isFalse()
+        assertThat(state.renderedLook?.second).isEqualTo(Adjustments(paperWhitening = true, whiteBalance = true))
+        assertThat(repository.page(pages[0])!!.recipe.adjust).isEqualTo(Adjustments(paperWhitening = true, whiteBalance = true))
+    }
+
+    @Test
+    fun reset_page_puts_the_crop_turn_look_and_clean_up_back_as_captured_and_undo_brings_them_back() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterCrop)
+        vm.onAction(ReviewAction.SetQuad(found))
+        vm.onAction(ReviewAction.CommitCrop)
+        vm.onAction(ReviewAction.RotateClockwise)
+        vm.onAction(ReviewAction.SetFilter(FilterIds.GRAYSCALE))
+        vm.onAction(ReviewAction.SetAdjustments(Adjustments(brightness = 0.2f)))
+        vm.onAction(ReviewAction.Render)
+
+        vm.onAction(ReviewAction.ResetPage)
+
+        val recipe = repository.page(pages[0])!!.recipe
+        assertThat(recipe.quad).isEqualTo(captured)
+        assertThat(recipe.rotation).isEqualTo(0)
+        assertThat(recipe.filter.id).isEqualTo(FilterIds.AUTO)
+        assertThat(recipe.adjust.isDefault).isTrue()
+        assertThat(vm.uiState.value.quad).isEqualTo(captured)
+        assertThat(vm.uiState.value.filter.id).isEqualTo(FilterIds.AUTO)
+        assertThat(vm.uiState.value.adjustments.isDefault).isTrue()
+
+        vm.onAction(ReviewAction.Undo(vm.uiState.value.undo!!))
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(90)
+        assertThat(repository.page(pages[0])!!.recipe.filter.id).isEqualTo(FilterIds.GRAYSCALE)
+    }
+
+    @Test
+    fun leaving_a_page_with_no_detected_edges_records_no_crop_the_person_did_not_make() = runTest {
+        val (id, pages) = document(2)
+        // An imported picture: no edges were found, so the recipe holds no quad at all.
+        repository.updateRecipe(pages[0], Recipe(quad = null, capturedQuad = null))
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.SelectPage(1))
+
+        assertThat(vm.uiState.value.undo).isNull()
+        assertThat(repository.page(pages[0])!!.recipe.quad).isNull()
     }
 }

@@ -4,9 +4,8 @@
   The action's name is the document action's label; the screen uses the rest. Each tool label says what was about to change.
 -->
 <resources>
-    <string name="os_feature_history_impl_action_history">Version history</string>
-    <string name="os_feature_history_impl_title">Version history</string>
-    <string name="os_feature_history_impl_cd_back">Back</string>
+    <string name="os_feature_history_impl_action_history">Versions</string>
+    <string name="os_feature_history_impl_title">Versions</string>
 
     <string name="os_feature_history_impl_storage">Earlier versions take %1$s</string>
     <string name="os_feature_history_impl_list_heading">Saved versions</string>
@@ -24,7 +23,8 @@
 
     <string name="os_feature_history_impl_restore">Restore this version</string>
     <string name="os_feature_history_impl_delete">Delete this version</string>
-    <string name="os_feature_history_impl_delete_confirm">Delete this version for good? The document itself is not changed.</string>
+    <string name="os_feature_history_impl_delete_title">Delete the version from %1$s?</string>
+    <string name="os_feature_history_impl_delete_confirm">Frees %1$s. The document itself is not changed. A version is not kept in Trash, so this can\'t be undone.</string>
     <string name="os_feature_history_impl_delete_action">Delete</string>
     <string name="os_feature_history_impl_keep">Keep it</string>
     <string name="os_feature_history_impl_undo">Undo</string>
@@ -33,7 +33,7 @@
     <string name="os_feature_history_impl_message_restore_failed">That version could not be restored. The document is as it was.</string>
     <string name="os_feature_history_impl_message_deleted">Version deleted.</string>
     <string name="os_feature_history_impl_message_delete_failed">That version could not be deleted.</string>
-    <string name="os_feature_history_impl_message_undone">Restore undone.</string>
+    <string name="os_feature_history_impl_message_undone">Undone.</string>
     <string name="os_feature_history_impl_message_undo_failed">The restore could not be undone.</string>
 
     <string name="os_feature_history_impl_tool_edit_pages">Before pages were edited</string>
@@ -50,11 +50,14 @@
     <string name="os_feature_history_impl_tool_generic">Saved version</string>
 
     <!-- The Settings section: how many earlier versions are kept (FR-LIB-012). -->
-    <string name="os_feature_history_impl_section_title">Version history</string>
+    <string name="os_feature_history_impl_section_title">Versions</string>
     <string name="os_feature_history_impl_section_subtitle">Earlier versions of each document, kept so you can go back to them.</string>
     <string name="os_feature_history_impl_keep_heading">Keep versions</string>
     <string name="os_feature_history_impl_keep_count">Last %1$d</string>
     <string name="os_feature_history_impl_keep_all">All</string>
     <string name="os_feature_history_impl_age_title">Older than %1$d days are removed</string>
     <string name="os_feature_history_impl_age_subtitle">The newest version of each document is always kept.</string>
+    <!-- Milestone R, R.13: the Library and naming room's status line. -->
+    <string name="os_feature_history_impl_summary_keep_count">Keeping the last %1$d versions</string>
+    <string name="os_feature_history_impl_summary_keep_all">Keeping every version</string>
 </resources>

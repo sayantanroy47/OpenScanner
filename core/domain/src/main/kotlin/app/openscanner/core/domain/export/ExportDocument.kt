@@ -9,6 +9,8 @@ import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -126,6 +128,8 @@ class ExportDocument(
         spec: ExportSpec,
         force: Boolean,
     ): OsResult<ExportArtifact> = withContext(dispatchers.io) {
+        // "Fit under X" builds one candidate after another; a search the person has left stops before the next build starts.
+        ensureActive()
         runCatching {
             if (!exporters.supports(spec.format)) {
                 return@runCatching OsResult.failure(OsError.Failed("export_format_unavailable"))
@@ -133,13 +137,15 @@ class ExportDocument(
             // A PDF document has no pages to render: it is its file. It is sent as that file, so an imported or migrated PDF can be
             // shared and sent to a destination like a scan; another format would need its pages drawn, which is not offered yet.
             if (document.kind == DocumentKind.PDF) return@runCatching pdfDocumentArtifact(document, spec)
-            val cacheKey = spec.cacheKey(pageSource.contentKey(document, spec))
+            // The title is in the key because a PDF carries it: a renamed document must not be shared under its old name.
+            val cacheKey = spec.cacheKey(pageSource.contentKey(document, spec) + "|" + document.title)
             // The text of a document is not in the page renders its key is made of, and a person can correct it between
             // two exports, so a text export is always made fresh: it is small, and a stale one would be a wrong answer.
             val cached = if (spec.format == ExportFormat.TXT) null else cachedArtifact(document, spec, cacheKey)
             if (!force && cached != null) return@runCatching OsResult.success(cached)
 
-            val pages = pageSource.pages(document, spec, rendered = true)
+            // A text export reads the pages' text, not their pictures: it waits for no render, and loses no page to a failed one.
+            val pages = pageSource.pages(document, spec, rendered = spec.format != ExportFormat.TXT)
             if (pages.isEmpty()) return@runCatching OsResult.failure(OsError.Failed("export_no_pages"))
 
             // Whatever a process killed in the middle of an export left beside the others.
@@ -154,6 +160,8 @@ class ExportDocument(
         }.fold(
             onSuccess = { it },
             onFailure = { throwable ->
+                // A cancelled export is not a failed one: the cancellation must reach the coroutine that cancelled it.
+                if (throwable is CancellationException) throw throwable
                 when (throwable) {
                     is ExportException -> {
                         OsLog.w("Export", "${spec.format.id} refused: ${throwable.reasonKey}")
@@ -236,9 +244,11 @@ class ExportDocument(
             fileStore.exportFile("${document.id.value}_$cacheKey", spec.format.extension).absolutePath
         }
 
-    /** Forgets one document's cached exports; the details sheet's "clear" action calls this. */
+    /**
+     * Forgets one document's cached exports (every export name starts with the document's id), leaving other documents' exports
+     * in place. A bulk export's undo, and a scan the person chose not to keep, call this.
+     */
     suspend fun invalidate(documentId: DocumentId, prefix: String = "export") {
-        // The cache lives under cache/export; clearing it wholesale is cheap and always correct.
-        fileStore.clearExportCache()
+        fileStore.deleteExportsOf(documentId)
     }
 }

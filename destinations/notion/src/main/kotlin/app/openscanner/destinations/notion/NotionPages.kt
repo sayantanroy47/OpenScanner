@@ -13,15 +13,20 @@ import kotlin.time.Instant
 /**
  * The pages a send makes under the parent page: one page per document, found again on a retry (FR-SND-014, NFR-REL-003).
  *
- * Notion has no content hash to look up, so the duplicate check is the title and the creator: a child page with the same title,
- * made by this integration within [DUPLICATE_WINDOW_MILLIS], is the send that already happened, and it is reported as stored.
+ * A child page with the same title, made by this integration within [DUPLICATE_WINDOW_MILLIS], is a candidate only: the send that
+ * already happened is the candidate whose content holds the file's reference (see [NotionBlocks.referenceOf]). A second document
+ * with the same title and other content is another page.
  */
 internal class NotionPages(
     private val client: NotionClient,
     private val now: () -> Long,
 ) {
-    /** The id of a page this integration made under [parent] with [title] in the last day, or null when there is none. */
-    suspend fun recent(token: String, parent: String, title: String, botId: String): Outcome<String?> {
+    /**
+     * The id of the page that is this send, under [parent]: a page of [title] that this integration made in the last day and whose
+     * content holds [reference]. With a null [reference] (a Skip policy) the first such page of that title is the send. Null when
+     * there is none.
+     */
+    suspend fun recent(token: String, parent: String, title: String, botId: String, reference: String?): Outcome<String?> {
         var cursor: String? = null
         for (page in 0 until MAX_LISTING_PAGES) {
             val query = HashMap<String, String>()
@@ -39,13 +44,29 @@ internal class NotionPages(
                 if (!NotionIds.same(creator, botId)) continue
                 val created = block.string("created_time")?.let(::epochMillisOf) ?: continue
                 if (now() - created < DUPLICATE_WINDOW_MILLIS) {
-                    block.string("id")?.let { return Outcome.Value(it) }
+                    val id = block.string("id") ?: continue
+                    if (reference == null) return Outcome.Value(id)
+                    when (val held = holdsReference(token, id, reference)) {
+                        is Outcome.Stop -> return Outcome.Stop(held.result)
+                        is Outcome.Value -> if (held.value) return Outcome.Value(id)
+                    }
                 }
             }
             if (listing.bool("has_more") != true) break
             cursor = listing.string("next_cursor") ?: break
         }
         return Outcome.Value(null)
+    }
+
+    /** Whether the page [page] holds [reference] among its first content blocks, where the file's reference is written. */
+    private suspend fun holdsReference(token: String, page: String, reference: String): Outcome<Boolean> {
+        val query = HashMap<String, String>()
+        query["page_size"] = REFERENCE_LOOKUP_SIZE.toString()
+        val children = when (val step = client.step(EgressPurpose.DESTINATION_UPLOAD, token, "GET", "/blocks/$page/children", query)) {
+            is Outcome.Value -> step.value
+            is Outcome.Stop -> return Outcome.Stop(step.result)
+        }
+        return Outcome.Value(children.array("results").orEmpty().any { it.toString().contains(reference) })
     }
 
     /** Creates the page with its first children; Notion takes at most [NotionBlocks.MAX_CHILDREN] in one request. */
@@ -76,7 +97,14 @@ internal class NotionPages(
     private fun epochMillisOf(text: String): Long? = runCatching { Instant.parse(text).toEpochMilliseconds() }.getOrNull()
 
     companion object {
-        const val DUPLICATE_WINDOW_MILLIS = 24L * 60 * 60 * 1000
+        /**
+         * How far back a page of the same title is looked at. Long enough that a retry after a lost reply, which the queue spaces out
+         * over hours, still finds its page; the search is narrowed by title, so the window costs little.
+         */
+        const val DUPLICATE_WINDOW_MILLIS = 30L * 24 * 60 * 60 * 1000
+
+        /** The first content blocks a reference is looked for in: the file, then the reference, so a small page is enough. */
+        private const val REFERENCE_LOOKUP_SIZE = 20
         private const val LISTING_PAGE_SIZE = 100
         private const val MAX_LISTING_PAGES = 20
     }

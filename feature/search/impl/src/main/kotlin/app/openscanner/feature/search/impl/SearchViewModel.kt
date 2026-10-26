@@ -18,10 +18,12 @@ import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Tag
 import app.openscanner.core.model.TagId
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -100,6 +102,12 @@ sealed interface SearchAction {
     /** Moves a result's document to the trash. The screen asks first; the trash is the way back. */
     data class Delete(val documentId: String) : SearchAction
 
+    /**
+     * Takes a document deleted from a result back out of Trash: the Undo of [Delete] (Milestone R, R.fix1). The question is searched
+     * again at once, so the document is listed where it ranks, not only after the next keystroke.
+     */
+    data class Restore(val documentId: String) : SearchAction
+
     data object DismissMessage : SearchAction
 
     /** Narrows the search to documents carrying [tag], or to every document for null (FR-LIB-007). */
@@ -168,6 +176,11 @@ class SearchViewModel(
      * repository and a file store into every test of a debounce.
      */
     private val onDelete: suspend (DocumentId) -> OsResult<Unit>,
+    /**
+     * Takes a document back out of Trash: the Undo of [onDelete]. A function for the same reason as [onDelete]; the list searches again
+     * once it succeeds, so the document comes back at once (Milestone R, R.fix1).
+     */
+    private val onRestore: suspend (DocumentId) -> OsResult<Unit>,
     /** Called when a result is opened, so the screen can navigate without the view model knowing routes. */
     private val onOpen: (documentId: String, pageId: String, query: String) -> Unit,
     /** The tags and folders the filter chips offer; kept current by the library's data. */
@@ -185,6 +198,9 @@ class SearchViewModel(
 
     private val queryFlow = MutableStateFlow("")
 
+    /** The question in flight. A newer question cancels it, so an older answer cannot land after the newer one. */
+    private var runJob: Job? = null
+
     init {
         viewModelScope.launch {
             queryFlow
@@ -198,9 +214,11 @@ class SearchViewModel(
         }
         viewModelScope.launch {
             // The smart folders' counts are read again when the folders change and when the library does. onStart makes the
-            // first count appear without waiting for the library to change.
-            smartFolders.combine(libraryChanges.onStart { emit(Unit) }) { list, _ -> list }
-                .collect { list -> refreshSmartFolders(list) }
+            // first count appear without waiting for the library to change. A burst of library writes (a scan saves a page at a
+            // time) is counted once after it settles, and a newer count cancels the one it overtakes (library-organise #11).
+            smartFolders.distinctUntilChanged()
+                .combine(libraryChanges.debounce(SMART_COUNT_DEBOUNCE_MS).onStart { emit(Unit) }) { list, _ -> list }
+                .collectLatest { list -> refreshSmartFolders(list) }
         }
         viewModelScope.launch {
             libraryChanges.collect {
@@ -253,18 +271,31 @@ class SearchViewModel(
                 }
             }
 
+            is SearchAction.Restore -> {
+                viewModelScope.launch {
+                    val result = onRestore(DocumentId(action.documentId))
+                    if (result.errorOrNull() != null) {
+                        state.value = state.value.copy(messageKey = "error_restore_failed")
+                        return@launch
+                    }
+                    // Searched again rather than put back by hand: the document returns where the question ranks it, and the list the
+                    // person sees is the one the library would give now.
+                    run(state.value.query.trim())
+                }
+            }
+
             SearchAction.DismissMessage -> {
                 state.value = state.value.copy(messageKey = null)
             }
 
             is SearchAction.SetTagFilter -> {
                 state.value = state.value.copy(tagFilter = action.tag)
-                viewModelScope.launch { run(state.value.query) }
+                run(state.value.query)
             }
 
             is SearchAction.SetFolderFilter -> {
                 state.value = state.value.copy(folderFilter = action.folder)
-                viewModelScope.launch { run(state.value.query) }
+                run(state.value.query)
             }
 
             SearchAction.SaveFolder -> {
@@ -302,8 +333,14 @@ class SearchViewModel(
         }
     }
 
+    /** Starts one question, cancelling the one still running: its answer would be for a question the person has moved on from. */
+    private fun run(query: String) {
+        runJob?.cancel()
+        runJob = viewModelScope.launch { runQuestion(query) }
+    }
+
     /** Runs one question and publishes its results, filters and answer. */
-    private suspend fun run(query: String) {
+    private suspend fun runQuestion(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             state.value = state.value.copy(
@@ -321,6 +358,9 @@ class SearchViewModel(
         // The previous results stay on screen while this runs: blanking the list on every keystroke makes
         // the screen flicker and loses the user's place.
         val outcome = search.ask(trimmed, limit = RESULT_LIMIT, within = scopeOf(state.value))
+        // The person may have typed on while this ran. Its answer is for text no longer in the box, so it is not shown; the question
+        // they typed is already on its way.
+        if (state.value.query.trim() != trimmed) return
         state.value = if (outcome.isSuccess) {
             val results = outcome.getOrNull()!!
             state.value.copy(
@@ -380,6 +420,9 @@ class SearchViewModel(
          * changed, which is the kind of drift that turns an assertion into decoration.
          */
         internal const val DEBOUNCE_MS = 220L
+
+        /** How long the library must stay still before the smart folders are counted again. */
+        internal const val SMART_COUNT_DEBOUNCE_MS = 400L
 
         const val RESULT_LIMIT = 60
 

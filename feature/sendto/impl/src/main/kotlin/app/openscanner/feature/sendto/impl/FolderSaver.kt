@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import app.openscanner.core.domain.export.ExportArtifact
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.OutputStream
 
@@ -17,6 +18,19 @@ import java.io.OutputStream
 interface FolderSink {
     /** A new, writable file called [name]; the provider renames it if the name is taken, and says what it chose. */
     fun create(name: String, mimeType: String): OutputStream?
+
+    /**
+     * Removes every file [create] made, after a save that did not finish. A save that stops part way would otherwise leave some of
+     * the person's pages in the folder with no sign that the rest are missing.
+     */
+    fun discardCreated() = Unit
+
+    /**
+     * Gives every file [create] made its name, once the save has written all of them. A sink that wrote under a temporary name, so a save
+     * killed part way never shows a truncated file under the person's name, renames them here. A sink that wrote under the name already does
+     * nothing.
+     */
+    fun commit() = Unit
 }
 
 /** Saves an export into a [FolderSink]. */
@@ -35,14 +49,21 @@ object FolderSaver {
             listOf(source)
         }
         if (files.isEmpty()) return null
-        return runCatching {
+        return try {
             files.forEach { file ->
                 val name = if (source.isDirectory) file.name else artifact.displayName
                 val output = sink.create(name, mimeFor(artifact, file)) ?: error("no output for $name")
                 output.use { out -> file.inputStream().use { it.copyTo(out) } }
             }
+            sink.commit()
             files.size
-        }.getOrNull()
+        } catch (cancelled: CancellationException) {
+            sink.discardCreated()
+            throw cancelled
+        } catch (failed: Exception) {
+            sink.discardCreated()
+            null
+        }
     }
 
     private fun mimeFor(artifact: ExportArtifact, file: File): String =
@@ -63,8 +84,44 @@ class SafFolderSink(
         DocumentsContract.getTreeDocumentId(treeUri),
     )
 
+    /** The documents this sink made, with the name each is to have, so a save that stops part way can take them back out. */
+    private val made = mutableListOf<Pair<Uri, String>>()
+
+    /** Each file is written under a hidden temporary name, and [commit] gives it its own name once the save is whole. */
     override fun create(name: String, mimeType: String): OutputStream? {
-        val created = DocumentsContract.createDocument(resolver, parent, mimeType, name) ?: return null
-        return resolver.openOutputStream(created)
+        val document = DocumentsContract.createDocument(resolver, parent, mimeType, ".$name.partial") ?: return null
+        made += document to name
+        return resolver.openOutputStream(document)
+    }
+
+    override fun commit() {
+        val pending = made.toList()
+        pending.forEach { (document, name) ->
+            if (renameFree(document, name)) made.remove(document to name)
+        }
+    }
+
+    override fun discardCreated() {
+        made.forEach { (document, _) -> runCatching { DocumentsContract.deleteDocument(resolver, document) } }
+        made.clear()
+    }
+
+    /**
+     * Gives [document] [name], or the first "name (n).ext" the provider accepts: a provider refuses a rename onto a name already taken, so a
+     * clash is numbered as the provider would have numbered the file.
+     */
+    private fun renameFree(document: Uri, name: String): Boolean {
+        val stem = name.substringBeforeLast('.', name)
+        val extension = name.substring(stem.length)
+        for (number in 1..MAX_CLASH_NUMBER) {
+            val candidate = if (number == 1) name else "$stem ($number)$extension"
+            val renamed = runCatching { DocumentsContract.renameDocument(resolver, document, candidate) }.getOrNull()
+            if (renamed != null) return true
+        }
+        return false
+    }
+
+    private companion object {
+        const val MAX_CLASH_NUMBER = 99
     }
 }

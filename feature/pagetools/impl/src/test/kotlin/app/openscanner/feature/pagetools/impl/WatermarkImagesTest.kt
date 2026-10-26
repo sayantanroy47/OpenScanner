@@ -22,8 +22,14 @@ class WatermarkImagesTest {
     }
 
     @Test
+    fun `a longer edge just over the limit is halved, not left at full size`() {
+        assertThat(WatermarkImages.sampleSizeFor(width = 3000, height = 2000, maxEdge = 2000)).isEqualTo(2)
+    }
+
+    @Test
     fun `the height counts as much as the width`() {
-        assertThat(WatermarkImages.sampleSizeFor(width = 300, height = 6000, maxEdge = 2000)).isEqualTo(2)
+        // 6000 / 2 = 3000 is still over the limit, so the sample is 4: 6000 / 4 = 1500 fits.
+        assertThat(WatermarkImages.sampleSizeFor(width = 300, height = 6000, maxEdge = 2000)).isEqualTo(4)
     }
 
     @Test

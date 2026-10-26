@@ -7,7 +7,6 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
-import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.EntryInstaller
@@ -26,7 +25,7 @@ import dev.zacsweers.metro.binding
  * open. Each one is a contribution, so the app's graph names none of them.
  */
 
-/** Making a PDF fillable, from the document screen's actions. Applies to PDF documents only. */
+/** Making a PDF fillable, from the document screen's actions. Applies to PDF documents only (a form is made of a PDF). */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
 object MakeFillableDocumentAction : DocumentAction {
@@ -34,7 +33,9 @@ object MakeFillableDocumentAction : DocumentAction {
     override val order: Int = 70
     override val labelRes: Int = R.string.os_feature_formdesigner_impl_action_designer
     override val icon: ImageVector get() = OsIcons.Edit
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    // A scan is offered it too: it goes through the PDF copy step first (needsPdf).
+    override val needsPdf: Boolean = true
+    override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey = PdfFormDesignerRoute(document.id.value)
 }
 
@@ -44,7 +45,8 @@ object MakeFillableDocumentAction : DocumentAction {
 @Inject
 class FormDesignerTool : ToolDescriptor {
     override val id: String = "edit.pdf-form-designer"
-    override val group: ToolGroup = ToolGroup.EDIT
+    override val needsPdf: Boolean = true
+    override val group: ToolGroup = ToolGroup.PAGES
     override val titleRes: Int = R.string.os_feature_formdesigner_impl_tool_title
     override val subtitleRes: Int = R.string.os_feature_formdesigner_impl_tool_subtitle
     override val icon: ImageVector = OsIcons.Edit

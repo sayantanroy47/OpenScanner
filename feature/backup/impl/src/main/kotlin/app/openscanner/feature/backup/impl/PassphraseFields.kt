@@ -89,7 +89,8 @@ internal fun NewPassphrase(
             text = stringResource(BackupWords.strength(strength)),
             style = MaterialTheme.typography.bodySmall,
             color = when (strength) {
-                PassphraseStrength.TOO_SHORT, PassphraseStrength.WEAK -> OsTheme.colors.error
+                // Before anything is typed the rule is a hint, not an error.
+                PassphraseStrength.TOO_SHORT, PassphraseStrength.WEAK -> if (first.isEmpty()) OsTheme.colors.inkMuted else OsTheme.colors.error
                 PassphraseStrength.FAIR -> OsTheme.colors.inkMuted
                 PassphraseStrength.STRONG -> OsTheme.colors.success
             },

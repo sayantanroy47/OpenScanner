@@ -7,6 +7,7 @@ import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
+import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
@@ -29,6 +30,11 @@ import kotlin.test.assertTrue
 
 /** M1 1.18-03: the document screen's selection moves, splits, merges and stitches, and says so with a way back. */
 class DocumentMovesViewModelTest {
+    private companion object {
+        /** The split-off document's title format, as the screen's string resource gives it. */
+        const val SPLIT_TITLE = "%1\$s (2)"
+    }
+
     @get:Rule
     val temp = TemporaryFileStoreRule()
 
@@ -67,7 +73,7 @@ class DocumentMovesViewModelTest {
     private suspend fun TestScope.viewModelFor(id: DocumentId): DocumentViewModel {
         val viewModel = DocumentViewModel(
             id, repository, DocumentActions(repository, dispatchers), noOcr(), noFields(repository), noExtracted(),
-            PageMoves(repository), noSeparators(), noCustomFields(), suggestionActionsOver(repository),
+            PageMoves(repository), noSeparators(), noCustomFields(), suggestionActionsOver(repository), trashOver(repository),
         )
         backgroundScope.launch { viewModel.state.collect { } }
         yield()
@@ -86,7 +92,7 @@ class DocumentMovesViewModelTest {
         assertEquals(MoveSheet.PAGES, viewModel.state.value.moveSheet)
         assertEquals(listOf(b), viewModel.state.value.moveTargets.map { it.id })
 
-        viewModel.onAction(DocumentAction.MoveSelected(b))
+        viewModel.onAction(DocumentAction.MoveSelected(b, SPLIT_TITLE))
 
         assertNull(viewModel.state.value.moveSheet)
         assertTrue(viewModel.state.value.selected.isEmpty())
@@ -106,7 +112,7 @@ class DocumentMovesViewModelTest {
         viewModel.onAction(DocumentAction.ToggleSelection(pa[3]))
 
         viewModel.onAction(DocumentAction.ShowMove())
-        viewModel.onAction(DocumentAction.MoveSelected(null))
+        viewModel.onAction(DocumentAction.MoveSelected(null, SPLIT_TITLE))
 
         assertEquals(MoveNotice.Kind.SPLIT, viewModel.state.value.notice!!.kind)
         assertEquals(listOf(pa[0], pa[1]), repository.pages(a).map { it.id })

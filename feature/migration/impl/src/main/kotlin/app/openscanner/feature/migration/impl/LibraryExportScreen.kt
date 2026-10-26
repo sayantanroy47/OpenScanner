@@ -4,34 +4,24 @@ package app.openscanner.feature.migration.impl
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.component.OsPrimaryButton
-import app.openscanner.core.designsystem.component.OsSecondaryButton
-import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.OsWorkbenchListFrame
+import app.openscanner.core.ui.WorkbenchJob
 import app.openscanner.core.ui.osViewModel
 
 /** The library export screen, wired to its ViewModel (FR-LIB-019). */
@@ -50,7 +40,10 @@ fun LibraryExportScreen(
     )
 }
 
-/** The screen with its state given, so a screenshot can draw any phase from a plain value. */
+/**
+ * The screen with its state given, so a screenshot can draw any phase from a plain value. A list frame (R.14b): the export's words
+ * and counts are the job's ("120 of 500 files"), and the one action at the foot names the next step.
+ */
 @Composable
 fun LibraryExportContent(
     state: LibraryExportUiState,
@@ -61,177 +54,110 @@ fun LibraryExportContent(
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) onAction(LibraryExportAction.PickedFolder(uri))
     }
-
-    Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 6.dp, end = 18.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_migration_impl_cd_back),
-                onClick = onBack,
-            )
-            Text(
-                text = stringResource(R.string.os_feature_migration_impl_export_title),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-        Text(
-            text = stringResource(R.string.os_feature_migration_impl_export_subtitle),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp),
+    val job: WorkbenchJob = when (state.phase) {
+        LibraryExportPhase.CHOOSE, LibraryExportPhase.SUMMARY -> WorkbenchJob.Ready
+        LibraryExportPhase.RUNNING -> WorkbenchJob.Working(
+            title = stringResource(R.string.os_feature_migration_impl_running_title),
+            fraction = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f,
+            count = if (state.total > 0) {
+                stringResource(R.string.os_feature_migration_impl_export_progress, state.done, state.total)
+            } else {
+                null
+            },
         )
+        LibraryExportPhase.DONE -> WorkbenchJob.Done(
+            title = stringResource(R.string.os_feature_migration_impl_done_title),
+            whereItWent = pluralStringResource(
+                R.plurals.os_feature_migration_impl_export_done,
+                state.outcome?.documents ?: state.documents,
+                state.outcome?.documents ?: state.documents,
+            ),
+        )
+        LibraryExportPhase.FAILED -> WorkbenchJob.Failed(
+            reason = stringResource(R.string.os_feature_migration_impl_export_failed),
+            onTryAgain = { onAction(LibraryExportAction.Reset) },
+        )
+    }
+    val primaryLabel = when (state.phase) {
+        LibraryExportPhase.CHOOSE -> stringResource(R.string.os_feature_migration_impl_export_choose_folder)
+        LibraryExportPhase.SUMMARY -> stringResource(R.string.os_feature_migration_impl_export_start)
+        LibraryExportPhase.DONE -> stringResource(R.string.os_feature_migration_impl_done)
+        LibraryExportPhase.RUNNING, LibraryExportPhase.FAILED -> null
+    }
+    val onPrimary: (() -> Unit)? = when (state.phase) {
+        LibraryExportPhase.CHOOSE -> { { folderPicker.launch(null) } }
+        LibraryExportPhase.SUMMARY -> { { onAction(LibraryExportAction.Start) } }
+        LibraryExportPhase.DONE -> onBack
+        LibraryExportPhase.RUNNING, LibraryExportPhase.FAILED -> null
+    }
 
+    OsWorkbenchListFrame(
+        title = stringResource(R.string.os_feature_migration_impl_export_title),
+        onBack = onBack,
+        modifier = modifier,
+        meta = stringResource(R.string.os_feature_migration_impl_export_subtitle),
+        job = job,
+        primaryLabel = primaryLabel,
+        onPrimary = onPrimary,
+    ) { listModifier ->
         Column(
-            Modifier
-                .weight(1f)
+            listModifier
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = OsSpacing.md, vertical = OsSpacing.xs),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(OsSpacing.sm),
         ) {
             when (state.phase) {
-                LibraryExportPhase.CHOOSE -> {
-                    OsSettingsSectionFrame(title = stringResource(R.string.os_feature_migration_impl_export_choose_title)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(
-                                text = stringResource(R.string.os_feature_migration_impl_export_choose_hint),
-                                color = OsTheme.colors.inkFaint,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            OsPrimaryButton(
-                                text = stringResource(R.string.os_feature_migration_impl_export_choose_folder),
-                                onClick = { folderPicker.launch(null) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
+                LibraryExportPhase.CHOOSE -> Text(
+                    text = stringResource(R.string.os_feature_migration_impl_export_choose_hint),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
 
                 LibraryExportPhase.SUMMARY -> {
-                    OsSettingsSectionFrame(title = stringResource(R.string.os_feature_migration_impl_export_summary_title)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(
-                                text = pluralStringResource(
-                                    R.plurals.os_feature_migration_impl_export_summary,
-                                    state.documents,
-                                    state.documents,
-                                ),
-                                color = OsTheme.colors.ink,
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.os_feature_migration_impl_export_what),
-                                color = OsTheme.colors.inkFaint,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    OsPrimaryButton(
-                        text = stringResource(R.string.os_feature_migration_impl_export_start),
-                        onClick = { onAction(LibraryExportAction.Start) },
-                        modifier = Modifier.fillMaxWidth(),
+                    Text(
+                        text = pluralStringResource(R.plurals.os_feature_migration_impl_export_summary, state.documents, state.documents),
+                        color = OsTheme.colors.ink,
+                        style = MaterialTheme.typography.bodyLarge,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    OsSecondaryButton(
+                    Text(
+                        text = stringResource(R.string.os_feature_migration_impl_export_what),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OsTextButton(
                         text = stringResource(R.string.os_feature_migration_impl_export_choose_other),
                         onClick = { onAction(LibraryExportAction.Reset) },
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
-                LibraryExportPhase.RUNNING -> {
-                    OsSettingsSectionFrame(title = stringResource(R.string.os_feature_migration_impl_running_title)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator()
-                            Spacer(Modifier.height(12.dp))
+                LibraryExportPhase.RUNNING -> Text(
+                    text = stringResource(R.string.os_feature_migration_impl_export_running),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+
+                LibraryExportPhase.DONE -> state.outcome?.let { outcome ->
+                    if (outcome.skipped > 0) {
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.os_feature_migration_impl_export_skipped,
+                                outcome.skipped,
+                                outcome.skipped,
+                            ),
+                            color = OsTheme.colors.inkMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        outcome.names.forEach { name ->
                             Text(
-                                text = if (state.total > 0) {
-                                    stringResource(R.string.os_feature_migration_impl_export_progress, state.done, state.total)
-                                } else {
-                                    stringResource(R.string.os_feature_migration_impl_export_starting)
-                                },
-                                color = OsTheme.colors.ink,
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.os_feature_migration_impl_export_running),
+                                text = name,
                                 color = OsTheme.colors.inkFaint,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
                 }
 
-                LibraryExportPhase.DONE -> {
-                    state.outcome?.let { outcome ->
-                        OsSettingsSectionFrame(title = stringResource(R.string.os_feature_migration_impl_done_title)) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                Text(
-                                    text = pluralStringResource(
-                                        R.plurals.os_feature_migration_impl_export_done,
-                                        outcome.documents,
-                                        outcome.documents,
-                                    ),
-                                    color = OsTheme.colors.ink,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                                if (outcome.skipped > 0) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text = pluralStringResource(
-                                            R.plurals.os_feature_migration_impl_export_skipped,
-                                            outcome.skipped,
-                                            outcome.skipped,
-                                        ),
-                                        color = OsTheme.colors.inkFaint,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                    outcome.names.forEach { name ->
-                                        Text(
-                                            text = name,
-                                            color = OsTheme.colors.inkFaint,
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    OsPrimaryButton(
-                        text = stringResource(R.string.os_feature_migration_impl_done),
-                        onClick = onBack,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                LibraryExportPhase.FAILED -> {
-                    OsSettingsSectionFrame(title = stringResource(R.string.os_feature_migration_impl_failed_title)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(
-                                text = stringResource(R.string.os_feature_migration_impl_export_failed),
-                                color = OsTheme.colors.inkFaint,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            OsSecondaryButton(
-                                text = stringResource(R.string.os_feature_migration_impl_try_again),
-                                onClick = { onAction(LibraryExportAction.Reset) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
+                LibraryExportPhase.FAILED -> Spacer(Modifier.height(OsSpacing.xxs))
             }
         }
     }

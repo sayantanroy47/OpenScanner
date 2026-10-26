@@ -75,6 +75,10 @@ class FakeSlackServer : AutoCloseable {
     /** When set, `files.completeUploadExternal` answers with this error. */
     @Volatile var completeError: String? = null
 
+    /** The files whose upload address was given out, and the ones a share has made shared to a channel. */
+    val uploadedFiles: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
+    val sharedFiles: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
+
     private val ids = AtomicInteger()
 
     init {
@@ -150,6 +154,7 @@ class FakeSlackServer : AutoCloseable {
 
             "files.getUploadURLExternal" -> {
                 val id = "F${ids.incrementAndGet()}"
+                uploadedFiles += id
                 val target = uploadUrl ?: "$base/upload/$id"
                 Response(200, body = """{"ok":true,"upload_url":"$target","file_id":"$id"}""")
             }
@@ -158,7 +163,18 @@ class FakeSlackServer : AutoCloseable {
                 completeError?.let { return ok(false, it) }
                 shares += form
                 val files = form["files"].orEmpty()
+                Regex(""""id":"(F\d+)"""").findAll(files).forEach { sharedFiles += it.groupValues[1] }
                 Response(200, body = """{"ok":true,"files":$files}""")
+            }
+
+            "files.info" -> {
+                val file = form["file"].orEmpty()
+                if (file !in uploadedFiles) {
+                    ok(false, "file_not_found")
+                } else {
+                    val channels = if (file in sharedFiles) """["$CHANNEL"]""" else "[]"
+                    Response(200, body = """{"ok":true,"file":{"id":"$file","channels":$channels}}""")
+                }
             }
 
             else -> ok(false, "unknown_method")

@@ -155,7 +155,7 @@ class AutoExportCoordinatorTest {
     }
 
     @Test
-    fun `inbox mode is passed on, so the verified local copy goes to the trash`() = runTest {
+    fun `move after sending is passed on, so the verified document moves to its folder`() = runTest {
         settings.update { it.copy(inboxMode = true) }
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)

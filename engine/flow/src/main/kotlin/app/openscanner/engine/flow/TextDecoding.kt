@@ -23,11 +23,36 @@ object TextDecoding {
         else -> Charsets.ISO_8859_1
     }
 
-    /** The text of [bytes], with any byte-order mark left out. */
+    /**
+     * The text of [bytes], with any byte-order mark left out. The same choice as [charsetOf], but the bytes are converted once: a
+     * file without a mark is decoded as UTF-8 in one strict pass, and only a file that is not UTF-8 is read as ISO-8859-1.
+     */
     fun decode(bytes: ByteArray): String {
-        val charset = charsetOf(bytes)
-        val skip = bomLength(bytes, charset)
-        return String(bytes, skip, bytes.size - skip, charset)
+        val marked = markedCharset(bytes)
+        if (marked != null) {
+            val skip = bomLength(bytes, marked)
+            return String(bytes, skip, bytes.size - skip, marked)
+        }
+        return strictUtf8(bytes) ?: String(bytes, Charsets.ISO_8859_1)
+    }
+
+    /** The text of [bytes] when they are well-formed UTF-8, or null when they are not. */
+    private fun strictUtf8(bytes: ByteArray): String? = try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (notUtf8: CharacterCodingException) {
+        null
+    }
+
+    /** The encoding a byte-order mark names, or null when there is none. */
+    private fun markedCharset(bytes: ByteArray): Charset? = when {
+        startsWith(bytes, UTF8_BOM) -> Charsets.UTF_8
+        startsWith(bytes, UTF16_LE_BOM) -> Charsets.UTF_16LE
+        startsWith(bytes, UTF16_BE_BOM) -> Charsets.UTF_16BE
+        else -> null
     }
 
     /** True when [bytes] is well-formed UTF-8 from start to end. */

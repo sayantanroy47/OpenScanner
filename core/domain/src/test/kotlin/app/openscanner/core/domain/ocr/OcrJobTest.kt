@@ -62,6 +62,7 @@ class OcrJobTest {
 
     private val recogniser = Scripted()
     private val saved = mutableListOf<OcrRecord>()
+    private var switchedOn = true
     private val job by lazy {
         OcrJob(
             RecognizerRegistry(listOf(recogniser)),
@@ -71,6 +72,7 @@ class OcrJobTest {
                 OsResult.success(Unit)
             },
             dispatchers,
+            enabled = { switchedOn },
         )
     }
 
@@ -104,6 +106,22 @@ class OcrJobTest {
         job.recognize(page)
         job.recognize(page)
 
+        assertThat(recogniser.calls).isEqualTo(1)
+    }
+
+    @Test
+    fun switched_off_no_page_is_read_and_the_text_already_recorded_stays() = runTest {
+        val read = page()
+        job.recognize(read)
+        val unread = page()
+        switchedOn = false
+
+        // Even a forced read is refused while recognition is off, and the recorded text is what the page still has.
+        val kept = job.recognize(read, force = true).getOrNull()!!
+
+        assertThat(kept.text).isEqualTo("Hello world")
+        assertThat(job.recognize(unread).errorOrNull()).isNotNull()
+        assertThat(job.textOf(read)).isEqualTo("Hello world")
         assertThat(recogniser.calls).isEqualTo(1)
     }
 
@@ -142,6 +160,19 @@ class OcrJobTest {
         assertThat(again.text).isEqualTo("Hello there")
         assertThat(again.userEdited).isTrue()
         assertThat(recogniser.calls).isEqualTo(1)
+    }
+
+    @Test
+    fun a_correction_older_than_the_render_keeps_its_words_but_not_their_boxes() = runTest {
+        val page = page()
+        val first = job.recognize(page).getOrNull()!!
+        job.markEdited(page, OcrEdit.apply(first, "Hello there"))
+        File(page.originalPath).setLastModified(System.currentTimeMillis() + 10_000)
+
+        val recorded = job.readRecorded(page)!!
+
+        assertThat(recorded.text).isEqualTo("Hello there")
+        assertThat(recorded.words.none { it.hasUsableBox }).isTrue()
     }
 
     @Test

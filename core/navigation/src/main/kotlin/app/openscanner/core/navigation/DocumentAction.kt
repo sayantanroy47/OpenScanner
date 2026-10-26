@@ -4,6 +4,7 @@ package app.openscanner.core.navigation
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentKind
 
 /**
  * A tool that can be applied to a document (ADR-0014, the `DocumentAction` extension point).
@@ -30,6 +31,42 @@ interface DocumentAction {
     /** Whether the action applies to [document] as it is now (for example, only to PDF documents). */
     fun isAvailable(document: Document): Boolean
 
+    /**
+     * Where the action sits in the "Do more" sheet for [document] (R.6, ranked by document type).
+     *
+     * An action that does not apply is [Rank.NONE]. One that applies is ranked by [DoMoreRanking], the one table for the sheet, so
+     * an action names no rank of its own.
+     */
+    fun rank(document: Document): Rank =
+        if (isAvailable(document)) DoMoreRanking.rankOf(id, document) else Rank.NONE
+
+    /**
+     * True when the action works on a PDF file only, but is still offered on a scan. On a scan it opens [PdfCopyRoute] first, which
+     * asks to make a PDF copy and then opens the action on the copy, so the action never meets a document with no PDF file.
+     */
+    val needsPdf: Boolean get() = false
+
     /** The screen the action opens for [document]. */
     fun destination(document: Document): NavKey
+}
+
+/** Where [this] action goes for [document]: its own screen, or, for a [DocumentAction.needsPdf] action on a scan, the PDF copy step. */
+fun DocumentAction.destinationFor(document: Document): NavKey =
+    if (needsPdf && document.kind != DocumentKind.PDF) {
+        PdfCopyRoute(documentId = document.id.value, actionId = id)
+    } else {
+        destination(document)
+    }
+
+/**
+ * Where an action sits in the "Do more" sheet for one document (R.6, the ranking table).
+ *
+ * [TOP] actions are the likely ones: the sheet shows the first two as tiles. [NORMAL] actions follow as rows. [ADVANCED] actions
+ * sit under the sheet's Advanced row, last. [NONE] is not offered for the document.
+ */
+enum class Rank {
+    TOP,
+    NORMAL,
+    ADVANCED,
+    NONE,
 }

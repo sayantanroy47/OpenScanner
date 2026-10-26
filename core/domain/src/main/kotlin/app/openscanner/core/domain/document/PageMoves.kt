@@ -1,21 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.document
 
+import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.trash.TrashRepository
+import app.openscanner.core.data.trash.addPages
+import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.photo.GlareFusion
 import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.domain.stitch.LongStitcher
 import app.openscanner.core.domain.stitch.TextOverlap
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.FilterIds
+import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
 import app.openscanner.engine.ocr.OcrPageResult
 import java.io.File
+import kotlinx.coroutines.withContext
 
 /**
  * What a move, a split, a merge or a stitch did, and how to take it back (M1 1.18-02, 1.18-03).
@@ -52,7 +59,26 @@ class PageMoves(
     private val codec: PixelCodec? = null,
     /** A page's recognised text when it has been read, which helps a stitch find where pieces meet (M1 1.18-02). */
     private val textOf: suspend (Page) -> OcrPageResult? = { null },
+    /**
+     * Makes a page's render from its current recipe, so the pieces of a stitch or a glare fusion are what the person sees now;
+     * null reads whatever render is on disk.
+     */
+    private val renderer: PageRenderer? = null,
+    /**
+     * Where the pieces a stitch or a glare fusion consumes wait for Undo: the Trash, which keeps their files until the
+     * purge. Null where there is no Trash, and the pieces then lose their rows only, with their files left on the disk.
+     */
+    private val trash: TrashRepository? = null,
+    /** The name of a piece's Trash row, given the document's title and the page's number (the app passes the localised text). */
+    private val pieceTitleTemplate: String = "%1\$s, page %2\$d",
+    /**
+     * Where the decoding, joining and encoding of a stitch or a glare fusion runs: CPU work, so off the caller's thread. Null uses
+     * the shared default pool (building the app's dispatchers here would reach for the main thread, which a host test has not).
+     */
+    private val dispatchers: AppDispatchers? = null,
 ) {
+    private val cpu get() = dispatchers?.default ?: kotlinx.coroutines.Dispatchers.Default
+
     /** Moves [pageIds] to the end of [target]. */
     suspend fun move(pageIds: List<PageId>, target: DocumentId): OsResult<PageMoveResult> =
         moveInternal(pageIds, target, createdFor = null)
@@ -81,7 +107,12 @@ class PageMoves(
         if (pageIds.isEmpty()) return OsResult.failure(OsError.NotFound)
         val outcome = moveInternal(pageIds, target, createdFor = null)
         val moved = outcome.getOrNull() ?: return OsResult.failure(outcome.errorOrNull() ?: OsError.NotFound)
-        repository.trash(source)
+        // A source that cannot be trashed would stay in the library empty while the merge reported success: the pages go back
+        // instead, and the merge fails as a whole.
+        repository.trash(source).errorOrNull()?.let { error ->
+            moved.undo()
+            return OsResult.failure(error)
+        }
         return OsResult.success(
             PageMoveResult(target, moved.pageCount) {
                 repository.restore(source)
@@ -126,11 +157,28 @@ class PageMoves(
         val documentId = pages.first().documentId
         if (pages.any { it.documentId != documentId }) return OsResult.failure(OsError.Failed("stitch_one_document"))
 
-        val pieces = pages.map { page ->
-            // What the person sees: the render, with the crop, turn and filter applied; the original if there is none yet.
-            val file = File(page.renderPath?.takeIf { File(it).isFile } ?: page.originalPath)
-            val bytes = runCatching { file.readBytes() }.getOrNull() ?: return OsResult.failure(OsError.NotFound)
-            pixelCodec.decode(bytes) ?: return OsResult.failure(OsError.Failed("stitch_unreadable"))
+        val joined = withContext(cpu) { joinPieces(pages, pixelCodec) }
+        val image = joined.getOrNull() ?: return OsResult.failure(joined.errorOrNull() ?: OsError.NotFound)
+        return replaceWithOne(pages, image, pixelCodec, "stitch_unreadable", glareReduction = null)
+    }
+
+    /**
+     * Reads, decodes and joins the pieces of a stitch: the heavy part of [stitch], which runs on the default dispatcher.
+     * A failure is returned, not thrown, so [stitch] can say what went wrong.
+     */
+    private suspend fun joinPieces(pages: List<Page>, pixelCodec: PixelCodec): OsResult<PixelImage> {
+        // Every piece is held decoded at once, and the tall picture beside them: a roll that plainly cannot fit in the memory left
+        // is refused before anything is decoded, rather than after the heap has been filled and the rest of the app starved.
+        if (!fitsInMemory(pages)) return OsResult.failure(OsError.Failed("stitch_too_big"))
+        // Decoding every piece at once is the heavy part, so an out-of-memory here is the answer "too big", not a crash.
+        val pieces = try {
+            pages.map { page ->
+                val bytes = runCatching { pictureFile(page).readBytes() }.getOrNull()
+                    ?: return OsResult.failure(OsError.NotFound)
+                pixelCodec.decode(bytes) ?: return OsResult.failure(OsError.Failed("stitch_unreadable"))
+            }
+        } catch (_: OutOfMemoryError) {
+            return OsResult.failure(OsError.Failed("stitch_too_big"))
         }
         // Where the text says each pair of pieces meets, for the joins the pixels cannot decide on their own.
         val texts = pages.map { runCatching { textOf(it) }.getOrNull() }
@@ -144,17 +192,29 @@ class PageMoves(
         } catch (_: OutOfMemoryError) {
             return OsResult.failure(OsError.Failed("stitch_too_big"))
         }
-        val image = when (joined) {
+        return when (joined) {
             is LongStitcher.Result.Joined -> {
-                joined.image
+                OsResult.success(joined.image)
             }
 
             is LongStitcher.Result.Refused -> {
                 val ambiguous = joined.reason == LongStitcher.Failure.AMBIGUOUS_OVERLAP
-                return OsResult.failure(OsError.Failed(if (ambiguous) "stitch_ambiguous" else "stitch_no_overlap"))
+                OsResult.failure(OsError.Failed(if (ambiguous) "stitch_ambiguous" else "stitch_no_overlap"))
             }
         }
-        return replaceWithOne(pages, image, pixelCodec, "stitch_unreadable", glareReduction = null)
+    }
+
+    /**
+     * Whether the pieces of a stitch, decoded, and the picture made of them fit in the memory this process has left. A page
+     * whose size is not known yet is not counted, and the out-of-memory catch around the decode still answers for it.
+     */
+    private fun fitsInMemory(pages: List<Page>): Boolean {
+        val pixels = pages.sumOf { it.width.toLong().coerceAtLeast(0) * it.height.toLong().coerceAtLeast(0) }
+        // Three bytes a pixel for the pieces, three for the result, and the grey planes the search makes.
+        val needed = pixels * BYTES_PER_STITCHED_PIXEL
+        val runtime = Runtime.getRuntime()
+        val left = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
+        return needed <= left
     }
 
     /**
@@ -169,10 +229,24 @@ class PageMoves(
         val documentId = pages.first().documentId
         if (pages.any { it.documentId != documentId }) return OsResult.failure(OsError.Failed("glare_one_document"))
 
-        val shots = pages.map { page ->
-            val file = File(page.renderPath?.takeIf { File(it).isFile } ?: page.originalPath)
-            val bytes = runCatching { file.readBytes() }.getOrNull() ?: return OsResult.failure(OsError.NotFound)
-            pixelCodec.decode(bytes) ?: return OsResult.failure(OsError.Failed("glare_unreadable"))
+        val combined = withContext(cpu) { fuseShots(pages, pixelCodec) }
+        val fused = combined.getOrNull() ?: return OsResult.failure(combined.errorOrNull() ?: OsError.NotFound)
+        return replaceWithOne(pages, fused.image, pixelCodec, "glare_unreadable", fused.report.reduction)
+    }
+
+    /**
+     * Reads, decodes and fuses the shots of a glare fusion: the heavy part of [fuseGlare], which runs on the default
+     * dispatcher. A failure is returned, not thrown, so [fuseGlare] can say what went wrong.
+     */
+    private suspend fun fuseShots(pages: List<Page>, pixelCodec: PixelCodec): OsResult<GlareFusion.Result.Fused> {
+        val shots = try {
+            pages.map { page ->
+                val bytes = runCatching { pictureFile(page).readBytes() }.getOrNull()
+                    ?: return OsResult.failure(OsError.NotFound)
+                pixelCodec.decode(bytes) ?: return OsResult.failure(OsError.Failed("glare_unreadable"))
+            }
+        } catch (_: OutOfMemoryError) {
+            return OsResult.failure(OsError.Failed("glare_too_big"))
         }
         val fused = try {
             GlareFusion.fuse(shots)
@@ -180,16 +254,7 @@ class PageMoves(
             return OsResult.failure(OsError.Failed("glare_too_big"))
         }
         return when (fused) {
-            is GlareFusion.Result.Fused -> {
-                replaceWithOne(
-                    pages,
-                    fused.image,
-                    pixelCodec,
-                    "glare_unreadable",
-                    fused.report.reduction,
-                    keepFilter = true,
-                )
-            }
+            is GlareFusion.Result.Fused -> OsResult.success(fused)
 
             is GlareFusion.Result.Refused -> {
                 val key = if (fused.reason == GlareFusion.Failure.DO_NOT_MATCH) "glare_no_match" else "glare_shapes"
@@ -198,29 +263,52 @@ class PageMoves(
         }
     }
 
-    /** Files [image] as a page that takes the place of the first of [pages], and removes them all, with an undo. */
+    /**
+     * The file a page's picture is read from: its render made from its current recipe when this instance can make one, so an edit
+     * made a moment ago is in it. Otherwise the render already on disk, and the original when there is none yet.
+     */
+    private suspend fun pictureFile(page: Page): File {
+        renderer?.render(page)?.getOrNull()?.let { return File(it.path) }
+        return File(page.renderPath?.takeIf { File(it).isFile } ?: page.originalPath)
+    }
+
+    /**
+     * Files [image] as a page that takes the place of the first of [pages], and removes them all, with an undo.
+     *
+     * The pieces were read from their renders, which already have their crop, turn and filter applied, so the combined page
+     * takes no filter of its own: filtering it again would darken or flatten a picture twice.
+     */
     private suspend fun replaceWithOne(
         pages: List<Page>,
         image: PixelImage,
         pixelCodec: PixelCodec,
         failure: String,
         glareReduction: Float?,
-        keepFilter: Boolean = false,
     ): OsResult<PageMoveResult> {
         val documentId = pages.first().documentId
-        val jpeg = pixelCodec.encode(image, STITCH_QUALITY) ?: return OsResult.failure(OsError.Failed(failure))
+        val jpeg = withContext(cpu) { pixelCodec.encode(image, STITCH_QUALITY) }
+            ?: return OsResult.failure(OsError.Failed(failure))
         val order = repository.pages(documentId).map { it.id }
         val made = repository.addPageFromBytes(documentId, jpeg, image.width, image.height).getOrNull()
             ?: return OsResult.failure(OsError.Failed(failure))
-        if (keepFilter) {
-            // The pieces were looked at with their filter; the combined picture is looked at the same way (a photograph
-            // fused from shots with no filter must not be given the document filter now).
-            repository.updateRecipe(made.id, made.recipe.copy(filter = pages.first().recipe.filter))
-        }
-        // The pieces go the way a deleted page goes (the rows leave, the files stay), so undo is putting rows back; then
-        // the new page, which was added at the end, is moved to where the first piece was.
+        repository.updateRecipe(made.id, made.recipe.copy(filter = FilterRef(id = FilterIds.ORIGINAL)))
+        // The pieces go to Trash before their rows leave, as a deleted page does: the Trash keeps their files until the
+        // purge, and Undo puts them back from there. Without a Trash the rows go and the files stay, and undo puts rows back.
         val ids = pages.map { it.id }
-        val removed = repository.deletePages(ids).getOrNull().orEmpty()
+        val title = repository.document(documentId)?.title.orEmpty()
+        val gone = ids.mapNotNull { repository.page(it) }
+        val trashed = trash?.addPages(gone) { page -> String.format(pieceTitleTemplate, title, page.index + 1) }?.map { it.id }
+        val deleted = repository.deletePages(ids)
+        val removed = deleted.getOrNull()
+        if (removed == null) {
+            // The pieces could not leave the document: they must not also sit in Trash, and the new page must not stay beside
+            // them. Putting each Trash row back is a no-op for a piece still in place and restores one the failed delete took.
+            trashed?.forEach { trash?.putBack(it) }
+            repository.deletePage(made.id)
+            processing.request(documentId)
+            return OsResult.failure(deleted.errorOrNull() ?: OsError.Failed(failure))
+        }
+        // The new page, which was added at the end, is moved to where the first piece was.
         val without = order.filter { it !in ids }
         val at = order.indexOf(pages.first().id).coerceAtMost(without.size)
         repository.reorderPages(documentId, without.toMutableList().apply { add(at, made.id) })
@@ -233,7 +321,12 @@ class PageMoves(
                 madePage = made.id,
                 undo = {
                     repository.deletePage(made.id)
-                    removed.sortedBy { it.index }.forEach { repository.reinsertPage(it) }
+                    if (trashed == null) {
+                        removed.sortedBy { it.index }.forEach { repository.reinsertPage(it) }
+                    } else {
+                        // In the order the pieces were added to Trash, which is their order in the document.
+                        trashed.forEach { trash?.putBack(it) }
+                    }
                     processing.request(documentId)
                 },
             ),
@@ -242,5 +335,8 @@ class PageMoves(
 
     private companion object {
         const val STITCH_QUALITY = 92
+
+        /** The pieces and the result at three bytes a pixel each, and a grey plane for two pieces at a time. */
+        const val BYTES_PER_STITCHED_PIXEL = 8L
     }
 }

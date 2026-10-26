@@ -48,12 +48,14 @@ class ArchivalImagesTest {
     ) : RgbPageRasterizer {
         val renderRequests = mutableListOf<Int>()
         val dpis = mutableListOf<Int>()
+        val longEdgeCaps = mutableListOf<Int>()
 
         override suspend fun pageCount(file: File): Int = pages
 
         override suspend fun renderRgb(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RgbPage? {
             renderRequests += index
             dpis += dpi
+            longEdgeCaps += maxLongEdgePx
             if (index in failingPages) return null
             return RgbPage(WIDTH, HEIGHT, colourOf(index))
         }
@@ -228,13 +230,20 @@ class ArchivalImagesTest {
     fun a_tiff_export_starts_with_the_tiff_header_and_closes_its_stream_when_done() = runTest {
         val output = ClosingStream()
 
-        val pages = exporter(FakePictures(pages = 3)).exportTiff(
+        val pictures = FakePictures(pages = 3)
+        val pages = exporter(pictures).exportTiff(
             source,
             ArchivalOptions(format = ArchivalFormat.TIFF_LZW),
             output,
         )
 
         assertThat(pages).isEqualTo(3)
+        // A colour page is capped on its long side, so no page asks the renderer for an unbounded bitmap.
+        assertThat(pictures.longEdgeCaps).containsExactly(
+            ArchivalImages.COLOUR_LONG_EDGE_PX,
+            ArchivalImages.COLOUR_LONG_EDGE_PX,
+            ArchivalImages.COLOUR_LONG_EDGE_PX,
+        ).inOrder()
         assertThat(output.closed).isTrue()
         val bytes = output.toByteArray()
         assertThat(bytes.take(4)).containsExactly('I'.code.toByte(), 'I'.code.toByte(), 42.toByte(), 0.toByte()).inOrder()

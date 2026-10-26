@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.domain.pdf.CompressFit
-import app.openscanner.core.domain.pdf.CompressPreset
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfCompression
@@ -24,17 +23,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * What the compress screen shows (FR-PDF-004).
+ * What the compress screen shows (FR-PDF-004, R.14a).
  *
- * [chosen] is the setting the write will use, and [predictedBytes] its predicted size: the screen shows the second before the
- * person commits to the first. [targetReached] is false when a target size was asked for and no setting in the ladder met it,
- * so the screen can say so instead of implying the target was met.
+ * [quality] and [colour] are the two everyday choices; [chosen] is the setting the write will use, and [predictedBytes] its predicted
+ * size: the screen shows the size before the person commits. [targetReached] is false when a target size was asked for and no setting
+ * in the ladder met it, so the screen can say so instead of implying the target was met. [thumbPath] is the first page's picture, which
+ * the before and after are drawn from; null until the library has made one.
  */
 data class CompressUiState(
     val title: String = "",
     val status: OrganizeStatus = OrganizeStatus.LOADING,
     val originalBytes: Long = 0L,
-    val preset: CompressPreset? = null,
+    val thumbPath: String? = null,
+    val quality: CompressQuality = CompressQuality.BALANCED,
+    val colour: CompressColour = CompressColour.IN_COLOUR,
     val targetMode: Boolean = false,
     val targetMbText: String = "",
     val chosen: PdfCompression? = null,
@@ -43,12 +45,18 @@ data class CompressUiState(
     val busy: Boolean = false,
     val errorKey: String? = null,
     val resultDocumentId: String? = null,
+    /** The size of the copy that was written, once it is; the screen reports this, not the size before. */
+    val resultBytes: Long? = null,
 )
 
 sealed interface CompressAction {
     data class Unlock(val password: String) : CompressAction
 
-    data class ChoosePreset(val preset: CompressPreset) : CompressAction
+    /** Picks the quality; the setting is the quality in the chosen colour, and its size is predicted at once. */
+    data class ChooseQuality(val quality: CompressQuality) : CompressAction
+
+    /** Picks the colour; the setting is the chosen quality in this colour, and its size is predicted at once. */
+    data class ChooseColour(val colour: CompressColour) : CompressAction
 
     /** Switches to the target-size mode; the target itself is set by [SetTargetMb] and applied by [ApplyTarget]. */
     data object ChooseTarget : CompressAction
@@ -90,9 +98,18 @@ class CompressViewModel(
     fun onAction(action: CompressAction) {
         when (action) {
             is CompressAction.Unlock -> open(action.password)
-            is CompressAction.ChoosePreset -> choose(action.preset)
+            is CompressAction.ChooseQuality -> {
+                screen.update { it.copy(quality = action.quality) }
+                choose()
+            }
+
+            is CompressAction.ChooseColour -> {
+                screen.update { it.copy(colour = action.colour) }
+                choose()
+            }
+
             CompressAction.ChooseTarget -> screen.update {
-                it.copy(targetMode = true, preset = null, chosen = null, predictedBytes = null, targetReached = true)
+                it.copy(targetMode = true, chosen = null, predictedBytes = null, targetReached = true)
             }
 
             is CompressAction.SetTargetMb -> screen.update { it.copy(targetMbText = action.text) }
@@ -108,10 +125,17 @@ class CompressViewModel(
             when (val result = tools.openForTool(documentId, password)) {
                 is OpenState.Ready -> {
                     opened = result.opened
-                    val original = tools.document(documentId)?.sizeBytes ?: 0L
+                    val document = tools.document(documentId)
                     screen.update {
-                        it.copy(title = result.opened.title, status = OrganizeStatus.READY, originalBytes = original)
+                        it.copy(
+                            title = result.opened.title,
+                            status = OrganizeStatus.READY,
+                            originalBytes = document?.sizeBytes ?: 0L,
+                            thumbPath = document?.coverThumbPath,
+                        )
                     }
+                    // The default choice is shown with its size from the start, so the person sees a result on the page at once.
+                    choose()
                 }
 
                 OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
@@ -121,15 +145,20 @@ class CompressViewModel(
         }
     }
 
-    private fun choose(preset: CompressPreset) {
+    /** Chooses the setting of the current quality and colour, and predicts its size. */
+    private fun choose() {
         val document = opened ?: return
-        screen.update {
-            it.copy(preset = preset, targetMode = false, chosen = preset.setting, predictedBytes = null, errorKey = null)
-        }
+        val current = screen.value
+        val setting = CompressChoice(current.quality, current.colour).setting
+        screen.update { it.copy(targetMode = false, chosen = setting, predictedBytes = null, targetReached = true, errorKey = null) }
         viewModelScope.launch {
-            val result = tools.predictCompression(documentId, document.password, document.info, preset.setting)
-            result.onSuccess { bytes -> screen.update { it.copy(predictedBytes = bytes) } }
-                .onFailure { error -> screen.update { it.copy(errorKey = error.messageKey) } }
+            val result = tools.predictCompression(documentId, document.password, document.info, setting)
+            // A prediction for a setting the person has since left is dropped, so the size on screen is the one for the choice shown.
+            result.onSuccess { bytes ->
+                screen.update { if (it.chosen == setting) it.copy(predictedBytes = bytes) else it }
+            }.onFailure { error ->
+                screen.update { if (it.chosen == setting) it.copy(errorKey = error.messageKey) else it }
+            }
         }
     }
 
@@ -141,13 +170,16 @@ class CompressViewModel(
             return
         }
         viewModelScope.launch {
-            when (val result = tools.fitToTarget(documentId, document.password, document.info, targetBytes).getOrNull()) {
+            val fit = tools.fitToTarget(documentId, document.password, document.info, targetBytes).getOrNull()
+            // An answer for a target the person has since left is dropped, so the quality chips and the copy agree.
+            if (!screen.value.targetMode) return@launch
+            when (fit) {
                 is CompressFit.Fits -> screen.update {
-                    it.copy(chosen = result.setting, predictedBytes = result.predictedBytes, targetReached = true, errorKey = null)
+                    it.copy(chosen = fit.setting, predictedBytes = fit.predictedBytes, targetReached = true, errorKey = null)
                 }
 
                 is CompressFit.Closest -> screen.update {
-                    it.copy(chosen = result.setting, predictedBytes = result.predictedBytes, targetReached = false, errorKey = null)
+                    it.copy(chosen = fit.setting, predictedBytes = fit.predictedBytes, targetReached = false, errorKey = null)
                 }
 
                 null -> screen.update { it.copy(errorKey = REASON_PREDICTION) }
@@ -163,7 +195,9 @@ class CompressViewModel(
         screen.update { it.copy(busy = true, errorKey = null) }
         viewModelScope.launch {
             val result = tools.compress(documentId, document.password, document.info, setting)
-            result.onSuccess { created -> screen.update { it.copy(busy = false, resultDocumentId = created.id.value) } }
+            result.onSuccess { created ->
+                screen.update { it.copy(busy = false, resultDocumentId = created.id.value, resultBytes = created.sizeBytes) }
+            }
                 .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey) } }
         }
     }

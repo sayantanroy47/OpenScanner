@@ -134,7 +134,9 @@ data class TileRequest(
 class RenderedTile(val width: Int, val height: Int, val rgba: ByteArray) {
     init {
         require(width >= 0 && height >= 0) { "A tile has no negative size" }
-        require(rgba.size == width * height * 4) { "A ${width}x$height tile needs ${width * height * 4} bytes" }
+        // In Long: a large enough width times height overflows Int and could wrap to the size of a much smaller array.
+        val needed = width.toLong() * height * 4
+        require(rgba.size.toLong() == needed) { "A ${width}x$height tile needs $needed bytes" }
     }
 }
 

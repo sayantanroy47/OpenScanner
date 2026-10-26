@@ -154,6 +154,7 @@ class SearchViewModelTest {
         catalog: Flow<SearchCatalog> = flowOf(SearchCatalog.Empty),
         documentsIn: suspend (List<FolderId>?, TagId?) -> List<DocumentId> = { _, _ -> emptyList() },
         folderAndDescendants: suspend (FolderId) -> List<FolderId> = { listOf(it) },
+        onRestore: suspend (DocumentId) -> OsResult<Unit> = { OsResult.success(Unit) },
     ): SearchViewModel {
         val provider = SearchProvider(dao, TestDispatchers())
         val store = FakeDocumentStore()
@@ -175,6 +176,7 @@ class SearchViewModelTest {
             onSaveFolder = { name, query -> OsResult.success(SmartFolder("f1", name, query, 0L)) },
             onRemoveFolder = { OsResult.success(Unit) },
             onDelete = { OsResult.success(Unit) },
+            onRestore = onRestore,
             onOpen = onOpen,
             catalog = catalog,
             documentsIn = documentsIn,
@@ -459,5 +461,39 @@ class SearchViewModelTest {
 
         assertThat(viewModel.uiState.value.isPrompt).isTrue()
         assertThat(viewModel.uiState.value.canSearch).isFalse()
+    }
+
+    // --- undo after a delete from a result (Milestone R, R.fix1) -----------------------------------------------
+
+    @Test
+    fun `undoing a delete from a result lists the document again at once`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        val restored = mutableListOf<DocumentId>()
+        val viewModel = viewModel(dao, onRestore = { id -> restored += id; OsResult.success(Unit) })
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+        viewModel.onAction(SearchAction.Delete("d1"))
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d2")
+
+        viewModel.onAction(SearchAction.Restore("d1"))
+        advanceUntilIdle()
+
+        assertThat(restored).containsExactly(DocumentId("d1"))
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d1", "d2").inOrder()
+    }
+
+    @Test
+    fun `a restore that fails leaves the list as the delete left it`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        val viewModel = viewModel(dao, onRestore = { OsResult.failure(OsError.Failed("error_restore_failed", null)) })
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+        viewModel.onAction(SearchAction.Delete("d1"))
+
+        viewModel.onAction(SearchAction.Restore("d1"))
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d2")
+        assertThat(viewModel.uiState.value.messageKey).isEqualTo("error_restore_failed")
     }
 }

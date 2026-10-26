@@ -31,6 +31,9 @@ interface FolderStore {
     /** The files in the folder called [name]. */
     fun childrenNamed(name: String): List<FolderChild>
 
+    /** Every file in this folder, for finding a copy the provider renamed to avoid a clash. */
+    fun children(): List<FolderChild>
+
     /**
      * Creates a file called [name] and fills it through [write].
      *
@@ -40,10 +43,10 @@ interface FolderStore {
     fun create(name: String, mimeType: String, write: (OutputStream) -> Unit): FolderChild?
 
     /**
-     * Replaces the bytes of the file [id] with what [write] writes (a [ConflictPolicy.REPLACE] send). Returns false when the provider
-     * would not open the file for writing.
+     * Gives the file [id] the name [name]. Returns false when the provider refuses. A Replace uses it to take the name of the new copy
+     * once the old file is gone.
      */
-    fun overwrite(id: String, write: (OutputStream) -> Unit): Boolean
+    fun rename(id: String, name: String): Boolean
 
     /** The folder called [name] inside this one, made when it is not there yet, or null when the provider refuses to make it. */
     fun directory(name: String): FolderStore?
@@ -79,7 +82,9 @@ class SafFolderStore(
      */
     private fun query(uri: Uri, columns: Array<String>): Cursor? = resolver.query(uri, columns, Bundle(), null)
 
-    override fun childrenNamed(name: String): List<FolderChild> {
+    override fun childrenNamed(name: String): List<FolderChild> = children().filter { it.name == name }
+
+    override fun children(): List<FolderChild> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
         val columns = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -90,7 +95,6 @@ class SafFolderStore(
         query(children, columns)?.use { cursor ->
             while (cursor.moveToNext()) {
                 val childName = cursor.getString(1) ?: continue
-                if (childName != name) continue
                 found += FolderChild(
                     id = cursor.getString(0),
                     name = childName,
@@ -114,12 +118,9 @@ class SafFolderStore(
         return FolderChild(id = id, name = displayNameOf(created) ?: name, size = sizeOf(id) ?: -1L)
     }
 
-    override fun overwrite(id: String, write: (OutputStream) -> Unit): Boolean {
+    override fun rename(id: String, name: String): Boolean {
         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-        // "wt" truncates the file before the bytes go in, so a shorter replacement leaves no tail of the old one behind.
-        val output = resolver.openOutputStream(uri, "wt") ?: return false
-        output.use(write)
-        return true
+        return runCatching { DocumentsContract.renameDocument(resolver, uri, name) }.getOrNull() != null
     }
 
     override fun directory(name: String): FolderStore? {

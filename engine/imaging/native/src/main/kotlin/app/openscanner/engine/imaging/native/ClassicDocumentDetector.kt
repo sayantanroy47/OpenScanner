@@ -34,7 +34,8 @@ import kotlin.math.roundToInt
  * 5. **Score** - the best quad by how page-like it is: edge coverage, area, corner angles, aspect.
  *
  * The cost is two linear passes plus a label pass, so it fits the 10-15 Hz budget (NFR-PERF-002). The
- * scratch maps are reused between calls, so a running viewfinder does not allocate per frame.
+ * edge, label, gradient and fill-stack maps are reused between calls, so a running viewfinder does not allocate a
+ * full plane for them per frame (the 2x downscale still allocates its output).
  */
 class ClassicDocumentDetector(
     /** Frames larger than this are sampled down first; the quad is scale-invariant. */
@@ -42,9 +43,18 @@ class ClassicDocumentDetector(
 ) : DocumentDetector {
     override val source: DetectionSource = DetectionSource.CLASSIC
 
-    /** Reused between frames so a 15 Hz loop does not allocate. */
+    override val findsSeveral: Boolean get() = true
+
+    /**
+     * Reused between frames so a 15 Hz loop does not allocate. One instance serves the camera's analysis thread and the still
+     * detection on another dispatcher, so the maps are only ever used inside [scoredQuads], which holds the lock.
+     */
     private var scratchEdges: ByteArray = ByteArray(0)
     private var scratchLabels: IntArray = IntArray(0)
+    private var scratchMagnitude: FloatArray = FloatArray(0)
+    private var scratchDx: FloatArray = FloatArray(0)
+    private var scratchDy: FloatArray = FloatArray(0)
+    private var scratchStack: IntArray = IntArray(0)
 
     override suspend fun detect(frame: LumaImage): Detection {
         val startedAt = System.nanoTime()
@@ -93,27 +103,29 @@ class ClassicDocumentDetector(
     }
 
     /** The quads the frame's outlines fit, scored; null when the frame has no outlines worth looking at. */
+    @Synchronized
     private fun scoredQuads(frame: LumaImage, minArea: Float): List<ScoredQuad>? {
         val sampled = frame.downscaledTo(maxAnalysisEdge)
         val width = sampled.width
         val height = sampled.height
         if (width < MIN_FRAME_EDGE || height < MIN_FRAME_EDGE) return null
 
-        val gradient = GradientField.of(sampled)
+        ensureScratch(width * height)
+        val gradient = GradientField.of(sampled, scratchMagnitude, scratchDx, scratchDy)
         if (gradient.peak <= 1f) return null
 
-        ensureScratch(width * height)
         val edgeCount = gradient.buildEdgeMap(scratchEdges)
         // A frame with almost no edges is a blank wall or a lens cap, and a frame with edges
         // everywhere is noise: neither has a page in it.
         val edgeFraction = edgeCount.toFloat() / (width * height)
         if (edgeFraction < MIN_EDGE_FRACTION || edgeFraction > MAX_EDGE_FRACTION) return null
 
-        val components = labelComponents(scratchEdges, scratchLabels, width, height)
         val minimumSize = minComponentSize(width, height)
+        // Specks below the page-border floor are labelled but not kept, so text and table grain cannot use up the cap.
+        val components =
+            labelComponents(scratchEdges, scratchLabels, width, height, minSize = minimumSize, stack = scratchStack)
         val found = ArrayList<ScoredQuad>()
         components.forEach { component ->
-            if (component.size < minimumSize) return@forEach
             val quad = gradient.fitQuadTo(component, width, height) ?: return@forEach
             val normalised = quad.normalisedTo(width, height) ?: return@forEach
             val score = scoreQuad(normalised, gradient, width, height, minArea)
@@ -133,6 +145,11 @@ class ClassicDocumentDetector(
         } else {
             java.util.Arrays.fill(scratchLabels, 0, size, 0)
         }
+        // The gradient planes are cleared by GradientField.of, and the stack is written before it is read.
+        if (scratchMagnitude.size < size) scratchMagnitude = FloatArray(size)
+        if (scratchDx.size < size) scratchDx = FloatArray(size)
+        if (scratchDy.size < size) scratchDy = FloatArray(size)
+        if (scratchStack.size < size) scratchStack = IntArray(size)
     }
 
     /**
@@ -322,8 +339,15 @@ internal class GradientField(
     val directionX: FloatArray,
     val directionY: FloatArray,
 ) {
-    /** The strongest gradient magnitude; thresholds are relative to it. */
-    val peak: Float = magnitude.maxOrNull() ?: 0f
+    /**
+     * The strongest gradient magnitude; thresholds are relative to it. Only this frame's pixels count, because the planes
+     * may be larger scratch reused from a bigger frame.
+     */
+    val peak: Float = run {
+        var best = 0f
+        for (index in 0 until width * height) if (magnitude[index] > best) best = magnitude[index]
+        best
+    }
 
     /** Marks the edge pixels in [edges] and returns how many there are. */
     fun buildEdgeMap(edges: ByteArray): Int {
@@ -414,12 +438,25 @@ internal class GradientField(
         /** The smallest quad a fit may produce, as a fraction of the frame. */
         const val MIN_FIT_AREA = 0.02f
 
-        fun of(frame: LumaImage): GradientField {
+        /**
+         * The Sobel gradients of [frame], written into [magnitude], [dx] and [dy]. The planes may be reused scratch at least
+         * `width * height` long, so a running viewfinder does not allocate three float planes per frame; the frame's part
+         * of each is cleared first, because the border is never written.
+         */
+        fun of(
+            frame: LumaImage,
+            magnitude: FloatArray = FloatArray(frame.width * frame.height),
+            dx: FloatArray = FloatArray(frame.width * frame.height),
+            dy: FloatArray = FloatArray(frame.width * frame.height),
+        ): GradientField {
             val w = frame.width
             val h = frame.height
-            val magnitude = FloatArray(w * h)
-            val dx = FloatArray(w * h)
-            val dy = FloatArray(w * h)
+            require(magnitude.size >= w * h && dx.size >= w * h && dy.size >= w * h) {
+                "Gradient planes are smaller than the frame"
+            }
+            java.util.Arrays.fill(magnitude, 0, w * h, 0f)
+            java.util.Arrays.fill(dx, 0, w * h, 0f)
+            java.util.Arrays.fill(dy, 0, w * h, 0f)
             // Sobel, with the border left at zero: a page edge rarely runs exactly along the frame's
             // outermost pixel row, and clamping would invent gradients there.
             for (y in 1 until h - 1) {
@@ -471,6 +508,11 @@ internal fun Quad.isConvex(): Boolean {
  *
  * A flood fill rather than a two-pass union-find: the edge map is sparse - a few percent of pixels -
  * so the fill visits each edge pixel once and computes the extremes in the same pass.
+ *
+ * Only the first `width * height` entries are read, because [edges] and [labels] may be larger scratch left by a bigger
+ * frame. A component smaller than [minSize] is labelled (so it is not visited again) but not returned, and only returned
+ * components count toward [maxComponents]: in a cluttered frame hundreds of specks come before the page in raster order.
+ * [stack] must hold at least `width * height` entries.
  */
 internal fun labelComponents(
     edges: ByteArray,
@@ -478,11 +520,12 @@ internal fun labelComponents(
     width: Int,
     height: Int,
     maxComponents: Int = 64,
+    minSize: Int = 0,
+    stack: IntArray = IntArray(width * height),
 ): List<EdgeComponent> {
     val components = ArrayList<EdgeComponent>(8)
-    val stack = IntArray(edges.size)
     var nextLabel = 0
-    for (start in edges.indices) {
+    for (start in 0 until width * height) {
         if (edges[start].toInt() == 0 || labels[start] != 0) continue
         if (components.size >= maxComponents) break
         nextLabel++
@@ -495,14 +538,15 @@ internal fun labelComponents(
         var minY = Int.MAX_VALUE
         var maxX = Int.MIN_VALUE
         var maxY = Int.MIN_VALUE
-        var bestTopLeft = Float.MAX_VALUE
-        var topLeftPoint = Point(0f, 0f)
-        var bestTopRight = -Float.MAX_VALUE
-        var topRightPoint = Point(0f, 0f)
-        var bestBottomRight = -Float.MAX_VALUE
-        var bottomRightPoint = Point(0f, 0f)
-        var bestBottomLeft = Float.MAX_VALUE
-        var bottomLeftPoint = Point(0f, 0f)
+        // Indices rather than Points, so the fill allocates nothing per pixel; the Points are built once per kept component.
+        var bestTopLeft = Int.MAX_VALUE
+        var topLeftIndex = start
+        var bestTopRight = Int.MIN_VALUE
+        var topRightIndex = start
+        var bestBottomRight = Int.MIN_VALUE
+        var bottomRightIndex = start
+        var bestBottomLeft = Int.MAX_VALUE
+        var bottomLeftIndex = start
 
         while (top > 0) {
             val index = stack[--top]
@@ -516,23 +560,23 @@ internal fun labelComponents(
 
             // The two diagonals find the corners: a corner is extreme along both, an edge midpoint
             // along only one.
-            val sum = (x + y).toFloat()
-            val difference = (x - y).toFloat()
+            val sum = x + y
+            val difference = x - y
             if (sum < bestTopLeft) {
                 bestTopLeft = sum
-                topLeftPoint = Point(x.toFloat(), y.toFloat())
+                topLeftIndex = index
             }
             if (difference > bestTopRight) {
                 bestTopRight = difference
-                topRightPoint = Point(x.toFloat(), y.toFloat())
+                topRightIndex = index
             }
             if (sum > bestBottomRight) {
                 bestBottomRight = sum
-                bottomRightPoint = Point(x.toFloat(), y.toFloat())
+                bottomRightIndex = index
             }
             if (difference < bestBottomLeft) {
                 bestBottomLeft = difference
-                bottomLeftPoint = Point(x.toFloat(), y.toFloat())
+                bottomLeftIndex = index
             }
 
             for (offsetY in -1..1) {
@@ -550,6 +594,7 @@ internal fun labelComponents(
             }
         }
 
+        if (size < minSize) continue
         components += EdgeComponent(
             size = size,
             minX = minX,
@@ -557,10 +602,10 @@ internal fun labelComponents(
             maxX = maxX,
             maxY = maxY,
             extremes = Extrema(
-                topLeft = topLeftPoint,
-                topRight = topRightPoint,
-                bottomRight = bottomRightPoint,
-                bottomLeft = bottomLeftPoint,
+                topLeft = Point((topLeftIndex % width).toFloat(), (topLeftIndex / width).toFloat()),
+                topRight = Point((topRightIndex % width).toFloat(), (topRightIndex / width).toFloat()),
+                bottomRight = Point((bottomRightIndex % width).toFloat(), (bottomRightIndex / width).toFloat()),
+                bottomLeft = Point((bottomLeftIndex % width).toFloat(), (bottomLeftIndex / width).toFloat()),
             ),
         )
     }

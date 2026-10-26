@@ -18,6 +18,9 @@ internal object SlackVaultNames {
     const val LAST_ERROR = "slack.last_error"
     const val PENDING_TOKEN = "slack.pending.token"
     const val PENDING_CHANNEL = "slack.pending.channel"
+
+    /** The prefix of the record of a file uploaded but not yet shared, by the document's content hash (see the final share). */
+    const val PENDING_FILE = "slack.pending.file."
 }
 
 /** Setting a connection up and taking it down. */

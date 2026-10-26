@@ -24,6 +24,17 @@ class SealedText(private val aead: Aead) {
     fun isSealed(stored: String): Boolean = stored.startsWith(PREFIX)
 
     /**
+     * True when [stored] is a value this class sealed for the row named [context]: it has the prefix and it
+     * authenticates under that row.
+     *
+     * Text written before sealing existed can begin with the prefix too (a barcode whose text starts with "v1:"). That
+     * text does not authenticate, so it reads as not sealed and can be sealed now, rather than being skipped and then
+     * lost when it is opened.
+     */
+    fun isSealed(stored: String, context: String): Boolean =
+        isSealed(stored) && runCatching { open(stored, context) }.isSuccess
+
+    /**
      * The text behind [stored] for the row named [context].
      *
      * @throws SecretTamperedException when a sealed value does not authenticate under [context]: it was edited, or moved from

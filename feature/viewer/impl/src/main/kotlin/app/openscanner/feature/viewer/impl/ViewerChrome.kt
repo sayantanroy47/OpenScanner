@@ -12,10 +12,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,9 +32,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,12 +74,13 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.PdfViewMode
-import app.openscanner.core.ui.OsContextItem
-import app.openscanner.core.ui.OsContextMenu
+import app.openscanner.core.navigation.DoMoreOffer
+import app.openscanner.core.ui.DoMoreSheet
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.feature.viewer.impl.R as ViewerR
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val BAR_SHAPE = RoundedCornerShape(28.dp)
@@ -96,11 +98,17 @@ fun ChromeTop(
     onAction: (PdfViewerAction) -> Unit,
     glass: GlassState,
     modifier: Modifier = Modifier,
-    /** The page tools that apply to the document; the overflow button appears only when there is one. */
-    tools: List<ViewerTool> = emptyList(),
+    /**
+     * The "Do more" offer for the document (R.fixB2): the page tools, ranked as the document screen ranks them. The overflow button
+     * opens the sheet and appears only when the offer has a tool in it.
+     */
+    doMore: DoMoreOffer? = null,
+    /** Opens the screen a page tool goes to. */
     onOpenTool: (NavKey) -> Unit = {},
+    /** Opens All tools for the document, from the sheet's "All tools" row. */
+    onAllTools: () -> Unit = {},
 ) {
-    var toolsOpen by remember { mutableStateOf(false) }
+    var doMoreOpen by remember { mutableStateOf(false) }
     AnimatedVisibility(
         visible = state.chromeVisible,
         enter = fadeIn() + slideInVertically { -it },
@@ -171,23 +179,31 @@ fun ChromeTop(
                             )
                         }
                     }
-                    if (tools.isNotEmpty()) {
+                    if (doMore != null && doMore.size > 0) {
                         Box {
                             OsIconButton(
                                 icon = OsIcons.More,
                                 contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_tools),
-                                onClick = { toolsOpen = true },
+                                onClick = { doMoreOpen = true },
                             )
-                            OsContextMenu(
-                                offset = if (toolsOpen) Offset.Zero else null,
-                                onDismiss = { toolsOpen = false },
-                                items = tools.map { tool ->
-                                    OsContextItem(
-                                        label = stringResource(tool.action.labelRes),
-                                        onClick = { onOpenTool(tool.destination) },
-                                    )
-                                },
-                            )
+                            // The same sheet the document screen opens, so a tool is offered in the same order in both places.
+                            if (doMoreOpen) {
+                                DoMoreSheet(
+                                    top = doMore.top,
+                                    rest = doMore.rest,
+                                    advanced = doMore.advanced,
+                                    documentTitle = state.title,
+                                    onPick = { tool ->
+                                        doMoreOpen = false
+                                        onOpenTool(tool.destination)
+                                    },
+                                    onAllTools = {
+                                        doMoreOpen = false
+                                        onAllTools()
+                                    },
+                                    onDismiss = { doMoreOpen = false },
+                                )
+                            }
                         }
                     }
                 }
@@ -277,6 +293,7 @@ private fun SearchBar(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit
 private fun resultsText(search: SearchUi): String = when {
     search.query.isBlank() -> ""
     search.running -> stringResource(ViewerR.string.os_feature_viewer_impl_search_running, search.hits.size)
+    search.stopped -> stringResource(ViewerR.string.os_feature_viewer_impl_search_stopped)
     search.hits.isEmpty() -> stringResource(ViewerR.string.os_feature_viewer_impl_search_none)
     search.active < 0 -> stringResource(ViewerR.string.os_feature_viewer_impl_search_found, search.hits.size)
     else -> stringResource(ViewerR.string.os_feature_viewer_impl_search_position, search.active + 1, search.hits.size)
@@ -325,12 +342,15 @@ fun ChromeBottom(
                     page = state.currentPage,
                     pageCount = state.pageCount,
                     onPage = { onAction(PdfViewerAction.GoTo(it)) },
+                    onScrub = { page, start -> onAction(PdfViewerAction.Scrub(page, start)) },
                     modifier = Modifier.fillMaxWidth().height(SCRUBBER_HEIGHT),
                 )
+                // The three view modes have a line of their own and wrap rather than scroll. Beside the buttons they had only the
+                // width left between them, so "Page" was cut mid-pill on a 360 dp phone, and at 200 % font they could not fit at all.
+                ViewModeChips(mode = state.viewMode, onAction = onAction, modifier = Modifier.fillMaxWidth())
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OsIconButton(
@@ -346,11 +366,7 @@ fun ChromeBottom(
                             onClick = { onAction(PdfViewerAction.Forward) },
                         )
                     }
-                    // The chips take what is left and scroll: at their full width on a 360 dp phone they pushed Annotate and Go to
-                    // past the edge of the screen, where they could not be seen or tapped.
-                    Box(Modifier.weight(1f).horizontalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-                        ViewModeChips(mode = state.viewMode, onAction = onAction)
-                    }
+                    Spacer(Modifier.weight(1f))
                     OsIconButton(
                         icon = OsIcons.Edit,
                         contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_enter),
@@ -377,9 +393,17 @@ private fun pageIndicator(state: PdfViewerState): String {
     }
 }
 
+/**
+ * The view modes, Scroll, Page and Spread. They wrap onto a second line when the font is large, so every one stays whole.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ViewModeChips(mode: PdfViewMode, onAction: (PdfViewerAction) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ViewModeChips(mode: PdfViewMode, onAction: (PdfViewerAction) -> Unit, modifier: Modifier = Modifier) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         OsChip(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_mode_continuous),
             selected = mode == PdfViewMode.CONTINUOUS,
@@ -402,7 +426,13 @@ private fun ViewModeChips(mode: PdfViewMode, onAction: (PdfViewerAction) -> Unit
  * The scrubber: a line for the document with a mark for the page; a touch or a drag moves to the page under the finger.
  */
 @Composable
-private fun PageScrubber(page: Int, pageCount: Int, onPage: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun PageScrubber(
+    page: Int,
+    pageCount: Int,
+    onPage: (Int) -> Unit,
+    onScrub: (Int, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val ink = OsTheme.colors.inkFaint
     val mark = OsTheme.colors.accent
     val label = stringResource(ViewerR.string.os_feature_viewer_impl_scrubber)
@@ -418,9 +448,10 @@ private fun PageScrubber(page: Int, pageCount: Int, onPage: (Int) -> Unit, modif
             }
             .pointerInput(pageCount) {
                 detectDragGestures(
+                    onDragStart = { onScrub(pageAt(it.x, size.width.toFloat()), true) },
                     onDrag = { change, _ ->
                         change.consume()
-                        onPage(pageAt(change.position.x, size.width.toFloat()))
+                        onScrub(pageAt(change.position.x, size.width.toFloat()), false)
                     },
                 )
             },
@@ -583,12 +614,17 @@ private fun ThumbnailGrid(
     ) {
         itemsIndexed(List(state.pageCount) { it }) { _, page ->
             val label = stringResource(ViewerR.string.os_feature_viewer_impl_thumbnail, page + 1)
-            val size = state.sizes[page] ?: state.sizes[0] ?: PdfSize(FALLBACK_WIDTH, FALLBACK_HEIGHT)
+            // The size the preview is drawn at is the one the renderer uses: the content box with trim margins on, the whole page
+            // otherwise. The key must be built from the same size, or the thumbnail is never found.
+            val size = state.layoutSize(page) ?: state.layoutSize(0) ?: PdfSize(FALLBACK_WIDTH, FALLBACK_HEIGHT)
             val key = TileKey.preview(page, ViewerPlan.previewLevel(size, ViewerPlan.THUMBNAIL_EDGE_PX))
             val bitmap = images[key]
             Column(
                 modifier = Modifier
-                    .clickable { onAction(PdfViewerAction.GoTo(page)) }
+                    .clickable {
+                        onAction(PdfViewerAction.GoTo(page))
+                        onAction(PdfViewerAction.ShowPanel(null))
+                    }
                     .semantics {
                         contentDescription = label
                         role = Role.Button
@@ -660,6 +696,7 @@ private fun GoToField(missing: Boolean, onAction: (PdfViewerAction) -> Unit) {
                     textStyle = BODY_STYLE.copy(color = OsTheme.colors.ink),
                     cursorBrush = SolidColor(OsTheme.colors.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { if (text.isNotBlank()) submit() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -692,6 +729,8 @@ fun ExternalLinkQuestion(
     onCancel: () -> Unit,
 ) {
     if (uri == null) return
+    // A link the PDF carries to any other address (file:, intent:, javascript:) is shown as it is, and is never offered to open.
+    val openable = isOpenableLink(uri)
     Box(
         modifier = Modifier.fillMaxSize().clickable(onClick = onCancel),
         contentAlignment = Alignment.BottomCenter,
@@ -707,12 +746,19 @@ fun ExternalLinkQuestion(
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Text(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_external_title),
+                    text = stringResource(
+                        if (openable) ViewerR.string.os_feature_viewer_impl_external_title
+                        else ViewerR.string.os_feature_viewer_impl_external_refused_title,
+                    ),
                     style = TITLE_STYLE,
                     color = OsTheme.colors.ink,
                 )
                 Text(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_external_message, uri),
+                    text = stringResource(
+                        if (openable) ViewerR.string.os_feature_viewer_impl_external_message
+                        else ViewerR.string.os_feature_viewer_impl_external_refused,
+                        uri,
+                    ),
                     style = BODY_STYLE,
                     color = OsTheme.colors.inkMuted,
                     modifier = Modifier.padding(top = 8.dp),
@@ -722,20 +768,36 @@ fun ExternalLinkQuestion(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OsTextButton(
-                        text = stringResource(ViewerR.string.os_feature_viewer_impl_cancel),
-                        onClick = onCancel,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    OsPrimaryButton(
-                        text = stringResource(ViewerR.string.os_feature_viewer_impl_external_open),
-                        onClick = { onOpen(uri) },
-                    )
+                    if (openable) {
+                        OsTextButton(
+                            text = stringResource(ViewerR.string.os_feature_viewer_impl_cancel),
+                            onClick = onCancel,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OsPrimaryButton(
+                            text = stringResource(ViewerR.string.os_feature_viewer_impl_external_open),
+                            onClick = { onOpen(uri) },
+                        )
+                    } else {
+                        OsTextButton(
+                            text = stringResource(ViewerR.string.os_feature_viewer_impl_panel_close),
+                            onClick = onCancel,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/**
+ * Whether a link the PDF carries may be opened in the browser. Only web addresses and mail are: a PDF can name any scheme, and a
+ * file: or intent: address is not one the person was asked to leave the document for.
+ */
+internal fun isOpenableLink(uri: String): Boolean =
+    uri.trim().substringBefore(':', missingDelimiterValue = "").lowercase(Locale.ROOT) in OPENABLE_SCHEMES
+
+private val OPENABLE_SCHEMES = setOf("http", "https", "mailto")
 
 // From the design system, which carries Mona Sans: a style with no family here drew these sheets in the system face.
 private val TITLE_STYLE = AppType.sheetTitle

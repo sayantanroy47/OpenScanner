@@ -40,6 +40,12 @@ object EngineMemory {
     /** `ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE`: the app is running and the system wants some memory back. */
     const val TRIM_MODERATE: Int = 5
 
+    /** `ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW`: the app is running and the device is low on memory. */
+    const val TRIM_RUNNING_LOW: Int = 10
+
+    /** `ComponentCallbacks2.TRIM_MEMORY_BACKGROUND`: the process is on the background list; higher levels are worse. */
+    const val TRIM_BACKGROUND: Int = 40
+
     /** `ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL`: the system is close to ending running processes. */
     const val TRIM_CRITICAL: Int = 15
 

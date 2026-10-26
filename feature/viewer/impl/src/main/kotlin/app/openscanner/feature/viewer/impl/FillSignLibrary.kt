@@ -31,6 +31,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -66,6 +68,9 @@ interface FillSignLibrary {
 
     /** The file a flattened copy of the document is written to before [replaceFile] takes it over; null when there is no file. */
     suspend fun flattenedCopyTarget(id: DocumentId): File?
+
+    /** Keeps a version of the document's file before changes are written into it. False when the version cannot be kept. */
+    suspend fun keepVersion(id: DocumentId): Boolean
 
     /** Draws [overlays] onto the document's file. False when there is nothing to draw or the file cannot be written; the file is then as it was. */
     suspend fun drawOnFile(id: DocumentId, overlays: List<PdfOverlay>): Boolean
@@ -141,6 +146,8 @@ class DocumentFillSignLibrary(
     override suspend fun flattenedCopyTarget(id: DocumentId): File? =
         documents.pdfFile(id)?.let { file -> File(file.parentFile, "${file.nameWithoutExtension}.flattened.tmp") }
 
+    override suspend fun keepVersion(id: DocumentId): Boolean = documents.snapshot(id, FILL_REASON).getOrNull() != null
+
     override suspend fun drawOnFile(id: DocumentId, overlays: List<PdfOverlay>): Boolean {
         if (overlays.isEmpty()) return false
         val file = documents.pdfFile(id) ?: return false
@@ -192,16 +199,32 @@ class DocumentFillSignLibrary(
     }
 
     override suspend fun replaceFile(id: DocumentId, copy: File): Boolean {
-        val file = documents.pdfFile(id) ?: return false
-        if (documents.snapshot(id, FILL_REASON).getOrNull() == null) return false
-        return try {
-            copy.copyTo(file, overwrite = true)
-            copy.delete()
+        try {
+            val file = documents.pdfFile(id) ?: return false
+            if (documents.snapshot(id, FILL_REASON).getOrNull() == null) return false
+            // The copy is staged beside the document and then moved over it, so a copy that fails part way leaves the file
+            // as it was.
+            withContext(dispatchers.io) {
+                val staged = File(file.parentFile, "${file.name}.replacing.tmp")
+                try {
+                    copy.copyTo(staged, overwrite = true)
+                    Files.move(
+                        staged.toPath(),
+                        file.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                } finally {
+                    staged.delete()
+                }
+            }
             refreshCover(id, file)
             changes.publish(id)
-            true
+            return true
         } catch (failure: IOException) {
-            false
+            return false
+        } finally {
+            copy.delete()
         }
     }
 

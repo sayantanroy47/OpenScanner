@@ -19,6 +19,8 @@ import app.openscanner.engine.pdf.structure.PageLabelRange
 import app.openscanner.engine.pdf.structure.PageLabelStyle
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
+import app.openscanner.engine.pdf.viewer.PdfOpenException
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
@@ -82,8 +84,15 @@ class PdfStructureViewModelTest {
         override suspend fun close() = Unit
     }
 
-    private class FakePdfEngine(private val pages: Int, private val text: PdfPageText) : PdfEngine {
-        override suspend fun open(source: PdfSource, password: String?): PdfDocument = FakeDocument(pages, text)
+    private class FakePdfEngine(
+        private val pages: Int,
+        private val text: PdfPageText,
+        private val unreadable: Boolean = false,
+    ) : PdfEngine {
+        override suspend fun open(source: PdfSource, password: String?): PdfDocument {
+            if (unreadable) throw PdfOpenException(PdfOpenFailure.UNREADABLE)
+            return FakeDocument(pages, text)
+        }
     }
 
     /** An editor that records what it was asked to write. Nothing reaches a file. */
@@ -136,10 +145,11 @@ class PdfStructureViewModelTest {
         labels: List<PageLabelRange> = emptyList(),
         editor: RecordingEditor = RecordingEditor(pages, labels),
         text: PdfPageText = usable,
+        unreadable: Boolean = false,
     ): Pair<PdfStructureViewModel, RecordingEditor> {
         val actions = PdfStructureActions(
             dispatchers = TestDispatchers(eager = true),
-            pdfEngine = FakePdfEngine(pages, text),
+            pdfEngine = FakePdfEngine(pages, text, unreadable),
             editEngine = FakeEditEngine(editor),
             rasterizer = NoRasterizer(),
             exporter = noExporter,
@@ -164,6 +174,15 @@ class PdfStructureViewModelTest {
         assertThat(state.pageCount).isEqualTo(4)
         assertThat(state.labelRanges).isEqualTo(labels)
         assertThat(state.autoBookmarksOffered).isFalse()
+    }
+
+    @Test
+    fun a_pdf_the_viewer_cannot_open_says_so_instead_of_failing() = runTest {
+        val (model, _) = viewModel(pages = 4, unreadable = true)
+
+        assertThat(model.state.value.loading).isFalse()
+        assertThat(model.state.value.unreadable).isTrue()
+        assertThat(model.state.value.pdfMissing).isFalse()
     }
 
     @Test

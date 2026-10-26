@@ -252,6 +252,7 @@ class FakeGraphServer : AutoCloseable {
             path == "/me/onenote/notebooks" && request.method == "POST" -> create(notebooks, request, parent = null)
             NOTEBOOK_SECTIONS.matches(path) -> notebookSections(request, path)
             SECTION_PAGES.matches(path) -> sectionPages(request, path)
+            PAGE_CONTENT.matches(path) -> pageContent(path)
             DRIVE_ITEM.matches(path) -> driveItem(request, DRIVE_ITEM.find(path)!!)
             else -> Response.Http(404)
         }
@@ -324,6 +325,13 @@ class FakeGraphServer : AutoCloseable {
 
             else -> create(sections, request, parent = notebook)
         }
+    }
+
+    /** A page's HTML, as OneNote returns it from its content endpoint: the marker a retry looks for is in it. */
+    private fun pageContent(path: String): Response {
+        val id = PAGE_CONTENT.find(path)!!.groupValues[1]
+        val page = pages.firstOrNull { it.id == id } ?: return Response.Http(404)
+        return Response.Http(200, body = (page.html ?: "").toByteArray(Charsets.UTF_8))
     }
 
     /** A section's pages (GET, with `$filter` honoured for `title eq`) or a new page (POST, multipart). */
@@ -453,6 +461,7 @@ class FakeGraphServer : AutoCloseable {
         private val SITE_DRIVES = Regex("""/sites/([^/]+)/drives""")
         private val NOTEBOOK_SECTIONS = Regex("""/me/onenote/notebooks/([^/]+)/sections""")
         private val SECTION_PAGES = Regex("""/me/onenote/sections/([^/]+)/pages""")
+        private val PAGE_CONTENT = Regex("""/me/onenote/pages/([^/]+)/content""")
 
         /**
          * `/me/drive/special/approot:/<path>:` or `/drives/<id>/root:/<path>:`, with an optional `/content` or

@@ -20,8 +20,12 @@ object Duplex {
         REVERSED,
     }
 
-    /** A page with this little ink on it is a blank back (0.3% of its pixels at or near black). */
-    const val BLANK_INK_FRACTION = 0.003f
+    /**
+     * A page with at most this many sampled pixels at or near black is a blank back: dust and sensor noise, not print. It is an
+     * absolute count rather than a share, because a share of a small picture is so few pixels that a page number, or one short
+     * line, reads as nothing at all and the back would be dropped with the person's text on it.
+     */
+    const val BLANK_INK_PIXELS = 8
 
     /**
      * [fronts] and [backs] as one list, a front and then its back.
@@ -43,7 +47,7 @@ object Duplex {
     }
 
     /** True when a page's statistics say there is nothing printed on it. An unmeasured page is never called blank. */
-    fun isBlank(stats: AutoEnhance.Stats): Boolean = stats.measurable && stats.inkFraction <= BLANK_INK_FRACTION
+    fun isBlank(stats: AutoEnhance.Stats): Boolean = stats.measurable && stats.inkPixels <= BLANK_INK_PIXELS
 
     /**
      * What the merge produces: the order of every page, and which of the backs were blank and dropped from it.

@@ -20,6 +20,13 @@ class BarcodeContentParserTest {
     }
 
     @Test
+    fun the_host_is_the_part_after_any_user_information() {
+        val content = parse("https://paypal.com@evil.example/login") as BarcodeContent.Url
+
+        assertThat(content.host).isEqualTo("evil.example")
+    }
+
+    @Test
     fun the_host_of_a_look_alike_address_is_the_whole_of_it_so_the_person_can_see_the_trick() {
         val content = parse("https://example.org.evil.test/login") as BarcodeContent.Url
 
@@ -256,6 +263,12 @@ class BarcodeContentParserTest {
             "sms:", "geo:", "geo:,", "MECARD:", "MATMSG:", "%", "%4", "%zz", "https://%", "\\", ";;;;;;;", "\u0000",
             "BCD\n", "bitcoin:",
         ).forEach { parse(it) }
+    }
+
+    @Test
+    fun percent_decoding_keeps_characters_outside_the_basic_plane_whole() {
+        assertThat(BarcodeContentParser.percentDecode("%F0%9F%98%80")).isEqualTo("\uD83D\uDE00")
+        assertThat(BarcodeContentParser.percentDecode("\uD83D\uDE00 ok")).isEqualTo("\uD83D\uDE00 ok")
     }
 
     @Test

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfOverlay
 import app.openscanner.engine.pdf.annot.PdfAnnotation
@@ -29,7 +30,9 @@ import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.core.data.signature.SignatureAssetRecord
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,33 +72,74 @@ internal class FillSignSession(
     val state: StateFlow<FillSignUi> = mutable.asStateFlow()
 
     private val lock = Mutex()
+
+    /**
+     * The actions not yet run, in the order they were sent. They run one at a time after the form is read, on [scope]; [finish]
+     * runs the ones still here, since the scope stops with the screen.
+     */
+    private val actions = Channel<FillSignAction>(Channel.UNLIMITED)
+
+    /**
+     * A version of the file has been kept by this session. The session's writes all go into the same file, so one version, kept
+     * before the first of them, is the file as it was before the session; later writes keep none of their own.
+     */
+    private var versionKept = false
+
+    /**
+     * True once a flatten has run on the open document. Flattening bakes the pages in place before the copy is written, so the open
+     * document then holds pages the file does not: nothing more is saved from it.
+     */
+    private var documentStale = false
+
     private var pageCount = 0
     private var scripts = FormScripts(emptyList(), emptyList())
 
-    /** The values read off the library's scans, by profile-field name, offered when the profile has none for a field. */
-    private var scanned: Map<String, String> = emptyMap()
+    /**
+     * The values read off the library's scans, by profile-field name, offered when the profile has none for a field. Read on
+     * the first text field focused: the scans are many reads, so the form does not wait for them when it opens.
+     */
+    private var scanned: Map<String, String>? = null
 
-    /** The words of each page, read once for the labels beside fields. */
-    private val wordCache = HashMap<Int, List<PageWord>>()
+    /** The words of each page, read once for the labels beside fields. Bounded: a page not kept is read again when it is needed. */
+    private val wordCache = boundedCache<Int, List<PageWord>>(WORD_CACHE_PAGES)
 
     /** The annotations this session wrote, as (page, id) groups: one group per tap, so an undo takes back a whole comb. */
     private val history = ArrayList<List<Pair<Int, Int>>>()
 
-    /** Reads the form and the library. Called once, when the document is opened. */
+    /** Reads the form and the library, then runs the actions in the order they were sent. Called once, when the document is opened. */
     fun start() {
-        scope.launch { lock.withLock { load() } }
+        scope.launch {
+            lock.withLock { load() }
+            for (action in actions) lock.withLock { reduce(action) }
+        }
     }
 
     /** Runs [action] after the actions before it. */
     fun onAction(action: FillSignAction) {
-        scope.launch { lock.withLock { reduce(action) } }
+        actions.trySend(action)
     }
 
-    /** Leaves Fill & Sign for good: the draft is committed and anything not yet written is saved, as annotate mode does. */
-    suspend fun finish() {
-        lock.withLock {
-            commitDraftIfChanged()
-            flush()
+    /**
+     * Leaves Fill & Sign for good: the actions still queued are run first, the draft is committed, and anything not yet written is saved,
+     * as annotate mode does. Returns false when a write was refused; nothing more is written after that. It is awaited by the caller,
+     * so it runs even after the scope has been cancelled.
+     */
+    suspend fun finish(): Boolean {
+        actions.close()
+        return lock.withLock {
+            while (true) {
+                val action = actions.tryReceive().getOrNull() ?: break
+                try {
+                    reduce(action)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failed: Exception) {
+                    OsLog.w("FillSignSession", "a queued action failed on close: ${failed.javaClass.simpleName}")
+                }
+            }
+            val committed = commitDraftIfChanged()
+            val flushed = flush()
+            committed && flushed
         }
     }
 
@@ -104,15 +148,7 @@ internal class FillSignSession(
         val all = readFields(pageCount)
         scripts = FormScripts(all, forms.calculationOrder())
         val profile = library.profile()
-        scanned = library.scannedValues()
-        val pictures = library.signatures().map { record ->
-            FillPictureChoice(
-                assetId = record.id,
-                kind = SignatureKind.fromName(record.kind),
-                label = record.label,
-                aspect = aspectOf(record),
-            )
-        }
+        val pictures = readPictures()
         mutable.update {
             it.copy(
                 fields = all,
@@ -143,6 +179,7 @@ internal class FillSignSession(
             FillSignAction.PlacePending -> placePending()
             FillSignAction.CancelPending -> mutable.update { it.copy(pendingText = null, pendingPictures = emptyList()) }
             is FillSignAction.ChoosePicture -> mutable.update { it.copy(chosenPictureId = action.assetId) }
+            is FillSignAction.SignatureMade -> signatureMade(action.assetId)
             FillSignAction.WritePictures -> writePictures()
             is FillSignAction.ApplyToPages -> applyToPages(action)
             FillSignAction.Undo -> undo()
@@ -154,6 +191,32 @@ internal class FillSignSession(
             is FillSignAction.ShowApply -> mutable.update { it.copy(applyOpen = action.show) }
             is FillSignAction.ShowDatePicker -> mutable.update { it.copy(datePickerOpen = action.show) }
             is FillSignAction.PickDate -> pickDate(action.year, action.month, action.day)
+        }
+    }
+
+    /** The library's signatures, initials and stamps, as the tools and the apply sheet list them. */
+    private suspend fun readPictures(): List<FillPictureChoice> = library.signatures().map { record ->
+        FillPictureChoice(
+            assetId = record.id,
+            kind = SignatureKind.fromName(record.kind),
+            label = record.label,
+            aspect = aspectOf(record),
+        )
+    }
+
+    /**
+     * A signature made in the signature step is in the library now (R.14d2): the list is read again, and the new entry is chosen so the
+     * next tap places it. An id the library does not list (removed meanwhile) chooses nothing.
+     */
+    private suspend fun signatureMade(assetId: String) {
+        val pictures = readPictures()
+        val made = pictures.firstOrNull { it.assetId == assetId }
+        mutable.update {
+            it.copy(
+                pictures = pictures,
+                chosenPictureId = made?.assetId ?: it.chosenPictureId,
+                message = if (made != null) FillSignMessage.MADE_TAP_TO_PLACE else null,
+            )
         }
     }
 
@@ -249,19 +312,23 @@ internal class FillSignSession(
         clearFocus()
     }
 
+    /** The scanned values, read from the library the first time they are needed and kept for the rest of the session. */
+    private suspend fun scannedValues(): Map<String, String> = scanned ?: library.scannedValues().also { scanned = it }
+
     private suspend fun showFocus(field: PdfFormField) {
         val printed = labelOf(field)
         val text = field.type == FormFieldType.TEXT
         val profile = state.value.profile
         val suggestions = if (text) {
             val hint = FieldHint(name = field.name, tooltip = field.tooltip, label = printed.orEmpty())
+            val read = scannedValues()
             // The profile is offered first; a scanned value stands in for a profile entry that is not kept.
             ProfileMatching.suggest(hint).mapNotNull { suggestion ->
                 val name = suggestion.field.name
                 val kept = profile[name]?.takeIf { it.isNotBlank() }
                 when {
                     kept != null -> FillSuggestion(name, kept)
-                    else -> scanned[name]?.let { FillSuggestion(name, it, scanned = true) }
+                    else -> read[name]?.let { FillSuggestion(name, it, scanned = true) }
                 }
             }
         } else {
@@ -511,7 +578,9 @@ internal class FillSignSession(
 
     private suspend fun resetForm() {
         clearFocus()
-        if (!forms.reset()) {
+        // What is typed is saved, with a version of the file kept first, so the values a reset clears can be looked back at
+        // (FR-LIB-012).
+        if (!flush() || !forms.reset()) {
             mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
             return
         }
@@ -523,6 +592,15 @@ internal class FillSignSession(
 
     private suspend fun save() {
         if (!commitDraftIfChanged()) return
+        if (documentStale && annotations.hasUnsavedChanges()) {
+            mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
+            return
+        }
+        // The version comes first, so a file that cannot be given one is not written (FR-LIB-012).
+        if (!keepVersionBeforeWrite()) {
+            mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
+            return
+        }
         val wrote = try {
             annotations.save()
         } catch (refused: PdfAnnotationException) {
@@ -536,7 +614,17 @@ internal class FillSignSession(
     private suspend fun flatten() {
         if (!commitDraftIfChanged()) return
         val target = library.flattenedCopyTarget(documentId)
-        if (target == null || !flush() || !forms.flattenInto(target)) {
+        if (target == null || !flush()) {
+            target?.delete()
+            mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
+            return
+        }
+        // Flattening bakes the open document in place before the copy is written, whether or not the write then succeeds, so the
+        // document is stale from here on and nothing more is saved from it (a failed flatten must not write the baked pages back).
+        documentStale = true
+        if (!forms.flattenInto(target)) {
+            // A copy left half made is not kept: nothing reads it, and it would sit beside the document.
+            target.delete()
             mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
             return
         }
@@ -550,12 +638,27 @@ internal class FillSignSession(
         mutable.update { it.copy(profile = profile, profileOpen = false, message = FillSignMessage.PROFILE_SAVED) }
     }
 
-    /** Saves the annotations and form values not yet written. False when MuPDF refuses. */
-    private suspend fun flush(): Boolean = try {
-        if (annotations.hasUnsavedChanges()) annotations.save()
-        true
-    } catch (refused: PdfAnnotationException) {
-        false
+    /** Saves the annotations and form values not yet written, with a version of the file kept first. False when either refuses. */
+    private suspend fun flush(): Boolean {
+        if (documentStale && annotations.hasUnsavedChanges()) return false
+        if (!keepVersionBeforeWrite()) return false
+        return try {
+            if (annotations.hasUnsavedChanges()) annotations.save()
+            true
+        } catch (refused: PdfAnnotationException) {
+            false
+        }
+    }
+
+    /**
+     * Keeps a version of the file before what is not yet written goes into it, so the file as it was can be looked back at. True when
+     * nothing is unsaved, or the version is kept now or was kept earlier in this session: the version is of the file as it was before
+     * the session's first write, so the writes after it do not each copy the whole file.
+     */
+    private suspend fun keepVersionBeforeWrite(): Boolean {
+        if (!annotations.hasUnsavedChanges() || versionKept) return true
+        versionKept = library.keepVersion(documentId)
+        return versionKept
     }
 
     /** Reads the fields of [changed] again, so the screen shows what the form holds now. */
@@ -632,6 +735,9 @@ internal class FillSignSession(
 
         /** How many cells a new comb has before the person changes it. */
         const val DEFAULT_COMB_CELLS: Int = 6
+
+        /** How many pages' words are kept for the labels beside fields; a page not kept is read again when a field on it needs it. */
+        private const val WORD_CACHE_PAGES: Int = 32
 
         /** The stamp words. The standard PDF fonts only draw printable ASCII, so these are not translated. */
         const val SELF_ATTESTED_TEXT: String = "Self-attested"

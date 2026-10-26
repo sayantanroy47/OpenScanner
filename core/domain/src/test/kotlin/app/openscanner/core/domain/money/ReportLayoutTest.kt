@@ -48,6 +48,21 @@ class ReportLayoutTest {
     }
 
     @Test
+    fun a_summary_longer_than_a_page_runs_on_inside_the_margins_before_the_table_heading() {
+        val summary = (1..60).map { "Category $it (EUR)" to "$it.00" }
+
+        val pages = ReportLayout.paginate("Report", "Oct", summary, columns, listOf(listOf("2026-10-01", "Rail", "1.00")))
+
+        assertThat(pages.size).isGreaterThan(1)
+        pages.forEach { page ->
+            page.texts.forEach { text -> assertThat(text.baseline).isAtMost(ReportLayout.PAGE_HEIGHT - ReportLayout.MARGIN) }
+        }
+        val placed = pages.sumOf { page -> page.texts.count { it.text.startsWith("Category ") } }
+        assertThat(placed).isEqualTo(60)
+        assertThat(pages.last().texts.map { it.text }).contains("Rail")
+    }
+
+    @Test
     fun every_row_is_placed_inside_the_page_margins() {
         val rows = (1..200).map { listOf("2026-10-01", "Vendor $it", "1.00") }
 

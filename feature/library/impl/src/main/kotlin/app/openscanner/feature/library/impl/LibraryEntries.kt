@@ -19,11 +19,13 @@ import app.openscanner.core.navigation.RecipesRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
+import app.openscanner.core.navigation.InboxRoute
 import app.openscanner.core.navigation.KitRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
 import app.openscanner.core.navigation.PersonRoute
 import app.openscanner.core.navigation.SearchRoute
+import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.ShelfRoute
 import app.openscanner.core.navigation.SmartFolderRoute
 import app.openscanner.core.navigation.ToolsRoute
@@ -44,9 +46,8 @@ import dev.zacsweers.metro.SingleIn
  * It receives exactly what its screens need, so the library depends on `core:data` and `core:domain` and
  * on no other feature. Adding this module to the build makes the screens reachable; nothing else changes.
  *
- * **The trash is registered here rather than in the shell (1.1-16)**, because the trash screen lives in this
- * module and a route belongs with the screen that answers it. The shell keeps only the destinations no
- * feature owns.
+ * **The trash was registered here until Milestone R (R.2)**, when it became one Trash for every kind and moved
+ * to `feature:trash`, which now answers [TrashRoute]. The library only opens it.
  *
  * ## Contributed, not named (1.1-19)
  *
@@ -100,6 +101,7 @@ class LibraryEntries
                             LibraryScreen(
                                 onOpenDocument = { documentId -> navigator.openDetail(DocumentRoute(documentId.value)) },
                                 onRunRecipe = { documentIds -> navigator.goTo(RecipesRoute(documentIds = documentIds.map { it.value })) },
+                                onShareDocument = { documentId -> navigator.goTo(ShareRoute(documentId = documentId.value)) },
                                 onOpenTrash = { navigator.goTo(TrashRoute) },
                                 onScan = { navigator.goTo(CameraRoute()) },
                                 onResumeDraft = { documentId ->
@@ -108,12 +110,12 @@ class LibraryEntries
                                 onSearch = { navigator.goTo(SearchRoute) },
                                 onOpenOutside = { uri -> navigator.goTo(ExternalViewerRoute(uri)) },
                                 onImport = { navigator.goTo(ImportRoute()) },
-                                onTools = { navigator.goTo(ToolsRoute) },
                                 undoHost = LocalUndoHost.current,
                                 onOpenShelf = { navigator.goTo(ShelfRoute) },
                                 onOpenKit = { id -> navigator.goTo(KitRoute(id.value)) },
                                 onOpenPerson = { id -> navigator.goTo(PersonRoute(id.value)) },
                                 onOpenSmartFolder = { id -> navigator.goTo(SmartFolderRoute(id)) },
+                                onOpenSuggestions = { navigator.goTo(InboxRoute) },
                             )
                         }
                         // Once, after five files have gone out of the app: one question and a link (M1 1.25-04).
@@ -135,12 +137,6 @@ class LibraryEntries
                     onOpenDocument = { documentId ->
                         navigator.replaceAll(LibraryRoute, DocumentRoute(documentId.value))
                     },
-                )
-            }
-            entry<TrashRoute> {
-                TrashScreen(
-                    onBack = { navigator.back() },
-                    undoHost = LocalUndoHost.current,
                 )
             }
         }

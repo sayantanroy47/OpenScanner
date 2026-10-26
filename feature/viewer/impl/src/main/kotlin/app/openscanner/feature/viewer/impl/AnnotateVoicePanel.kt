@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,8 +37,11 @@ import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.engine.pdf.annot.PdfAttachment
-import kotlinx.coroutines.delay
 import app.openscanner.feature.viewer.impl.R as ViewerR
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The recording panel of a voice comment (FR-ANN-010): it asks for the microphone the first time, shows whether it is recording and for
@@ -90,10 +94,15 @@ internal fun AnnotateVoicePanel(
             permission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
+    val scope = rememberCoroutineScope()
     val stop: () -> Unit = {
-        val audio = recorder.stop()
-        recording = false
-        onAction(PdfViewerAction.Annotate(AnnotateAction.VoiceRecorded(audio)))
+        // The recording is finished and read back on the IO dispatcher: a long recording is a large file, and reading
+        // it would stall the screen.
+        scope.launch {
+            val audio = withContext(Dispatchers.IO) { recorder.stop() }
+            recording = false
+            onAction(PdfViewerAction.Annotate(AnnotateAction.VoiceRecorded(audio)))
+        }
     }
     val cancel: () -> Unit = {
         recorder.cancel()
@@ -179,6 +188,9 @@ internal fun AnnotateVoicePlayback(attachment: PdfAttachment, modifier: Modifier
     }
     var playing by remember(attachment) { mutableStateOf(false) }
     var failed by remember(attachment) { mutableStateOf(false) }
+    // A start is in progress while the copy is written and prepared off the main thread; a second tap meanwhile starts nothing.
+    var starting by remember(attachment) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Column(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OsChip(
@@ -192,10 +204,15 @@ internal fun AnnotateVoicePlayback(attachment: PdfAttachment, modifier: Modifier
                     if (playing) {
                         player.stop()
                         playing = false
-                    } else {
+                    } else if (!starting) {
                         failed = false
-                        playing = player.play(attachment.bytes) { playing = false }
-                        failed = !playing
+                        starting = true
+                        scope.launch {
+                            val started = withContext(Dispatchers.IO) { player.play(attachment.bytes) { playing = false } }
+                            starting = false
+                            playing = started
+                            failed = !started
+                        }
                     }
                 },
                 modifier = Modifier.heightIn(min = PLAY_TOUCH_HEIGHT).padding(vertical = 4.dp),

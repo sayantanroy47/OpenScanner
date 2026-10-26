@@ -2,6 +2,7 @@
 import app.openscanner.buildlogic.catalogDependencies
 import app.openscanner.buildlogic.prepareUnitTests
 import app.openscanner.buildlogic.registerFossClasspathCheck
+import java.util.Properties
 
 plugins {
     id("openscanner.android.application")
@@ -38,6 +39,22 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
         }
+    }
+
+    // Release signing from the local, gitignored `keystore.properties` at the repository root. Without the file the
+    // release stays unsigned (CI, a fresh clone), which a phone refuses to install.
+    val keystoreProperties = rootProject.file("keystore.properties")
+    if (keystoreProperties.exists()) {
+        val props = Properties().apply { keystoreProperties.inputStream().use { load(it) } }
+        signingConfigs {
+            create("release") {
+                storeFile = rootProject.file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
     }
 }
 
@@ -99,6 +116,8 @@ catalogDependencies(
     "lifecycle.viewmodel.navigation3",
     "lifecycle.runtime.compose",
     "lifecycle.viewmodel.compose",
+    // The process observer that finishes a connection when the app comes back from the consent browser (FR-SND-006).
+    "lifecycle.process",
     "kotlinx.coroutines.android",
     "kotlinx.serialization.json",
     "datastore",

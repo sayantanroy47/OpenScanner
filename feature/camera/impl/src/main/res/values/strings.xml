@@ -7,11 +7,36 @@
         <item quantity="other">%1$d pages</item>
     </plurals>
     <string name="os_feature_camera_impl_finish">Done</string>
-    <string name="os_feature_camera_impl_discard">Discard</string>
     <string name="os_feature_camera_impl_grid">Grid</string>
     <string name="os_feature_camera_impl_level">Level</string>
     <string name="os_feature_camera_impl_shutter_sound">Shutter sound</string>
     <string name="os_feature_camera_impl_delete_page">Delete page</string>
+    <!-- Nothing lost by accident (Milestone R, R.2): a deleted page and a discarded scan go to Trash with Undo. -->
+    <string name="os_feature_camera_impl_trash_page_title">%1$s, page %2$d</string>
+    <string name="os_feature_camera_impl_page_in_trash">Page in Trash</string>
+    <plurals name="os_feature_camera_impl_discarded">
+        <item quantity="one">Scan of %1$d page in Trash</item>
+        <item quantity="other">Scan of %1$d pages in Trash</item>
+    </plurals>
+    <string name="os_feature_camera_impl_close_title">Save this scan?</string>
+    <plurals name="os_feature_camera_impl_close_body">
+        <item quantity="one">The page you took isn\'t saved yet. Discarding puts it in Trash for 30 days.</item>
+        <item quantity="other">The %1$d pages you took aren\'t saved yet. Discarding puts them in Trash for 30 days.</item>
+    </plurals>
+    <plurals name="os_feature_camera_impl_close_save">
+        <item quantity="one">Review and save %1$d page</item>
+        <item quantity="other">Review and save %1$d pages</item>
+    </plurals>
+    <plurals name="os_feature_camera_impl_close_discard">
+        <item quantity="one">Discard %1$d page</item>
+        <item quantity="other">Discard %1$d pages</item>
+    </plurals>
+    <!-- The camera settings sheet's Discard names its pages (R.10); it sends them to Trash with Undo, as Close does. -->
+    <plurals name="os_feature_camera_impl_discard_count">
+        <item quantity="one">Discard %1$d page</item>
+        <item quantity="other">Discard %1$d pages</item>
+    </plurals>
+    <string name="os_feature_camera_impl_keep_scanning">Keep scanning</string>
     <string name="os_feature_camera_impl_move_left">Move page earlier</string>
     <string name="os_feature_camera_impl_move_right">Move page later</string>
     <string name="os_feature_camera_impl_cd_preview">Camera preview</string>
@@ -29,6 +54,12 @@
     <string name="os_feature_camera_impl_permission_settings">Open settings</string>
     <string name="os_feature_camera_impl_session_title">Scan %1$s</string>
     <string name="os_feature_camera_impl_capture_failed">The page could not be saved. There may be no space left.</string>
+    <!-- The first run (Milestone R, R.12): the first scan is the first screen. Nothing is asked until the camera is turned on. -->
+    <string name="os_feature_camera_impl_first_guidance">Hold your phone over a page</string>
+    <string name="os_feature_camera_impl_first_why">Your first scan. The camera is used only while you scan, and nothing is recorded.</string>
+    <string name="os_feature_camera_impl_turn_on_camera">Turn on the camera</string>
+    <string name="os_feature_camera_impl_look_around">Look around first</string>
+    <string name="os_feature_camera_impl_stays_on_phone">Stays on this phone</string>
     <!-- Live guidance (FR-CAP-003): one instruction at a time, the worst problem only. -->
     <string name="os_feature_camera_impl_hint_no_page">Looking for a page</string>
     <string name="os_feature_camera_impl_word_no_page">Find a page</string>
@@ -50,7 +81,8 @@
     <string name="os_feature_camera_impl_auto_on">Auto-capture</string>
     <string name="os_feature_camera_impl_auto_off">Manual</string>
     <string name="os_feature_camera_impl_torch">Torch</string>
-    <string name="os_feature_camera_impl_more_controls">More camera controls</string>
+    <!-- The top bar's settings button (R.10): the adjust icon opens one sheet for everything the camera can be set to do. -->
+    <string name="os_feature_camera_impl_more_controls">Camera settings</string>
     <string name="os_feature_camera_impl_retake_prompt">Retake?</string>
     <string name="os_feature_camera_impl_keep_page">Keep this page</string>
     <string name="os_feature_camera_impl_retake_page">Retake page</string>
@@ -59,15 +91,15 @@
     <string name="os_feature_camera_impl_mode_receipt">Receipt</string>
     <string name="os_feature_camera_impl_mode_whiteboard">Whiteboard</string>
     <string name="os_feature_camera_impl_mode_book">Book</string>
-    <string name="os_feature_camera_impl_mode_book_rtl">Book (RTL)</string>
+    <string name="os_feature_camera_impl_mode_book_rtl">Book, right to left</string>
     <string name="os_feature_camera_impl_mode_group">Scan mode</string>
     <string name="os_feature_camera_impl_mode_barcode">QR and barcode</string>
     <string name="os_feature_camera_impl_mode_businesscard">Business card</string>
     <string name="os_feature_camera_impl_mode_textgrab">Text grab</string>
     <string name="os_feature_camera_impl_mode_passport">Passport</string>
-    <string name="os_feature_camera_impl_mode_photo">Photo</string>
+    <string name="os_feature_camera_impl_mode_photo">Photo print</string>
     <string name="os_feature_camera_impl_mode_idphoto">ID photo</string>
-    <string name="os_feature_camera_impl_mode_long">Long</string>
+    <string name="os_feature_camera_impl_mode_long">Long page</string>
     <string name="os_feature_camera_impl_prompt_long_first">Start at the top. Take each next piece lower down, with the top of the picture repeating the bottom of the last one.</string>
     <string name="os_feature_camera_impl_prompt_long_next">Move down. Line the faint strip at the top up with the same lines below it, then take the next piece.</string>
     <string name="os_feature_camera_impl_long_joined">Pieces joined into one long page</string>
@@ -155,22 +187,35 @@
     <string name="os_feature_camera_impl_barcode_action_share">Share</string>
     <string name="os_feature_camera_impl_barcode_history">History</string>
     <string name="os_feature_camera_impl_history_title">Scan history</string>
-    <string name="os_feature_camera_impl_history_clear">Clear</string>
+    <string name="os_feature_camera_impl_history_clear">Delete all</string>
     <string name="os_feature_camera_impl_history_delete">Delete</string>
     <string name="os_feature_camera_impl_history_empty_title">Nothing scanned yet</string>
     <string name="os_feature_camera_impl_history_empty_message">Codes you read in the QR and barcode mode appear here.</string>
     <string name="os_feature_camera_impl_history_row_detail">%1$s - %2$s</string>
+    <!-- History entries go to Trash with Undo (Milestone R, R.2). A Trash row is named by when it was read, never by its text. -->
+    <string name="os_feature_camera_impl_history_trash_one">Code read %1$s</string>
+    <plurals name="os_feature_camera_impl_history_trash_all">
+        <item quantity="one">QR and barcode history, %1$d code</item>
+        <item quantity="other">QR and barcode history, %1$d codes</item>
+    </plurals>
+    <plurals name="os_feature_camera_impl_history_in_trash">
+        <item quantity="one">Code in Trash</item>
+        <item quantity="other">%1$d codes in Trash</item>
+    </plurals>
+    <string name="os_feature_camera_impl_trash_kind_barcode">QR and barcode</string>
     <string name="os_feature_camera_impl_scan_icon_title">Scan icon</string>
     <string name="os_feature_camera_impl_scan_icon_subtitle">A second launcher icon that opens straight onto the camera</string>
     <!-- Stacks: continuous capture, two sides, separator sheets (1.16). -->
     <string name="os_feature_camera_impl_continuous">Continuous</string>
     <string name="os_feature_camera_impl_two_sides">Two sides</string>
+    <!-- The one choice that merges the Two sides and Backs chips (R.10): one side, the stack turned over, or sheet by sheet. -->
+    <string name="os_feature_camera_impl_two_sides_one">One side</string>
+    <string name="os_feature_camera_impl_two_sides_stack">Turn the stack</string>
+    <string name="os_feature_camera_impl_two_sides_each">Sheet by sheet</string>
     <string name="os_feature_camera_impl_hands_free">Hands-free</string>
-    <string name="os_feature_camera_impl_several">Several</string>
+    <string name="os_feature_camera_impl_several">Several documents</string>
     <string name="os_feature_camera_impl_prompt_handsfree">Turn the page - it is taken when the picture settles</string>
     <string name="os_feature_camera_impl_now_the_backs">Now the backs</string>
-    <string name="os_feature_camera_impl_backs_whole_stack">Backs: stack turned over</string>
-    <string name="os_feature_camera_impl_backs_each_sheet">Backs: sheet by sheet</string>
     <string name="os_feature_camera_impl_prompt_duplicate">Same page - skipped. Show the next one.</string>
     <string name="os_feature_camera_impl_prompt_duplex_fronts">Fronts first, then tap Now the backs</string>
     <string name="os_feature_camera_impl_prompt_duplex_backs">Turn the stack over and scan the backs</string>
@@ -195,6 +240,39 @@
     <string name="os_feature_camera_impl_separator_sheet_failed">The sheet could not be made. Try again.</string>
     <string name="os_feature_camera_impl_separator_sheet_title">Separator sheet</string>
     <string name="os_feature_camera_impl_separator_sheet_hint">Put this page between two documents.\nThe page after it starts a new document.</string>
-    <string name="os_feature_camera_impl_asn_labels_row">ASN labels</string>
+    <string name="os_feature_camera_impl_asn_labels_row">Numbered labels</string>
     <string name="os_feature_camera_impl_asn_labels_subtitle">Print 40 numbered labels to stick on paper, starting at %1$s</string>
+    <!-- The camera settings sheet's three sections (R.10). -->
+    <string name="os_feature_camera_impl_group_taking_pages">Taking pages</string>
+    <string name="os_feature_camera_impl_group_stacks">Stacks of paper</string>
+    <string name="os_feature_camera_impl_group_framing">Framing</string>
+    <!-- More modes (R.10): the modes the carousel does not hold, in four groups, each with a short line. -->
+    <string name="os_feature_camera_impl_more_modes">More modes</string>
+    <string name="os_feature_camera_impl_more_modes_hint">Hold a mode to put it on the carousel</string>
+    <string name="os_feature_camera_impl_pin_mode">Put %1$s on the carousel</string>
+    <string name="os_feature_camera_impl_group_paper">Paper</string>
+    <string name="os_feature_camera_impl_group_cards">Cards and IDs</string>
+    <string name="os_feature_camera_impl_group_text">Text and codes</string>
+    <string name="os_feature_camera_impl_group_special">Special</string>
+    <string name="os_feature_camera_impl_line_receipt">Long, narrow pages</string>
+    <string name="os_feature_camera_impl_line_idcard">Front and back on one sheet</string>
+    <string name="os_feature_camera_impl_line_document">Letters and pages</string>
+    <string name="os_feature_camera_impl_line_book">Two pages at a time</string>
+    <string name="os_feature_camera_impl_line_barcode">Reads codes, takes no photo</string>
+    <string name="os_feature_camera_impl_line_whiteboard">Boards and charts</string>
+    <string name="os_feature_camera_impl_line_book_rtl">Pages turn the other way</string>
+    <string name="os_feature_camera_impl_line_long">Joins the pieces</string>
+    <string name="os_feature_camera_impl_line_table">Keeps the grid</string>
+    <string name="os_feature_camera_impl_line_passport">The photo page</string>
+    <string name="os_feature_camera_impl_line_businesscard">Saves a contact</string>
+    <string name="os_feature_camera_impl_line_idphoto">For applications</string>
+    <string name="os_feature_camera_impl_line_textgrab">Copy, keep nothing</string>
+    <string name="os_feature_camera_impl_line_evidence">Signed and dated</string>
+    <string name="os_feature_camera_impl_line_photo">No glare</string>
+    <!-- Milestone R, R.13: the Sheets and labels screen, and the Scanning room's status line. -->
+    <string name="os_feature_camera_impl_sheets_title">Sheets and labels</string>
+    <string name="os_feature_camera_impl_sheets_subtitle">Print a separator sheet, or numbered labels for paper files</string>
+    <string name="os_feature_camera_impl_sheets_intro">These print on plain paper. Put the sheet between two documents to split them when you scan a stack.</string>
+    <string name="os_feature_camera_impl_summary_auto_on">Auto-capture on</string>
+    <string name="os_feature_camera_impl_summary_auto_off">Auto-capture off</string>
 </resources>

@@ -425,6 +425,25 @@ class PdfViewerViewModelTest {
     }
 
     @Test
+    fun a_drag_on_the_scrubber_is_one_step_back_to_where_it_began() = runTest(dispatcher) {
+        val model = viewModel()
+        advanceUntilIdle()
+        model.laidOut()
+
+        // The drag reports each page it passes; only its first report records the place it began from.
+        model.onAction(PdfViewerAction.Scrub(1, start = true))
+        model.onAction(PdfViewerAction.Scrub(2, start = false))
+        advanceUntilIdle()
+        assertThat(model.state.value.currentPage).isEqualTo(2)
+
+        model.onAction(PdfViewerAction.Back)
+        advanceUntilIdle()
+
+        assertThat(model.state.value.currentPage).isEqualTo(0)
+        assertThat(model.state.value.canGoBack).isFalse()
+    }
+
+    @Test
     fun a_tap_on_a_link_outside_the_document_asks_before_anything_else() = runTest(dispatcher) {
         val document = FakeDocument(
             links = mapOf(0 to listOf(PdfLink(PdfRect(0f, 0f, 500f, 500f), PdfLinkTarget.External("https://example.org")))),

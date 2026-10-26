@@ -47,6 +47,12 @@ class ReferenceNumbersTest {
     }
 
     @Test
+    fun a_year_after_a_label_is_not_a_reference() {
+        assertThat(ReferenceNumbers.find("Case 2025")).isEmpty()
+        assertThat(ReferenceNumbers.find("Account 2025-06")).isEmpty()
+    }
+
+    @Test
     fun a_value_with_no_digit_is_not_a_reference() {
         assertThat(ReferenceNumbers.find("Customer ABCDEF")).isEmpty()
     }

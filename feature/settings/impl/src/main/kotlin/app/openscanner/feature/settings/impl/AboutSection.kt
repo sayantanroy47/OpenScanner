@@ -19,7 +19,11 @@ import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.SettingEntry
+import app.openscanner.core.ui.SettingKind
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
+import app.openscanner.core.ui.settingsRowHighlight
 
 /**
  * Settings -> About (NFR-LEGAL-001).
@@ -41,11 +45,42 @@ class AboutSection(
     override val searchKeywords: List<String> =
         listOf("about", "version", "licence", "license", "source", "notices")
 
+    /** The Look and about room (R.13): the look, and About at its foot. */
+    override val group: SettingsGroup = SettingsGroup.LOOK
+
+    @Composable
+    override fun entries(): List<SettingEntry> = listOf(
+        SettingEntry(
+            id = "about.version",
+            title = stringResource(R.string.os_feature_settings_impl_version_title),
+            kind = SettingKind.LINK,
+            keywords = listOf("version", "build", "release", "update"),
+        ),
+        SettingEntry(
+            id = "about.source",
+            title = stringResource(R.string.os_feature_settings_impl_source_title),
+            kind = SettingKind.LINK,
+            keywords = listOf("source", "code", "github", "open source"),
+        ),
+        SettingEntry(
+            id = "about.licences",
+            title = stringResource(R.string.os_feature_settings_impl_licenses_title),
+            kind = SettingKind.LINK,
+            keywords = listOf("licence", "license", "notices", "legal"),
+        ),
+        SettingEntry(
+            id = "about.diagnostics",
+            title = stringResource(R.string.os_feature_settings_impl_diagnostics_title),
+            kind = SettingKind.LINK,
+            keywords = listOf("diagnostics", "log", "versions", "models", "share", "report", "crash"),
+        ),
+    )
+
     @Composable
     override fun title(): String = stringResource(R.string.os_feature_settings_impl_about_title)
 
     @Composable
-    override fun Content(modifier: Modifier) {
+    override fun Content(modifier: Modifier, highlightEntryId: String?) {
         val context = LocalContext.current
         val version = rememberVersionName(context)
 
@@ -54,6 +89,7 @@ class AboutSection(
             OsListRow(
                 title = stringResource(R.string.os_feature_settings_impl_version_title),
                 trailing = { Text(version, style = MaterialTheme.typography.bodyMedium) },
+                modifier = Modifier.settingsRowHighlight("about.version", highlightEntryId),
             )
             OsDivider()
             OsListRow(
@@ -61,6 +97,7 @@ class AboutSection(
                 subtitle = stringResource(R.string.os_feature_settings_impl_source_subtitle),
                 trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 onClick = { openSourceLink(context) },
+                modifier = Modifier.settingsRowHighlight("about.source", highlightEntryId),
             )
             OsDivider()
             OsListRow(
@@ -68,6 +105,7 @@ class AboutSection(
                 subtitle = stringResource(R.string.os_feature_settings_impl_licenses_subtitle),
                 trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 onClick = onOpenLicenses,
+                modifier = Modifier.settingsRowHighlight("about.licences", highlightEntryId),
             )
             OsDivider()
             OsListRow(
@@ -75,6 +113,7 @@ class AboutSection(
                 subtitle = stringResource(R.string.os_feature_settings_impl_diagnostics_row),
                 trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 onClick = onOpenDiagnostics,
+                modifier = Modifier.settingsRowHighlight("about.diagnostics", highlightEntryId),
             )
         }
     }

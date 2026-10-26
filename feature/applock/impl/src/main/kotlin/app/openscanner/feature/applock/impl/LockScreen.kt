@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -30,7 +31,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.PaperCutArt
@@ -59,9 +64,11 @@ internal fun LockScreen(
     val viewModel = osViewModel<LockViewModel>(key = "app_lock_screen")
     val state by viewModel.state.collectAsStateWithLifecycle()
     val onBiometric = rememberBiometricPrompt { viewModel.onAction(LockAction.BiometricSucceeded) }
-    // Offered once each time the lock comes up, so cancelling the prompt does not bring it straight back.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Offered once each time the lock comes up, so cancelling the prompt does not bring it straight back. The lock can now come
+    // up while the app is in the background, where the prompt cannot show, so it waits until the app is in front.
     LaunchedEffect(biometricOffered) {
-        if (biometricOffered) onBiometric()
+        if (biometricOffered) lifecycle.withResumed { onBiometric() }
     }
     LockScreenContent(
         state = state,
@@ -171,8 +178,9 @@ private val ROOMY_HEIGHT = 830.dp
  * Covers the app with the lock while it is up, and with a blank page while the lock state is not yet known.
  *
  * The content underneath stays composed, so the navigation keeps its place and comes back as it was. It is hidden from
- * accessibility and its touches are swallowed. Back, while locked, sends the app to the background rather than through the
- * screen underneath.
+ * accessibility and its touches are swallowed. The lock is shown in a full-screen window of its own, above any sheet or
+ * dialog the content had open. Back, while locked, sends the app to the background rather than through the screen
+ * underneath.
  */
 @Composable
 fun AppLockGate(
@@ -183,6 +191,8 @@ fun AppLockGate(
     val state by lock.state.collectAsStateWithLifecycle()
     val covered = state !is AppLockState.Open
     val context = LocalContext.current
+    // The activity's lifecycle, handed into the lock's window, so the biometric prompt waits for the activity to be in front.
+    val lifecycleOwner = LocalLifecycleOwner.current
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) {
             content()
@@ -197,14 +207,27 @@ fun AppLockGate(
                     .swallowTouches(),
             )
 
-            is AppLockState.Locked -> {
-                BackHandler {
-                    context.fragmentActivity()?.moveTaskToBack(true)
+            // The lock is its own window. A bottom sheet or dialog the content had open is a window of its own above the
+            // activity's, so a lock drawn in the activity's window would sit under it, and the sheet would stay usable. A
+            // window added now goes above every window already open, and Back goes to it first.
+            is AppLockState.Locked -> Dialog(
+                onDismissRequest = {},
+                properties = DialogProperties(
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = false,
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
+            ) {
+                CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
+                    BackHandler {
+                        context.fragmentActivity()?.moveTaskToBack(true)
+                    }
+                    LockScreen(
+                        biometricOffered = current.biometricOffered,
+                        modifier = Modifier.fillMaxSize().swallowTouches(),
+                    )
                 }
-                LockScreen(
-                    biometricOffered = current.biometricOffered,
-                    modifier = Modifier.fillMaxSize().swallowTouches(),
-                )
             }
         }
     }

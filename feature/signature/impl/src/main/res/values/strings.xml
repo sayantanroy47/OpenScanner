@@ -61,6 +61,11 @@
     <string name="os_feature_signature_impl_face_caveat">Caveat</string>
     <string name="os_feature_signature_impl_face_dancing">Dancing Script</string>
     <string name="os_feature_signature_impl_stamp_message">A stamp is a word in a frame. Type it and it is kept in the library like any other signature.</string>
+    <string name="os_feature_signature_impl_back_to_library">Back to the signatures</string>
+
+    <!-- The maker inside another tool (Fill and sign, R.14d2) -->
+    <string name="os_feature_signature_impl_maker_no_ink">Nothing was drawn. Draw your signature on the pad, then save it.</string>
+    <string name="os_feature_signature_impl_maker_failed">The signature could not be saved. Nothing was changed. Try again.</string>
 
     <!-- Renaming a library entry -->
     <string name="os_feature_signature_impl_rename">Rename</string>

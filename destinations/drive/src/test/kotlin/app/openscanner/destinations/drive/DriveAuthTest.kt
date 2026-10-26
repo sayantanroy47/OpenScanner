@@ -89,11 +89,12 @@ class DriveAuthTest {
         auth.authorizationUrl()
         redirect(state = "forged-state")
 
+        // The forged redirect is ignored when it arrives, so the sign-in this app began is still waiting for the browser's answer.
         assertThat(auth.finishConnect()).isFalse()
 
         assertThat(vault.read(DriveVaultNames.REFRESH_TOKEN)).isNull()
         assertThat(server.requestsTo("/token")).isEmpty()
-        DriveVaultNames.PENDING.forEach { assertThat(vault.read(it)).isNull() }
+        assertThat(vault.read(DriveVaultNames.PENDING_VERIFIER)).isNotNull()
     }
 
     @Test
@@ -146,7 +147,7 @@ class DriveAuthTest {
     fun `an error from the consent page ends the sign-in`() = runTest {
         val auth = auth()
         auth.authorizationUrl()
-        DriveRedirect.record("x:/oauth2redirect?error=access_denied", vault)
+        DriveRedirect.record("x:/oauth2redirect?error=access_denied&state=${vault.read(DriveVaultNames.PENDING_STATE)}", vault)
 
         assertThat(auth.finishConnect()).isFalse()
 

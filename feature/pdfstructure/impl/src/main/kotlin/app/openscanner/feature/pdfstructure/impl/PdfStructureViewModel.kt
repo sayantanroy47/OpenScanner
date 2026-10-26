@@ -24,11 +24,14 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.Locale
 
@@ -76,6 +79,8 @@ data class PdfStructureUiState(
     val section: PdfStructureSection,
     val loading: Boolean = true,
     val pdfMissing: Boolean = false,
+    /** The file is there but the viewer cannot open it, for example because it is password-protected or damaged. */
+    val unreadable: Boolean = false,
     val pageCount: Int = 0,
     val mode: SearchableMode = SearchableMode.DEFAULT,
     val sidecars: Set<SidecarFormat> = emptySet(),
@@ -164,6 +169,13 @@ class PdfStructureViewModel(
     private val _state = MutableStateFlow(PdfStructureUiState(section = initialSection))
     val state: StateFlow<PdfStructureUiState> = _state.asStateFlow()
 
+    /**
+     * Every action that reads or writes the file runs under this lock, one at a time. Each one works on the file's backup and its
+     * working copy, which are shared, so two of them in turn (a second save before the first has finished) would overwrite the backup
+     * with an already-edited file and lose the undo.
+     */
+    private val fileLock = Mutex()
+
     init {
         viewModelScope.launch { load() }
     }
@@ -213,33 +225,48 @@ class PdfStructureViewModel(
             _state.update { it.copy(loading = false, pdfMissing = true) }
             return
         }
-        val report = actions.textReport(file)
-        val outline = actions.outline(file)
-        val labels = actions.pageLabels(file)
-        _state.update {
-            it.copy(
-                loading = false,
-                pageCount = report.states.size,
-                bookmarks = outline.entries,
-                unmappedBookmarks = outline.unmapped,
-                autoBookmarksOffered = AutoBookmarks.eligible(report.states.size),
-                labelRanges = labels,
-            )
+        try {
+            val (report, outline, labels) = fileLock.withLock {
+                Triple(actions.textReport(file), actions.outline(file), actions.pageLabels(file))
+            }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    pageCount = report.states.size,
+                    bookmarks = outline.entries,
+                    unmappedBookmarks = outline.unmapped,
+                    autoBookmarksOffered = AutoBookmarks.eligible(report.states.size),
+                    labelRanges = labels,
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // A password-protected or damaged file, or a page the engine cannot read, is said so on the screen, not thrown past it.
+            _state.update { it.copy(loading = false, unreadable = true) }
         }
     }
 
     private fun startSearchable() {
         if (_state.value.progress != null) return
+        // The run is marked before it starts, so a second tap sees it and does not start another run over the same file.
+        _state.update { it.copy(progress = 0 to 0, searchable = null, undoable = false) }
         launchWithFile { file ->
             val state = _state.value
-            _state.update { it.copy(progress = 0 to 0, searchable = null, undoable = false) }
-            val result = actions.makeSearchable(
-                file = file,
-                mode = state.mode,
-                languageTags = listOf(Locale.getDefault().toLanguageTag()),
-                sidecars = state.sidecars,
-                onPage = { done, total -> _state.update { it.copy(progress = done to total) } },
-            )
+            val result = try {
+                actions.makeSearchable(
+                    file = file,
+                    mode = state.mode,
+                    languageTags = listOf(Locale.getDefault().toLanguageTag()),
+                    sidecars = state.sidecars,
+                    onPage = { done, total -> _state.update { it.copy(progress = done to total) } },
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // A page the engine cannot read ends the run as a failure the screen words, rather than crashing the app.
+                SearchableResult.Failed("unreadable")
+            }
             _state.update {
                 it.copy(
                     progress = null,
@@ -295,14 +322,24 @@ class PdfStructureViewModel(
         _state.update { it.copy(bookmarks = outline.entries, unmappedBookmarks = outline.unmapped) }
     }
 
-    /** Runs [block] with the document's file, or reports that the file is missing. */
+    /** Runs [block] with the document's file, one action at a time, or reports that the file is missing. */
     private fun launchWithFile(block: suspend (File) -> Unit) {
         viewModelScope.launch {
-            val file = documents.pdfFile(documentId)
-            if (file == null) {
-                _state.update { it.copy(pdfMissing = true, message = PdfStructureMessage.FAILED) }
-            } else {
-                block(file)
+            fileLock.withLock {
+                val file = documents.pdfFile(documentId)
+                if (file == null) {
+                    _state.update { it.copy(pdfMissing = true, progress = null, message = PdfStructureMessage.FAILED) }
+                } else {
+                    try {
+                        block(file)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        // The action could not finish (the file could not be opened, or a page could not be read), so the screen says
+                        // it failed; a run in progress is ended too. The file is left as the action found it.
+                        _state.update { it.copy(progress = null, message = PdfStructureMessage.FAILED) }
+                    }
+                }
             }
         }
     }

@@ -53,4 +53,16 @@ class JpegStreamWriterTest {
 
         assertNull(JpegStreamWriter.open(File(dir, "huge.jpg"), 10, 70_000, 90))
     }
+
+    @Test
+    fun a_refused_write_closes_the_writer_so_later_calls_do_not_reach_the_encoder() {
+        val file = File(dir, "refused.jpg")
+        val writer = assertNotNull(JpegStreamWriter.open(file, 32, 100, 90))
+        assertTrue(writer.write(band(32, 40, 200), 40))
+        // Two rows promised from a buffer that holds one: the write is refused and the writer is closed.
+        assertFalse(writer.write(band(32, 1, 0), 2))
+        assertFalse(writer.write(band(32, 40, 200), 40))
+        assertFalse(writer.finish())
+        assertFalse(file.exists())
+    }
 }

@@ -8,8 +8,12 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.openscanner.core.common.OsLog
+import app.openscanner.core.domain.work.WorkKind
+import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
 import app.openscanner.core.model.DocumentId
+import kotlinx.coroutines.CancellationException
 
 /**
  * Something that can ask for a document to be processed; what `DocumentActions` and the review screen call when a
@@ -38,7 +42,15 @@ class PipelineWorker(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val id = inputData.getString(KEY_DOCUMENT_ID) ?: return Result.failure()
-        val result = runCatching { pipeline.process(DocumentId(id)) }.getOrNull()
+        val result = try {
+            pipeline.process(DocumentId(id))
+        } catch (cancelled: CancellationException) {
+            // WorkManager stopping the run is not a failure to retry: the cancellation reaches it.
+            throw cancelled
+        } catch (error: Exception) {
+            OsLog.e("Pipeline", "worker run threw; attempt $runAttemptCount", error)
+            null
+        }
         if (result != null && result.isSuccess) return Result.success()
         // Transient failures (a locked database, a file the OS has not released) are worth another go; a
         // persistent one must not become an endless retry loop that drains the battery.
@@ -70,6 +82,8 @@ class PipelineScheduler(private val context: Context) : ProcessingRequester {
         runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
         val request = OneTimeWorkRequestBuilder<PipelineWorker>()
             .setInputData(Data.Builder().putString(PipelineWorker.KEY_DOCUMENT_ID, documentId.value).build())
+            // The work chip's job for preparing pages, about this document (Milestone R, P2).
+            .apply { WorkTags.tags(WorkKind.PREPARING_PAGES, documentId.value).forEach { addTag(it) } }
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             PipelineWorker.uniqueName(documentId),

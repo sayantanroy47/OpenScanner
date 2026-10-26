@@ -24,11 +24,49 @@ val currentUndoHost: UndoHost?
 
     @Composable get() = LocalUndoHost.current
 
-/** Convenience: shows an undo affordance when a shell is present. */
+/** Convenience: shows an undo affordance (8 seconds, with the countdown ring) when a shell is present. */
 @Composable
 fun rememberUndoAction(): (String, String, suspend () -> Unit) -> Unit {
     val host = LocalUndoHost.current
     return remember(host) {
         { message, label, onUndo -> host?.showUndo(message, label, onUndo) }
+    }
+}
+
+/**
+ * Offers Undo for a held delete (Milestone R D4): something with no Trash home that is hidden at once and deleted for real
+ * when the undo window closes.
+ *
+ * The owner holds the delete first (in its view model: `PendingDeletes.schedule(id, kind)`, then hide the row), then calls
+ * [offer]. Exactly one of the two callbacks runs, once:
+ * - `onUndo` when the person taps Undo or presses Ctrl+Z: cancel the held delete (`PendingDeletes.cancel`) and show the
+ *   thing again;
+ * - `onCommit` when the window closes any other way, including the screen going away first: delete it for real. It is
+ *   not a suspend function because it can run as the screen's scope is cancelled, so it hands the work to a scope that
+ *   outlives the screen (`PendingDeletes.commitLater`).
+ *
+ * A process death inside the window runs neither; `PendingDeletes.settle` completes the delete on the next start.
+ */
+fun interface PendingDeleteOffer {
+    fun offer(message: String, undoLabel: String, onCommit: () -> Unit, onUndo: suspend () -> Unit)
+}
+
+/**
+ * The [PendingDeleteOffer] for this screen: the shell's undo host with its 8-second window and ring.
+ *
+ * Outside the shell (previews, tests) there is no snackbar to undo from, so the delete is committed at once rather than
+ * left held until the next start.
+ */
+@Composable
+fun rememberPendingDelete(): PendingDeleteOffer {
+    val host = LocalUndoHost.current
+    return remember(host) {
+        PendingDeleteOffer { message, undoLabel, onCommit, onUndo ->
+            if (host == null) {
+                onCommit()
+            } else {
+                host.offerUndo(message = message, undoLabel = undoLabel, onClosed = onCommit, onUndo = onUndo)
+            }
+        }
     }
 }

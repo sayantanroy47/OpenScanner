@@ -5,6 +5,7 @@ import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.Transaction
 import kotlinx.coroutines.flow.Flow
 
 /** Saved recipes and their batch runs (FR-WFL-003, phase 5.5, schema 24). */
@@ -48,6 +49,13 @@ interface RecipeDao {
 
     @Insert
     suspend fun insertItems(items: List<RecipeRunItemEntity>)
+
+    /** Writes a run and its documents in one transaction, so a run is never recorded without the documents it is about. */
+    @Transaction
+    suspend fun insertRunWithItems(run: RecipeRunEntity, items: List<RecipeRunItemEntity>) {
+        insertRun(run)
+        if (items.isNotEmpty()) insertItems(items)
+    }
 
     @Query("SELECT * FROM recipe_run_item WHERE runId = :runId ORDER BY position ASC")
     suspend fun items(runId: String): List<RecipeRunItemEntity>

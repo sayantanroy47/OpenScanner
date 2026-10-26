@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import app.openscanner.core.domain.search.Timeline
 import app.openscanner.core.domain.search.TimelineMonth
 import app.openscanner.core.model.Document
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 
@@ -36,9 +39,12 @@ class TimelineViewModel(
 
     init {
         viewModelScope.launch {
-            documents.collect { live ->
-                state.value = TimelineUiState(months = Timeline.byMonth(live, zone), loaded = true)
-            }
+            // Grouping every document by month is CPU work over the whole library, so it runs on the default dispatcher, not on Main
+            // (library-organise #16).
+            documents
+                .map { live -> Timeline.byMonth(live, zone) }
+                .flowOn(Dispatchers.Default)
+                .collect { months -> state.value = TimelineUiState(months = months, loaded = true) }
         }
     }
 }

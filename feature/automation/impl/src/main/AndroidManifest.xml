@@ -81,7 +81,7 @@
             android:grantUriPermissions="true">
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/automation_file_paths" />
+                android:resource="@xml/os_feature_automation_impl_file_paths" />
         </provider>
     </application>
 

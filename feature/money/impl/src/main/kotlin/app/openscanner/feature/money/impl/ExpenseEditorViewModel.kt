@@ -27,7 +27,7 @@ import java.util.Locale
 enum class ExpenseField { VENDOR, DATE, AMOUNT, CURRENCY, TAX, NOTE }
 
 /** Why a form cannot be saved, or why a change did not happen. The screen words each one. */
-enum class FormProblem { VENDOR, DATE, AMOUNT, CURRENCY, TAX, CATEGORY, NOT_FOUND, STORAGE }
+enum class FormProblem { VENDOR, DATE, AMOUNT, CURRENCY, TAX, CATEGORY, NOT_FOUND, STORAGE, RESTORE }
 
 /** The entry form: what the fields hold, the categories to choose from, and what, if anything, is wrong with them. */
 data class ExpenseFormState(
@@ -45,6 +45,8 @@ data class ExpenseFormState(
     /** True when the form was filled from what the document's text said, so the person knows to check it. */
     val prefilled: Boolean = false,
     val saved: Boolean = false,
+    /** True while a save is being written, so a second tap on Save does not write the entry twice. */
+    val saving: Boolean = false,
     /** The entry a delete removed, until the undo is taken or the screen closes. */
     val deleted: ExpenseEntry? = null,
     val loaded: Boolean = false,
@@ -144,11 +146,17 @@ class ExpenseEditorViewModel(
         mutableState.update { it.copy(categoryId = id) }
     }
 
-    /** Makes a category the person named and files this entry under it. A name another category already has is refused. */
-    fun addCategory(name: String) {
+    /**
+     * Makes a category the person named and files this entry under it. A name another category already has is refused.
+     * [onAdded] runs once the category exists, so the screen clears its name field only then and keeps a refused name.
+     */
+    fun addCategory(name: String, onAdded: () -> Unit = {}) {
         viewModelScope.launch {
             expenses.addCategory(name).fold(
-                onSuccess = { category -> mutableState.update { it.copy(categoryId = category.id, problem = null) } },
+                onSuccess = { category ->
+                    mutableState.update { it.copy(categoryId = category.id, problem = null) }
+                    onAdded()
+                },
                 onFailure = { fail(FormProblem.CATEGORY) },
             )
         }
@@ -157,6 +165,8 @@ class ExpenseEditorViewModel(
     /** Checks the fields and writes the entry: a new one, or the change to the one this form opened. Nothing is written when a field is wrong. */
     fun save() {
         val current = mutableState.value
+        // A save already in flight owns the form: a second tap would write the entry again, as its id is set only after the write.
+        if (current.saving) return
         val date = MoneyFormat.parseDate(current.date)
         if (date == null) return fail(FormProblem.DATE)
         val currency = MoneyFormat.parseCurrency(current.currency) ?: return fail(FormProblem.CURRENCY)
@@ -176,11 +186,17 @@ class ExpenseEditorViewModel(
             note = current.note,
             documentId = current.documentId,
         )
+        mutableState.update { it.copy(saving = true) }
         viewModelScope.launch {
             val result: OsResult<ExpenseEntry> = current.entryId?.let { expenses.update(it, draft) } ?: expenses.add(draft)
             result.fold(
-                onSuccess = { entry -> mutableState.update { it.copy(entryId = entry.id, saved = true, problem = null) } },
-                onFailure = { error -> fail(problemOf(error)) },
+                onSuccess = { entry ->
+                    mutableState.update { it.copy(entryId = entry.id, saved = true, problem = null, saving = false) }
+                },
+                onFailure = { error ->
+                    mutableState.update { it.copy(saving = false) }
+                    fail(problemOf(error))
+                },
             )
         }
     }
@@ -193,11 +209,19 @@ class ExpenseEditorViewModel(
         }
     }
 
+    /**
+     * Puts the deleted entry back. When the row cannot be written back, the form keeps what it held as a new, unsaved entry and says so,
+     * so the person sees that the entry is gone and a Save files it again.
+     */
     fun undoDelete() {
         val row = mutableState.value.deleted ?: return
         viewModelScope.launch {
-            expenses.restore(row)
-            mutableState.update { it.copy(deleted = null, entryId = row.id, saved = false) }
+            expenses.restore(row).fold(
+                onSuccess = { mutableState.update { it.copy(deleted = null, entryId = row.id, saved = false) } },
+                onFailure = {
+                    mutableState.update { it.copy(deleted = null, entryId = null, saved = false, problem = FormProblem.RESTORE) }
+                },
+            )
         }
     }
 

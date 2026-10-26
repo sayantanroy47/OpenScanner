@@ -5,6 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.toDomain
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentPersonEntity
 import app.openscanner.core.database.PersonDao
@@ -16,9 +17,13 @@ import app.openscanner.core.model.Person
 import app.openscanner.core.model.PersonDocument
 import app.openscanner.core.model.PersonId
 import app.openscanner.core.model.PersonKind
+import app.openscanner.core.model.TrashItem
+import app.openscanner.core.model.TrashKinds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -92,6 +97,50 @@ class PersonRepository(
     }
 
     /**
+     * Deletes an entity to Trash (Milestone R, Y1 + Y2): its Trash row first (the entity and its assignments, with their dates),
+     * then the entity. The documents stay where they are. Returns the item for the snackbar's Undo, or null when there is none.
+     */
+    suspend fun deleteToTrash(id: PersonId, trash: TrashRepository): TrashItem? = withContext(dispatchers.io) {
+        val row = people.byId(id.value) ?: return@withContext null
+        // Every link, not only the live documents': the screen lists the live ones, and the Undo must bring back the rest.
+        val links = people.assignmentsOfPerson(id.value)
+        val payload = TrashedPerson(
+            id = row.id,
+            kind = row.kind,
+            name = row.name,
+            createdAt = row.createdAt,
+            updatedAt = row.updatedAt,
+            links = links.map { TrashedLink(it.documentId, it.expiresAt, it.createdAt) },
+        )
+        val item = trash.add(
+            kind = TrashKinds.PERSON,
+            ownerRef = row.id,
+            title = row.name,
+            payload = trashJson.encodeToString(TrashedPerson.serializer(), payload),
+        )
+        people.delete(id.value)
+        item
+    }
+
+    /**
+     * Put back: the entity returns under its own id with its assignments, to the documents that still exist. True when it is
+     * back, or was already.
+     */
+    suspend fun putBack(item: TrashItem): Boolean = withContext(dispatchers.io) {
+        val trashed = runCatching { trashJson.decodeFromString(TrashedPerson.serializer(), item.payload) }.getOrNull()
+            ?: return@withContext false
+        if (people.byId(trashed.id) != null) return@withContext true
+        val links = trashed.links.filter { documents.byId(it.documentId) != null }
+        // One transaction: an entity that came back without its links would read as "already back" next time, and its Trash
+        // row, the only copy of the links, would be dropped.
+        people.insertWithLinks(
+            PersonEntity(trashed.id, trashed.kind, trashed.name, trashed.createdAt, trashed.updatedAt),
+            links.map { DocumentPersonEntity(it.documentId, trashed.id, it.expiresAt, it.createdAt) },
+        )
+        true
+    }
+
+    /**
      * Assigns live documents to [person], each with [expiresAt] when given. A document already assigned keeps its place and its
      * date is set to [expiresAt] only when one is given.
      */
@@ -161,3 +210,19 @@ private fun PersonRow.toDomain(): Person = Person(
     createdAt = Instant.fromEpochMilliseconds(createdAt),
     updatedAt = Instant.fromEpochMilliseconds(updatedAt),
 )
+
+private val trashJson = Json { ignoreUnknownKeys = true }
+
+/** An entity as its Trash row keeps it (Milestone R D3): its row and its assignments. */
+@Serializable
+private data class TrashedPerson(
+    val id: String,
+    val kind: String,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val links: List<TrashedLink>,
+)
+
+@Serializable
+private data class TrashedLink(val documentId: String, val expiresAt: Long?, val createdAt: Long)

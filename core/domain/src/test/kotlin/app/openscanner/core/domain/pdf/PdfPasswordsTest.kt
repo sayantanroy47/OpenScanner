@@ -65,4 +65,20 @@ class PdfPasswordsTest {
     fun `a given owner password is kept as it is`() {
         assertThat(PdfPasswords.ownerFor(userPassword = "secret", ownerPassword = "owner")).isEqualTo("owner")
     }
+
+    @Test
+    fun `a restricted file with no owner password gets a random one, never the user password`() {
+        val first = PdfPasswords.ownerFor(userPassword = "secret", ownerPassword = "", restricted = true)
+        val second = PdfPasswords.ownerFor(userPassword = "secret", ownerPassword = "", restricted = true)
+
+        assertThat(first).isNotEqualTo("secret")
+        assertThat(first).isNotEqualTo(second)
+        assertThat(first.toByteArray(Charsets.UTF_8).size).isAtMost(PdfPasswords.MAX_BYTES)
+    }
+
+    @Test
+    fun `an unrestricted file with no owner password uses the user password, and a given one is kept`() {
+        assertThat(PdfPasswords.ownerFor(userPassword = "secret", ownerPassword = "", restricted = false)).isEqualTo("secret")
+        assertThat(PdfPasswords.ownerFor(userPassword = "secret", ownerPassword = "owner", restricted = true)).isEqualTo("owner")
+    }
 }

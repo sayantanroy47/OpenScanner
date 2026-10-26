@@ -4,6 +4,7 @@ package app.openscanner.feature.inbox.impl
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,7 +57,6 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.ui.OsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 /** A page's picture on disk: the file to crop from, and the size the recognised boxes are fractions of. */
 data class PageImage(
@@ -79,22 +79,26 @@ fun InboxScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // The line under the title is drawn in the body, not in the header: the header's back arrow is centred on the title and its line
+    // together, so with a line under it the arrow sat beside the line instead of the title (Milestone R, R.4 fix).
     OsScreen(
         title = title,
-        subtitle = subtitle,
         modifier = modifier,
         trailing = null,
+        // Suggestions is opened from Tools, the Library's strip and Settings, so it needs a way back (Milestone R, N2, critique P2).
+        onBack = onBack,
     ) { contentModifier ->
         InboxContent(
             state = state,
             onAction = viewModel::onAction,
             pageImage = pageImage,
             modifier = contentModifier,
+            subtitle = subtitle,
         )
     }
 }
 
-/** The inbox as drawn, over one [InboxState]. */
+/** The inbox as drawn, over one [InboxState]. [subtitle] is the line under the title, drawn first in the body. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InboxContent(
@@ -102,8 +106,17 @@ fun InboxContent(
     onAction: (InboxAction) -> Unit,
     pageImage: suspend (String) -> PageImage?,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -193,7 +206,7 @@ private fun SuggestionCard(
             modifier = Modifier.padding(top = 2.dp),
         )
         Text(
-            text = stringResource(R.string.os_feature_inbox_impl_confidence, (suggestion.confidence * 100).roundToInt()),
+            text = stringResource(confidenceLabelRes(suggestion.confidence)),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.labelMedium,
         )
@@ -313,7 +326,11 @@ private fun SourceCrop(evidence: Evidence, pageImage: suspend (String) -> PageIm
     }
 }
 
-/** Decodes only the region [box] covers, so a large page is never loaded whole for one line of it. */
+/**
+ * Decodes only the region [box] covers, so a large page is never loaded whole for one line of it. The crop is drawn at 96 dp, so the
+ * region is sampled down to a size that still covers that (library-organise #28): a full-resolution decode of a large box costs memory
+ * the drawing never shows.
+ */
 private suspend fun cropPage(page: PageImage, box: PageBox): ImageBitmap? = withContext(Dispatchers.IO) {
     if (page.width <= 0 || page.height <= 0) return@withContext null
     runCatching {
@@ -323,12 +340,17 @@ private suspend fun cropPage(page: PageImage, box: PageBox): ImageBitmap? = with
             val top = (box.top * page.height).toInt().coerceIn(0, page.height - 1)
             val right = (box.right * page.width).toInt().coerceIn(left + 1, page.width)
             val bottom = (box.bottom * page.height).toInt().coerceIn(top + 1, page.height)
-            decoder.decodeRegion(Rect(left, top, right, bottom), BitmapFactory.Options())?.asImageBitmap()
+            val longest = maxOf(right - left, bottom - top)
+            val options = BitmapFactory.Options().apply { inSampleSize = (longest / CROP_MAX_PX).coerceAtLeast(1) }
+            decoder.decodeRegion(Rect(left, top, right, bottom), options)?.asImageBitmap()
         } finally {
             decoder.recycle()
         }
     }.getOrNull()
 }
+
+/** The longest side, in pixels, a source crop is decoded to: well above what a 96 dp strip shows on any screen. */
+private const val CROP_MAX_PX = 1024
 
 @Composable
 private fun HistoryList(history: List<AiChange>, onAction: (InboxAction) -> Unit) {
@@ -450,7 +472,7 @@ private fun FieldsEditor(state: InboxState, onAction: (InboxAction) -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DocumentType.entries.filter { it != DocumentType.UNKNOWN }.forEach { type ->
                     OsChip(
-                        text = type.id.replace('_', ' '),
+                        text = stringResource(typeLabelRes(type)),
                         selected = state.docType == type,
                         onClick = { onAction(InboxAction.SelectDocType(type)) },
                     )
@@ -539,7 +561,7 @@ private fun reasonText(reason: Reason): String = when (reason.code) {
     Reason.LETTERHEAD_CORRESPONDENT -> stringResource(R.string.os_feature_inbox_impl_why_letterhead, reason.detail)
     Reason.REPEATED_ISSUER -> stringResource(R.string.os_feature_inbox_impl_why_repeated_issuer, reason.detail)
     Reason.LEARNED_LABEL -> stringResource(R.string.os_feature_inbox_impl_why_learned)
-    Reason.LOGO_MATCH -> stringResource(R.string.os_feature_inbox_impl_why_logo, reason.detail)
+    Reason.LOGO_MATCH -> stringResource(R.string.os_feature_inbox_impl_why_logo)
     Reason.RULE_HELD -> stringResource(R.string.os_feature_inbox_impl_why_rule_held, reason.detail)
     Reason.CUSTOM_LABELLED -> stringResource(R.string.os_feature_inbox_impl_why_custom_labelled, reason.detail)
     Reason.CUSTOM_FROM_DATE -> stringResource(R.string.os_feature_inbox_impl_why_custom_from_date, reason.detail)
@@ -564,6 +586,30 @@ private fun kindLabel(kind: String): Int = when {
     kind == SuggestionKinds.TAG -> R.string.os_feature_inbox_impl_kind_tag
     kind == SuggestionKinds.TYPE -> R.string.os_feature_inbox_impl_kind_type
     else -> R.string.os_feature_inbox_impl_kind_other
+}
+
+/** The judgement a suggestion shows in place of its score: "Very likely" from 90 %, otherwise "Likely". */
+@StringRes
+private fun confidenceLabelRes(confidence: Float): Int =
+    if (confidence >= VERY_LIKELY_AT) R.string.os_feature_inbox_impl_confidence_very_likely else R.string.os_feature_inbox_impl_confidence
+
+private const val VERY_LIKELY_AT = 0.9f
+
+/** A document type's name, as its chip shows it. Raw ids are never printed. */
+@StringRes
+private fun typeLabelRes(type: DocumentType): Int = when (type) {
+    DocumentType.UNKNOWN -> R.string.os_feature_inbox_impl_type_unknown
+    DocumentType.DOCUMENT -> R.string.os_feature_inbox_impl_type_document
+    DocumentType.RECEIPT -> R.string.os_feature_inbox_impl_type_receipt
+    DocumentType.ID_CARD -> R.string.os_feature_inbox_impl_type_id_card
+    DocumentType.BOOK -> R.string.os_feature_inbox_impl_type_book
+    DocumentType.WHITEBOARD -> R.string.os_feature_inbox_impl_type_whiteboard
+    DocumentType.BUSINESS_CARD -> R.string.os_feature_inbox_impl_type_business_card
+    DocumentType.BARCODE -> R.string.os_feature_inbox_impl_type_barcode
+    DocumentType.PASSPORT -> R.string.os_feature_inbox_impl_type_passport
+    DocumentType.PHOTO -> R.string.os_feature_inbox_impl_type_photo
+    DocumentType.TABLE -> R.string.os_feature_inbox_impl_type_table
+    DocumentType.EVIDENCE -> R.string.os_feature_inbox_impl_type_evidence
 }
 
 private fun fieldKindLabel(kind: FieldKind): Int = when (kind) {

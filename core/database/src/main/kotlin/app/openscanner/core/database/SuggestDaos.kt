@@ -36,11 +36,26 @@ class IssuerValueRow(
  */
 @Dao
 interface SuggestionDao {
-    /** Every pending suggestion, most confident first. */
-    @Query("SELECT * FROM suggestion WHERE status = 'PENDING' ORDER BY confidence DESC, createdAt DESC, id ASC")
+    /**
+     * Every pending suggestion of a document that is not in the trash, most confident first. A suggestion of a trashed document is
+     * not offered: accepting it would change a document the person has put away.
+     */
+    @Query(
+        "SELECT s.* FROM suggestion s JOIN document d ON d.id = s.documentId " +
+            "WHERE s.status = 'PENDING' AND d.trashedAt IS NULL " +
+            "ORDER BY s.confidence DESC, s.createdAt DESC, s.id ASC",
+    )
     fun observePending(): Flow<List<SuggestionEntity>>
 
-    @Query("SELECT COUNT(*) FROM suggestion WHERE status = 'PENDING'")
+    /**
+     * The count the inbox badge shows: the pending suggestions the list shows, plus the held rule matches the list adds to them. The held
+     * matches are the newest 200 rule log entries that are still held, as the inbox reads them, so the badge and the list agree.
+     */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM suggestion s JOIN document d ON d.id = s.documentId " +
+            "WHERE s.status = 'PENDING' AND d.trashedAt IS NULL) + " +
+            "(SELECT COUNT(*) FROM (SELECT status FROM rule_log ORDER BY at DESC, id DESC LIMIT 200) WHERE status = 'HELD')",
+    )
     fun observePendingCount(): Flow<Int>
 
     @Query("SELECT * FROM suggestion WHERE id = :id")
@@ -143,6 +158,17 @@ interface CorrespondentDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(row: CorrespondentEntity)
 
+    /**
+     * The correspondent with [row]'s match key: the one already there, or [row], written now. The look-up and the insert are one
+     * transaction, so two accepts of one sender at once find one row rather than the second failing on the unique key.
+     */
+    @Transaction
+    suspend fun insertIfAbsent(row: CorrespondentEntity): CorrespondentEntity {
+        byKey(row.matchKey)?.let { return it }
+        insert(row)
+        return row
+    }
+
     @Query("UPDATE correspondent SET taxId = :taxId, iban = :iban WHERE id = :id")
     suspend fun setIdentifiers(id: String, taxId: String?, iban: String?)
 
@@ -163,6 +189,13 @@ interface CorrespondentDao {
 
     @Query("DELETE FROM correspondent WHERE id = :id")
     suspend fun delete(id: String)
+
+    /** Removes a correspondent and takes it off every document, in one transaction, so no document is left naming a removed one. */
+    @Transaction
+    suspend fun removeEverywhere(id: String) {
+        clearDocuments(id)
+        delete(id)
+    }
 
     /** The live documents of one correspondent, most recently changed first. */
     @Query(

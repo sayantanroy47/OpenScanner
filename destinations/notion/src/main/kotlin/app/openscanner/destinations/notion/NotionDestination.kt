@@ -9,6 +9,7 @@ import app.openscanner.core.security.EgressHttp
 import app.openscanner.core.security.EgressPurpose
 import app.openscanner.core.security.HttpReply
 import app.openscanner.core.security.SecretVault
+import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.DestinationConnection
 import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.feature.sendto.api.UploadDestination
@@ -73,10 +74,13 @@ class NotionDestination internal constructor(
     override suspend fun finishConnect(): Boolean {
         val token = vault.read(NotionVaultNames.PENDING_TOKEN) ?: return false
         val page = vault.read(NotionVaultNames.PENDING_PAGE)
-        NotionVault.clearPending(vault)
-        if (page == null) return false
+        if (page == null) {
+            NotionVault.clearPending(vault)
+            return false
+        }
         return when (val checked = verify(token, page)) {
             is Outcome.Value -> {
+                NotionVault.clearPending(vault)
                 vault.write(NotionVaultNames.TOKEN, token)
                 vault.write(NotionVaultNames.PAGE, page)
                 vault.write(NotionVaultNames.BOT_ID, checked.value.botId)
@@ -88,6 +92,9 @@ class NotionDestination internal constructor(
             }
 
             is Outcome.Stop -> {
+                // A check that could not reach Notion keeps the token the person pasted, so they do not have to find and paste it again.
+                // Only an answer clears it: a refused token, or a setup the check cannot use.
+                if (checked.result !is UploadResult.Retry) NotionVault.clearPending(vault)
                 vault.write(NotionVaultNames.LAST_ERROR, reasonOf(checked.result))
                 false
             }
@@ -113,8 +120,10 @@ class NotionDestination internal constructor(
         val botId = vault.read(NotionVaultNames.BOT_ID) ?: return UploadResult.NeedsSignIn
         val title = NotionBlocks.titleOf(request.displayName)
 
-        // A page this integration made under the same title today is the send a previous attempt already finished.
-        val existing = when (val found = pages.recent(token, parent, title, botId)) {
+        // A page this integration made under the same title in the last days, whose content carries this file's reference, is the send a
+        // previous attempt already finished. A same-titled page with other content is another document. Under Skip, the title alone decides.
+        val reference = if (request.conflict == ConflictPolicy.SKIP) null else NotionBlocks.referenceOf(request.contentHash)
+        val existing = when (val found = pages.recent(token, parent, title, botId, reference)) {
             is Outcome.Stop -> return found.result
             is Outcome.Value -> found.value
         }
@@ -130,6 +139,8 @@ class NotionDestination internal constructor(
         children += NotionBlocks.fileBlock(uploadId)
         NotionBlocks.factsLine(document?.docType, document?.pageCount ?: 0, document?.tags.orEmpty())
             ?.let { children += NotionBlocks.paragraph(it) }
+        // Under the facts, and within the first blocks a retry reads (see NotionPages.recent).
+        children += NotionBlocks.paragraph(NotionBlocks.referenceOf(request.contentHash))
         children += NotionBlocks.textBlocks(document?.text.orEmpty(), NotionBlocks.MAX_CHILDREN - children.size)
 
         return when (val created = pages.create(token, parent, title, children)) {

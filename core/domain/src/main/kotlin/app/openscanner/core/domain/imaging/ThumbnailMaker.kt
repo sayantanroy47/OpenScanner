@@ -40,9 +40,16 @@ object ThumbnailMaker {
         } else {
             cropped
         }
-        ByteArrayOutputStream().use { out ->
-            small.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
-            out.toByteArray()
+        try {
+            ByteArrayOutputStream().use { out ->
+                // A failed encode leaves nothing to show. An empty array stored as the thumbnail would be a page with no picture.
+                if (!small.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)) return@runCatching null
+                out.toByteArray()
+            }
+        } finally {
+            // The copies are made here, so they are freed here; the source is the caller's, and is not touched.
+            if (small !== source) small.recycle()
+            if (cropped !== source && cropped !== small) cropped.recycle()
         }
     }.getOrNull()
 }

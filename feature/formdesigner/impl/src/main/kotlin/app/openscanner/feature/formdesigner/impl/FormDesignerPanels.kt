@@ -5,19 +5,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
@@ -33,9 +29,6 @@ import app.openscanner.engine.pdf.form.FormDesignKind
 import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.forms.FormDesignProblem
 import app.openscanner.engine.pdf.forms.FormDesignWarning
-
-/** The most of the page the property panel takes, so the page stays in view above it. */
-private val PANEL_MAX_HEIGHT: Dp = 360.dp
 
 /**
  * The property panel of the field that is open (M4 4.2, FR-FRM-006): its name and tooltip, the properties its kind has, the scripts of a
@@ -53,8 +46,6 @@ internal fun FieldPanel(
     Column(
         modifier
             .fillMaxWidth()
-            .heightIn(max = PANEL_MAX_HEIGHT)
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Text(
@@ -129,18 +120,12 @@ internal fun FieldPanel(
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
+        // Apply (Add field, Save changes) is the workbench's primary action; this row holds the rest.
         Row(
             Modifier.fillMaxWidth().padding(top = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OsPrimaryButton(
-                text = stringResource(
-                    if (draft.id == 0) R.string.os_feature_formdesigner_impl_panel_add else R.string.os_feature_formdesigner_impl_panel_save,
-                ),
-                onClick = { onAction(FormDesignerAction.ApplyDraft) },
-                modifier = Modifier.weight(1f),
-            )
             if (draft.id != 0) {
                 OsSecondaryButton(
                     text = stringResource(R.string.os_feature_formdesigner_impl_panel_delete),

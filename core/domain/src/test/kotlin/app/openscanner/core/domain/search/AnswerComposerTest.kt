@@ -70,6 +70,27 @@ class AnswerComposerTest {
     }
 
     @Test
+    fun `a question word matches a whole word of the sentence, not a piece of a longer one`() {
+        // "due" is inside "dues" and "is" inside "this": neither is the question's word.
+        val answer = AnswerComposer.compose(
+            "when is the rent due",
+            listOf(passage(1, "The dues were paid in full. This is the receipt.")),
+        )
+
+        assertThat(answer.direct).isNull()
+    }
+
+    @Test
+    fun `a question made only of words every question has is not answered from a sentence`() {
+        val answer = AnswerComposer.compose(
+            "when does my",
+            listOf(passage(1, "When my dog does the dishes, the sink is clean.")),
+        )
+
+        assertThat(answer.direct).isNull()
+    }
+
+    @Test
     fun `a question with only one-letter words has no direct answer`() {
         val answer = AnswerComposer.compose("a I", listOf(passage(1, "A I think so.")))
 

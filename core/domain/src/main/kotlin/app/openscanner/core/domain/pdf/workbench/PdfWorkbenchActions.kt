@@ -5,6 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -47,6 +48,15 @@ class PdfWorkbenchActions(
     override fun pdfDocuments(): Flow<List<Document>> =
         repository.observeLive().map { documents -> documents.filter { it.kind == DocumentKind.PDF } }
 
+    override suspend fun newestVersionId(documentId: DocumentId): String? =
+        withContext(dispatchers.io) { repository.documentVersions.list(documentId.value).firstOrNull()?.id }
+
+    override suspend fun restoreVersion(documentId: DocumentId, versionId: String): Boolean = withContext(dispatchers.io) {
+        repository.documentVersions.restore(documentId.value, versionId) { file ->
+            (editor.inspect(file.absolutePath, null) as? PdfOpenResult.Opened)?.info?.pageCount
+        }
+    }
+
     override suspend fun open(documentId: DocumentId, password: String?): WorkbenchOpen = withContext(dispatchers.io) {
         val file = repository.pdfFile(documentId) ?: return@withContext WorkbenchOpen.Failed(PdfToolActions.REASON_MISSING)
         when (val opened = editor.inspect(file.absolutePath, password)) {
@@ -57,7 +67,11 @@ class PdfWorkbenchActions(
         }
     }
 
-    override suspend fun write(job: WorkbenchJob, destination: WorkbenchDestination): OsResult<WorkbenchOutcome> =
+    override suspend fun write(
+        job: WorkbenchJob,
+        destination: WorkbenchDestination,
+        onProgress: PageProgress?,
+    ): OsResult<WorkbenchOutcome> =
         withContext(dispatchers.io) {
             val plan = WorkbenchPlanner.plan(job)
             if (plan is WorkbenchPlan.Failed) return@withContext fail(plan.reasonKey)
@@ -69,31 +83,44 @@ class PdfWorkbenchActions(
                 if (source != null && source.info.encrypted) return@withContext fail(PdfToolActions.REASON_ENCRYPTED_REWRITE)
             }
             val target = if (replaced != null) repository.pdfWorkFile(replaced) else scratchFile("workbench")
-            val written = when (plan) {
-                is WorkbenchPlan.Assembly -> editor.assemble(
-                    PdfAssembly(destination = target.absolutePath, title = job.title, sources = plan.sources),
-                )
-
-                is WorkbenchPlan.Composition -> composer.compose(
-                    PdfComposition(
-                        destination = target.absolutePath,
-                        title = job.title,
-                        sources = plan.sources,
-                        pieces = plan.pieces,
-                        pages = plan.pages,
-                    ),
-                )
-
-                is WorkbenchPlan.Failed -> error("a failed plan returned above")
-            }
             val pageCount = when (plan) {
                 is WorkbenchPlan.Assembly -> plan.pageCount
                 is WorkbenchPlan.Composition -> plan.pages.size
                 is WorkbenchPlan.Failed -> 0
             }
-            when (written) {
-                is PdfWriteResult.Failed -> fail(written.reasonKey)
-                is PdfWriteResult.Written -> adopt(job, replaced, File(written.path), pageCount)
+            onProgress?.invoke(0, pageCount)
+            try {
+                val written = when (plan) {
+                    is WorkbenchPlan.Assembly -> editor.assemble(
+                        PdfAssembly(
+                            destination = target.absolutePath,
+                            title = job.title,
+                            sources = plan.sources,
+                            bookmarks = plan.bookmarks,
+                            onPage = onProgress,
+                        ),
+                    )
+
+                    is WorkbenchPlan.Composition -> composer.compose(
+                        PdfComposition(
+                            destination = target.absolutePath,
+                            title = job.title,
+                            sources = plan.sources,
+                            pieces = plan.pieces,
+                            pages = plan.pages,
+                            onPage = onProgress,
+                        ),
+                    )
+
+                    is WorkbenchPlan.Failed -> error("a failed plan returned above")
+                }
+                when (written) {
+                    is PdfWriteResult.Failed -> fail(written.reasonKey)
+                    is PdfWriteResult.Written -> adopt(job, replaced, File(written.path), pageCount)
+                }
+            } finally {
+                // A write that did not finish leaves no half-made file behind; a finished one has been moved into the library.
+                target.delete()
             }
         }
 
@@ -126,35 +153,51 @@ class PdfWorkbenchActions(
         dpi: Int,
         deskew: Boolean,
         ocr: Boolean,
+        pictureLabel: String,
+        onProgress: PageProgress?,
     ): OsResult<WorkbenchOutcome> = withContext(dispatchers.io) {
         if (pages.isEmpty()) return@withContext fail(PdfToolActions.REASON_EDIT_INVALID)
         if (dpi !in MIN_DPI..MAX_DPI) return@withContext fail(REASON_DPI)
         if (source.info.encrypted) return@withContext fail(REASON_RASTER_ENCRYPTED)
         val title = repository.document(source.documentId)?.title ?: return@withContext fail(PdfToolActions.REASON_MISSING)
         val target = scratchFile("rasterize")
-        when (val written = raster.write(File(source.path), pages, RasterOptions(dpi, deskew, ocr), target.absolutePath, title)) {
-            is PdfWriteResult.Failed -> fail(written.reasonKey)
-            is PdfWriteResult.Written -> {
-                val document = repository.createToolDocument("$title ($LABEL_RASTERIZED)", File(written.path), pages.size).getOrNull()
-                    ?: return@withContext fail(PdfToolActions.REASON_WRITE)
-                OsResult.success(WorkbenchOutcome(document, pages.size))
+        val options = RasterOptions(dpi, deskew, ocr)
+        try {
+            val written = raster.write(File(source.path), pages, options, target.absolutePath, title, source.info.pages, onProgress)
+            when (written) {
+                is PdfWriteResult.Failed -> fail(written.reasonKey)
+                is PdfWriteResult.Written -> {
+                    val document = repository.createToolDocument("$title ($pictureLabel)", File(written.path), pages.size)
+                        .getOrNull() ?: return@withContext fail(PdfToolActions.REASON_WRITE)
+                    OsResult.success(WorkbenchOutcome(document, pages.size))
+                }
             }
+        } finally {
+            target.delete()
         }
     }
 
-    override suspend fun removeImages(source: WorkbenchSource, pages: List<Int>): OsResult<WorkbenchOutcome> =
+    override suspend fun removeImages(source: WorkbenchSource, pages: List<Int>, withoutImagesLabel: String): OsResult<WorkbenchOutcome> =
         withContext(dispatchers.io) {
             if (pages.isEmpty()) return@withContext fail(PdfToolActions.REASON_EDIT_INVALID)
             if (source.info.encrypted) return@withContext fail(PdfToolActions.REASON_ENCRYPTED_REWRITE)
             val title = repository.document(source.documentId)?.title ?: return@withContext fail(PdfToolActions.REASON_MISSING)
             val target = scratchFile("remove-images")
-            when (val written = composer.removeImages(source.path, source.password, pages, target.absolutePath, title)) {
-                is PdfWriteResult.Failed -> fail(written.reasonKey)
-                is PdfWriteResult.Written -> {
-                    val document = repository.createToolDocument("$title ($LABEL_WITHOUT_IMAGES)", File(written.path), source.info.pageCount)
-                        .getOrNull() ?: return@withContext fail(PdfToolActions.REASON_WRITE)
-                    OsResult.success(WorkbenchOutcome(document, source.info.pageCount))
+            try {
+                when (val written = composer.removeImages(source.path, source.password, pages, target.absolutePath, title)) {
+                    is PdfWriteResult.Failed -> fail(written.reasonKey)
+                    is PdfWriteResult.Written -> {
+                        val document = repository.createToolDocument(
+                            "$title ($withoutImagesLabel)",
+                            File(written.path),
+                            source.info.pageCount,
+                        )
+                            .getOrNull() ?: return@withContext fail(PdfToolActions.REASON_WRITE)
+                        OsResult.success(WorkbenchOutcome(document, source.info.pageCount))
+                    }
                 }
+            } finally {
+                target.delete()
             }
         }
 
@@ -163,24 +206,26 @@ class PdfWorkbenchActions(
         pages: List<Int>,
         output: OutputStream,
     ): OsResult<Int> = withContext(dispatchers.io) {
-        if (pages.isEmpty()) return@withContext fail(PdfToolActions.REASON_EDIT_INVALID)
-        val entries = ArrayList<Pair<String, ByteArray>>()
-        val extraction = composer.extractImages(source.path, source.password, pages) { image ->
-            entries += Pair(imageName(image.page, image.index, image.filter), image.bytes)
-        }
-        when (extraction) {
-            is PdfImageExtraction.Failed -> return@withContext fail(extraction.reasonKey)
-            PdfImageExtraction.PasswordRequired -> return@withContext fail(PdfToolActions.REASON_PASSWORD_REQUIRED)
-            is PdfImageExtraction.Extracted -> Unit
-        }
-        ZipOutputStream(output).use { zip ->
-            for ((name, bytes) in entries) {
-                zip.putNextEntry(ZipEntry(name))
-                zip.write(bytes)
+        // The stream the save dialog opened is closed whatever happens, a refusal included, so the file it made is finished.
+        output.use { stream ->
+            if (pages.isEmpty()) return@withContext fail(PdfToolActions.REASON_EDIT_INVALID)
+            // Each picture goes into the ZIP as it is read, so a long scan never holds all its images in memory at once.
+            val zip = ZipOutputStream(stream)
+            var written = 0
+            val extraction = composer.extractImages(source.path, source.password, pages) { image ->
+                zip.putNextEntry(ZipEntry(imageName(image.page, image.index, image.filter)))
+                zip.write(image.bytes)
                 zip.closeEntry()
+                written++
             }
+            when (extraction) {
+                is PdfImageExtraction.Failed -> return@withContext fail(extraction.reasonKey)
+                PdfImageExtraction.PasswordRequired -> return@withContext fail(PdfToolActions.REASON_PASSWORD_REQUIRED)
+                is PdfImageExtraction.Extracted -> Unit
+            }
+            zip.finish()
+            OsResult.success(written)
         }
-        OsResult.success(entries.size)
     }
 
     private fun scratchFile(purpose: String): File {
@@ -195,8 +240,6 @@ class PdfWorkbenchActions(
         const val REASON_RASTER_ENCRYPTED = "pdf_rasterize_encrypted"
         const val REASON_SEPARATORS_UNAVAILABLE = "pdf_separators_unavailable"
         const val REASON_DPI = "pdf_rasterize_dpi"
-        const val LABEL_RASTERIZED = "pictures"
-        const val LABEL_WITHOUT_IMAGES = "without images"
         const val MIN_DPI = 72
         const val MAX_DPI = 600
 

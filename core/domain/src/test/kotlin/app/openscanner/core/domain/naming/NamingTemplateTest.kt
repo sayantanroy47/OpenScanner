@@ -248,6 +248,40 @@ class NamingTemplateTest {
         assertThat(NamingTemplate.TOKENS).containsExactly("date", "issuer", "title", "firstline", "type", "counter")
     }
 
+    // ------------------------------------------------------------------ a usable first line (R.5 fix)
+
+    @Test
+    fun `a one-letter OCR fragment is not a first line to name a document with`() {
+        // The scan's title used to become "I": the first fallback now stops at the date title.
+        val fragment = full.copy(issuer = null, title = null, firstLine = "I")
+        assertThat(render(NamingTemplate.DEFAULT, fragment)).isEqualTo("2026-10-17")
+        assertThat(render("{firstline}", fragment)).isNull()
+    }
+
+    @Test
+    fun `a first line needs three letters in a run to be a name`() {
+        assertThat(NamingTemplate.isUsableFirstLine("I")).isFalse()
+        assertThat(NamingTemplate.isUsableFirstLine("ab")).isFalse()
+        assertThat(NamingTemplate.isUsableFirstLine("A B C D")).isFalse()
+        assertThat(NamingTemplate.isUsableFirstLine("| 4411 |")).isFalse()
+        assertThat(NamingTemplate.isUsableFirstLine("  ")).isFalse()
+        assertThat(NamingTemplate.isUsableFirstLine(null)).isFalse()
+    }
+
+    @Test
+    fun `a first line with a word of three letters or more is a name`() {
+        assertThat(NamingTemplate.isUsableFirstLine("Tax")).isTrue()
+        assertThat(NamingTemplate.isUsableFirstLine("Ab Cdef")).isTrue()
+        assertThat(NamingTemplate.isUsableFirstLine("Invoice 4411")).isTrue()
+        assertThat(render("{firstline}", full.copy(firstLine = "Invoice 4411"))).isEqualTo("Invoice 4411")
+    }
+
+    @Test
+    fun `an issuer of two letters still names a document`() {
+        assertThat(render(NamingTemplate.DEFAULT, full.copy(issuer = "BP", title = null, firstLine = "I")))
+            .isEqualTo("2026-10-17 BP")
+    }
+
     // ------------------------------------------------------------------ locale
 
     @Test

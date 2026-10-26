@@ -1,61 +1,63 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.convert.impl
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
-import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.convert.ImagePageSize
 import app.openscanner.core.domain.convert.ImagesToPdfOptions
 import app.openscanner.core.domain.convert.PageMargin
 import app.openscanner.core.domain.convert.PageOrientation
-import app.openscanner.core.ui.OsSettingsSectionFrame
+import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.WorkbenchSheetValue
+import app.openscanner.core.ui.rememberWorkbenchSheetState
+import java.io.File
 
 /**
- * The Images to PDF tool (FR-CNV-001), wired to its ViewModel.
+ * The Images to PDF tool (FR-CNV-001), wired to its ViewModel, on the workbench (R.14b).
  *
- * The content is in [ImagesToPdfContent] so a screenshot can draw it from a plain state, without a graph.
+ * A [pickedUri] is a picture the person chose on "Convert a file": it is added as the first picture, once. The content is in
+ * [ImagesToPdfContent] so a screenshot can draw it from a plain state.
  */
 @Composable
 fun ImagesToPdfScreen(
     onBack: () -> Unit,
     onDone: () -> Unit,
+    pickedUri: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel = osViewModel<ImagesToPdfViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    OpenedWithFile(uri = remember(pickedUri) { pickedUri?.let(Uri::parse) }) { uri ->
+        viewModel.onAction(ImagesToPdfAction.Picked(listOf(uri)))
+    }
     ImagesToPdfContent(
         state = state,
         onAction = viewModel::onAction,
@@ -65,7 +67,10 @@ fun ImagesToPdfScreen(
     )
 }
 
-/** The screen with its state given: the pictures, the options, the one primary action and the outcome. */
+/**
+ * The screen with its state given: the composed page on the desk, the pictures under it, three everyday decisions on the sheet, the
+ * orientation under Advanced, and the one action that makes the PDF.
+ */
 @Composable
 fun ImagesToPdfContent(
     state: ImagesToPdfUiState,
@@ -77,246 +82,178 @@ fun ImagesToPdfContent(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) onAction(ImagesToPdfAction.Picked(uris))
     }
+    val plan = state.plan
+    val options = plan.options
     val working = state.phase == ConvertPhase.Working
-    val done = state.phase == ConvertPhase.Done
-    val options = state.plan.options
+    var chosen by rememberSaveable { mutableStateOf(0) }
+    val index = chosen.coerceIn(0, (plan.images.size - 1).coerceAtLeast(0))
+    val picture: File? = plan.images.getOrNull(index)?.file
+    val pictureSize by produceState<IntSize?>(initialValue = null, picture?.absolutePath) {
+        value = picture?.let { readPictureSize(it) }
+    }
+    val layout = ImagesPageLayout.of(
+        pageSize = options.pageSize,
+        orientation = options.orientation,
+        margin = options.margin,
+        pictureWidth = pictureSize?.width ?: 1,
+        pictureHeight = pictureSize?.height ?: 1,
+    )
+    val sizeEnabled = !working
+    val marginEnabled = !working && options.pageSize != ImagePageSize.ORIGINAL
+    val orientationEnabled = !working && options.pageSize != ImagePageSize.ORIGINAL
+    val job = convertJob(
+        phase = state.phase,
+        workingTitle = stringResource(R.string.os_feature_convert_impl_images_working),
+        doneTitle = stringResource(R.string.os_feature_convert_impl_images_done_title),
+        doneWhere = if (state.skipped > 0) {
+            pluralStringResource(R.plurals.os_feature_convert_impl_images_skipped, state.skipped, state.skipped)
+        } else {
+            stringResource(R.string.os_feature_convert_impl_images_done_where)
+        },
+        fraction = progressFraction(state.pagesDone, state.pagesTotal),
+        count = progressCount(state.pagesDone, state.pagesTotal),
+        nextLabel = stringResource(R.string.os_feature_convert_impl_done_back),
+        onNext = {
+            onAction(ImagesToPdfAction.Reset)
+            onDone()
+        },
+        onTryAgain = { onAction(ImagesToPdfAction.Create) },
+    )
 
-    Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 6.dp, end = 18.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_convert_impl_cd_back),
-                onClick = onBack,
-            )
-            Text(
-                text = stringResource(R.string.os_feature_convert_impl_images_title),
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-        Text(
-            text = stringResource(R.string.os_feature_convert_impl_images_subtitle),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp),
-        )
-
-        Column(
-            Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp),
-        ) {
-            OsSettingsSectionFrame(
-                title = stringResource(R.string.os_feature_convert_impl_images_title),
-                art = PaperCutArt.PAGE,
-            ) {
-                Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    if (state.plan.images.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.os_feature_convert_impl_images_empty),
-                            color = OsTheme.colors.inkFaint,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    } else {
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.os_feature_convert_impl_images_count,
-                                state.plan.images.size,
-                                state.plan.images.size,
-                            ),
-                            color = OsTheme.colors.inkFaint,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    state.plan.images.forEachIndexed { index, image ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${index + 1}. ${image.name}",
-                                color = OsTheme.colors.ink,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OsIconButton(
-                                icon = OsIcons.ChevronUp,
-                                contentDescription = stringResource(R.string.os_feature_convert_impl_images_move_up),
-                                onClick = { onAction(ImagesToPdfAction.Move(index, -1)) },
-                                enabled = index > 0 && !working,
-                            )
-                            OsIconButton(
-                                icon = OsIcons.ChevronDown,
-                                contentDescription = stringResource(R.string.os_feature_convert_impl_images_move_down),
-                                onClick = { onAction(ImagesToPdfAction.Move(index, 1)) },
-                                enabled = index < state.plan.images.lastIndex && !working,
-                            )
-                            OsIconButton(
-                                icon = OsIcons.Remove,
-                                contentDescription = stringResource(R.string.os_feature_convert_impl_images_remove),
-                                onClick = { onAction(ImagesToPdfAction.Remove(index)) },
-                                enabled = !working,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OsSecondaryButton(
-                        text = stringResource(R.string.os_feature_convert_impl_images_add),
-                        onClick = {
-                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        enabled = !working,
-                        icon = OsIcons.Add,
-                    )
-                }
-            }
-
-            OptionGroup(stringResource(R.string.os_feature_convert_impl_images_section_size)) {
-                ChoiceRow(
-                    listOf(
-                        stringResource(R.string.os_feature_convert_impl_size_original) to ImagePageSize.ORIGINAL,
-                        stringResource(R.string.os_feature_convert_impl_size_a4) to ImagePageSize.A4,
-                        stringResource(R.string.os_feature_convert_impl_size_letter) to ImagePageSize.LETTER,
-                    ),
-                    selected = options.pageSize,
-                    enabled = !working,
-                ) { onAction(ImagesToPdfAction.SetPageSize(it)) }
-            }
-
-            OptionGroup(stringResource(R.string.os_feature_convert_impl_images_section_orientation)) {
-                val auto = stringResource(R.string.os_feature_convert_impl_orientation_auto)
-                val portrait = stringResource(R.string.os_feature_convert_impl_orientation_portrait)
-                val landscape = stringResource(R.string.os_feature_convert_impl_orientation_landscape)
-                ChoiceRow(
-                    listOf(
-                        auto to PageOrientation.AUTO,
-                        portrait to PageOrientation.PORTRAIT,
-                        landscape to PageOrientation.LANDSCAPE,
-                    ),
-                    selected = options.orientation,
-                    enabled = !working && options.pageSize != ImagePageSize.ORIGINAL,
-                ) { onAction(ImagesToPdfAction.SetOrientation(it)) }
-            }
-
-            OptionGroup(stringResource(R.string.os_feature_convert_impl_images_section_margin)) {
-                ChoiceRow(
-                    listOf(
-                        stringResource(R.string.os_feature_convert_impl_margin_none) to PageMargin.NONE,
-                        stringResource(R.string.os_feature_convert_impl_margin_small) to PageMargin.SMALL,
-                        stringResource(R.string.os_feature_convert_impl_margin_large) to PageMargin.LARGE,
-                    ),
-                    selected = options.margin,
-                    enabled = !working && options.pageSize != ImagePageSize.ORIGINAL,
-                ) { onAction(ImagesToPdfAction.SetMargin(it)) }
-            }
-
-            OptionGroup(stringResource(R.string.os_feature_convert_impl_images_section_quality)) {
-                ChoiceRow(
-                    listOf(
-                        stringResource(R.string.os_feature_convert_impl_quality_smaller) to 70,
-                        stringResource(R.string.os_feature_convert_impl_quality_balanced) to ImagesToPdfOptions.DEFAULT_QUALITY,
-                        stringResource(R.string.os_feature_convert_impl_quality_sharper) to 100,
-                    ),
-                    selected = options.quality,
-                    enabled = !working,
-                ) { onAction(ImagesToPdfAction.SetQuality(it)) }
-            }
-
-            when (val phase = state.phase) {
-                ConvertPhase.Working -> StatusLine(stringResource(R.string.os_feature_convert_impl_images_working))
-                ConvertPhase.Done -> StatusLine(stringResource(R.string.os_feature_convert_impl_images_queued))
-                is ConvertPhase.Failed -> StatusLine(stringResource(phase.failure.messageRes()))
-                ConvertPhase.Choosing -> Unit
-            }
-            if (done && state.skipped > 0) {
-                StatusLine(
-                    pluralStringResource(
-                        R.plurals.os_feature_convert_impl_images_skipped,
-                        state.skipped,
-                        state.skipped,
-                    ),
-                )
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-        ) {
-            if (done) {
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_convert_impl_done),
-                    onClick = {
-                        onAction(ImagesToPdfAction.Reset)
-                        onDone()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+    // With no picture yet the options wait folded, so the desk has room to say what to do; they open once pictures are in.
+    val imagesSheet = rememberWorkbenchSheetState(
+        if (plan.images.isEmpty()) WorkbenchSheetValue.PEEK else WorkbenchSheetValue.OPTIONS,
+    )
+    LaunchedEffect(plan.images.isEmpty()) {
+        if (plan.images.isNotEmpty() && imagesSheet.value == WorkbenchSheetValue.PEEK) imagesSheet.showOptions()
+    }
+    OsWorkbench(
+        title = stringResource(R.string.os_feature_convert_impl_images_title),
+        onBack = onBack,
+        primaryLabel = stringResource(R.string.os_feature_convert_impl_images_create),
+        onPrimary = { onAction(ImagesToPdfAction.Create) },
+        primaryEnabled = plan.canCreate && !working,
+        page = {
+            if (plan.images.isEmpty()) {
+                ConvertDeskPage(title = stringResource(R.string.os_feature_convert_impl_images_empty))
             } else {
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_convert_impl_images_create),
-                    onClick = { onAction(ImagesToPdfAction.Create) },
-                    enabled = state.plan.canCreate && !working,
-                    modifier = Modifier.fillMaxWidth(),
+                ImagesPagePreview(picture = picture, layout = layout)
+            }
+        },
+        pageAspect = layout.aspect,
+        pageDescription = picture?.let { plan.images.getOrNull(index)?.name },
+        options = {
+            ConvertLabel(stringResource(R.string.os_feature_convert_impl_images_section_size))
+            ConvertChoices(
+                choices = listOf(
+                    stringResource(R.string.os_feature_convert_impl_size_original) to ImagePageSize.ORIGINAL,
+                    stringResource(R.string.os_feature_convert_impl_size_a4) to ImagePageSize.A4,
+                    stringResource(R.string.os_feature_convert_impl_size_letter) to ImagePageSize.LETTER,
+                ),
+                selected = options.pageSize,
+                enabled = sizeEnabled,
+                onPick = { onAction(ImagesToPdfAction.SetPageSize(it)) },
+            )
+            ConvertLabel(stringResource(R.string.os_feature_convert_impl_images_section_margin))
+            ConvertChoices(
+                choices = listOf(
+                    stringResource(R.string.os_feature_convert_impl_margin_none) to PageMargin.NONE,
+                    stringResource(R.string.os_feature_convert_impl_margin_small) to PageMargin.SMALL,
+                    stringResource(R.string.os_feature_convert_impl_margin_large) to PageMargin.LARGE,
+                ),
+                selected = options.margin,
+                enabled = marginEnabled,
+                onPick = { onAction(ImagesToPdfAction.SetMargin(it)) },
+            )
+            ConvertLabel(stringResource(R.string.os_feature_convert_impl_images_section_quality))
+            ConvertChoices(
+                choices = listOf(
+                    stringResource(R.string.os_feature_convert_impl_quality_smaller) to 70,
+                    stringResource(R.string.os_feature_convert_impl_quality_balanced) to ImagesToPdfOptions.DEFAULT_QUALITY,
+                    stringResource(R.string.os_feature_convert_impl_quality_sharper) to 100,
+                ),
+                selected = options.quality,
+                enabled = !working,
+                onPick = { onAction(ImagesToPdfAction.SetQuality(it)) },
+            )
+        },
+        sheetHeading = if (plan.images.isEmpty()) {
+            null
+        } else {
+            pluralStringResource(R.plurals.os_feature_convert_impl_images_count, plan.images.size, plan.images.size)
+        },
+        job = job,
+        sheetState = imagesSheet,
+        advancedInside = listOf(stringResource(R.string.os_feature_convert_impl_advanced_orientation)),
+        advanced = {
+            ConvertLabel(stringResource(R.string.os_feature_convert_impl_images_section_orientation))
+            ConvertChoices(
+                choices = listOf(
+                    stringResource(R.string.os_feature_convert_impl_orientation_auto) to PageOrientation.AUTO,
+                    stringResource(R.string.os_feature_convert_impl_orientation_portrait) to PageOrientation.PORTRAIT,
+                    stringResource(R.string.os_feature_convert_impl_orientation_landscape) to PageOrientation.LANDSCAPE,
+                ),
+                selected = options.orientation,
+                enabled = orientationEnabled,
+                onPick = { onAction(ImagesToPdfAction.SetOrientation(it)) },
+            )
+        },
+        belowPage = {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+            ) {
+                if (plan.images.isNotEmpty()) {
+                    PictureStrip(images = plan.images, selected = index, onSelect = { chosen = it })
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
+                        OsIconButton(
+                            icon = OsIcons.ChevronUp,
+                            contentDescription = stringResource(R.string.os_feature_convert_impl_images_move_up),
+                            onClick = {
+                                onAction(ImagesToPdfAction.Move(index, -1))
+                                chosen = index - 1
+                            },
+                            enabled = index > 0 && !working,
+                        )
+                        OsIconButton(
+                            icon = OsIcons.ChevronDown,
+                            contentDescription = stringResource(R.string.os_feature_convert_impl_images_move_down),
+                            onClick = {
+                                onAction(ImagesToPdfAction.Move(index, 1))
+                                chosen = index + 1
+                            },
+                            enabled = index < plan.images.lastIndex && !working,
+                        )
+                        OsIconButton(
+                            icon = OsIcons.Remove,
+                            contentDescription = stringResource(R.string.os_feature_convert_impl_images_remove),
+                            onClick = { onAction(ImagesToPdfAction.Remove(index)) },
+                            enabled = !working,
+                        )
+                    }
+                }
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_convert_impl_images_add),
+                    onClick = {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    enabled = !working,
+                    icon = OsIcons.Add,
                 )
             }
-        }
-    }
+        },
+        modifier = modifier,
+    )
 }
 
-/** One option's heading and its choices, in the same card style as every settings group. */
+/** A small heading over one everyday choice on the sheet, in the muted ink the sheet's notes use. */
 @Composable
-internal fun OptionGroup(title: String, content: @Composable () -> Unit) {
-    OsSettingsSectionFrame(title = title) {
-        Column(Modifier.fillMaxWidth().padding(12.dp)) { content() }
-    }
-}
-
-/**
- * A row of choices, one selected. Scrolls sideways rather than wrapping, so the choices keep their order at any font size.
- */
-@Composable
-internal fun <T> ChoiceRow(
-    choices: List<Pair<String, T>>,
-    selected: T,
-    enabled: Boolean,
-    onPick: (T) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        choices.forEach { (label, value) ->
-            OsChip(
-                text = label,
-                selected = value == selected,
-                enabled = enabled,
-                onClick = { onPick(value) },
-            )
-        }
-    }
-}
-
-/** A status sentence under the options: the progress, the outcome or what went wrong. */
-@Composable
-internal fun StatusLine(text: String) {
+internal fun ConvertLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = OsTheme.colors.inkMuted,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 4.dp, end = 4.dp),
+        style = MaterialTheme.typography.labelLarge,
+        modifier = modifier,
     )
 }

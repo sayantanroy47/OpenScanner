@@ -48,4 +48,22 @@ class UploadConstraintsTest {
         assertFalse(constraints.requiresCharging())
         assertEquals(NetworkType.UNMETERED, constraints.requiredNetworkType)
     }
+
+    // --- whether a send may sit in Sending (Milestone R, R.fix1: the snackbar's "Waits in Sending") ---
+
+    @Test
+    fun `a folder on the phone never waits, whatever the settings say`() {
+        assertFalse(UploadConstraints.waits(DestinationIds.FOLDER, SendToSettings(wifiOnly = true, chargingOnly = true)))
+    }
+
+    @Test
+    fun `a cloud send waits under the default Wi-Fi only setting`() {
+        assertTrue(UploadConstraints.waits(DestinationIds.DRIVE, SendToSettings.Default))
+    }
+
+    @Test
+    fun `a cloud send waits for charging when charging only is on, and does not wait when neither rule is set`() {
+        assertTrue(UploadConstraints.waits(DestinationIds.DRIVE, SendToSettings(wifiOnly = false, chargingOnly = true)))
+        assertFalse(UploadConstraints.waits(DestinationIds.DRIVE, SendToSettings(wifiOnly = false, chargingOnly = false)))
+    }
 }

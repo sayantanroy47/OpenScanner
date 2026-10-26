@@ -24,6 +24,12 @@ class OfficeSourcePage(
 /** Cuts a figure out of a page picture (M5 5.3). [box] is the figure's place on the page, as page fractions from the top-left corner. */
 fun interface FigureCropper {
     fun crop(jpeg: ByteArray, box: LayoutBox): OfficePicture?
+
+    /**
+     * The cut of each of [boxes] from [jpeg], in the same order. A page with several figures overrides this to decode the page once,
+     * rather than once per figure, which is what a cut of each box alone would cost.
+     */
+    fun cropAll(jpeg: ByteArray, boxes: List<LayoutBox>): List<OfficePicture?> = boxes.map { crop(jpeg, it) }
 }
 
 /**
@@ -62,15 +68,20 @@ class OfficeDocumentBuilder(private val cropper: FigureCropper) {
         )
     }
 
-    /** The picture of each figure on a page, keyed by the figure's block. The page picture is read once, and only when there is a figure. */
+    /**
+     * The picture of each figure on a page, keyed by the figure's block. The page picture is read once, and only when there is a figure,
+     * and it is cut for all its figures in one pass.
+     */
     private suspend fun figurePictures(source: OfficeSourcePage, layout: PageLayout): Map<Int, OfficePicture> {
-        val figures = layout.blocks.withIndex().filter { (_, block) -> block.kind == BlockKind.FIGURE && block.box != null }
+        val figures = layout.blocks.withIndex().mapNotNull { (index, block) ->
+            if (block.kind == BlockKind.FIGURE) block.box?.let { index to it } else null
+        }
         if (figures.isEmpty()) return emptyMap()
         val jpeg = source.picture() ?: return emptyMap()
+        val cuts = cropper.cropAll(jpeg, figures.map { it.second })
         val pictures = HashMap<Int, OfficePicture>()
-        for ((index, block) in figures) {
-            val box = block.box ?: continue
-            cropper.crop(jpeg, box)?.let { pictures[index] = it }
+        figures.forEachIndexed { position, (index, _) ->
+            cuts.getOrNull(position)?.let { pictures[index] = it }
         }
         return pictures
     }

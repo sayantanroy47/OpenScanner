@@ -6,6 +6,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.domain.imaging.Luma
 import app.openscanner.core.domain.imaging.PageQuality
 import app.openscanner.core.domain.imaging.ThumbnailMaker
@@ -16,12 +17,9 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Quad
-import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.SourceMode
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -36,6 +34,19 @@ class DocumentActions(
     private val dispatchers: AppDispatchers,
     /** Asks for a document's renders and thumbnails to be (re)made; the app passes the WorkManager scheduler. */
     private val processing: ProcessingRequester = ProcessingRequester.None,
+    /**
+     * The page operations a turn and a reset go through, so they are recorded the way the review screen records them: a turn is
+     * the person's own, and the page is processed again. Built over the same repository and processing by default.
+     */
+    private val operations: PageOperations = PageOperations(repository, processing),
+    /** The title of a scan made without a more specific one. The app passes its own language's word; the default is English. */
+    private val scanTitle: String = "Scan",
+    /**
+     * The one Trash, read when the purge runs rather than when this is built, since the app's graph that holds it is made after
+     * this. Through it, the 30-day purge also drops the Trash rows of pages taken out of a purged document, whose files go with
+     * it. Null (tests, or before the graph exists) purges through the repository alone.
+     */
+    private val trash: () -> TrashRepository? = { null },
 ) {
     /**
      * Creates a document with the default name for its source.
@@ -75,11 +86,23 @@ class DocumentActions(
      *
      * @return the [app.openscanner.core.model.QualityFlag] bits found, 0 when none
      */
-    suspend fun inspectCapture(pageId: PageId): CaptureInspection = withContext(dispatchers.default) {
+    suspend fun inspectCapture(pageId: PageId): CaptureInspection {
         val nothing = CaptureInspection(0, null)
-        val page = repository.page(pageId) ?: return@withContext nothing
-        val bitmap = UprightBitmap.decode(java.io.File(page.originalPath).readBytes(), PageQuality.ANALYSIS_EDGE)
-            ?: return@withContext nothing
+        val page = repository.page(pageId) ?: return nothing
+        // The file is read on the IO pool and decoded on the CPU pool: a blocking read of a large original must not hold a thread
+        // the analysis of the next frames needs. An original that cannot be read reports nothing wrong, as a failed decode does.
+        val bytes = withContext(dispatchers.io) {
+            try {
+                java.io.File(page.originalPath).readBytes()
+            } catch (failure: java.io.IOException) {
+                null
+            }
+        } ?: return nothing
+        return withContext(dispatchers.default) { inspect(pageId, page, bytes) ?: nothing }
+    }
+
+    private suspend fun inspect(pageId: PageId, page: Page, bytes: ByteArray): CaptureInspection? {
+        val bitmap = UprightBitmap.decode(bytes, PageQuality.ANALYSIS_EDGE) ?: return null
         try {
             val quad = page.recipe.quad
             val flags = PageQuality.assess(
@@ -89,7 +112,7 @@ class DocumentActions(
             )
             repository.setQuality(pageId, flags)
             val thumbnail = ThumbnailMaker.jpeg(bitmap, quad)?.let { repository.writeThumbnail(pageId, it) }
-            CaptureInspection(flags, thumbnail)
+            return CaptureInspection(flags, thumbnail)
         } finally {
             bitmap.recycle()
         }
@@ -123,7 +146,7 @@ class DocumentActions(
     /** Permanently deletes a document. The UI confirms first: this one is irreversible. */
     suspend fun purge(documentId: DocumentId): OsResult<Unit> {
         repository.snapshot(documentId, reason = "purge").getOrNull()
-        return repository.purge(documentId)
+        return repository.purge(documentId, deleteExports = true)
     }
 
     /** Empties the trash, purging everything whose retention has expired. */
@@ -134,7 +157,11 @@ class DocumentActions(
             val emptyCutoff = now.minus(EMPTY_SHELL_RETENTION).toEpochMilliseconds()
             val expired = repository.expiredTrash(cutoff) +
                 repository.expiredTrash(emptyCutoff).filter { it.pageCount == 0 }
-            expired.distinctBy { it.id }.onEach { document -> repository.purge(document.id) }.size
+            // Only the purges that went through are counted: a document that could not be purged is still in Trash.
+            val trash = trash()
+            expired.distinctBy { it.id }.count { document ->
+                trash?.purgeDocument(document.id) ?: repository.purge(document.id, deleteExports = true).isSuccess
+            }
         }
 
     // ---------------------------------------------------------------- pages
@@ -169,16 +196,20 @@ class DocumentActions(
         return repository.reorderPages(documentId, reordered.map { it.id })
     }
 
-    suspend fun rotatePage(pageId: PageId, degrees: Int): OsResult<Unit> {
-        val page = repository.page(pageId) ?: return OsResult.failure(OsError.NotFound)
-        val rotation = ((page.recipe.rotation + degrees) % 360 + 360) % 360
-        return repository.updateRecipe(pageId, page.recipe.copy(rotation = rotation))
-    }
+    /**
+     * Turns a page a quarter turn. Goes through [PageOperations.rotate], which marks the turn as the person's (so the orientation
+     * model never turns it back) and asks for the page to be processed, so the grid's thumbnail turns with it.
+     */
+    suspend fun rotatePage(pageId: PageId, degrees: Int): OsResult<Unit> = operations.rotate(pageId, degrees).map { }
 
+    /**
+     * Puts the page back to the crop it was captured with, keeping a snapshot first. Goes through [PageOperations.resetEdits],
+     * which keeps the detected corners to return to; a reset that cleared them would leave the review screen nothing to restore.
+     */
     suspend fun resetPage(pageId: PageId): OsResult<Unit> {
         val page = repository.page(pageId) ?: return OsResult.failure(OsError.NotFound)
         repository.snapshot(page.documentId, reason = "reset-page").getOrNull()
-        return repository.updateRecipe(pageId, Recipe())
+        return operations.resetEdits(pageId).map { }
     }
 
     /** Restores pages the user just deleted, in their original order. */
@@ -194,14 +225,13 @@ class DocumentActions(
         val label = when {
             docType != DocumentType.UNKNOWN -> docType.id.replace('_', ' ')
             sourceMode != SourceMode.DOCUMENT -> sourceMode.id.replace('_', ' ')
-            else -> "Scan"
+            else -> scanTitle
         }
         // The pattern is resolved per call rather than cached in a field: the user can change the
         // system language while the app is running, and a title stamped in the previous locale would
         // be wrong.
-        val stamp = DateTimeFormatter
-            .ofPattern("d MMM yyyy HH:mm", Locale.getDefault())
-            .format(java.time.LocalDateTime.now(ZoneId.systemDefault()))
+        val now = java.time.ZonedDateTime.now(ZoneId.systemDefault())
+        val stamp = "${app.openscanner.core.common.OsDates.date(now.toLocalDate())}, ${app.openscanner.core.common.OsDates.clock(now)}"
         return label.replaceFirstChar { it.uppercase() } + " " + stamp
     }
 }

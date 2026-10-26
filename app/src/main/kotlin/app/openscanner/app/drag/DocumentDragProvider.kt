@@ -64,14 +64,21 @@ class DocumentDragProvider : ContentProvider() {
         /** The authority is the package name followed by this, as the manifest declares it. */
         const val AUTHORITY_SUFFIX: String = ".dragout"
 
-        /** Streams [file] to a pipe on a short-lived thread. A reader that stops early ends the copy; the file is not touched. */
+        /**
+         * Streams [file] to a pipe on a short-lived thread. A reader that stops early ends the copy; the file is not touched. A copy that
+         * fails is closed with an error rather than as a normal end, because a reader cannot tell a cut-short file from a whole one.
+         */
         private fun streamOf(file: File): ParcelFileDescriptor {
             val pipe = ParcelFileDescriptor.createPipe()
             val read = pipe[0]
             val write = pipe[1]
             Thread({
-                runCatching {
-                    ParcelFileDescriptor.AutoCloseOutputStream(write).use { out -> copyInto(file, out) }
+                val out = ParcelFileDescriptor.AutoCloseOutputStream(write)
+                try {
+                    copyInto(file, out)
+                    out.close()
+                } catch (failure: Exception) {
+                    write.closeWithError(failure.message ?: "the drag copy failed")
                 }
             }, "drag-out-copy").apply { isDaemon = true }.start()
             return read

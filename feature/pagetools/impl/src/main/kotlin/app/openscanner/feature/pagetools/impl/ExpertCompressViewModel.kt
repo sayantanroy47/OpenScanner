@@ -62,6 +62,16 @@ data class ExpertCompressUiState(
     val busy: Boolean = false,
     val applied: Boolean = false,
     val errorKey: String? = null,
+    /**
+     * The version "Compress in place" kept of the original, which the snackbar's Undo restores (Milestone R D4); null before an
+     * apply or when none was kept. [undoToken] changes with each apply, so each is offered once.
+     */
+    val undoVersionId: String? = null,
+    val undoToken: Long = 0L,
+    /** The file is password-protected, so it cannot be changed in place without losing its password. */
+    val encrypted: Boolean = false,
+    /** The size the file has after "Compress in place", shown beside the size it had before. */
+    val appliedBytes: Long? = null,
 )
 
 sealed interface ExpertCompressAction {
@@ -145,6 +155,7 @@ class ExpertCompressViewModel(
                                 status = OrganizeStatus.READY,
                                 originalBytes = original,
                                 rows = images.value.map(::rowOf),
+                                encrypted = result.opened.info.encrypted,
                             )
                         }
 
@@ -185,11 +196,17 @@ class ExpertCompressViewModel(
         val document = opened ?: return
         val current = screen.value
         if (current.busy || current.predicting || current.status != OrganizeStatus.READY) return
+        val setting = compressionOf(current)
         screen.update { it.copy(predicting = true, errorKey = null) }
         viewModelScope.launch {
-            val result = tools.predictCompression(documentId, document.password, document.info, compressionOf(screen.value))
-            result.onSuccess { bytes -> screen.update { it.copy(predicting = false, predictedBytes = bytes) } }
-                .onFailure { error -> screen.update { it.copy(predicting = false, errorKey = error.messageKey) } }
+            val result = tools.predictCompression(documentId, document.password, document.info, setting)
+            // A measurement of settings the person has since changed is not shown: the size would be for other settings.
+            result.onSuccess { bytes ->
+                screen.update {
+                    val still = compressionOf(it) == setting
+                    it.copy(predicting = false, predictedBytes = if (still) bytes else it.predictedBytes)
+                }
+            }.onFailure { error -> screen.update { it.copy(predicting = false, errorKey = error.messageKey) } }
         }
     }
 
@@ -202,9 +219,32 @@ class ExpertCompressViewModel(
             val result = tools.compressInPlace(documentId, document.password, document.info, compressionOf(screen.value))
             result.onSuccess {
                 val size = tools.document(documentId)?.sizeBytes ?: current.originalBytes
-                screen.update { it.copy(busy = false, applied = true, originalBytes = size, predictedBytes = null) }
+                // The snapshot the write took is the newest version now: the Undo puts it back (Y1, D4).
+                val kept = tools.newestVersionId(documentId)
+                screen.update {
+                    it.copy(
+                        busy = false,
+                        applied = true,
+                        // The size the file had before is kept as it was; the size it has now is its own figure.
+                        appliedBytes = size,
+                        predictedBytes = null,
+                        undoVersionId = kept,
+                        undoToken = it.undoToken + 1,
+                    )
+                }
             }.onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey) } }
         }
+    }
+
+    /**
+     * The snackbar's Undo after "Compress in place": the original comes back from Versions. A plain suspend call, so it works
+     * after the panel has closed; Versions keeps the compressed file too, as the restore's own snapshot.
+     */
+    suspend fun undoApply(versionId: String): Boolean = tools.restoreVersion(documentId, versionId).isSuccess
+
+    /** The Undo has been offered; it is not offered again when the panel is shown again. */
+    fun undoOffered() {
+        screen.update { it.copy(undoVersionId = null) }
     }
 
     companion object {

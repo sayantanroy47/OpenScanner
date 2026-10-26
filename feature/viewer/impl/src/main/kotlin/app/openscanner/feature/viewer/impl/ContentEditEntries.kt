@@ -7,7 +7,6 @@ import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
-import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.EntryInstaller
@@ -23,16 +22,17 @@ import dev.zacsweers.metro.binding
 
 /**
  * Editing a PDF's content (phase 5.5, FR-PDF-012) as a [DocumentAction]: the viewer's tools menu and the document screen offer it for
- * a PDF, and it opens the content editor. A scan document never offers it.
+ * any document, and it opens the content editor. Scans are offered it too, as the Tools hub already opens it on them (R.6).
  */
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
 object ContentEditPdfAction : DocumentAction {
     override val id: String = "pdf.edit-content"
+    override val needsPdf: Boolean = true
     override val order: Int = 70
     override val labelRes: Int = R.string.os_feature_viewer_impl_action_edit
     override val icon: ImageVector get() = OsIcons.Edit
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey = PdfContentEditRoute(document.id.value)
 }
 
@@ -45,7 +45,8 @@ object ContentEditPdfAction : DocumentAction {
 @Inject
 class ContentEditTool : ToolDescriptor {
     override val id: String = "edit.pdf-content"
-    override val group: ToolGroup = ToolGroup.EDIT
+    override val needsPdf: Boolean = true
+    override val group: ToolGroup = ToolGroup.PAGES
     override val titleRes: Int = R.string.os_feature_viewer_impl_tool_content_title
     override val subtitleRes: Int = R.string.os_feature_viewer_impl_tool_content_subtitle
     override val icon: ImageVector = OsIcons.Edit

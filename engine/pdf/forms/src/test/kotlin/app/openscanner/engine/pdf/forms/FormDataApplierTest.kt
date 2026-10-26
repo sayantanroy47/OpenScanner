@@ -99,6 +99,23 @@ class FormDataApplierTest {
     }
 
     @Test
+    fun `a radio value no option names is skipped, and only an exported Off clears the group`() {
+        val fields = listOf(
+            field(10, "size", FormFieldType.RADIO, onState = "S"),
+            field(11, "size", FormFieldType.RADIO, onState = "M", checked = true),
+        )
+        val unnamed = FormDataApplier.plan(fields, listOf(FormDataEntry("size", listOf("XL"), isName = true)))
+        assertThat(unnamed.actions).isEmpty()
+        assertThat(unnamed.skipped).containsExactly("size")
+
+        val exportedOff = FormDataApplier.plan(fields, listOf(FormDataEntry("size", listOf("Off"), isName = true)))
+        assertThat(exportedOff.actions).containsExactly(
+            FormDataAction.SetChecked(page = 0, id = 10, checked = false),
+            FormDataAction.SetChecked(page = 0, id = 11, checked = false),
+        ).inOrder()
+    }
+
+    @Test
     fun `a combo box takes a value it offers, and refuses one it does not unless it is editable`() {
         val options = listOf(FormFieldOption("Red", "r"), FormFieldOption("Blue", "b"))
         val fixed = listOf(field(4, "colour", FormFieldType.COMBO_BOX, options = options))

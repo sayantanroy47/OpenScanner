@@ -26,11 +26,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.CrashReporter
 import app.openscanner.core.designsystem.component.OsDivider
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
-import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
@@ -52,6 +50,8 @@ import java.io.File
 data class DiagnosticsUiState(
     val loading: Boolean = true,
     val report: DiagnosticsReport? = null,
+    /** True when the last read failed: shown as a failure with Refresh to try again, not as a blank screen. */
+    val failed: Boolean = false,
 )
 
 /** Reads the report when the screen opens and again when asked (M1 1.25-02). */
@@ -71,8 +71,8 @@ class DiagnosticsViewModel(
     fun refresh() {
         state.value = state.value.copy(loading = true)
         viewModelScope.launch {
-            val report = runCatching { provider.report() }.getOrNull()
-            state.value = DiagnosticsUiState(loading = false, report = report)
+            val result = runCatching { provider.report() }
+            state.value = DiagnosticsUiState(loading = false, report = result.getOrNull(), failed = result.isFailure)
         }
     }
 }
@@ -120,13 +120,7 @@ internal fun DiagnosticsContent(
         title = stringResource(R.string.os_feature_settings_impl_diagnostics_title),
         subtitle = stringResource(R.string.os_feature_settings_impl_diagnostics_subtitle),
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = stringResource(R.string.os_feature_settings_impl_cd_back),
-                onClick = onBack,
-            )
-        },
+        onBack = onBack,
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
             val report = state.report
@@ -156,6 +150,15 @@ internal fun DiagnosticsContent(
                             }
                         }
                         OsDivider()
+                    }
+                } else if (state.failed) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.os_feature_settings_impl_diagnostics_failed),
+                            color = OsTheme.colors.inkMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                        )
                     }
                 }
             }

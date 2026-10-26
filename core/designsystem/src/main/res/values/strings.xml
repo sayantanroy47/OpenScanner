@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!--
+      The words the design system's own parts say (Milestone R, phase R.1). A part that names a thing the caller
+      knows (a document, a job) takes that text as a parameter; only the fixed words of the part live here.
+    -->
+
+    <!-- R1a: menus and sheets -->
+    <string name="os_core_designsystem_sheet_drag_handle">Drag to resize or close</string>
+    <string name="os_core_designsystem_menu_more">More</string>
+
+    <!-- R1a: the confirm sheet (Y1) -->
+    <string name="os_core_designsystem_confirm_delete_forever_title">Delete %1$s forever?</string>
+    <string name="os_core_designsystem_confirm_delete_forever_action">Delete forever</string>
+    <string name="os_core_designsystem_confirm_keep">Keep it</string>
+    <string name="os_core_designsystem_confirm_keep_in_trash">Keep in Trash</string>
+    <plurals name="os_core_designsystem_confirm_consequence_pages">
+        <item quantity="one">Its page and its text leave this phone now. This can\'t be undone.</item>
+        <item quantity="other">Its %1$d pages and their text leave this phone now. This can\'t be undone.</item>
+    </plurals>
+
+    <!-- R1a: the states kit (P1) -->
+    <string name="os_core_designsystem_state_loading">Loading</string>
+    <string name="os_core_designsystem_progress_page_of">Page %1$d of %2$d</string>
+    <string name="os_core_designsystem_progress_leave_ok">You can leave this screen.</string>
+    <string name="os_core_designsystem_progress_stop">Stop</string>
+    <plurals name="os_core_designsystem_progress_seconds_left">
+        <item quantity="one">About %1$d second left.</item>
+        <item quantity="other">About %1$d seconds left.</item>
+    </plurals>
+    <plurals name="os_core_designsystem_progress_minutes_left">
+        <item quantity="one">About %1$d minute left.</item>
+        <item quantity="other">About %1$d minutes left.</item>
+    </plurals>
+    <string name="os_core_designsystem_done_undo">Undo</string>
+    <string name="os_core_designsystem_failure_try_again">Try again</string>
+    <string name="os_core_designsystem_failure_show_details">Show details</string>
+    <string name="os_core_designsystem_failure_hide_details">Hide details</string>
+</resources>

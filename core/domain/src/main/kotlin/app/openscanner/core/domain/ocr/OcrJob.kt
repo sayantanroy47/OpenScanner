@@ -14,8 +14,12 @@ import app.openscanner.engine.ocr.OcrRegion
 import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.OcrText
 import app.openscanner.engine.ocr.RecognizerRegistry
+import app.openscanner.engine.ocr.TextRecognizer
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Recognising a page's text, and keeping the result (ARD 9, FR-OCR-001).
@@ -38,17 +42,32 @@ class OcrJob(
     private val dispatchers: AppDispatchers,
     /** The languages to try, most preferred first. Empty means the engine's own default. */
     private val languageTags: () -> List<String> = { emptyList() },
+    /**
+     * Whether text recognition is switched on in Settings. Off, no reading runs at all - from the capture, the backfill, or a
+     * page's own sheet - and the text already recorded stays where it is.
+     */
+    private val enabled: suspend () -> Boolean = { true },
 ) {
+    /** One lock per page, so passes and corrections for the same page are written one after another. */
+    private val pageLocks = ConcurrentHashMap<String, Mutex>()
+
     /** True when this build has no recogniser, which the UI reports as "text recognition unavailable". */
     val isAvailable: Boolean get() = !recognizers.isEmpty
 
+    /** True when text recognition is switched on, which the backfill asks before it looks for pages to read. */
+    suspend fun isEnabled(): Boolean = enabled()
+
     /**
      * Recognises [page] from its render, or returns the recorded result when it is still current.
+     *
+     * Passes for one page run one at a time. A request that arrives while the page is being read waits for that pass,
+     * then finds the result it recorded and returns it, so a page that is asked for twice is read once.
      *
      * @param force re-runs even when a result exists; the page details sheet's "recognise again" uses it.
      */
     suspend fun recognize(page: Page, force: Boolean = false): OsResult<OcrPageResult> =
         withContext(dispatchers.io) {
+            if (!isEnabled()) return@withContext whileOff(page)
             val recognizer = recognizers.active()
                 ?: return@withContext OsResult.failure(OsError.Failed("ocr_unavailable"))
 
@@ -57,66 +76,117 @@ class OcrJob(
             if (!render.isFile) {
                 return@withContext OsResult.failure(OsError.NotFound)
             }
-            val languages = languageTags()
-
-            val recorded = if (force) null else readRecorded(page)
-            // A result is of the render it was read from: when the crop, the turn or the filter changed since, the
-            // render is newer than the text and the text no longer describes it.
-            val current =
-                recorded != null && fileStore.ocrFile(page.documentId, page.id).lastModified() >= render.lastModified()
-            if (recorded != null && current &&
-                recorded.engine == recognizer.engine &&
-                recorded.engineVersion == recognizer.engineVersion &&
-                (languages.isEmpty() || recorded.languageTag in languages)
-            ) {
-                return@withContext OsResult.success(recorded)
+            pageLock(page).withLock {
+                recognizeLocked(page, recognizer, render, force)
             }
-
-            // A person's correction outranks a fresh pass. Anything else would silently discard work
-            // the user did by hand, which is the one thing an OCR re-run must never do.
-            if (recorded != null && recorded.userEdited && !force) {
-                return@withContext OsResult.success(recorded)
-            }
-
-            val bytes = runCatching { render.readBytes() }.getOrElse { throwable ->
-                return@withContext OsResult.failure(OsError.Failed("error_page_unreadable", throwable))
-            }
-            val outcome = recognizer.recognize(
-                OcrRequest(jpeg = bytes, pageId = page.id.value, languageTags = languages),
-            )
-
-            val result = when (outcome) {
-                is OcrOutcome.Recognised -> {
-                    outcome.result
-                }
-
-                OcrOutcome.NoText -> {
-                    OcrPageResult.empty(
-                        pageId = page.id.value,
-                        languageTag = languages.firstOrNull().orEmpty(),
-                        engine = recognizer.engine,
-                        engineVersion = recognizer.engineVersion,
-                    )
-                }
-
-                is OcrOutcome.Failed -> {
-                    OsLog.w("Ocr", "page not read: ${outcome.reasonKey}")
-                    return@withContext OsResult.failure(
-                        OsError.Engine(recognizer.engine, outcome.reasonKey, outcome.cause),
-                    )
-                }
-            }
-
-            persist(page, result)
-            OsResult.success(result)
         }
 
-    /** Reads a page's recorded result, or null when there is none or it is unreadable. */
+    /** The body of [recognize], run while the page's lock is held. */
+    private suspend fun recognizeLocked(
+        page: Page,
+        recognizer: TextRecognizer,
+        render: File,
+        force: Boolean,
+    ): OsResult<OcrPageResult> {
+        val languages = languageTags()
+
+        val recorded = if (force) null else readRecorded(page)
+        // A result is of the render it was read from: when the crop, the turn or the filter changed since, the
+        // render is newer than the text and the text no longer describes it.
+        val current =
+            recorded != null && fileStore.ocrFile(page.documentId, page.id).lastModified() >= render.lastModified()
+        if (recorded != null && current &&
+            recorded.engine == recognizer.engine &&
+            recorded.engineVersion == recognizer.engineVersion &&
+            (languages.isEmpty() || recorded.languageTag in languages)
+        ) {
+            return OsResult.success(recorded)
+        }
+
+        // A person's correction outranks a fresh pass. Anything else would silently discard work
+        // the user did by hand, which is the one thing an OCR re-run must never do.
+        if (recorded != null && recorded.userEdited && !force) {
+            return OsResult.success(recorded)
+        }
+
+        val bytes = runCatching { render.readBytes() }.getOrElse { throwable ->
+            return OsResult.failure(OsError.Failed("error_page_unreadable", throwable))
+        }
+        val outcome = recognizer.recognize(
+            OcrRequest(jpeg = bytes, pageId = page.id.value, languageTags = languages),
+        )
+
+        val result = when (outcome) {
+            is OcrOutcome.Recognised -> {
+                outcome.result
+            }
+
+            OcrOutcome.NoText -> {
+                OcrPageResult.empty(
+                    pageId = page.id.value,
+                    languageTag = languages.firstOrNull().orEmpty(),
+                    engine = recognizer.engine,
+                    engineVersion = recognizer.engineVersion,
+                )
+            }
+
+            is OcrOutcome.Failed -> {
+                OsLog.w("Ocr", "page not read: ${outcome.reasonKey}")
+                return OsResult.failure(
+                    OsError.Engine(recognizer.engine, outcome.reasonKey, outcome.cause),
+                )
+            }
+        }
+
+        // The pass took a while, and a correction may have been saved for this page meanwhile. A correction is newer than
+        // the pass that was reading the page, so it is kept and the pass's text is dropped.
+        readRecorded(page)?.takeIf { it.userEdited }?.let { return OsResult.success(it) }
+        persist(page, result)
+        return OsResult.success(result)
+    }
+
+    private fun pageLock(page: Page): Mutex = pageLocks.computeIfAbsent(page.id.value) { Mutex() }
+
+    /**
+     * What a page gets while recognition is off: the text recorded for it, whatever engine made it, or none. None is
+     * reported as the engine being unavailable, which the pipeline treats as a page with no text rather than a failure.
+     */
+    private suspend fun whileOff(page: Page): OsResult<OcrPageResult> =
+        readRecorded(page)?.let { OsResult.success(it) } ?: OsResult.failure(OsError.Failed("ocr_unavailable"))
+
+    /**
+     * Reads a page's recorded result, or null when there is none or it is unreadable.
+     *
+     * A result that is not a correction is of the render it was read from, so when the render has been changed since
+     * (a crop, a turn) it is treated as no result: exported or searched text must not be pinned to boxes that were
+     * read from a different picture. A correction is the person's own words, so it is kept whatever the render, but when the
+     * render is newer its words lose their boxes (a word with no corners has no place, not a wrong one): the text stays searchable
+     * and exportable, and no layer or highlight is drawn over the wrong part of the new picture.
+     */
     suspend fun readRecorded(page: Page): OcrPageResult? = withContext(dispatchers.io) {
         val file = fileStore.ocrFile(page.documentId, page.id)
         if (!file.isFile) return@withContext null
         val text = runCatching { file.readText() }.getOrNull() ?: return@withContext null
-        OcrDocumentCodec.decode(text)
+        val recorded = OcrDocumentCodec.decode(text) ?: return@withContext null
+        val render = File(page.renderPath ?: page.originalPath)
+        val stale = file.lastModified() < render.lastModified()
+        when {
+            !stale -> recorded
+            !recorded.userEdited -> null
+            else -> recorded.copy(
+                lines = recorded.lines.map { line -> line.copy(words = line.words.map { it.copy(corners = emptyList()) }) },
+            )
+        }
+    }
+
+    /**
+     * The stamp of a page's recorded text: when its file last changed and how long it is. A reader that keeps something worked
+     * out from the text (a page's grade) can key it on this stamp, so the kept value is current exactly while the text is. A
+     * page with no text has the stamp of a file that is not there.
+     */
+    suspend fun resultStamp(page: Page): Pair<Long, Long> = withContext(dispatchers.io) {
+        val file = fileStore.ocrFile(page.documentId, page.id)
+        file.lastModified() to file.length()
     }
 
     /**
@@ -124,6 +194,7 @@ class OcrJob(
      * [region] only, and what it finds is returned **without being recorded**. The words come back placed on the whole page.
      */
     suspend fun readRegion(page: Page, region: OcrRegion): OsResult<OcrPageResult> = withContext(dispatchers.io) {
+        if (!isEnabled()) return@withContext OsResult.failure(OsError.Failed("ocr_unavailable"))
         val recognizer = recognizers.active()
             ?: return@withContext OsResult.failure(OsError.Failed("ocr_unavailable"))
         val render = File(page.renderPath ?: page.originalPath)
@@ -163,10 +234,11 @@ class OcrJob(
      * Marks a page's text as corrected.
      *
      * The flag is what stops the next pass overwriting a person's edit, so it is set by the editor and
-     * never cleared by OCR itself.
+     * never cleared by OCR itself. The write waits for a pass that is reading the same page, so the correction is
+     * the last word on the page's text.
      */
     suspend fun markEdited(page: Page, result: OcrPageResult): OsResult<Unit> =
-        persist(page, result.copy(userEdited = true))
+        pageLock(page).withLock { persist(page, result.copy(userEdited = true)) }
 
     private suspend fun persist(page: Page, result: OcrPageResult): OsResult<Unit> =
         withContext(dispatchers.io) {

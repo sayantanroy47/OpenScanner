@@ -35,12 +35,15 @@ class DataStoreFlagStore(
     @Volatile
     private var loaded = false
 
-    /** Loads persisted values; safe to call more than once. */
+    /**
+     * Loads persisted values; safe to call more than once. A value set while the read was on its way is newer than what the read
+     * returned, so it is kept: only flags the cache does not hold yet take the stored value.
+     */
     suspend fun prime() {
         if (loaded) return
         val stored = store.get().values
         available.forEach { flag ->
-            cache[flag.key] = stored[flag.key] ?: flag.default
+            cache.putIfAbsent(flag.key, stored[flag.key] ?: flag.default)
         }
         loaded = true
     }

@@ -8,6 +8,7 @@ import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.SearchHitRow
 import app.openscanner.core.model.DocumentId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 /**
@@ -52,14 +53,18 @@ class SearchProvider(
 
             // A failure to query is reported, not swallowed: a broken index must not look like a search with no
             // matches, and "nothing found" about a search that never ran is the worst thing this screen could say.
-            val hits = runCatching {
+            // A search superseded while it runs (the person typed on) is cancelled. A cancellation is not a failure, so it is
+            // rethrown: the search stops instead of reporting an error for a query nobody is waiting for.
+            val hits = try {
                 if (FtsQuery.isShort(trimmed))
                     scanPass(trimmed, limit, scope)
                 else
                     wordPass(trimmed, limit, scope) +
                         substringPass(trimmed, limit, scope)
-            }.getOrElse { throwable ->
-                return@withContext OsResult.failure(OsError.Failed("error_search_failed", throwable))
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Exception) {
+                return@withContext OsResult.failure(OsError.Failed("error_search_failed", failure))
             }
 
             val byPage = LinkedHashMap<String, SearchHit>()
@@ -122,12 +127,24 @@ class SearchProvider(
 
     /** How many pages are indexed; the empty state and the diagnostics screen both show it. */
     suspend fun indexedPageCount(): Int = withContext(dispatchers.io) {
-        runCatching { dao.indexedPageCount() }.getOrDefault(0)
+        try {
+            dao.indexedPageCount()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            0
+        }
     }
 
     /** How many documents have at least one indexed page. */
     suspend fun indexedDocumentCount(): Int = withContext(dispatchers.io) {
-        runCatching { dao.indexedDocumentCount() }.getOrDefault(0)
+        try {
+            dao.indexedDocumentCount()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            0
+        }
     }
 
     companion object {

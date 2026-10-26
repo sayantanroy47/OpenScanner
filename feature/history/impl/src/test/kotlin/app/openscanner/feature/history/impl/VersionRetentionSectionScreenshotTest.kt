@@ -43,7 +43,7 @@ class VersionRetentionSectionScreenshotTest(
         )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {
-                VersionRetentionSection().Content(Modifier)
+                VersionRetentionSection().Content(Modifier, null)
             }
         }
         screenshot.capture("version_history_settings")

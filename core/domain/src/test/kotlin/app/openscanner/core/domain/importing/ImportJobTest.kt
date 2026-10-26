@@ -92,6 +92,21 @@ class ImportJobTest {
     private suspend fun titlesOf(ids: List<DocumentId>) = ids.map { repository.document(it)!!.title }
 
     @Test
+    fun a_file_that_could_not_be_copied_in_is_reported_by_name_with_the_rest() = runTest {
+        val outcome = job().run(ImportRequest(listOf(jpeg("a.jpg", "one")), unreadable = listOf("gone.jpg")))
+
+        assertThat(outcome.pagesImported).isEqualTo(1)
+        assertThat(outcome.failed).containsExactly("gone.jpg")
+    }
+
+    @Test
+    fun the_app_that_shared_the_files_is_kept_on_the_document_it_made() = runTest {
+        val outcome = job().run(ImportRequest(listOf(jpeg("a.jpg")), sourceApp = "Gallery"))
+
+        assertThat(repository.document(outcome.documents.single())!!.sourceApp).isEqualTo("Gallery")
+    }
+
+    @Test
     fun pictures_become_the_pages_of_one_document_in_the_order_they_were_chosen() = runTest {
         val files = listOf(jpeg("a.jpg", "one"), jpeg("b.jpg", "two"), jpeg("c.jpg", "three"))
         val outcome = job().run(ImportRequest(files))
@@ -102,6 +117,17 @@ class ImportJobTest {
         assertThat(pages.map { File(it.originalPath).readText() }).containsExactly("one", "two", "three").inOrder()
         assertThat(repository.document(outcome.documents.single())!!.sourceMode).isEqualTo(SourceMode.IMPORT)
         assertThat(repository.document(outcome.documents.single())!!.title).startsWith("Imported ")
+        // "Imported" and the time is a stand-in, so automatic naming may replace it (critique 2026-10-26).
+        assertThat(repository.document(outcome.documents.single())!!.titleLocked).isFalse()
+    }
+
+    @Test
+    fun one_picture_keeps_its_file_name_and_automatic_naming_leaves_it_alone() = runTest {
+        val outcome = job().run(ImportRequest(listOf(jpeg("Tenancy letter.jpg"))))
+
+        val document = repository.document(outcome.documents.single())!!
+        assertThat(document.title).isEqualTo("Tenancy letter")
+        assertThat(document.titleLocked).isTrue()
     }
 
     @Test
@@ -235,6 +261,21 @@ class ImportJobTest {
 
         assertThat(good.file.exists()).isFalse()
         assertThat(bad.file.exists()).isFalse()
+    }
+
+    @Test
+    fun a_staging_batch_folder_goes_with_its_files_but_a_callers_own_folder_stays() = runTest {
+        val batch = File(staging.root, "batch").apply { mkdirs() }
+        File(batch, ImportStager.BATCH_MARKER).createNewFile()
+        val inBatch = StagedFile(File(batch, "000-a.jpg").apply { writeBytes(JPEG + "picture".toByteArray()) }, "a.jpg")
+        val own = File(staging.root, "own").apply { mkdirs() }
+        val inOwn = StagedFile(File(own, "b.jpg").apply { writeBytes(JPEG + "picture".toByteArray()) }, "b.jpg")
+
+        job().run(ImportRequest(listOf(inBatch, inOwn)))
+
+        assertThat(batch.exists()).isFalse()
+        assertThat(own.exists()).isTrue()
+        assertThat(inOwn.file.exists()).isFalse()
     }
 
     @Test

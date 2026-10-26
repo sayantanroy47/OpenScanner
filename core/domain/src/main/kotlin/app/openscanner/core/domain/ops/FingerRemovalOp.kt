@@ -2,8 +2,10 @@
 package app.openscanner.core.domain.ops
 
 import app.openscanner.engine.imaging.PixelImage
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Takes the fingers that hold a page down out of its picture (M1 1.17-04, FR-CAP-024).
@@ -79,7 +81,11 @@ class FingerRemovalOp : RecipeOpHandler {
                     if (luma < MIN_LUMA) continue
                     val cb = 128 + ((-169 * r - 331 * g + 500 * b) shr 10)
                     val cr = 128 + ((500 * r - 419 * g - 81 * b) shr 10)
-                    if (cb in cbLow..cbHigh && cr in crLow..crHigh) {
+                    // Cream or yellowed paper sits inside the box too, but with little colour in it: a finger is well away from neutral.
+                    val chromaCb = cb - 128
+                    val chromaCr = cr - 128
+                    val colourful = chromaCb * chromaCb + chromaCr * chromaCr >= MIN_SKIN_CHROMA * MIN_SKIN_CHROMA
+                    if (colourful && cb in cbLow..cbHigh && cr in crLow..crHigh) {
                         skin[y * w + x] = true
                         any = true
                     }
@@ -164,6 +170,12 @@ class FingerRemovalOp : RecipeOpHandler {
 
         private const val MIN_LUMA = 40
         private const val MIN_PIXELS = 24
+
+        /**
+         * The least chroma, in YCbCr levels from neutral, that skin can have. Cream and yellowed paper score about 17 to 20 and pale
+         * skin about 26 and up; a sheet that runs off the photo's edge is paper and must not be painted over.
+         */
+        private const val MIN_SKIN_CHROMA = 22
     }
 }
 
@@ -177,6 +189,9 @@ class FingerRemovalOp : RecipeOpHandler {
  */
 object PushPullFill {
     private const val PAD = 24
+
+    /** The most cells the push-pull pyramid is built on: about 16 MB of float planes, whatever the size of the picture. */
+    private const val MAX_CELLS = 1_000_000
 
     /** A copy of [image] with the pixels where [hole] is true filled from the rest. */
     fun fill(image: PixelImage, hole: BooleanArray): PixelImage {
@@ -206,34 +221,74 @@ object PushPullFill {
         val cw = x1 - x0 + 1
         val ch = y1 - y0 + 1
 
-        val colour = Array(3) { FloatArray(cw * ch) }
-        val weight = FloatArray(cw * ch)
-        for (y in 0 until ch) {
-            for (x in 0 until cw) {
-                val sx = x0 + x
-                val sy = y0 + y
-                if (hole[sy * w + sx]) continue
-                colour[0][y * cw + x] = image.red(sx, sy).toFloat()
-                colour[1][y * cw + x] = image.green(sx, sy).toFloat()
-                colour[2][y * cw + x] = image.blue(sx, sy).toFloat()
-                weight[y * cw + x] = 1f
+        // The fill is smooth by construction, so push-pull can run on a copy of the window shrunk to at most [MAX_CELLS] cells, and
+        // each hole pixel reads the shrunk fill back. At full size a whole page's window needed several hundred megabytes of float
+        // planes, which is more than a 256 MB heap has to spare.
+        val step = max(1, ceil(sqrt(cw.toDouble() * ch / MAX_CELLS)).toInt())
+        val sw = (cw + step - 1) / step
+        val sh = (ch + step - 1) / step
+        val colour = Array(3) { FloatArray(sw * sh) }
+        val weight = FloatArray(sw * sh)
+        for (cy in 0 until sh) {
+            for (cx in 0 until sw) {
+                var red = 0f
+                var green = 0f
+                var blue = 0f
+                var known = 0
+                var total = 0
+                for (y in cy * step until min(ch, (cy + 1) * step)) {
+                    for (x in cx * step until min(cw, (cx + 1) * step)) {
+                        total++
+                        val sx = x0 + x
+                        val sy = y0 + y
+                        if (hole[sy * w + sx]) continue
+                        red += image.red(sx, sy)
+                        green += image.green(sx, sy)
+                        blue += image.blue(sx, sy)
+                        known++
+                    }
+                }
+                if (known == 0) continue
+                val at = cy * sw + cx
+                colour[0][at] = red / known
+                colour[1][at] = green / known
+                colour[2][at] = blue / known
+                weight[at] = known.toFloat() / total
             }
         }
-        val filled = pushPull(colour, weight, cw, ch)
+        val filled = pushPull(colour, weight, sw, sh)
         for (y in 0 until ch) {
             for (x in 0 until cw) {
                 val sx = x0 + x
                 val sy = y0 + y
                 if (!hole[sy * w + sx]) continue
+                // The centre of this pixel, in cells of the shrunk window.
+                val fx = (x + 0.5f) / step - 0.5f
+                val fy = (y + 0.5f) / step - 0.5f
                 out.set(
                     sx, sy,
-                    filled[0][y * cw + x].toInt().coerceIn(0, 255),
-                    filled[1][y * cw + x].toInt().coerceIn(0, 255),
-                    filled[2][y * cw + x].toInt().coerceIn(0, 255),
+                    sample(filled[0], sw, sh, fx, fy).toInt().coerceIn(0, 255),
+                    sample(filled[1], sw, sh, fx, fy).toInt().coerceIn(0, 255),
+                    sample(filled[2], sw, sh, fx, fy).toInt().coerceIn(0, 255),
                 )
             }
         }
         return out
+    }
+
+    /** The value of [plane] (w by h) at the fractional cell position ([fx], [fy]), bilinear between the four cells around it. */
+    private fun sample(plane: FloatArray, w: Int, h: Int, fx: Float, fy: Float): Float {
+        val x = fx.coerceIn(0f, w - 1f)
+        val y = fy.coerceIn(0f, h - 1f)
+        val x0 = x.toInt()
+        val y0 = y.toInt()
+        val x1 = min(x0 + 1, w - 1)
+        val y1 = min(y0 + 1, h - 1)
+        val tx = x - x0
+        val ty = y - y0
+        val top = plane[y0 * w + x0] * (1f - tx) + plane[y0 * w + x1] * tx
+        val bottom = plane[y1 * w + x0] * (1f - tx) + plane[y1 * w + x1] * tx
+        return top * (1f - ty) + bottom * ty
     }
 
     private fun pushPull(colour: Array<FloatArray>, weight: FloatArray, w: Int, h: Int): Array<FloatArray> {

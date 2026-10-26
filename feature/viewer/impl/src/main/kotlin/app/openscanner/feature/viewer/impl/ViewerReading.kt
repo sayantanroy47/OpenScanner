@@ -23,6 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -180,7 +183,8 @@ fun PasswordSheet(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var password by rememberSaveable { mutableStateOf("") }
+    // Not saved with the screen: a typed password would otherwise sit in the saved-state bundle, and survive the process.
+    var password by remember { mutableStateOf("") }
     var remember by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val submit = {
@@ -274,14 +278,18 @@ fun PasswordSheet(
 @Composable
 fun TextActionsPanel(text: String) {
     val context = LocalContext.current
-    val handlers = remember(text) { TextHandoff.handlers(context.packageManager, text) }
+    // The apps are asked for off the composition: the package manager answers slowly for some installs, and the panel draws without them.
+    val asked by produceState<List<TextHandler>?>(initialValue = null, text) {
+        value = withContext(Dispatchers.IO) { TextHandoff.handlers(context.packageManager, text) }
+    }
+    val handlers = asked.orEmpty()
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_text_actions_hint),
             style = SHEET_BODY,
             color = OsTheme.colors.inkMuted,
         )
-        if (handlers.isEmpty()) {
+        if (asked != null && handlers.isEmpty()) {
             Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_text_actions_none),
                 style = SHEET_BODY,

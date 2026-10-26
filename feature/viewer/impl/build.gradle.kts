@@ -23,6 +23,8 @@ dependencies {
     implementation(project(":engine:pdf:forms"))
     // The signature kinds (signature, initials, stamp) the library's pictures are read as (M4 4.1, FR-SIG-005).
     implementation(project(":engine:signature:api"))
+    // Fill and sign's signature step draws or types a new signature through the maker contract (R.14d2); never the signature impl.
+    implementation(project(":feature:signature:api"))
     implementation(platform(libs.compose.bom))
     // Front-buffered ink (FR-ANN-002): the wet stroke is drawn on the display's front buffer; the Compose overlay is the fallback.
     implementation(libs.graphics.core)

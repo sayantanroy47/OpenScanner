@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.app
 
+import app.openscanner.core.datastore.document.DocumentViewSettings
 import android.app.Application
 import android.os.Build
 import app.openscanner.app.diagnostics.AppDiagnostics
@@ -94,6 +95,7 @@ import app.openscanner.core.domain.export.EvidenceZipExporter
 import app.openscanner.core.domain.export.Exporter
 import app.openscanner.core.domain.export.OfficeExporter
 import app.openscanner.core.domain.export.ExportDocument
+import app.openscanner.core.domain.export.MakePdfCopy
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
@@ -157,7 +159,10 @@ import app.openscanner.core.domain.suggest.SuggestionStage
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
+import app.openscanner.core.model.TrashKinds
 import app.openscanner.core.domain.correspondent.LogoHash
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
@@ -271,6 +276,8 @@ import app.openscanner.engine.imaging.native.AndroidImageOps
 import app.openscanner.engine.imaging.native.ClassicDocumentDetector
 import app.openscanner.engine.ml.onnx.ModelSpec
 import app.openscanner.engine.ml.onnx.OrtRuntime
+import app.openscanner.engine.ocr.OcrPageResult
+import app.openscanner.engine.ocr.OcrText
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.layout.toLayoutPage
 import app.openscanner.engine.ocr.paddle.PaddleRecognizer
@@ -306,6 +313,7 @@ import app.openscanner.feature.applock.impl.BiometricPrompting
 import app.openscanner.feature.applock.impl.SystemLockClock
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.camera.contract.CameraLauncher
+import app.openscanner.feature.camera.impl.R as CameraR
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
@@ -622,11 +630,30 @@ class AppContainer(
     }
 
     /**
-     * The languages text is read in, most preferred first: the phone's own, then English as the Latin-script fallback.
-     * The recogniser takes the first it can read; the packs of task 1.9 widen what it can, and a smarter choice (from
-     * what the page itself looks like) comes with them.
+     * The text-recognition settings as the store holds them, kept current for the readers that run for every page and so
+     * cannot wait for the store. Starts from the defaults, which are what the store holds until it has been read.
+     */
+    private val recognitionNow: StateFlow<RecognitionSettings> by lazy {
+        settingsStoreFactory
+            .create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
+            .flow
+            .stateIn(applicationScope, SharingStarted.Eagerly, RecognitionSettings.Default)
+    }
+
+    /** Whether text recognition is switched on, read from the store for each page so that turning it off stops the next one. */
+    private suspend fun recognitionEnabled(): Boolean = settingsStoreFactory
+        .create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
+        .get()
+        .enabled
+
+    /**
+     * The languages text is read in, most preferred first: the ones the person chose in Settings, or else the phone's own,
+     * then English as the Latin-script fallback. The recogniser takes the first it can read; the packs of task 1.9 widen
+     * what it can, and a smarter choice (from what the page itself looks like) comes with them.
      */
     private fun recognitionLanguages(): List<String> {
+        val chosen = recognitionNow.value.languageTags
+        if (chosen.isNotEmpty()) return chosen
         val locales = application.resources.configuration.locales
         return languagePacks.registry.value.defaultFor((0 until locales.size()).map { locales[it].toLanguageTag() })
     }
@@ -639,7 +666,9 @@ class AppContainer(
             RecModel(
                 id = pack.id,
                 languages = pack.languageTags.toSet(),
-                spec = ModelSpec(id = "pack-${pack.id}", sha256 = hash),
+                // The hash is part of the id: the runtime caches sessions by id, and a pack replaced under the same id must open its
+                // new network rather than the one already loaded.
+                spec = ModelSpec(id = "pack-${pack.id}-$hash", sha256 = hash),
                 readModel = { packStore.modelFile(pack.id).readBytes() },
                 readDictionary = {
                     packStore.dictionaryFile(pack.id).readText(Charsets.UTF_8).lines().filter { it.isNotEmpty() }
@@ -661,7 +690,7 @@ class AppContainer(
 
     /** Text grab's reader: the same recogniser over one still, keeping nothing (M1 1.15-01). */
     val textGrabber: TextGrabber by lazy {
-        RecognizerTextGrabber(recognizerRegistry, ::recognitionLanguages, dispatchers)
+        RecognizerTextGrabber(recognizerRegistry, ::recognitionLanguages, dispatchers, enabled = ::recognitionEnabled)
     }
 
     /** Reads a page's text and keeps the result; the pipeline, the page text sheet and TXT export all use it. */
@@ -683,12 +712,26 @@ class AppContainer(
             },
             dispatchers = dispatchers,
             languageTags = ::recognitionLanguages,
+            enabled = ::recognitionEnabled,
         )
     }
 
     /** Moves pages between documents, merges documents and stitches pieces of a long page, each with an undo (M1 1.18). */
     val pageMoves: PageMoves by lazy {
-        PageMoves(documentRepository, pipelineScheduler, NativePixelCodec, textOf = { ocrJob.readRecorded(it) })
+        // The pieces of a stitch or a glare fusion are rendered from the page's current recipe, not read from a render made before the
+        // latest edit.
+        PageMoves(
+            repository = documentRepository,
+            processing = pipelineScheduler,
+            codec = NativePixelCodec,
+            textOf = { ocrJob.readRecorded(it) },
+            renderer = pageRenderer,
+            // The Trash holds the pieces until the purge, so Undo can put them back. The Trash lives in the graph, which exists
+            // by the time a page move is first asked for.
+            trash = (application as? OpenScannerApplication)?.graphOrNull()?.trashRepositoryAccessor,
+            pieceTitleTemplate = application.getString(CameraR.string.os_feature_camera_impl_trash_page_title),
+            dispatchers = dispatchers,
+        )
     }
 
     /** The passport and ID photo maker: a page to a file a portal accepts, a print sheet and a library document (M1 1.20). */
@@ -705,7 +748,13 @@ class AppContainer(
     }
 
     val documentActions: DocumentActions by lazy {
-        DocumentActions(documentRepository, dispatchers, pipelineScheduler)
+        DocumentActions(
+            repository = documentRepository,
+            dispatchers = dispatchers,
+            processing = pipelineScheduler,
+            scanTitle = application.getString(R.string.document_scan_title),
+            trash = { (application as? OpenScannerApplication)?.graphOrNull()?.trashRepositoryAccessor },
+        )
     }
 
     /** The PDF editor on MuPDF (phase 3.5): the one engine every PDF tool writes through. */
@@ -735,7 +784,7 @@ class AppContainer(
     }
 
     /** Saved recipes: the list, the editor's save, delete, and JSON import and export (phase 5.5). */
-    fun newRecipeLibrary(registry: RecipeStepRegistry): RecipeLibrary = RecipeLibrary(database.recipeDao(), registry, dispatchers)
+    fun newRecipeLibrary(registry: RecipeStepRegistry): RecipeLibrary = RecipeLibrary(ruleRepository, registry)
 
     /** The runs as the recipe list and the run screen show them, read from the run tables (phase 5.5). */
     fun newRecipeRunHistory(registry: RecipeStepRegistry): RecipeRunHistory = RecipeRunHistory(database.recipeDao(), registry)
@@ -745,6 +794,7 @@ class AppContainer(
         registry = registry,
         store = RoomRecipeRunStore(database.recipeDao(), dispatchers),
         files = RecipeFilesOnDisk(documentRepository, pdfEditor, File(application.cacheDir, "recipe-work")),
+        library = ruleDocuments,
     )
 
     /** The PDF composer on MuPDF (phase 5.1): the engine the page workbench draws its pages through. */
@@ -902,7 +952,7 @@ class AppContainer(
 
     /** The automation rules and their log (M6 6.5, FR-WFL-001, schema 14). */
     val ruleRepository: RuleStore by lazy {
-        RuleRepository(database.automationRuleDao(), database.ruleLogDao(), dispatchers)
+        RuleRepository(database.automationDao(), database.ruleLogDao(), dispatchers)
     }
 
     /** The documents as the rules read and change them (FR-WFL-001). */
@@ -940,10 +990,22 @@ class AppContainer(
 
     /** Where captured pages land; the draft-session rules live here (FR-CAP-011). */
     val capturePersistence: CapturePersistence by lazy {
-        CapturePersistence(documentRepository, fileStore, dispatchers) { id ->
-            // The automation API's "scan finished" event (M7 7.5); nothing is sent unless the person turned automation on.
-            (application as? OpenScannerApplication)?.graphOrNull()?.automationService?.scanFinished(id, created = true)
-        }
+        CapturePersistence(
+            documentRepository,
+            fileStore,
+            dispatchers,
+            onFinished = { id ->
+                // The automation API's "scan finished" event (M7 7.5); nothing is sent unless the person turned automation on.
+                (application as? OpenScannerApplication)?.graphOrNull()?.automationService?.scanFinished(id, created = true)
+            },
+            // The pages in Trash keep their folders through the startup sweep of orphan page folders. With no graph yet the read
+            // throws, so that sweep is skipped for this run rather than taking a trashed page's folder for an orphan.
+            trashedPageIds = {
+                val trash = (application as? OpenScannerApplication)?.graphOrNull()?.trashRepositoryAccessor
+                    ?: error("Trash is not ready")
+                trash.itemsOf(TrashKinds.PAGE).map { it.ownerRef }.toSet()
+            },
+        )
     }
 
     /** Every capture mode this build ships (ADR-0014). */
@@ -964,8 +1026,13 @@ class AppContainer(
                 PdfDocumentExporter(
                     pdfExporter,
                     dispatchers,
-                    textOf = { document, index ->
-                        documentRepository.pages(document.id).getOrNull(index)?.let { ocrJob.readRecorded(it) }
+                    // The page list is read once per export, not once a page.
+                    textsOf = { document ->
+                        val pages = documentRepository.pages(document.id)
+                        val read: suspend (Int) -> OcrPageResult? = { index ->
+                            pages.getOrNull(index)?.let { ocrJob.readRecorded(it) }
+                        }
+                        read
                     },
                     // A sealed evidence document's PDF carries its record, so the file alone can be checked (M1 1.23-03).
                     attachmentsOf = { document ->
@@ -1211,8 +1278,12 @@ class AppContainer(
             dispatchers = dispatchers,
             tier = { deviceTier },
             detector = stillDetector,
+            pictureTitlePrefix = application.getString(R.string.import_picture_title_prefix),
         )
     }
+
+    /** A scan's PDF copy, for the PDF tools a scan is offered (critique 2026-10-26). */
+    val makePdfCopy: MakePdfCopy by lazy { MakePdfCopy(exportDocument, documentRepository, dispatchers) }
 
     /** The person's export presets and the built-in ones (M1 1.11-09). */
     val presetRepository: PresetRepository by lazy { PresetRepository(database.exportPresetDao(), dispatchers) }
@@ -1229,6 +1300,12 @@ class AppContainer(
                     pagesOf = { document -> documentRepository.pages(document.id) },
                     dispatchers = dispatchers,
                     imageOps = imageOps,
+                    // The export cache is keyed on this: a text layer read after an export is in the next one.
+                    textStateOf = { page ->
+                        ocrJob.readRecorded(page)?.let {
+                            "${it.engine}|${it.engineVersion}|${it.userEdited}|${OcrText.of(it).hashCode()}"
+                        }.orEmpty()
+                    },
                 ),
                 imageOps = imageOps,
             ),
@@ -1240,7 +1317,13 @@ class AppContainer(
      * The imaging operations. One instance serves the renderer, the detector's filter path and the
      * preview thumbnails, so the decode bounds and the encoder quality are decided in one place.
      */
-    val imageOps: ImageOps by lazy { AndroidImageOps(dispatchers, maxWarpPixels = tierPolicy.maxRenderPixels) }
+    val imageOps: ImageOps by lazy {
+        AndroidImageOps(
+            dispatchers,
+            maxWarpPixels = tierPolicy.maxRenderPixels,
+            pixelParallelism = tierPolicy.workerParallelism,
+        )
+    }
 
     /** The operations a recipe may carry that this build knows how to run (M1 1.17). */
     val recipeOps: OpRegistry by lazy {
@@ -1392,6 +1475,11 @@ class AppContainer(
     }
 
     /** How the library is laid out and ordered (M2 2.1, FR-LIB-003); kept per install, not in the database. */
+    /** The document screen's remembered layout, pages or grid (R.8, D9). */
+    val documentViewSettings: TypedSettingsStore<DocumentViewSettings> by lazy {
+        settingsStoreFactory.create("document_view", DocumentViewSettings.serializer(), DocumentViewSettings.Default)
+    }
+
     val libraryViewSettings: TypedSettingsStore<LibraryViewSettings> by lazy {
         settingsStoreFactory.create("library_view", LibraryViewSettings.serializer(), LibraryViewSettings.Default)
     }
@@ -1536,7 +1624,10 @@ class AppContainer(
         val app = application as? app.openscanner.app.OpenScannerApplication
         Workers.register(
             TrashPurgeWorker::class.java,
-            TrashPurgeWorker.resolver { app?.graphOrNull()?.documentActionsAccessor },
+            TrashPurgeWorker.resolver(
+                actions = { app?.graphOrNull()?.documentActionsAccessor },
+                trash = { app?.graphOrNull()?.trashRepositoryAccessor },
+            ),
         )
         Workers.register(
             PipelineWorker::class.java,
@@ -1569,7 +1660,7 @@ class AppContainer(
                 enabled = {
                     app?.container?.settingsStoreFactory
                         ?.create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
-                        ?.get()?.backfill ?: true
+                        ?.get()?.let { it.enabled && it.backfill } ?: true
                 },
             ),
         )
@@ -1582,7 +1673,7 @@ class AppContainer(
         )
         Workers.register(
             DueReminderWorker::class.java,
-            DueReminderWorker.resolver { app?.let { DueReminderNotifications(it) } },
+            DueReminderWorker.resolver({ app?.let { DueReminderNotifications(it) } }, { proactiveStore }),
         )
         Workers.register(
             VersionSweepWorker::class.java,
@@ -1678,17 +1769,25 @@ class AppContainer(
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }
+            // The export of a scan returned to another app by URI and not kept was left for the caller to read; it goes now.
+            runCatching { fileStore.sweepOrphanExports { documentRepository.allDocumentIds().map { it.value }.toSet() } }
+            // Staged import copies whose work never ran (a death between staging and queueing) are not reclaimed by anything
+            // else, so a day-old batch goes here.
+            runCatching { importStager.sweepStale() }
             // PDF documents made before their titles were indexed get their search row (a no-op once every one has it).
             runCatching { documentRepository.indexPdfTitles() }
         }
-        // "Continue <last document>" on the launcher follows the newest document (M1 1.13-01).
+        // "Continue <last document>" on the launcher follows the newest document (M1 1.13-01). The query re-runs on every document
+        // write, so only a change to the newest document itself republishes the shortcut and redraws the widgets.
         applicationScope.launch {
             runCatching {
-                documentRepository.observeRecent(1).collect { recent ->
-                    val last = recent.firstOrNull()
-                    ScanShortcuts.publishContinue(application, last?.id?.value, last?.title)
-                    WidgetUpdates.libraryChanged(application)
-                }
+                documentRepository.observeRecent(1)
+                    .map { it.firstOrNull() }
+                    .distinctUntilChanged()
+                    .collect { last ->
+                        ScanShortcuts.publishContinue(application, last?.id?.value, last?.title)
+                        WidgetUpdates.libraryChanged(application)
+                    }
             }
         }
         // Documents made before page fingerprints could be read get theirs, so a new import can be found as their duplicate (M6 6.3).
@@ -1724,7 +1823,7 @@ class AppContainer(
                 val settings = settingsStoreFactory
                     .create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
                     .get()
-                if (settings.backfill && ocrBackfill.pending() > 0) {
+                if (settings.enabled && settings.backfill && ocrBackfill.pending() > 0) {
                     ocrBackfillScheduler.enqueue(whileCharging = settings.backfillWhileCharging)
                 }
             }

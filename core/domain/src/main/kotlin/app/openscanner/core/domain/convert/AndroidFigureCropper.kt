@@ -13,23 +13,31 @@ import java.io.ByteArrayOutputStream
  * is kept without one.
  */
 class AndroidFigureCropper : FigureCropper {
-    override fun crop(jpeg: ByteArray, box: LayoutBox): OfficePicture? {
-        val page = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
+    override fun crop(jpeg: ByteArray, box: LayoutBox): OfficePicture? = cropAll(jpeg, listOf(box)).first()
+
+    /** The page is decoded once for all its boxes, and released once they are all cut. */
+    override fun cropAll(jpeg: ByteArray, boxes: List<LayoutBox>): List<OfficePicture?> {
+        val page = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return List(boxes.size) { null }
         try {
-            val left = (box.left * page.width).toInt().coerceIn(0, page.width - 1)
-            val top = (box.top * page.height).toInt().coerceIn(0, page.height - 1)
-            val right = (box.right * page.width).toInt().coerceIn(left + 1, page.width)
-            val bottom = (box.bottom * page.height).toInt().coerceIn(top + 1, page.height)
-            val cut = Bitmap.createBitmap(page, left, top, right - left, bottom - top)
-            try {
-                val out = ByteArrayOutputStream()
-                if (!cut.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)) return null
-                return OfficePicture(out.toByteArray(), cut.width, cut.height)
-            } finally {
-                if (cut !== page) cut.recycle()
-            }
+            return boxes.map { box -> cut(page, box) }
         } finally {
             page.recycle()
+        }
+    }
+
+    /** The part of [page] inside [box], as a PNG; null when the cut will not encode. */
+    private fun cut(page: Bitmap, box: LayoutBox): OfficePicture? {
+        val left = (box.left * page.width).toInt().coerceIn(0, page.width - 1)
+        val top = (box.top * page.height).toInt().coerceIn(0, page.height - 1)
+        val right = (box.right * page.width).toInt().coerceIn(left + 1, page.width)
+        val bottom = (box.bottom * page.height).toInt().coerceIn(top + 1, page.height)
+        val picture = Bitmap.createBitmap(page, left, top, right - left, bottom - top)
+        try {
+            val out = ByteArrayOutputStream()
+            if (!picture.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)) return null
+            return OfficePicture(out.toByteArray(), picture.width, picture.height)
+        } finally {
+            if (picture !== page) picture.recycle()
         }
     }
 

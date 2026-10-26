@@ -104,6 +104,15 @@ class FingerRemovalOpTest {
     }
 
     @Test
+    fun a_cream_sheet_running_off_the_edge_is_paper_and_is_not_painted_over() {
+        // Cream paper sits inside the skin box at the default sensitivity, but with too little colour to be a thumb.
+        val image = page()
+        oval(image, cx = 6, cy = 300, rx = 60, ry = 100, colour = intArrayOf(250, 240, 210))
+
+        assertThat(op(image)).isSameInstanceAs(image)
+    }
+
+    @Test
     fun a_skin_coloured_shape_in_the_middle_of_the_page_is_a_picture_and_stays() {
         val image = page()
         oval(image, cx = 200, cy = 280, rx = 50, ry = 70)
@@ -162,5 +171,22 @@ class FingerRemovalOpTest {
         // Left of the hole is brighter than right of it, and the middle is in between.
         assertThat(filled.red(41, 20)).isGreaterThan(filled.red(58, 20))
         assertThat(filled.red(50, 20)).isIn(com.google.common.collect.Range.closed(190, 215))
+    }
+
+    @Test
+    fun a_hole_across_most_of_a_large_page_is_filled_with_the_paper_around_it() {
+        // Big enough that the fill works on a shrunk copy of the window, which is what keeps a whole page within memory.
+        val side = 1200
+        val image = PixelImage.filled(side, side, paper[0], paper[1], paper[2])
+        val hole = BooleanArray(side * side) { i -> i % side in 100..1099 && i / side in 100..1099 }
+
+        val filled = PushPullFill.fill(image, hole)
+
+        for ((x, y) in listOf(100 to 100, 600 to 600, 1099 to 1099, 300 to 900)) {
+            assertThat(abs(filled.red(x, y) - paper[0])).isLessThan(4)
+            assertThat(abs(filled.blue(x, y) - paper[2])).isLessThan(4)
+        }
+        // Outside the hole nothing changes.
+        assertThat(filled.red(50, 50)).isEqualTo(paper[0])
     }
 }

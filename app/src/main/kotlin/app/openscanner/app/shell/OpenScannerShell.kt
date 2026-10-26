@@ -3,6 +3,7 @@ package app.openscanner.app.shell
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -10,70 +11,56 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.app.AppContainer
 import app.openscanner.app.OpenScannerApplication
 import app.openscanner.app.R
 import app.openscanner.app.ScanShortcuts
-import app.openscanner.core.designsystem.component.OrbFanState
+import app.openscanner.core.designsystem.component.DockFade
 import app.openscanner.core.designsystem.component.OrbMode
-import app.openscanner.core.designsystem.component.OrbModeFan
-import app.openscanner.core.designsystem.component.OsDockSlot
 import app.openscanner.core.designsystem.component.OsSnackbarHost
 import app.openscanner.core.designsystem.component.PaperSurface
-import app.openscanner.core.designsystem.component.ScanOrb
-import app.openscanner.core.designsystem.component.orbFan
 import app.openscanner.core.designsystem.component.rememberOrbFanState
 import app.openscanner.core.designsystem.component.rememberUndoHost
 import app.openscanner.core.designsystem.glass.GlassState
-import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.glass.ProvideTiltLight
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
@@ -82,15 +69,17 @@ import app.openscanner.core.designsystem.layout.OsWindowClass
 import app.openscanner.core.designsystem.layout.OsWindowLayout
 import app.openscanner.core.designsystem.motion.LocalOsSharedTransitionScope
 import app.openscanner.core.designsystem.motion.LocalOsVisibilityScope
-import app.openscanner.core.designsystem.motion.SharedKeys
-import app.openscanner.core.designsystem.motion.osSharedElement
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.domain.work.WorkCounts
+import app.openscanner.core.domain.work.WorkItem
+import app.openscanner.core.domain.work.WorkLedger
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DockDestination
+import app.openscanner.core.navigation.DockHold
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.LibraryRoute
+import app.openscanner.core.navigation.LocalDockHold
 import app.openscanner.core.navigation.OpenScannerNavHost
-import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.dockDestination
 import app.openscanner.core.ui.LocalScanIconControl
 import app.openscanner.core.ui.LocalSnackbarHostState
@@ -103,16 +92,16 @@ import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 import app.openscanner.core.ui.adaptive.ProvideOsWindowSize
 import app.openscanner.core.ui.keyboard.OnShortcut
 import app.openscanner.core.ui.keyboard.OsShortcut
+
 /**
  * The app shell: the navigation host, the floating dock and the Scan orb.
  *
- * The dock has exactly three slots and the orb sits above them so a one-handed user can reach it
- * (FR-UX-004). The dock is the only glass surface on a browsing screen, well inside the 3-4 surface
- * budget in ADR 6.
+ * The dock has four stops and the orb between two of them (Milestone R, N2): Library, Find, the orb, Tools, Settings. The orb sits
+ * above the bar so a one-handed user can reach it (FR-UX-004). The dock is the only glass surface on a browsing screen, well inside
+ * the 3-4 surface budget in ADR 6.
  *
- * The shell also installs the app's one snackbar queue and binds the navigator, so a feature can
- * navigate and show an undo without knowing about the shell. Every feature is constructed here,
- * which is the one place allowed to know them all.
+ * The shell also installs the app's one snackbar queue and binds the navigator, so a feature can navigate and show an undo without
+ * knowing about the shell. Every feature is constructed here, which is the one place allowed to know them all.
  */
 @Composable
 fun OpenScannerShell(
@@ -153,31 +142,51 @@ private fun ShellFrame(
 
     // The navigator is app-scoped and the back stack belongs to the composition; binding them here
     // is what lets a feature navigate without holding a reference to either.
-    LaunchedEffect(backStack) { container.navigator.attach(backStack) }
-
-    // The shell's hardware shortcuts (FR-UX-008). The activity offers a chord here only when the focused view did not
-    // use it (MainActivity.onKeyDown), and a claim is live only while the shell is composed.
-    OnShortcut(OsShortcut.SEARCH) {
-        container.navigator.goTo(SearchRoute)
-        true
+    // Another host (the scan-for-result activity) takes the navigator while it is in front, so this one takes it back on every
+    // resume, not only when it is composed. Detaching is limited to this stack, so a finishing host cannot take it from the one
+    // that is showing.
+    DisposableEffect(backStack) {
+        container.navigator.attach(backStack)
+        onDispose { container.navigator.detach(backStack) }
     }
-    OnShortcut(OsShortcut.NEW_SCAN) {
-        if (backStack.lastOrNull() !is CameraRoute) backStack.openCamera(modeId = null)
-        true
+    LifecycleResumeEffect(backStack) {
+        container.navigator.attach(backStack)
+        onPauseOrDispose { }
     }
-    OnShortcut(OsShortcut.SETTINGS) {
-        backStack.switchTo(DockDestination.SETTINGS)
-        true
-    }
-    OnShortcut(OsShortcut.LIBRARY) {
-        backStack.switchTo(DockDestination.LIBRARY)
-        true
-    }
-    OnShortcut(OsShortcut.UNDO) { undoHost.undoLast() }
 
     // Read outside `remember`: `LocalContext.current` is a composable read, and the graph is a
     // process-lifetime singleton, so capturing it once per composition is correct and cheap.
     val application = LocalContext.current.applicationContext as OpenScannerApplication
+    // Every background job, for the work chip and its sheet (Milestone R, P2). The ledger is the graph's one instance.
+    val workLedger = remember(application) { application.graph.workLedgerAccessor }
+    // The selection mode a screen asks the dock to yield for (R.4 fix). Read below to hide the dock; the library sets it.
+    val dockHold = remember { DockHold() }
+
+    // The shell's hardware shortcuts (FR-UX-008). The activity offers a chord here only when the focused view did not
+    // use it (MainActivity.onKeyDown), and a claim is live only while the shell is composed.
+    // The navigation chords belong to the library's shell. A host without a dock (the scan-for-result activity) would be sent
+    // to the library or to Settings beside the caller's scanner, and Ctrl+1 there would cancel the request; Escape and Undo still
+    // answer in every host.
+    if (showDock) {
+        OnShortcut(OsShortcut.SEARCH) {
+            backStack.switchTo(DockDestination.FIND)
+            true
+        }
+        OnShortcut(OsShortcut.NEW_SCAN) {
+            if (backStack.lastOrNull() !is CameraRoute) backStack.openCamera(modeId = null)
+            true
+        }
+        OnShortcut(OsShortcut.SETTINGS) {
+            backStack.switchTo(DockDestination.SETTINGS)
+            true
+        }
+        OnShortcut(OsShortcut.LIBRARY) {
+            backStack.switchTo(DockDestination.LIBRARY)
+            true
+        }
+    }
+    OnShortcut(OsShortcut.UNDO) { undoHost.undoLast() }
+
     val installers = remember(container, application) {
         // **The application's one graph, not a fresh one.** Calling `createAppGraph(container)` here would
         // build a *second* graph, and every `@SingleIn(AppScope::class)` binding would then exist twice —
@@ -190,10 +199,12 @@ private fun ShellFrame(
         appContainerEntryInstallers(container, contributed)
     }
 
-    // The dock belongs to the two browsing screens only (design board: Library, Settings). Every other
-    // screen — camera, review, document, share, onboarding — owns its bottom edge, and a dock drawn over
-    // it hid their primary actions (the document's Share button sat under it).
-    val dockVisible = showDock && (active == DockDestination.LIBRARY || active == DockDestination.SETTINGS)
+    // The dock belongs to the browsing screens only: the four stops (design board, Milestone R N2). Every other screen (camera,
+    // review, document, share, onboarding, the tools' workbenches) owns its bottom edge, and a dock drawn over it hid their primary
+    // actions (the document's Share button sat under it).
+    // A screen in a selection mode (the library's selection bar) takes the dock's place, so the dock steps aside while it holds (Milestone
+    // R, R.4 fix): one floating bar at the bottom, never two.
+    val dockVisible = showDock && active != null && active in DockDestination.barStops && !dockHold.held
     // On a wide window the dock is a vertical rail on the leading edge, so a detail pane keeps its bottom edge
     // (FR-UX-008).
     val rail = dockVisible && OsWindowLayout.usesRail(LocalOsWindowSize.current.width)
@@ -215,6 +226,7 @@ private fun ShellFrame(
                 LocalDragOutSource provides container.dragOutSource,
                 LocalSnackbarHostState provides snackbarHostState,
                 LocalScanIconControl provides scanIcon,
+                LocalDockHold provides dockHold,
             ) {
                 AppLockGate(lock = container.appLockController, modifier = modifier) {
                     Scaffold(
@@ -272,6 +284,7 @@ private fun ShellFrame(
                                         dockVisible = dockVisible,
                                         rail = rail,
                                         active = active,
+                                        workLedger = workLedger,
                                     )
                                 }
                             }
@@ -284,11 +297,13 @@ private fun ShellFrame(
 }
 
 /**
- * The screens and, on the two browsing screens, the dock over them.
+ * The screens and, on the browsing screens, the dock over them.
  *
- * - Scrolling a list down tucks the dock's two stops into the orb and scrolling up brings them back (idea board 11).
- *   The shell watches the scroll through a nested-scroll connection, so no screen has to report it.
+ * - Scrolling a list down slims the dock (Milestone R, N2): the bar goes from 56 to 44 dp and its labels fade; scrolling back up
+ *   restores it. Under reduce motion the change is immediate. The shell watches the scroll through a nested-scroll connection, so no
+ *   screen has to report it.
  * - Holding the orb fans out the capture modes (idea board 10).
+ * - The work chip floats at the top of the dock tabs while anything runs or has failed (P2).
  */
 @Composable
 private fun ShellBody(
@@ -298,18 +313,19 @@ private fun ShellBody(
     dockVisible: Boolean,
     rail: Boolean,
     active: DockDestination?,
+    workLedger: WorkLedger,
 ) {
-    var tucked by remember { mutableStateOf(false) }
+    var slim by remember { mutableStateOf(false) }
     // A new destination always shows the whole dock.
-    LaunchedEffect(active) { tucked = false }
-    val tuckWatcher = remember {
+    LaunchedEffect(active) { slim = false }
+    val slimWatcher = remember {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (consumed.y < -TUCK_THRESHOLD) {
-                    tucked = true
-                } else if (consumed.y > TUCK_THRESHOLD || available.y > 0f) {
-                    // Scrolling back up, or pulling at the top of the list: the stops come back.
-                    tucked = false
+                if (consumed.y < -SLIM_THRESHOLD) {
+                    slim = true
+                } else if (consumed.y > SLIM_THRESHOLD || available.y > 0f) {
+                    // Scrolling back up, or pulling at the top of the list: the bar comes back to its full height.
+                    slim = false
                 }
                 return Offset.Zero
             }
@@ -318,11 +334,23 @@ private fun ShellBody(
     val fan = rememberOrbFanState()
     val modes = orbModes()
     val motion = OsTheme.motion
-    val tuck by animateFloatAsState(
-        targetValue = if (tucked) 1f else 0f,
+    val barHeight by animateDpAsState(
+        targetValue = if (slim) DOCK_BAR_SLIM_HEIGHT else DOCK_BAR_HEIGHT,
         animationSpec = if (motion.animationsEnabled) spring(dampingRatio = 0.8f, stiffness = 420f) else snap(),
-        label = "dockTuck",
+        label = "dockBar",
     )
+    val labelAlpha by animateFloatAsState(
+        targetValue = if (slim) 0f else 1f,
+        animationSpec = if (motion.animationsEnabled) tween(DOCK_FADE_MILLIS) else snap(),
+        label = "dockLabels",
+    )
+    val configuration = LocalConfiguration.current
+    val labelsShown = dockLabelsShown(configuration.screenWidthDp.toFloat(), LocalDensity.current.fontScale)
+
+    // The ledger's items, read live: the chip counts them and the sheet lists them.
+    val items: List<WorkItem> by workLedger.items.collectAsState(initial = emptyList())
+    val counts = WorkCounts.of(items)
+    var sheetOpen by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         OpenScannerNavHost(
@@ -332,7 +360,7 @@ private fun ShellBody(
                 .fillMaxSize()
                 // The rail takes the leading edge, so the screens and the list pane start beside it, not under it.
                 .then(if (rail) Modifier.padding(start = OsWindowLayout.RailWidth) else Modifier)
-                .nestedScroll(tuckWatcher)
+                .nestedScroll(slimWatcher)
                 .glassSource(glassState),
         )
 
@@ -344,24 +372,9 @@ private fun ShellBody(
         ) {
             CompositionLocalProvider(LocalOsVisibilityScope provides this) {
                 Box(Modifier.fillMaxSize()) {
-                    // The board's fade behind the dock: content dissolves into the paper instead of sliding under the
-                    // glass edge. It thins as the dock tucks away, so the list reads right down to the orb. A rail has
-                    // no
-                    // bottom edge to fade into, so it draws none.
-                    if (!rail) Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(200.dp)
-                            .graphicsLayer { alpha = 1f - 0.45f * tuck }
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.74f to OsTheme.colors.paper,
-                                    1f to OsTheme.colors.paper,
-                                ),
-                            ),
-                    )
+                    // The fade behind the dock: content dissolves into the paper instead of sliding under the glass edge. A rail
+                    // has no bottom edge to fade into, so it draws none.
+                    if (!rail) DockFade(Modifier.align(Alignment.BottomCenter))
                     // The scrim behind the open fan.
                     if (fan.openFraction > 0f) {
                         Box(
@@ -376,9 +389,10 @@ private fun ShellBody(
                             active = active,
                             onSelect = { destination -> backStack.switchTo(destination) },
                             glassState = glassState,
-                            // The same tuck as the bottom dock (idea board 11): the stops slide in to the orb while a
-                            // list scrolls.
-                            tuck = maxOf(tuck, fan.openFraction.coerceIn(0f, 1f)),
+                            labelAlpha = labelAlpha,
+                            labelsShown = labelsShown,
+                            // The bar steps aside while the fan is open, so its stops never sit under the modes.
+                            tuck = fan.openFraction.coerceIn(0f, 1f),
                             fan = fan,
                             modes = modes,
                             onPickMode = { mode -> backStack.openCamera(mode.id) },
@@ -392,26 +406,50 @@ private fun ShellBody(
                             active = active,
                             onSelect = { destination -> backStack.switchTo(destination) },
                             glassState = glassState,
+                            barHeight = barHeight,
+                            labelAlpha = labelAlpha,
+                            labelsShown = labelsShown,
                             // The bar steps aside while the fan is open, so the lower beads never sit on its stops.
-                            tuck = maxOf(tuck, fan.openFraction.coerceIn(0f, 1f)),
+                            tuck = fan.openFraction.coerceIn(0f, 1f),
                             fan = fan,
                             modes = modes,
                             onPickMode = { mode -> backStack.openCamera(mode.id) },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                // 58dp in from each side and 24dp up, per the board; the dock adds 24dp of its own
-                                // round the bar so its shadow has room inside the cut-out layer.
-                                .padding(start = 34.dp, end = 34.dp),
+                                // Level with the paper's gutter on each side; the dock adds 24dp of its own above and below the bar so
+                                // its shadow has room inside the cut-out layer.
+                                .padding(horizontal = 16.dp),
+                        )
+                    }
+                    // Floats at the top of the dock tabs only: never in the camera or a full-screen viewer, and clear of the orb.
+                    if (counts.showsChip) {
+                        WorkChip(
+                            counts = counts,
+                            ring = workChipRing(items),
+                            glassState = glassState,
+                            onOpen = { sheetOpen = true },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 8.dp),
                         )
                     }
                 }
             }
         }
     }
+
+    if (sheetOpen) {
+        WorkSheet(
+            items = items,
+            ledger = workLedger,
+            onDismiss = { sheetOpen = false },
+        )
+    }
 }
 
-/** The modes the orb fans out: the everyday five, each with its Fold icon. */
+/** The modes the orb fans out, in the camera carousel's order: Receipt, ID card, Document, Book, QR and barcode (Milestone R, C1). */
 @Composable
 private fun orbModes(): List<OrbMode> {
     val document = stringResource(R.string.orb_mode_document)
@@ -421,197 +459,11 @@ private fun orbModes(): List<OrbMode> {
     val qr = stringResource(R.string.orb_mode_qr)
     return remember(document, receipt, idCard, book, qr) {
         listOf(
-            OrbMode("document", document, OsIcons.Page),
             OrbMode("receipt", receipt, OsIcons.Receipt),
             OrbMode("idcard", idCard, OsIcons.IdCard),
+            OrbMode("document", document, OsIcons.Page),
             OrbMode("book", book, OsIcons.Book),
             OrbMode("barcode", qr, OsIcons.Qr),
-        )
-    }
-}
-
-/**
- * The floating dock. Switching to a top-level destination keeps the stack shallow, which is what
- * makes the three slots feel like tabs rather than a growing pile (FR-UX-004).
- *
- * [tuck] runs from 0 (the whole bar) to 1 (only the orb): the bar narrows and fades and its stops slide in under the
- * orb.
- */
-@Composable
-private fun Dock(
-    active: DockDestination?,
-    onSelect: (DockDestination) -> Unit,
-    glassState: GlassState,
-    tuck: Float,
-    fan: OrbFanState,
-    modes: List<OrbMode>,
-    onPickMode: (OrbMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scanModesLabel = stringResource(R.string.cd_scan_orb_modes)
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = 1f - 0.62f * tuck
-                    alpha = 1f - tuck
-                }
-                // The board masks a round hole out of the middle of the bar (`circle 48px`, edge at 47px), and the
-                // orb sits in it rather than on top of the glass. The layer is 24dp larger than the bar on every
-                // side so the bar's shadow is drawn inside it rather than cut off at the bar's edge.
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawCircle(color = Color.Black, radius = 47.dp.toPx(), blendMode = BlendMode.Clear)
-                }
-                .padding(24.dp),
-        ) {
-            GlassSurface(
-                state = glassState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(74.dp),
-                shape = RoundedCornerShape(OsTheme.shape.dock),
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    OsDockSlot(
-                        label = stringResource(R.string.nav_library),
-                        icon = OsIcons.Library,
-                        selected = active == DockDestination.LIBRARY,
-                        onClick = { onSelect(DockDestination.LIBRARY) },
-                        modifier = Modifier.graphicsLayer { translationX = 40.dp.toPx() * tuck },
-                    )
-                    OsDockSlot(
-                        label = stringResource(R.string.nav_settings),
-                        icon = OsIcons.Settings,
-                        selected = active == DockDestination.SETTINGS,
-                        onClick = { onSelect(DockDestination.SETTINGS) },
-                        modifier = Modifier.graphicsLayer { translationX = -40.dp.toPx() * tuck },
-                    )
-                }
-            }
-        }
-        OrbModeFan(
-            modes = modes,
-            progress = fan.openFraction,
-            hovered = fan.hovered,
-            glassState = glassState,
-        )
-        ScanOrb(
-            onClick = { onSelect(DockDestination.SCAN) },
-            contentDescription = stringResource(R.string.cd_scan_orb),
-            size = 76.dp,
-            modifier = Modifier
-                .osSharedElement(SharedKeys.SCAN_ORB)
-                .orbFan(fan, modes, onPickMode)
-                // TalkBack reaches the modes as actions on the orb, since a hold-and-slide is not a gesture it can
-                // make.
-                .semantics {
-                    customActions = modes.map { mode ->
-                        CustomAccessibilityAction(scanModesLabel.format(mode.label)) {
-                            onPickMode(mode)
-                            true
-                        }
-                    }
-                },
-        )
-    }
-}
-
-/**
- * The dock as a vertical glass rail on the leading edge of a medium or expanded window (FR-UX-008). It carries the same
-  * two stops and the same orb as the bottom dock: the orb sits in a round cut-out in the middle of the bar, and the
-  * stops
- * sit above and below it.
- */
-@Composable
-private fun DockRail(
-    active: DockDestination?,
-    onSelect: (DockDestination) -> Unit,
-    glassState: GlassState,
-    tuck: Float,
-    fan: OrbFanState,
-    modes: List<OrbMode>,
-    onPickMode: (OrbMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scanModesLabel = stringResource(R.string.cd_scan_orb_modes)
-    Box(modifier.width(OsWindowLayout.RailWidth), contentAlignment = Alignment.Center) {
-        // The bar narrows toward the orb and fades as it tucks, as the bottom dock does. The orb is not in this box.
-        Box(
-            Modifier.graphicsLayer {
-                scaleY = 1f - 0.62f * tuck
-                alpha = 1f - tuck
-            },
-        ) {
-            GlassSurface(
-                state = glassState,
-                modifier = Modifier
-                    .width(RAIL_BAR_WIDTH)
-                    .height(RAIL_BAR_HEIGHT)
-                    // The same cut-out as the bottom dock: the layer is offscreen so the clear is drawn through the
-                    // glass.
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawCircle(color = Color.Black, radius = RAIL_CUTOUT_RADIUS.toPx(), blendMode = BlendMode.Clear)
-                    },
-                shape = RoundedCornerShape(OsTheme.shape.dock),
-            ) {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 14.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // The stops slide in toward the orb as the bar tucks, one from each end (the bottom dock slides its
-                    // two).
-                    OsDockSlot(
-                        label = stringResource(R.string.nav_library),
-                        icon = OsIcons.Library,
-                        selected = active == DockDestination.LIBRARY,
-                        onClick = { onSelect(DockDestination.LIBRARY) },
-                        modifier = Modifier.graphicsLayer { translationY = RAIL_TUCK_TRAVEL.toPx() * tuck },
-                    )
-                    OsDockSlot(
-                        label = stringResource(R.string.nav_settings),
-                        icon = OsIcons.Settings,
-                        selected = active == DockDestination.SETTINGS,
-                        onClick = { onSelect(DockDestination.SETTINGS) },
-                        modifier = Modifier.graphicsLayer { translationY = -RAIL_TUCK_TRAVEL.toPx() * tuck },
-                    )
-                }
-            }
-        }
-        OrbModeFan(
-            modes = modes,
-            progress = fan.openFraction,
-            hovered = fan.hovered,
-            glassState = glassState,
-        )
-        ScanOrb(
-            onClick = { onSelect(DockDestination.SCAN) },
-            contentDescription = stringResource(R.string.cd_scan_orb),
-            size = 76.dp,
-            modifier = Modifier
-                .osSharedElement(SharedKeys.SCAN_ORB)
-                .orbFan(fan, modes, onPickMode)
-                .semantics {
-                    customActions = modes.map { mode ->
-                        CustomAccessibilityAction(scanModesLabel.format(mode.label)) {
-                            onPickMode(mode)
-                            true
-                        }
-                    }
-                },
         )
     }
 }
@@ -638,18 +490,8 @@ private fun NavBackStack<NavKey>.switchTo(destination: DockDestination) {
 /** How far an undo sits above the bottom while the dock shows: the dock and its orb, and a little air. */
 private val DOCK_CLEARANCE = 112.dp
 
-/** How far a list must move in one go before the dock tucks or comes back, in pixels: a nudge does nothing. */
-private const val TUCK_THRESHOLD = 6f
+/** How far a list must move in one go before the dock slims or comes back, in pixels: a nudge does nothing. */
+private const val SLIM_THRESHOLD = 6f
 
 /** The dock's own fade as the camera takes over; the orb itself travels as a shared element. */
 private const val DOCK_FADE_MILLIS = 260
-
-/** The rail's glass bar: narrower than the rail's column, tall enough for the two stops and the orb's cut-out. */
-private val RAIL_BAR_WIDTH = 72.dp
-private val RAIL_BAR_HEIGHT = 248.dp
-
-/** The round cut-out the orb sits in, as on the bottom dock. */
-private val RAIL_CUTOUT_RADIUS = 47.dp
-
-/** How far each rail stop travels toward the orb when the rail tucks: from its end of the bar to the orb. */
-private val RAIL_TUCK_TRAVEL = 84.dp

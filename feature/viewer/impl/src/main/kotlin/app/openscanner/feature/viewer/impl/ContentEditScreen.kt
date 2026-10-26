@@ -24,10 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -57,14 +58,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.R as DesignSystemR
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsChip
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.OsTextField
-import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsScreen
@@ -111,7 +111,6 @@ fun ContentEditScreen(
             }
         }
     }
-    val closeLabel = stringResource(R.string.os_feature_viewer_impl_content_edit_close)
     // Changes waiting to be saved are asked about before they go: a back press (or the close button) dropped them without a word.
     var confirmLeave by remember { mutableStateOf(false) }
     val leave: () -> Unit = {
@@ -123,33 +122,20 @@ fun ContentEditScreen(
     }
     BackHandler(enabled = state.queued.isNotEmpty()) { confirmLeave = true }
     if (confirmLeave) {
-        AlertDialog(
-            onDismissRequest = { confirmLeave = false },
-            title = { Text(stringResource(R.string.os_feature_viewer_impl_content_edit_discard_title)) },
-            text = {
-                Text(
-                    pluralStringResource(
-                        R.plurals.os_feature_viewer_impl_content_edit_discard_message,
-                        state.queued.size,
-                        state.queued.size,
-                    ),
-                )
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_viewer_impl_content_edit_discard_title),
+            consequence = pluralStringResource(
+                R.plurals.os_feature_viewer_impl_content_edit_discard_message,
+                state.queued.size,
+                state.queued.size,
+            ),
+            confirmLabel = stringResource(R.string.os_feature_viewer_impl_content_edit_discard),
+            keepLabel = stringResource(R.string.os_feature_viewer_impl_content_edit_keep_editing),
+            onConfirm = {
+                confirmLeave = false
+                onBack()
             },
-            confirmButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_discard),
-                    onClick = {
-                        confirmLeave = false
-                        onBack()
-                    },
-                )
-            },
-            dismissButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_keep_editing),
-                    onClick = { confirmLeave = false },
-                )
-            },
+            onDismiss = { confirmLeave = false },
         )
     }
 
@@ -157,7 +143,7 @@ fun ContentEditScreen(
         title = stringResource(R.string.os_feature_viewer_impl_content_edit_title),
         subtitle = state.title.ifEmpty { null },
         modifier = modifier,
-        trailing = { OsIconButton(icon = OsIcons.Close, contentDescription = closeLabel, onClick = leave) },
+        onBack = leave,
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             when (state.status) {
@@ -255,7 +241,14 @@ private fun PageCanvas(state: ContentEditUiState, onTap: (Float, Float) -> Unit)
     val pageHeight = state.pageHeightPt
     if (pageWidth <= 0f || pageHeight <= 0f) return
     val tile: RenderedTile? = state.page
-    val bitmap: ImageBitmap? = remember(tile) { tile?.toImageBitmap() }
+    // The page is made off the composition: a full page is a large bitmap, and making it while composing stalls the screen.
+    val bitmap: ImageBitmap? = produceState<ImageBitmap?>(initialValue = null, tile) {
+        value = tile?.let { withContext(Dispatchers.Default) { it.toImageBitmap() } }
+    }.value
+    // The pixels of a page that is left are held by its bitmap, so that bitmap is recycled rather than left to the collector.
+    DisposableEffect(bitmap) {
+        onDispose { bitmap?.asAndroidBitmap()?.recycle() }
+    }
     var widthPx by remember { mutableIntStateOf(0) }
     val accent = OsTheme.colors.accent
     val ink = OsTheme.colors.ink

@@ -17,10 +17,10 @@ object EngineVersions {
     const val DETECTOR_ML = "det-ml-0"
 
     /** Perspective warp and orientation normalisation. */
-    const val WARP = "warp-1"
+    const val WARP = "warp-2"
 
     /** The filter pipeline (Phase 7). */
-    const val FILTERS = "filters-1"
+    const val FILTERS = "filters-2"
     const val COMPOSE = "compose-1"
     const val ROTATE = "rotate-2"
 

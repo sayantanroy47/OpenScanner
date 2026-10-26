@@ -8,6 +8,8 @@ import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfPageImage
 import app.openscanner.engine.pdf.PdfWord
 import app.openscanner.engine.pdf.PdfWriteResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
@@ -58,6 +60,8 @@ class MuPdfExporter(
             }
             var count = 0
             for ((index, page) in pages.withIndex()) {
+                // A long export is stopped between pages when its caller goes, rather than running on to the save.
+                ensureActive()
                 val words = textFor?.invoke(index).orEmpty()
                 digest.update(
                     when (page) {
@@ -98,6 +102,9 @@ class MuPdfExporter(
                 StandardCopyOption.REPLACE_EXISTING,
             )
             PdfWriteResult.Written(target.absolutePath, target.length())
+        } catch (cancelled: CancellationException) {
+            temp.delete()
+            throw cancelled
         } catch (throwable: Throwable) {
             temp.delete()
             PdfWriteResult.Failed("export_pdf_failed", throwable)

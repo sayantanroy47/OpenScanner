@@ -24,6 +24,27 @@ class PageContentTest {
     }
 
     @Test
+    fun a_picture_of_another_shape_is_letterboxed_on_named_paper_not_stretched() {
+        // A square picture on a 500 x 1000 pt page: 500 x 500, centred vertically.
+        val square = PdfPageImage.Jpeg(byteArrayOf(0xFF.toByte(), 0xD8.toByte()), 800, 800, 500f, 1000f, components = 3)
+        val out = String(PageContent.of(square, emptyList()), Charsets.US_ASCII)
+        assertThat(out).isEqualTo("q\n500.000 0 0 500.000 0.000 250.000 cm\n/Im0 Do\nQ\n")
+    }
+
+    @Test
+    fun the_text_follows_a_letterboxed_picture() {
+        val wide = PdfPageImage.Jpeg(byteArrayOf(0xFF.toByte(), 0xD8.toByte()), 2000, 1000, 500f, 1000f, components = 3)
+        val out = String(
+            PageContent.of(wide, listOf(PdfWord("ab", left = 0f, top = 0f, right = 0.5f, bottom = 1f))),
+            Charsets.US_ASCII,
+        )
+        // The picture is 500 x 250 at y = 375; a word filling its height is 250 pt high and starts at the picture's bottom.
+        assertThat(out).contains("q\n1 0 0 1 0.000 375.000 cm\n")
+        assertThat(out).contains("/F1 250.000 Tf\n")
+        assertThat(out).endsWith("ET\nQ\n")
+    }
+
+    @Test
     fun a_word_is_invisible_text_placed_at_the_bottom_left_of_its_box() {
         val out = text(listOf(PdfWord("ab", left = 0.1f, top = 0.2f, right = 0.3f, bottom = 0.3f)))
 

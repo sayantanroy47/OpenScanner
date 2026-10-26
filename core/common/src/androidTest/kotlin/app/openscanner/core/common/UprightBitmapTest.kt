@@ -22,9 +22,20 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class UprightBitmapTest {
-    private fun taggedJpeg(orientation: Int): ByteArray {
+    /**
+     * A 40 x 20 picture with a red left half and a blue right half. With [greenTop], its top five rows are green as well, so a
+     * mirror shows up: a flip moves the red half, and the green band moves to the bottom when the picture is flipped vertically.
+     */
+    private fun taggedJpeg(orientation: Int, greenTop: Boolean = false): ByteArray {
         val bitmap = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888)
-        for (x in 0 until 40) for (y in 0 until 20) bitmap.setPixel(x, y, if (x < 20) Color.RED else Color.BLUE)
+        for (x in 0 until 40) for (y in 0 until 20) {
+            val colour = when {
+                greenTop && y < 5 -> Color.GREEN
+                x < 20 -> Color.RED
+                else -> Color.BLUE
+            }
+            bitmap.setPixel(x, y, colour)
+        }
         val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }.toByteArray()
         val cache = ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
         val file = File.createTempFile("tagged", ".jpg", cache)
@@ -66,6 +77,63 @@ class UprightBitmapTest {
         val bitmap = UprightBitmap.decode(taggedJpeg(ExifInterface.ORIENTATION_ROTATE_270), maxEdge = 40)!!
         assertEquals(20, bitmap.width)
         assertEquals(40, bitmap.height)
+    }
+
+    @Test
+    fun the_cap_holds_when_the_sample_overshoots_and_the_picture_still_comes_back_upright() {
+        // 40 x 20 raw, sampled down to 20 x 10 for a cap of 15, then scaled to 15 x 8 before the turn: the long edge is
+        // the cap, and the red half is still on top.
+        val bitmap = UprightBitmap.decode(taggedJpeg(ExifInterface.ORIENTATION_ROTATE_90), maxEdge = 15)!!
+        assertEquals(15, bitmap.height)
+        assert(bitmap.width <= 15) { "the short edge should be no longer than the cap, was ${bitmap.width}" }
+        val top = bitmap.getPixel(bitmap.width / 2, 1)
+        assert(Color.red(top) > 200 && Color.blue(top) < 80) { "top should be red, was ${Integer.toHexString(top)}" }
+    }
+
+    private fun isRed(pixel: Int) = Color.red(pixel) > 200 && Color.blue(pixel) < 80 && Color.green(pixel) < 80
+    private fun isBlue(pixel: Int) = Color.blue(pixel) > 200 && Color.red(pixel) < 80 && Color.green(pixel) < 80
+    private fun isGreen(pixel: Int) = Color.green(pixel) > 200 && Color.red(pixel) < 80 && Color.blue(pixel) < 80
+
+    @Test
+    fun a_horizontal_flip_tag_mirrors_the_picture_and_keeps_its_size() {
+        // Raw: red bottom-left, blue bottom-right, green band on top. Mirrored left to right, red moves to the right.
+        val bitmap = UprightBitmap.decode(taggedJpeg(ExifInterface.ORIENTATION_FLIP_HORIZONTAL, greenTop = true))!!
+        assertEquals(40, bitmap.width)
+        assertEquals(20, bitmap.height)
+        assert(isRed(bitmap.getPixel(35, 15))) { "right side should be red after a horizontal flip" }
+        assert(isBlue(bitmap.getPixel(5, 15))) { "left side should be blue after a horizontal flip" }
+        assert(isGreen(bitmap.getPixel(20, 2))) { "the green band should stay on top" }
+    }
+
+    @Test
+    fun a_vertical_flip_tag_mirrors_the_picture_top_to_bottom_and_keeps_its_size() {
+        val bitmap = UprightBitmap.decode(taggedJpeg(ExifInterface.ORIENTATION_FLIP_VERTICAL, greenTop = true))!!
+        assertEquals(40, bitmap.width)
+        assertEquals(20, bitmap.height)
+        assert(isRed(bitmap.getPixel(5, 2))) { "the red half should be on top after a vertical flip" }
+        assert(isGreen(bitmap.getPixel(5, 17))) { "the green band should be at the bottom after a vertical flip" }
+    }
+
+    @Test
+    fun a_transpose_tag_turns_a_quarter_and_mirrors_so_the_raw_point_x_y_lands_on_y_x() {
+        // Transpose is (x, y) to (y, x): the 40 x 20 raw picture becomes 20 x 40, and its green band becomes the left edge.
+        val bitmap = UprightBitmap.decode(taggedJpeg(ExifInterface.ORIENTATION_TRANSPOSE, greenTop = true))!!
+        assertEquals(20, bitmap.width)
+        assertEquals(40, bitmap.height)
+        assert(isRed(bitmap.getPixel(10, 10))) { "raw (10, 10) should land on (10, 10) and be red" }
+        assert(isBlue(bitmap.getPixel(10, 30))) { "raw (30, 10) should land on (10, 30) and be blue" }
+        assert(isGreen(bitmap.getPixel(2, 20))) { "the green band should be on the left after a transpose" }
+    }
+
+    @Test
+    fun a_transverse_tag_turns_a_quarter_and_mirrors_so_the_raw_point_x_y_lands_on_h_minus_y_w_minus_x() {
+        // Transverse is (x, y) to (19 - y, 39 - x) for this 40 x 20 picture: the green band ends up on the right edge.
+        val bitmap = UprightBitmap.decode(taggedJpeg(ExifInterface.ORIENTATION_TRANSVERSE, greenTop = true))!!
+        assertEquals(20, bitmap.width)
+        assertEquals(40, bitmap.height)
+        assert(isRed(bitmap.getPixel(9, 29))) { "raw (10, 10) should land on (9, 29) and be red" }
+        assert(isBlue(bitmap.getPixel(9, 9))) { "raw (30, 10) should land on (9, 9) and be blue" }
+        assert(isGreen(bitmap.getPixel(17, 19))) { "the green band should be on the right after a transverse turn" }
     }
 
     @Test

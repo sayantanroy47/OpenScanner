@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
 import org.junit.Rule
 import org.junit.Test
@@ -84,6 +85,8 @@ class SettingsScreenshotTest(
         private val title: String,
         private val subtitle: String?,
     ) : SettingsSection {
+        override val group: SettingsGroup get() = SettingsGroup.LOOK
+
         @Composable
         override fun title(): String = title
 
@@ -91,7 +94,7 @@ class SettingsScreenshotTest(
         override fun subtitle(): String? = subtitle
 
         @Composable
-        override fun Content(modifier: Modifier) {
+        override fun Content(modifier: Modifier, highlightEntryId: String?) {
             Column(modifier.fillMaxWidth()) {
                 Text(
                     text = "A row in $id",

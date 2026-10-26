@@ -2,14 +2,19 @@
 package app.openscanner.core.datastore
 
 import android.content.Context
+import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import java.io.IOException
@@ -58,6 +63,9 @@ class SettingsStoreFactory(
         if (existing != null) return TypedSettingsStore(existing as DataStore<T>, default)
         val created = DataStoreFactory.create(
             serializer = JsonSerializer(serializer, default, json),
+            // A damaged file is replaced with the defaults on the next read, so the setting is writable again. Without this the
+            // corruption is thrown on every write, and the file is never repaired.
+            corruptionHandler = ReplaceFileCorruptionHandler { default },
             scope = scope,
             produceFile = { context.dataStoreFile("settings/$name.json") },
         ) as DataStore<Any?>
@@ -73,13 +81,45 @@ class TypedSettingsStore<T>(
     private val dataStore: DataStore<T>,
     private val default: T,
 ) {
-    val flow: Flow<T> = dataStore.data.catch { throwable ->
-        // A corrupt settings file must not crash the app: fall back to defaults and let the next
-        // write repair the file.
-        if (throwable is IOException) emit(default) else throw throwable
+    /**
+     * The value, as it changes. A read error must not crash the app: the default stands in for the value, and the read is tried
+     * again a few times, so a collector that lives as long as the process keeps getting updates after a passing error rather than
+     * stopping for good at the first one. After the last try the default is the value until the collector starts again.
+     */
+    val flow: Flow<T> = dataStore.data
+        .retryWhen { cause, attempt ->
+            if (cause !is IOException) return@retryWhen false
+            if (attempt == 0L) emit(default)
+            if (attempt >= READ_RETRIES) return@retryWhen false
+            delay(RETRY_PAUSE_MILLIS * (attempt + 1))
+            true
+        }
+        .catch { throwable -> if (throwable is IOException) emit(default) else throw throwable }
+
+    /**
+     * The value now, or the default when it cannot be read. A cancelled caller is cancelled, not handed the default: it must stop,
+     * not go on as if the setting were unset.
+     */
+    suspend fun get(): T = try {
+        flow.first()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        default
     }
 
-    suspend fun get(): T = runCatching { flow.first() }.getOrDefault(default)
+    /**
+     * The stored value, or null when it could not be read. For a caller to which the default is the unsafe answer (whether the
+     * person finished onboarding, whether the app is locked), a read error must be told apart from a value that is really the
+     * default.
+     */
+    suspend fun getOrNull(): T? = try {
+        dataStore.data.first()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
     suspend fun set(value: T) {
         dataStore.updateData { value }
@@ -89,6 +129,12 @@ class TypedSettingsStore<T>(
         dataStore.updateData { current -> transform(current) }
     }
 }
+
+/** How many times [TypedSettingsStore.flow] reads again after a read error before it settles on the default. */
+private const val READ_RETRIES = 3L
+
+/** The pause before the first read again; each later one waits that much longer. */
+private const val RETRY_PAUSE_MILLIS = 200L
 
 /** kotlinx.serialization-backed [Serializer] for DataStore. */
 internal class JsonSerializer<T>(
@@ -102,7 +148,8 @@ internal class JsonSerializer<T>(
         val text = input.readBytes().decodeToString()
         if (text.isBlank()) default else json.decodeFromString(serializer, text)
     } catch (e: kotlinx.serialization.SerializationException) {
-        throw IOException("Corrupt settings file; falling back to defaults", e)
+        // DataStore repairs only a CorruptionException (an IOException subclass), so that is what a bad file must raise.
+        throw CorruptionException("Corrupt settings file; falling back to defaults", e)
     }
 
     override suspend fun writeTo(t: T, output: OutputStream) {

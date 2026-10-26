@@ -52,13 +52,12 @@ object PerspectiveGeometry {
         val heightSquared = (n3[0] / f) * (n3[0] / f) + (n3[1] / f) * (n3[1] / f) + n3[2] * n3[2]
         if (heightSquared <= 0.0) return simple
         val aspect = sqrt(widthSquared / heightSquared).toFloat()
-        // A recovered aspect wildly different from the sides' own is the method failing on noisy corners, not a page
-        // that is three times wider than it looks.
-        return if (aspect.isNaN() || aspect / simple > MAX_DISAGREEMENT || simple / aspect > MAX_DISAGREEMENT) {
-            simple
-        } else {
-            aspect
-        }
+        if (aspect.isNaN()) return simple
+        // The construction amplifies corner error about four times: with corners 1 % of the picture off, as a detected
+        // outline often is, one page in seven came out stretched or squashed by more than 10 %, while averaging the
+        // sides stayed within 4 %. Even a steep 35-degree tilt moves the side average by under 5 %, so the recovered
+        // shape is used only as a correction of that size; beyond it the answer is the corners' noise, not the page.
+        return aspect.coerceIn(simple / MAX_CORRECTION, simple * MAX_CORRECTION)
     }
 
     private fun simpleAspect(m1: DoubleArray, m2: DoubleArray, m3: DoubleArray, m4: DoubleArray): Float {
@@ -77,5 +76,5 @@ object PerspectiveGeometry {
     private fun dot(a: DoubleArray, b: DoubleArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
     private const val EPSILON = 1e-9
-    private const val MAX_DISAGREEMENT = 2.5f
+    private const val MAX_CORRECTION = 1.08f
 }

@@ -5,6 +5,7 @@ import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.CompressFit
 import app.openscanner.core.domain.pdf.ContentEditOutcome
 import app.openscanner.core.domain.pdf.MergeRequest
+import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.domain.pdf.OutputPage
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.pdf.SplitMode
@@ -112,12 +113,18 @@ class FakePdfToolApi : PdfToolApi {
         password: String?,
         info: PdfInfo,
         pages: List<OutputPage>,
+        onProgress: PageProgress?,
     ): OsResult<Unit> {
         editPagesCalls += Triple(documentId, password, pages)
         return editPagesResult
     }
 
-    override suspend fun merge(requests: List<MergeRequest>, title: String, bookmarkEachFile: Boolean): OsResult<Document> {
+    override suspend fun merge(
+        requests: List<MergeRequest>,
+        title: String,
+        bookmarkEachFile: Boolean,
+        onProgress: PageProgress?,
+    ): OsResult<Document> {
         mergeCalls += Triple(requests, title, bookmarkEachFile)
         return mergeResult
     }
@@ -127,6 +134,7 @@ class FakePdfToolApi : PdfToolApi {
         password: String?,
         info: PdfInfo,
         mode: SplitMode,
+        onProgress: PageProgress?,
     ): OsResult<SplitOutcome> {
         splitCalls += mode
         return splitResult
@@ -157,6 +165,7 @@ class FakePdfToolApi : PdfToolApi {
         password: String?,
         info: PdfInfo,
         compression: PdfCompression,
+        onProgress: PageProgress?,
     ): OsResult<Document> {
         compressCalls += compression
         return compressResult
@@ -169,6 +178,7 @@ class FakePdfToolApi : PdfToolApi {
         userPassword: String,
         ownerPassword: String,
         permissions: PdfPermissions,
+        onProgress: PageProgress?,
     ): OsResult<Document> {
         protectCalls += ProtectCall(documentId, password, userPassword, ownerPassword, permissions)
         return protectResult
@@ -187,7 +197,7 @@ class FakePdfToolApi : PdfToolApi {
         return extractResult
     }
 
-    override suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo): OsResult<Document> {
+    override suspend fun unlock(documentId: DocumentId, password: String?, info: PdfInfo, onProgress: PageProgress?): OsResult<Document> {
         unlockCalls += documentId to password
         return unlockResult
     }

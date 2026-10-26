@@ -3,6 +3,7 @@ package app.openscanner.engine.pdf.isolated
 
 import android.graphics.Bitmap
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.RasterizedPage
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfOpenException
@@ -11,6 +12,8 @@ import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -39,6 +42,33 @@ class IsolatedDocumentRasterizer(
         withContext(dispatcher) {
             withDocument(file) { document -> drawPage(document, index, dpi, maxLongEdgePx) }
         }
+
+    /**
+     * Keeps one worker document open for the whole of [block], so a loop over pages is one open and one close rather than one a
+     * page. A file the worker cannot open renders every page as null, as [render] does.
+     */
+    override suspend fun <T> withPages(file: File, block: suspend (PageRenderer) -> T): T {
+        // Opened without a context switch: a withContext that is cancelled as it returns would drop the opened document unclosed.
+        val document = try {
+            engine.open(PdfSource.FilePath(file))
+        } catch (refused: PdfOpenException) {
+            null
+        }
+        try {
+            val lock = Mutex()
+            return block(
+                PageRenderer { index, dpi, maxLongEdgePx ->
+                    if (document == null) {
+                        null
+                    } else {
+                        withContext(dispatcher) { lock.withLock { drawPage(document, index, dpi, maxLongEdgePx) } }
+                    }
+                },
+            )
+        } finally {
+            document?.close()
+        }
+    }
 
     private suspend fun drawPage(document: PdfDocument, index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage? {
         if (index !in 0 until document.pageCount) return null

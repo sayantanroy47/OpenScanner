@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.app.shell
 
+import app.openscanner.core.testing.FakeSuggestStore
+import app.openscanner.core.domain.suggest.SuggestionRepository
+import app.openscanner.core.testing.FakeTrashItemDao
+import app.openscanner.core.data.trash.TrashRepository
+import app.openscanner.core.testing.trashOver
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
@@ -108,6 +113,8 @@ class ListDetailScreenshotTest(
                     organize,
                     settings,
                     noOutsidePdfs(),
+                    TrashRepository(FakeTrashItemDao(), repository, emptySet(), dispatchers),
+                    SuggestionRepository(FakeSuggestStore().suggestions, FakeSuggestStore().history, dispatchers),
                 )
             },
             DocumentViewModel::class to {
@@ -122,6 +129,7 @@ class ListDetailScreenshotTest(
                     noSeparators(),
                     noCustomFields(),
                     suggestionActionsOver(repository),
+                    trashOver(repository),
                 )
             },
         )

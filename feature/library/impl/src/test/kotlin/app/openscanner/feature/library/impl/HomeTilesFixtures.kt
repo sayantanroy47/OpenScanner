@@ -79,6 +79,8 @@ private object NoPeople : PersonDao {
 
     override suspend fun assignmentsOf(documentIds: List<String>): List<DocumentPersonEntity> = emptyList()
 
+    override suspend fun assignmentsOfPerson(personId: String): List<DocumentPersonEntity> = emptyList()
+
     override suspend fun assignment(documentId: String, personId: String): DocumentPersonEntity? = null
 
     private fun unwritten(): Nothing = error("The screenshot's library has no people, so nothing should write to them")

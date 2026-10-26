@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
-import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -116,13 +115,7 @@ internal fun VerifyContent(
             },
         ),
         modifier = modifier,
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Close,
-                contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
-                onClick = onBack,
-            )
-        },
+        onBack = onBack,
     ) { contentModifier ->
         Box(contentModifier.fillMaxSize()) {
             if (state.checking) {
@@ -314,8 +307,14 @@ private fun Details(
             R.string.os_feature_document_impl_verify_app,
             "${manifest.app.name} ${manifest.app.version}",
         )
+        // The coordinates keep their point and the unit comes from the strings, so the line reads in the phone's language.
         val place = manifest.location?.let {
-            String.format(Locale.ROOT, "%.5f, %.5f (±%.0f m)", it.latitude, it.longitude, it.accuracyMeters)
+            stringResource(
+                R.string.os_feature_document_impl_verify_place_value,
+                String.format(Locale.ROOT, "%.5f", it.latitude),
+                String.format(Locale.ROOT, "%.5f", it.longitude),
+                String.format(Locale.ROOT, "%.0f", it.accuracyMeters),
+            )
         }
         Line(
             R.string.os_feature_document_impl_verify_place,

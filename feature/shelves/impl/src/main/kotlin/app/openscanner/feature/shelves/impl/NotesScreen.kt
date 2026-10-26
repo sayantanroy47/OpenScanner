@@ -24,6 +24,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -48,8 +50,9 @@ import app.openscanner.core.model.DocumentNote
 import app.openscanner.core.model.NoteId
 import app.openscanner.core.model.NoteKind
 import app.openscanner.core.ui.LocalUndoHost
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.osAssistedViewModel
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -75,6 +78,8 @@ fun NotesScreen(
     val context = LocalContext.current
     val recorder = remember { VoiceRecorder(context) }
     val player = remember { VoicePlayer() }
+    // The microphone and the player are opened off the main thread, so the work that starts them runs in this scope (library-organise #22).
+    val voiceScope = rememberCoroutineScope()
     var recording by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<NoteId?>(null) }
     var micDenied by remember { mutableStateOf(false) }
@@ -99,7 +104,7 @@ fun NotesScreen(
 
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micDenied = !granted
-        if (granted && recorder.start()) recording = true
+        if (granted) voiceScope.launch { if (recorder.start()) recording = true }
     }
     val toggleRecording: () -> Unit = {
         if (recording) {
@@ -109,23 +114,17 @@ fun NotesScreen(
             }
         } else if (hasMicrophone(context)) {
             micDenied = false
-            if (recorder.start()) recording = true
+            voiceScope.launch { if (recorder.start()) recording = true }
         } else {
             askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
-    OsScreen(
+    OsWorkbenchListFrame(
         title = state.document?.title ?: stringResource(R.string.os_feature_shelves_impl_notes_title),
+        onBack = onBack,
         modifier = modifier,
-        subtitle = stringResource(R.string.os_feature_shelves_impl_notes_subtitle),
-        trailing = {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_shelves_impl_back),
-                onClick = onBack,
-            )
-        },
+        meta = stringResource(R.string.os_feature_shelves_impl_notes_subtitle),
     ) { contentModifier ->
         NotesContent(
             state = state,
@@ -148,8 +147,8 @@ fun NotesScreen(
                         player.stop()
                         playing = null
                     } else {
-                        player.play(path) { playing = null }
                         playing = note.id
+                        voiceScope.launch { player.play(path) { playing = null } }
                     }
                 }
             },
@@ -183,9 +182,10 @@ internal fun NotesContent(
     onOpenDocument: (DocumentId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var draft by remember { mutableStateOf("") }
+    // Saved, not remembered: a note being typed survives the process being killed in the background (library-organise #26).
+    var draft by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<NoteId?>(null) }
-    var editDraft by remember { mutableStateOf("") }
+    var editDraft by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(modifier) {
         item {

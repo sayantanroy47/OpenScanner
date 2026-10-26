@@ -30,17 +30,34 @@ interface DocumentDao {
     @Query("SELECT * FROM document WHERE trashedAt IS NOT NULL ORDER BY trashedAt DESC")
     fun observeTrash(): Flow<List<DocumentEntity>>
 
-    /** Unfinished capture sessions, offered for recovery on the next launch (FR-CAP-011). */
-    @Query("SELECT * FROM document WHERE isDraft = 1 ORDER BY updatedAt DESC")
+    /**
+     * Unfinished capture sessions, offered for recovery on the next launch (FR-CAP-011). A discarded session is a draft in
+     * Trash (Milestone R D3), so it is not offered again until it is put back.
+     */
+    @Query("SELECT * FROM document WHERE isDraft = 1 AND trashedAt IS NULL ORDER BY updatedAt DESC")
     fun observeDrafts(): Flow<List<DocumentEntity>>
+
+    /** The ids of the discarded camera sessions in Trash: drafts that were trashed, which Trash lists as scans, not documents. */
+    @Query("SELECT id FROM document WHERE isDraft = 1 AND trashedAt IS NOT NULL")
+    fun observeTrashedDraftIds(): Flow<List<String>>
 
     @Query("SELECT * FROM document WHERE id = :id")
     fun observeById(id: String): Flow<DocumentEntity?>
 
+    /**
+     * The live scan most recently changed that was taken with the camera: not a PDF, not an import (`sourceMode` is stored as
+     * `SourceMode.id`, so an import is `'import'`). Null when there is none.
+     */
+    @Query(
+        "SELECT * FROM document WHERE trashedAt IS NULL AND isDraft = 0 AND kind = 'SCAN' AND sourceMode <> 'import' " +
+            "ORDER BY updatedAt DESC LIMIT 1",
+    )
+    fun observeNewestCameraScan(): Flow<DocumentEntity?>
+
     @Query("SELECT * FROM document WHERE id = :id")
     suspend fun byId(id: String): DocumentEntity?
 
-    @Query("SELECT * FROM document WHERE isDraft = 1 ORDER BY updatedAt DESC LIMIT 1")
+    @Query("SELECT * FROM document WHERE isDraft = 1 AND trashedAt IS NULL ORDER BY updatedAt DESC LIMIT 1")
     suspend fun latestDraft(): DocumentEntity?
 
     @Query("SELECT * FROM document WHERE trashedAt IS NOT NULL AND trashedAt < :cutoff")
@@ -113,6 +130,22 @@ interface DocumentDao {
         """,
     )
     suspend fun refreshCounters(id: String, sizeBytes: Long, updatedAt: Long)
+
+    /**
+     * [refreshCounters] with the row's own size and time filled in where they are not given: a null [sizeBytes] adds [sizeDelta]
+     * to the size the row holds, so a page add does not walk the whole folder, and a null [updatedAt] keeps the row's time, so a
+     * cache write (a thumbnail, a pipeline turn) does not move the document to the top as if the person had changed it. One
+     * transaction, so a content write in between is not reverted to the older time.
+     */
+    @Transaction
+    suspend fun refreshCountersWith(id: String, sizeBytes: Long?, sizeDelta: Long, updatedAt: Long?) {
+        val row = byId(id) ?: return
+        refreshCounters(
+            id = id,
+            sizeBytes = sizeBytes ?: (row.sizeBytes + sizeDelta).coerceAtLeast(0L),
+            updatedAt = updatedAt ?: row.updatedAt,
+        )
+    }
 
     /**
      * Sets a PDF document's page count and file size (phase 3.5). A PDF document has no page rows, so [refreshCounters] would
@@ -216,6 +249,76 @@ interface DocumentDao {
         offset: Int,
     ): Flow<List<DocumentEntity>>
 
+    /**
+     * [observeLibraryPinned] with no OCR filter. The OCR clause names `page` and `ocr_result`, so a query that carries it is re-run
+     * on every page and OCR write; without a filter there is nothing to read from those tables, and this variant observes only
+     * `document` and `document_tag`.
+     */
+    @Query(
+        """
+        SELECT d.* FROM document d
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0 AND d.pinned = 1
+          AND (:scopeAll = 1 OR d.folderId IS :folderId)
+          AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
+          AND (:color IS NULL OR d.color = :color)
+          AND (:docType IS NULL OR d.docType = :docType)
+        ORDER BY ${LibraryOrder.CLAUSE}
+        """,
+    )
+    fun observeLibraryPinnedAnyOcr(
+        scopeAll: Boolean,
+        folderId: String?,
+        tagId: String?,
+        color: String?,
+        docType: String?,
+        sortKey: String,
+        descending: Boolean,
+    ): Flow<List<DocumentEntity>>
+
+    /** [observeLibraryWindow] with no OCR filter, for the reason [observeLibraryPinnedAnyOcr] gives. */
+    @Query(
+        """
+        SELECT d.* FROM document d
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0 AND d.pinned = 0
+          AND (:scopeAll = 1 OR d.folderId IS :folderId)
+          AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
+          AND (:color IS NULL OR d.color = :color)
+          AND (:docType IS NULL OR d.docType = :docType)
+        ORDER BY ${LibraryOrder.CLAUSE}
+        LIMIT :limit OFFSET :offset
+        """,
+    )
+    fun observeLibraryWindowAnyOcr(
+        scopeAll: Boolean,
+        folderId: String?,
+        tagId: String?,
+        color: String?,
+        docType: String?,
+        sortKey: String,
+        descending: Boolean,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<DocumentEntity>>
+
+    /** [observeLibraryCount] with no OCR filter, for the reason [observeLibraryPinnedAnyOcr] gives. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM document d
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0 AND d.pinned = 0
+          AND (:scopeAll = 1 OR d.folderId IS :folderId)
+          AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
+          AND (:color IS NULL OR d.color = :color)
+          AND (:docType IS NULL OR d.docType = :docType)
+        """,
+    )
+    fun observeLibraryCountAnyOcr(
+        scopeAll: Boolean,
+        folderId: String?,
+        tagId: String?,
+        color: String?,
+        docType: String?,
+    ): Flow<Int>
+
     /** How many unpinned documents the grid would list in all, so the header can say "214 documents" and the window knows its end. */
     @Query(
         """
@@ -277,7 +380,80 @@ interface DocumentDao {
     /** Sets the colour label on many documents at once; null clears it. */
     @Query("UPDATE document SET color = :color WHERE id IN (:ids)")
     suspend fun setColorAll(ids: List<String>, color: String?)
+
+    // The single-document writers below are one column each, so a write that lands while another is running (an OCR name,
+    // a state change) is not reverted by a whole-row write made from a copy read before it.
+
+    /** Sets one document's pin. Like [setPinnedAll], it leaves `updatedAt` alone: the pin is organising, not content. */
+    @Query("UPDATE document SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: String, pinned: Boolean)
+
+    /** Sets one document's colour label; null clears it. Like [setColorAll], it leaves `updatedAt` alone. */
+    @Query("UPDATE document SET color = :color WHERE id = :id")
+    suspend fun setColor(id: String, color: String?)
+
+    /** Records the number and the code read off the paper; either may be null. */
+    @Query(
+        "UPDATE document SET asn = :asn, barcode = :barcode, barcodeFormat = :barcodeFormat, updatedAt = :updatedAt " +
+            "WHERE id = :id",
+    )
+    suspend fun setLabels(id: String, asn: Long?, barcode: String?, barcodeFormat: String?, updatedAt: Long)
+
+    /** Records the document type a capture mode or the classifier decided. */
+    @Query("UPDATE document SET docType = :docType, typeConfidence = :confidence, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setDocumentType(id: String, docType: String, confidence: Float?, updatedAt: Long)
+
+    /** Records the capture mode a document was made in. */
+    @Query("UPDATE document SET sourceMode = :sourceMode, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setSourceMode(id: String, sourceMode: String, updatedAt: Long)
+
+    // ------------------------------------------------------------ the desk's first line and type counts (Milestone R, R.5)
+
+    /**
+     * Writes a document's first line of text: an empty string when its text has no line in it (schema 27). It leaves `updatedAt`
+     * alone, because the first line is read from the text and is not a change the person made. A line that is already there is
+     * not written again: a write that changes no row does not wake every document query that observes the table.
+     */
+    @Query("UPDATE document SET first_line = :firstLine WHERE id = :id AND first_line IS NOT :firstLine")
+    suspend fun setFirstLine(id: String, firstLine: String)
+
+    /** The recognised text of each page of a document, in page order, for working out its first line. */
+    @Query(
+        "SELECT pt.text FROM page_text pt JOIN page p ON p.id = pt.pageId " +
+            "WHERE pt.documentId = :documentId ORDER BY p.pageIndex ASC",
+    )
+    suspend fun pageTexts(documentId: String): List<String>
+
+    /**
+     * [limit] pages' recognised text from [offset], in page order. The first line is read from the front of a document and is
+     * almost always on its first page, so it is looked for a few pages at a time rather than by reading every page's text.
+     */
+    @Query(
+        "SELECT pt.text FROM page_text pt JOIN page p ON p.id = pt.pageId " +
+            "WHERE pt.documentId = :documentId ORDER BY p.pageIndex ASC LIMIT :limit OFFSET :offset",
+    )
+    suspend fun pageTextsFrom(documentId: String, limit: Int, offset: Int): List<String>
+
+    /** Live documents that have recognised text but no first line yet: the library's backfill works through these in batches. */
+    @Query(
+        "SELECT DISTINCT d.id FROM document d JOIN page_text pt ON pt.documentId = d.id " +
+            "WHERE d.first_line IS NULL AND d.trashedAt IS NULL AND d.isDraft = 0 LIMIT :limit",
+    )
+    suspend fun idsNeedingFirstLine(limit: Int): List<String>
+
+    /** How many live documents carry each type, for the library's type chips with their counts. */
+    @Query(
+        "SELECT docType AS docType, COUNT(*) AS count FROM document " +
+            "WHERE trashedAt IS NULL AND isDraft = 0 GROUP BY docType",
+    )
+    fun observeTypeCounts(): Flow<List<DocumentTypeCountRow>>
 }
+
+/** One row of [DocumentDao.observeTypeCounts]: a document type's id and how many live documents have it. */
+data class DocumentTypeCountRow(
+    val docType: String,
+    val count: Int,
+)
 
 /**
  * The OCR filter of the library (FR-LIB-003), as SQL fragments the library queries share. It reads what the pipeline records:
@@ -392,11 +568,68 @@ interface PageDao {
     @Query("SELECT * FROM page WHERE documentId = :documentId ORDER BY pageIndex ASC LIMIT 1")
     suspend fun firstPage(documentId: String): PageEntity?
 
+    /** The first page of each of [documentIds] in one query; callers pass at most a few hundred ids at a time. */
+    @Query(
+        "SELECT p.* FROM page p WHERE p.documentId IN (:documentIds) AND " +
+            "p.pageIndex = (SELECT MIN(q.pageIndex) FROM page q WHERE q.documentId = p.documentId)",
+    )
+    suspend fun firstPages(documentIds: List<String>): List<PageEntity>
+
     @Upsert
     suspend fun upsert(page: PageEntity)
 
     @Upsert
     suspend fun upsertAll(pages: List<PageEntity>)
+
+    /**
+     * Writes a new page row. A clash on the id or on the (documentId, pageIndex) index throws: [upsert] would turn an index clash
+     * into an update of a row that does not exist yet, and the new page would vanish without an error.
+     */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(page: PageEntity)
+
+    /** The index one past the last page of a document: where a page added at the end goes. 0 for a document with no pages. */
+    @Query("SELECT COALESCE(MAX(pageIndex) + 1, 0) FROM page WHERE documentId = :documentId")
+    suspend fun nextIndex(documentId: String): Int
+
+    /**
+     * Adds [page] at the end of its document and returns it with the index it got. The index is read and the row written in one
+     * transaction, so two pages added to one document at once cannot both take the same index; a clash that still happens throws.
+     */
+    @Transaction
+    suspend fun insertAtEnd(page: PageEntity): PageEntity {
+        val placed = page.copy(pageIndex = nextIndex(page.documentId))
+        insert(placed)
+        return placed
+    }
+
+    /**
+     * Inserts [page] at its index and moves the pages at and after it down one, in one transaction, so a death half-way through
+     * leaves no gap and no duplicate. The index is clamped to the document's page count: a page whose old place is past the end
+     * now goes at the end rather than after a gap. A page id that already has a row throws rather than taking that row over.
+     */
+    @Transaction
+    suspend fun insertAt(page: PageEntity): PageEntity {
+        val existing = forDocument(page.documentId)
+        val target = page.pageIndex.coerceIn(0, existing.size)
+        existing.filter { it.pageIndex >= target }
+            .sortedByDescending { it.pageIndex }
+            .forEach { row -> setIndex(row.id, row.pageIndex + 1) }
+        val placed = page.copy(pageIndex = target)
+        insert(placed)
+        return placed
+    }
+
+    /**
+     * Rewrites an existing page's row so it sits at the end of the document [row] names (a page moved to another document). The
+     * index is read and the row written in one transaction. Returns the row as written.
+     */
+    @Transaction
+    suspend fun moveToEnd(row: PageEntity): PageEntity {
+        val placed = row.copy(pageIndex = nextIndex(row.documentId))
+        upsert(placed)
+        return placed
+    }
 
     @Query("DELETE FROM page WHERE id = :id")
     suspend fun delete(id: String)

@@ -23,7 +23,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -224,7 +223,7 @@ fun PaperStack(
                 .clip(shape)
                 .background(Color.White),
         ) {
-            CompositionLocalProvider(LocalOnWhitePaper provides true) { content?.invoke() }
+            OnWhitePaper { content?.invoke() }
         }
         if (count != null && count > 1) {
             Text(

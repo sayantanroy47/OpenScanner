@@ -241,9 +241,20 @@ object PlacementGeometry {
             val height = result.heightPt * fit
             result = result.copy(widthPt = width, heightPt = height)
         }
-        val cx = result.centreXPt.coerceIn(result.widthPt / 2f, pageWidthPt - result.widthPt / 2f)
-        val cy = result.centreYPt.coerceIn(result.heightPt / 2f, pageHeightPt - result.heightPt / 2f)
-        return result.copy(centreXPt = cx, centreYPt = cy)
+        return result.copy(
+            centreXPt = centreWithin(result.centreXPt, result.widthPt, pageWidthPt),
+            centreYPt = centreWithin(result.centreYPt, result.heightPt, pageHeightPt),
+        )
+    }
+
+    /**
+     * [centre] pulled so that a span of [size] stays inside [page]. After the shrink a span can be a float step larger than the
+     * page, which would make the range empty; the page's middle is used then, rather than letting `coerceIn` throw.
+     */
+    private fun centreWithin(centre: Float, size: Float, page: Float): Float {
+        val low = size / 2f
+        val high = page - low
+        return if (high < low) page / 2f else centre.coerceIn(low, high)
     }
 
     private const val START_CENTRE_FRACTION = 0.72f

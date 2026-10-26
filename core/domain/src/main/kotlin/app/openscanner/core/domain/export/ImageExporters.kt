@@ -5,6 +5,8 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.model.Document
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -245,9 +247,10 @@ class LongImageExporter(
     /**
      * The long image stitched a page at a time into a JPEG written in bands (M1 1.11-12): only one page's pixels are held at once,
      * so the length of the document no longer decides whether it can be made. A JPEG cannot be taller than 65,500 pixels, so a
-     * document longer than that is drawn smaller to fit, in proportion, rather than refused.
+     * document longer than that is drawn smaller to fit, in proportion, rather than refused. Each page is decoded near the size it
+     * is drawn at, the export stops between pages when its caller goes, and a failure removes the half-written file.
      */
-    private fun exportInBands(
+    private suspend fun exportInBands(
         encoder: BandedJpeg,
         document: Document,
         pages: List<ExportPage>,
@@ -266,24 +269,50 @@ class LongImageExporter(
         val temp = File(target.parentFile, "${target.name}.tmp")
         val writer = encoder.open(temp, width, height, spec.quality.coerceIn(1, 100))
             ?: throw ExportException("export_encode_failed")
-        writer.use {
-            pages.forEachIndexed { index, page ->
-                val bitmap = decode(page.jpeg)
-                val pageHeight = heights[index]
-                val pageWidth = (bitmap.width * pageHeight.toDouble() / bitmap.height).toInt().coerceIn(1, width)
-                val scaled = bitmap.scale(pageWidth, pageHeight)
-                if (scaled !== bitmap) bitmap.recycle()
-                val band = IntArray(width * pageHeight) { WHITE }
-                val left = (width - pageWidth) / 2
-                scaled.getPixels(band, left, width, 0, 0, pageWidth, pageHeight)
-                scaled.recycle()
-                if (!writer.write(toRgb(band), pageHeight)) throw ExportException("export_encode_failed")
-                if (index < pages.lastIndex) {
-                    val white = ByteArray(width * gap * 3) { -1 }
-                    if (!writer.write(white, gap)) throw ExportException("export_encode_failed")
+        try {
+            writer.use {
+                pages.forEachIndexed { index, page ->
+                    currentCoroutineContext().ensureActive()
+                    // Decoded near the size it is drawn at, so a long document drawn small never holds a page whole.
+                    val drawnEdge = maxOf(heights[index], (page.widthPx * scale).toInt()).coerceAtLeast(1)
+                    val bitmap = decode(page.jpeg, if (scale < 1.0) drawnEdge else 0)
+                    val pageHeight = heights[index]
+                    val pageWidth = (bitmap.width * pageHeight.toDouble() / bitmap.height).toInt().coerceIn(1, width)
+                    val scaled = bitmap.scale(pageWidth, pageHeight)
+                    if (scaled !== bitmap) bitmap.recycle()
+                    val left = (width - pageWidth) / 2
+                    // A page goes out a strip of rows at a time: the pixels held are one strip's, not the whole page's, so a tall
+                    // page on a small phone costs a few megabytes rather than a few hundred.
+                    var top = 0
+                    while (top < pageHeight) {
+                        val rows = minOf(STRIP_ROWS, pageHeight - top)
+                        val argb = IntArray(pageWidth * rows)
+                        scaled.getPixels(argb, 0, pageWidth, 0, top, pageWidth, rows)
+                        // White first, so the margins either side of a narrower page are white without being filled one by one.
+                        val rgb = ByteArray(width * rows * 3) { WHITE_BYTE }
+                        for (row in 0 until rows) {
+                            for (x in 0 until pageWidth) {
+                                val colour = argb[row * pageWidth + x]
+                                val at = (row * width + left + x) * 3
+                                rgb[at] = (colour shr RED_SHIFT).toByte()
+                                rgb[at + 1] = (colour shr GREEN_SHIFT).toByte()
+                                rgb[at + 2] = colour.toByte()
+                            }
+                        }
+                        if (!writer.write(rgb, rows)) throw ExportException("export_encode_failed")
+                        top += rows
+                    }
+                    scaled.recycle()
+                    if (index < pages.lastIndex) {
+                        val white = ByteArray(width * gap * 3) { -1 }
+                        if (!writer.write(white, gap)) throw ExportException("export_encode_failed")
+                    }
                 }
+                if (!writer.finish()) throw ExportException("export_encode_failed")
             }
-            if (!writer.finish()) throw ExportException("export_encode_failed")
+        } catch (failure: Throwable) {
+            temp.delete()
+            throw failure
         }
         if (!temp.renameTo(target)) {
             target.delete()
@@ -304,19 +333,8 @@ class LongImageExporter(
         )
     }
 
-    /** ARGB pixels to interleaved RGB bytes. */
-    private fun toRgb(argb: IntArray): ByteArray {
-        val out = ByteArray(argb.size * 3)
-        argb.forEachIndexed { i, c ->
-            out[i * 3] = (c shr RED_SHIFT).toByte()
-            out[i * 3 + 1] = (c shr GREEN_SHIFT).toByte()
-            out[i * 3 + 2] = c.toByte()
-        }
-        return out
-    }
-
-    private fun decode(jpeg: ByteArray): android.graphics.Bitmap =
-        app.openscanner.core.common.UprightBitmap.decode(jpeg)
+    private fun decode(jpeg: ByteArray, maxEdge: Int = 0): android.graphics.Bitmap =
+        app.openscanner.core.common.UprightBitmap.decode(jpeg, maxEdge)
             ?: throw ExportException("export_decode_failed")
 
     private companion object {
@@ -333,7 +351,10 @@ class LongImageExporter(
 
         /** The longest side a JPEG can have. */
         const val MAX_JPEG_SIDE = 65_500
-        const val WHITE = -1
+
+        /** How many rows of a page are held at once while it is written: a few megabytes even for a page 3600 pixels wide. */
+        const val STRIP_ROWS = 256
+        const val WHITE_BYTE: Byte = -1
         const val RED_SHIFT = 16
         const val GREEN_SHIFT = 8
     }

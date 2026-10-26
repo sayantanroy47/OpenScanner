@@ -59,19 +59,24 @@ class DuplicateGuard(
     private val window: Int = DEFAULT_WINDOW,
     private val maxDistance: Int = DEFAULT_DISTANCE,
 ) {
+    // The analysis lane reads and remembers while the screen forgets (a deleted page): every access holds the guard's lock.
     private val recent = ArrayDeque<Long>()
 
+    @Synchronized
     fun isDuplicate(hash: Long): Boolean = recent.any { PerceptualHash.distance(it, hash) <= maxDistance }
 
     /** Notes that a page with this fingerprint was kept. */
+    @Synchronized
     fun remember(hash: Long) {
         recent.addLast(hash)
         while (recent.size > window) recent.removeFirst()
     }
 
+    @Synchronized
     fun forget() = recent.clear()
 
     /** Forgets the most recent page, for when the person deletes it and wants to scan it again. */
+    @Synchronized
     fun forgetLast() {
         if (recent.isNotEmpty()) recent.removeLast()
     }
@@ -104,7 +109,8 @@ class ContinuousPolicy(
     private var best = 0f
     private var previous = 0f
 
-    /** Feeds one frame. True when this is the frame to take. */
+    /** Feeds one frame. True when this is the frame to take. Locked, like [reset], because the screen may reset it mid-frame. */
+    @Synchronized
     fun onFrame(good: Boolean, sharpness: Float): Boolean {
         if (!good) {
             reset()
@@ -119,6 +125,7 @@ class ContinuousPolicy(
         return !climbing && sharpness >= best * (1f - tolerance)
     }
 
+    @Synchronized
     fun reset() {
         frames = 0
         best = 0f

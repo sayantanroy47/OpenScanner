@@ -6,6 +6,7 @@ import androidx.room3.Embedded
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.Transaction
 import androidx.room3.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -188,6 +189,16 @@ interface PersonDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(person: PersonEntity)
 
+    /**
+     * Writes an entity and its assignments in one transaction (a put back from Trash), so the entity never exists without the
+     * links it came back with: a later put back would see it present and drop the Trash row with the links in it.
+     */
+    @Transaction
+    suspend fun insertWithLinks(person: PersonEntity, links: List<DocumentPersonEntity>) {
+        insert(person)
+        if (links.isNotEmpty()) assign(links)
+    }
+
     @Update
     suspend fun update(person: PersonEntity)
 
@@ -206,6 +217,13 @@ interface PersonDao {
 
     @Query("SELECT * FROM document_person WHERE documentId IN (:documentIds)")
     suspend fun assignmentsOf(documentIds: List<String>): List<DocumentPersonEntity>
+
+    /**
+     * Every document a person is assigned to, trashed and draft ones included. [observeDocuments] leaves those out because the
+     * person's screen lists only live documents, but a delete that cascades the links must keep all of them for its Undo.
+     */
+    @Query("SELECT * FROM document_person WHERE personId = :personId")
+    suspend fun assignmentsOfPerson(personId: String): List<DocumentPersonEntity>
 
     @Query("SELECT * FROM document_person WHERE documentId = :documentId AND personId = :personId")
     suspend fun assignment(documentId: String, personId: String): DocumentPersonEntity?
@@ -255,6 +273,16 @@ interface KitDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertItems(items: List<KitItemEntity>)
+
+    /**
+     * Writes a kit and its checklist in one transaction (a new kit from a template, or a put back from Trash), so the kit never
+     * exists without its lines: a later put back would see it present and drop the Trash row with the checklist in it.
+     */
+    @Transaction
+    suspend fun insertWithItems(kit: KitEntity, items: List<KitItemEntity>) {
+        insert(kit)
+        if (items.isNotEmpty()) insertItems(items)
+    }
 
     @Update
     suspend fun updateItem(item: KitItemEntity)

@@ -19,6 +19,7 @@ import app.openscanner.core.domain.kit.KitExportMode
 import app.openscanner.core.domain.kit.KitExporter
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.KitId
+import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.FakeKitStore
 import app.openscanner.core.testing.FakeMarkerPdfEditor
@@ -79,6 +80,10 @@ class KitViewModelTest {
             exports = ExportDocument(ExporterRegistry(listOf(MarkerExporter())), temp.store, pageSource, dispatchers),
             fileStore = temp.store,
             editor = editor,
+            dispatchers = dispatchers,
+        ),
+        trash = trashOver(
+            DocumentRepository(db.documents, db.pages, db.versions, temp.store, dispatchers),
             dispatchers = dispatchers,
         ),
     )

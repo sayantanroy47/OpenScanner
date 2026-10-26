@@ -99,4 +99,34 @@ class ProfileStoreTest {
         assertEquals(DestinationIds.FOLDER, store.destinationOf(DestinationIds.FOLDER))
         assertEquals("profile:99", store.destinationOf("profile:99"))
     }
+
+    // --- Trash (Milestone R, Y1 + Y2) ------------------------------------------------------
+
+    private val trash = app.openscanner.core.testing.emptyTrash(handlers = setOf(ProfileTrashHandler(store)))
+
+    @Test
+    fun `a deleted profile goes to Trash, keeps its password there, and is put back under its own id`() = runBlocking {
+        val saved = store.save(profile(), PasswordChange.Set("s3cret"))
+
+        val item = store.deleteToTrash(saved.id, trash)!!
+
+        assertNull(store.get(saved.id))
+        assertEquals("Accounts", item.title)
+        assertEquals("the password waits with the profile", "s3cret", vault.values["profile.${saved.id}.password"])
+        assertTrue(trash.putBack(item.id))
+        val back = store.get(saved.id)!!
+        assertEquals("Accounts", back.name)
+        assertEquals("s3cret", store.password(back))
+    }
+
+    @Test
+    fun `delete forever removes the password of a profile in Trash`() = runBlocking {
+        val saved = store.save(profile(), PasswordChange.Set("s3cret"))
+        val item = store.deleteToTrash(saved.id, trash)!!
+
+        assertTrue(trash.deleteForever(item.id))
+
+        assertNull(vault.values["profile.${saved.id}.password"])
+        assertFalse(trash.putBack(item.id))
+    }
 }

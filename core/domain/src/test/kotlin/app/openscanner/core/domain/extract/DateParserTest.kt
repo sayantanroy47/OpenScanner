@@ -147,6 +147,14 @@ class DateParserTest {
     }
 
     @Test
+    fun `a two-digit year is read in the century that keeps it within reach`() {
+        // With today in 2026 the latest year a date may have is 2036: 36 is 2036, and 37 to 99 are birth years of the last century.
+        assertThat(only("01/01/36")).isEqualTo(LocalDate.of(2036, 1, 1))
+        assertThat(only("01/01/37")).isEqualTo(LocalDate.of(1937, 1, 1))
+        assertThat(only("01/01/99")).isEqualTo(LocalDate.of(1999, 1, 1))
+    }
+
+    @Test
     fun `text that only looks like a date is not one`() {
         assertThat(DateParser.find("Version 2.4.1", gb, today)).isEmpty()
         assertThat(DateParser.find("Tel 0123 456 789", gb, today)).isEmpty()

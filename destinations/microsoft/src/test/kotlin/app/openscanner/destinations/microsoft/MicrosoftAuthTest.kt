@@ -96,11 +96,12 @@ class MicrosoftAuthTest {
         auth.authorizationUrl()
         redirect(state = "forged-state")
 
+        // The forged redirect is ignored when it arrives, so the sign-in this app began is still waiting for the browser's answer.
         assertThat(auth.finishConnect()).isFalse()
 
         assertThat(vault.read(refreshName())).isNull()
         assertThat(server.requestsTo("/token")).isEmpty()
-        MicrosoftVaultNames.PENDING.forEach { assertThat(vault.read(it)).isNull() }
+        assertThat(vault.read(MicrosoftVaultNames.PENDING_VERIFIER)).isNotNull()
     }
 
     @Test
@@ -118,7 +119,7 @@ class MicrosoftAuthTest {
     fun `an error from the sign-in page ends the sign-in`() = runTest {
         val auth = auth()
         auth.authorizationUrl()
-        MicrosoftRedirect.record("${settings.redirectUri}?error=access_denied&state=x", vault)
+        MicrosoftRedirect.record("${settings.redirectUri}?error=access_denied&state=${vault.read(MicrosoftVaultNames.PENDING_STATE)}", vault)
 
         assertThat(auth.finishConnect()).isFalse()
 

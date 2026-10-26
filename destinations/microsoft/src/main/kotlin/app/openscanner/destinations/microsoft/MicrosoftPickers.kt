@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.security.EgressHttp
 import app.openscanner.core.security.SecretVault
+import app.openscanner.feature.sendto.api.UploadDestination
 import app.openscanner.feature.sendto.api.UploadResult
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -68,8 +69,15 @@ data class SectionPickerState(
 @ViewModelKey
 @Inject
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
-class SharePointLibraryViewModel(vault: SecretVault, http: EgressHttp) : ViewModel() {
-    private val account = MicrosoftAccount(MicrosoftSignIn.SHAREPOINT, MicrosoftSettings.fromBuildConfig(), vault, http)
+class SharePointLibraryViewModel(
+    uploads: Set<UploadDestination>,
+    vault: SecretVault,
+    http: EgressHttp,
+) : ViewModel() {
+    // The destination's own account, so the picker's token refresh takes the same lock as an upload's. Two accounts over one vault each
+    // rotate the refresh token, and the last write wins; a fresh account is only the fallback for a build without the destination.
+    private val account = uploads.filterIsInstance<SharePointDestination>().firstOrNull()?.account
+        ?: MicrosoftAccount(MicrosoftSignIn.SHAREPOINT, MicrosoftSettings.fromBuildConfig(), vault, http)
 
     private val _state = MutableStateFlow(LibraryPickerState(current = account.choices.sharePointLibrary()))
     val state: StateFlow<LibraryPickerState> = _state.asStateFlow()
@@ -138,8 +146,14 @@ class SharePointLibraryViewModel(vault: SecretVault, http: EgressHttp) : ViewMod
 @ViewModelKey
 @Inject
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
-class OneNoteSectionViewModel(vault: SecretVault, http: EgressHttp) : ViewModel() {
-    private val account = MicrosoftAccount(MicrosoftSignIn.ONENOTE, MicrosoftSettings.fromBuildConfig(), vault, http)
+class OneNoteSectionViewModel(
+    uploads: Set<UploadDestination>,
+    vault: SecretVault,
+    http: EgressHttp,
+) : ViewModel() {
+    // The destination's own account, for the same reason as the SharePoint picker: one lock over the refresh token.
+    private val account = uploads.filterIsInstance<OneNoteDestination>().firstOrNull()?.account
+        ?: MicrosoftAccount(MicrosoftSignIn.ONENOTE, MicrosoftSettings.fromBuildConfig(), vault, http)
 
     private val _state = MutableStateFlow(SectionPickerState(current = account.choices.oneNoteSection()))
     val state: StateFlow<SectionPickerState> = _state.asStateFlow()

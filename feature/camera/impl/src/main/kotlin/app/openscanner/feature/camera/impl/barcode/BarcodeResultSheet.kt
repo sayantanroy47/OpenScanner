@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -147,12 +149,14 @@ private fun ConfirmOpen(action: BarcodeAction.OpenUrl, onConfirm: () -> Unit, on
             color = OsTheme.colors.onGlass,
             style = MaterialTheme.typography.titleSmall,
         )
+        // Every character of the address, scrolled rather than cut: the part a clipped line hid could be the real host.
         Text(
             text = action.url,
             color = OsTheme.colors.onGlass.copy(alpha = MUTED_ALPHA),
             style = MaterialTheme.typography.bodySmall,
-            maxLines = MAX_URL_LINES,
-            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .heightIn(max = MAX_URL_HEIGHT)
+                .verticalScroll(rememberScrollState()),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OsTextButton(
@@ -173,7 +177,7 @@ private fun ConfirmOpen(action: BarcodeAction.OpenUrl, onConfirm: () -> Unit, on
 private fun Describe(content: BarcodeContent) {
     when (content) {
         is BarcodeContent.Url -> {
-            Headline(content.host)
+            Headline(browserHostOf(content))
             Detail(content.url)
         }
 
@@ -278,5 +282,7 @@ private fun labelOf(action: BarcodeAction): String = stringResource(
 
 private val SHEET_RADIUS = 28.dp
 private const val MUTED_ALPHA = 0.7f
-private const val MAX_URL_LINES = 4
+
+/** The tallest the address in the open-link question grows before it scrolls. */
+private val MAX_URL_HEIGHT = 120.dp
 private const val MAX_TEXT_LINES = 6

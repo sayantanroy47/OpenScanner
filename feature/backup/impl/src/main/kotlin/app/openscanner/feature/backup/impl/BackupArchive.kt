@@ -4,6 +4,7 @@ package app.openscanner.feature.backup.impl
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -33,8 +34,9 @@ data class BackupMeta(
  * manifest.json            last: format, schema, app version, time, counts, and every entry's size and SHA-256
  * ```
  *
- * Caches outside `files/docs` (exports, renders in `cache/`), language packs, imports in progress, settings and every secret are
- * not in a backup. Keystore-bound secrets could not be opened on another phone anyway.
+ * Left out: the page renders and thumbnails (`render_*`, `thumb*.webp`), which are made again on demand; caches outside
+ * `files/docs` (exports, `cache/`); language packs; imports in progress; settings; and every secret. Keystore-bound
+ * secrets could not be opened on another phone anyway, so signatures are not in a backup either.
  */
 object BackupArchive {
     const val MANIFEST = "manifest.json"
@@ -47,19 +49,30 @@ object BackupArchive {
 
     /** A manifest larger than this is refused rather than read into memory: 64 MiB is several hundred thousand files. */
     private const val MAX_MANIFEST_BYTES = 64L shl 20
+
+    /** A generous size for one manifest entry besides its path: the JSON keys, a size, and a 64-digit SHA-256. */
+    private const val ENTRY_OVERHEAD_BYTES = 200L
     private const val BUFFER = 64 * 1024
 
     /** Bytes 60 to 63 of an SQLite file hold `PRAGMA user_version`, which Room sets to the schema version. */
     private const val USER_VERSION_OFFSET = 60
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
-    /** The library files under [filesRoot], in a stable order. Files being written (`*.tmp`, `*.work`) are left out. */
+    /**
+     * The library files under [filesRoot], in a stable order. Files being written (`*.tmp`, `*.work`) are left out, and so
+     * are the page renders and thumbnails: they are caches, made again when they are next needed, and a backup carries
+     * only what cannot be made again.
+     */
     fun libraryFiles(filesRoot: File): List<File> = LIBRARY_DIRS.flatMap { dir ->
         File(filesRoot, dir).walkTopDown()
-            .filter { it.isFile && !it.name.endsWith(".tmp") && !it.name.endsWith(".work") }
+            .filter { it.isFile && !it.name.endsWith(".tmp") && !it.name.endsWith(".work") && !isCache(it.name) }
             .sortedBy { it.relativeTo(filesRoot).invariantSeparatorsPath }
             .toList()
     }
+
+    /** True for a page render or thumbnail: a cache, named `render_<size>` or `thumb[_<rev>].webp`. */
+    private fun isCache(name: String): Boolean =
+        name.startsWith("render_") || name == "thumb.webp" || (name.startsWith("thumb_") && name.endsWith(".webp"))
 
     /** The bytes [write] will read: the database and the library files. For the progress bar and the free-space check. */
     fun sizeOf(database: File, filesRoot: File): Long = database.length() + libraryFiles(filesRoot).sumOf { it.length() }
@@ -69,6 +82,9 @@ object BackupArchive {
      *
      * @param database a consistent copy of the database (`VACUUM INTO`), not the live file.
      * @param onProgress told the bytes read so far and the total, after each piece.
+     * @param checkCancelled called before each entry and each piece; it throws to stop the write. The caller passes its
+     *   coroutine's `ensureActive`, because this loop blocks and would otherwise run to the end of the library after the
+     *   person or WorkManager stopped it.
      * @return the manifest that was written.
      */
     fun write(
@@ -78,23 +94,40 @@ object BackupArchive {
         filesRoot: File,
         meta: BackupMeta,
         iterations: Int = BackupHeader.ITERATIONS,
+        checkCancelled: () -> Unit = {},
         onProgress: (done: Long, total: Long) -> Unit = { _, _ -> },
     ): BackupManifest {
-        val (header, keys) = BackupKeys.create(passphrase, iterations)
         val files = libraryFiles(filesRoot)
+        val paths = files.map { FILES_PREFIX + it.relativeTo(filesRoot).invariantSeparatorsPath }
+        // The manifest is written last and must fit the size a restore will read: refused now, before a byte is written, when it
+        // could not.
+        if (paths.sumOf { it.length + ENTRY_OVERHEAD_BYTES } > MAX_MANIFEST_BYTES) {
+            throw BackupException(BackupError.TOO_MANY_FILES)
+        }
+        val (header, keys) = BackupKeys.create(passphrase, iterations)
         val total = database.length() + files.sumOf { it.length() }
         var done = 0L
         val entries = mutableListOf<ManifestEntry>()
         ZipOutputStream(SegmentEncryptingOutputStream(out, header, keys.encryption)).use { zip ->
-            fun add(path: String, file: File, level: Int) {
+            // [optional] files that have gone since the listing (a page being changed) are left out; the database is required.
+            fun add(path: String, file: File, level: Int, optional: Boolean) {
+                checkCancelled()
+                // Opened before the entry starts, so a file that vanished leaves no empty entry behind.
+                val input = try {
+                    file.inputStream()
+                } catch (gone: FileNotFoundException) {
+                    if (!optional) throw gone
+                    return
+                }
                 zip.setLevel(level)
                 zip.putNextEntry(ZipEntry(path))
                 val digest = MessageDigest.getInstance("SHA-256")
                 var size = 0L
                 val buffer = ByteArray(BUFFER)
-                file.inputStream().use { input ->
+                input.use { source ->
                     while (true) {
-                        val n = input.read(buffer)
+                        checkCancelled()
+                        val n = source.read(buffer)
                         if (n < 0) break
                         digest.update(buffer, 0, n)
                         zip.write(buffer, 0, n)
@@ -106,9 +139,9 @@ object BackupArchive {
                 zip.closeEntry()
                 entries += ManifestEntry(path, size, digest.digest().toHex())
             }
-            add(DATABASE_ENTRY, database, Deflater.DEFAULT_COMPRESSION)
+            add(DATABASE_ENTRY, database, Deflater.DEFAULT_COMPRESSION, optional = false)
             // Pages are JPEG and WebP, which do not shrink: the fastest level spends no time trying.
-            files.forEach { file -> add(FILES_PREFIX + file.relativeTo(filesRoot).invariantSeparatorsPath, file, Deflater.BEST_SPEED) }
+            files.forEachIndexed { index, file -> add(paths[index], file, Deflater.BEST_SPEED, optional = true) }
             val manifest = BackupManifest(
                 format = MANIFEST_FORMAT,
                 schemaVersion = meta.schemaVersion,
@@ -120,9 +153,12 @@ object BackupArchive {
                 filesRoot = filesRoot.absolutePath,
                 entries = entries.toList(),
             )
+            val manifestJson = BackupManifest.json.encodeToString(BackupManifest.serializer(), manifest)
+            val manifestBytes = manifestJson.toByteArray(Charsets.UTF_8)
+            if (manifestBytes.size > MAX_MANIFEST_BYTES) throw BackupException(BackupError.TOO_MANY_FILES)
             zip.setLevel(Deflater.DEFAULT_COMPRESSION)
             zip.putNextEntry(ZipEntry(MANIFEST))
-            zip.write(BackupManifest.json.encodeToString(BackupManifest.serializer(), manifest).toByteArray(Charsets.UTF_8))
+            zip.write(manifestBytes)
             zip.closeEntry()
             return manifest
         }
@@ -136,6 +172,7 @@ object BackupArchive {
      *
      * @param maxSchemaVersion this app's schema version: a backup of a newer one is refused, an older one migrates when opened.
      * @param onProgress told the plaintext bytes staged so far.
+     * @param checkCancelled called before each entry and each piece; it throws to stop the read, as for [write].
      * @throws BackupException for every way a backup can fail, each with its own [BackupError].
      */
     fun read(
@@ -143,6 +180,7 @@ object BackupArchive {
         passphrase: CharArray,
         staging: File,
         maxSchemaVersion: Int,
+        checkCancelled: () -> Unit = {},
         onProgress: (done: Long) -> Unit = {},
     ): BackupManifest {
         staging.deleteRecursively()
@@ -159,6 +197,7 @@ object BackupArchive {
             try {
                 val zip = ZipInputStream(plain)
                 while (true) {
+                    checkCancelled()
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
                     val name = entry.name
@@ -176,6 +215,7 @@ object BackupArchive {
                     val buffer = ByteArray(BUFFER)
                     target.outputStream().use { output ->
                         while (true) {
+                            checkCancelled()
                             val n = zip.read(buffer)
                             if (n < 0) break
                             digest.update(buffer, 0, n)

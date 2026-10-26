@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.Base64
@@ -38,11 +39,17 @@ class SealedValue(val iv: ByteArray, val ciphertext: ByteArray)
  * AES-GCM key, which is the same algorithm, so the envelope and the failure rules are tested without a device.
  */
 interface SecretCipher {
-    /** Seals [plain] under a fresh IV. Throws when no key can be made, which the caller reports rather than hides. */
-    fun seal(plain: ByteArray): SealedValue
+    /**
+     * Seals [plain] under a fresh IV, with [associatedData] bound to it: the value then opens only with the same data
+     * again. Throws when no key can be made, which the caller reports rather than hides.
+     */
+    fun seal(plain: ByteArray, associatedData: ByteArray): SealedValue
 
-    /** The plain bytes of [sealed], or null when the key is gone or the value does not authenticate (it was altered or sealed under another key). */
-    fun open(sealed: SealedValue): ByteArray?
+    /**
+     * The plain bytes of [sealed], or null when the key is gone, the value does not authenticate under
+     * [associatedData] (it was altered, moved, or sealed under another key), or the Keystore cannot be asked.
+     */
+    fun open(sealed: SealedValue, associatedData: ByteArray): ByteArray?
 }
 
 /** Where sealed text is kept between runs: a preferences file in the app, a map in a test. */
@@ -90,15 +97,27 @@ class EnvelopeSecretVault(
     override fun read(name: String): String? {
         val stored = store.get(name) ?: return null
         val sealed = SecretEnvelope.parse(stored) ?: return null
-        return cipher.open(sealed)?.toString(Charsets.UTF_8)
+        cipher.open(sealed, nameBytes(name))?.let { return it.toString(Charsets.UTF_8) }
+        // A value sealed before the name was bound to it opens with no associated data. It is sealed again under the
+        // name here, so a token copied into another destination's slot stops opening, and the weaker form is not kept.
+        // A re-seal that fails leaves the old form in place, which still reads.
+        val legacy = cipher.open(sealed, NO_ASSOCIATED_DATA)?.toString(Charsets.UTF_8) ?: return null
+        runCatching { write(name, legacy) }
+        return legacy
     }
 
     override fun write(name: String, value: String) {
-        store.put(name, SecretEnvelope.format(cipher.seal(value.toByteArray(Charsets.UTF_8))))
+        store.put(name, SecretEnvelope.format(cipher.seal(value.toByteArray(Charsets.UTF_8), nameBytes(name))))
     }
 
     override fun delete(name: String) {
         store.remove(name)
+    }
+
+    private companion object {
+        val NO_ASSOCIATED_DATA = ByteArray(0)
+
+        fun nameBytes(name: String): ByteArray = name.toByteArray(Charsets.UTF_8)
     }
 }
 
@@ -107,7 +126,9 @@ class SharedPreferencesTextStore(private val preferences: SharedPreferences) : T
     override fun get(name: String): String? = preferences.getString(name, null)
 
     override fun put(name: String, value: String) {
-        preferences.edit().putString(name, value).apply()
+        // Written through before returning: a service that rotates its refresh token (Box) invalidates the old one as soon as
+        // it hands out the new, so a new token still waiting in memory when the process dies would sign the person out.
+        preferences.edit().putString(name, value).commit()
     }
 
     override fun remove(name: String) {
@@ -120,40 +141,71 @@ class SharedPreferencesTextStore(private val preferences: SharedPreferences) : T
  * the first time a value is sealed. A value whose key is gone (a restore, a copied file) does not open, and reads as absent.
  */
 class KeystoreSecretCipher(private val keyAlias: String) : SecretCipher {
-    override fun seal(plain: ByteArray): SealedValue {
+    /**
+     * The key once found or made. Loading the AndroidKeyStore is a binder round trip to keystore2, and every vault read and
+     * seal went through it again. Forgotten when a use of it fails, so a key that has gone is looked up afresh.
+     */
+    @Volatile
+    private var cached: SecretKey? = null
+
+    override fun seal(plain: ByteArray, associatedData: ByteArray): SealedValue {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, checkNotNull(key(create = true)) { "The Keystore did not make a key" })
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, checkNotNull(key(create = true)) { "The Keystore did not make a key" })
+        } catch (failure: GeneralSecurityException) {
+            cached = null
+            throw failure
+        }
+        if (associatedData.isNotEmpty()) cipher.updateAAD(associatedData)
         return SealedValue(cipher.iv, cipher.doFinal(plain))
     }
 
-    override fun open(sealed: SealedValue): ByteArray? {
-        val key = key(create = false) ?: return null
+    override fun open(sealed: SealedValue, associatedData: ByteArray): ByteArray? {
+        // A Keystore failure reads as absent, the same as a missing key: the caller asks the person again, not crashes.
         return try {
+            val key = key(create = false) ?: return null
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, sealed.iv))
+            if (associatedData.isNotEmpty()) cipher.updateAAD(associatedData)
             cipher.doFinal(sealed.ciphertext)
         } catch (failure: GeneralSecurityException) {
+            // A value that does not authenticate also lands here, and the key is fine then; looking it up again is only a
+            // little work, and it is the safe side when the key itself was the cause.
+            cached = null
+            null
+        } catch (failure: IOException) {
             null
         }
     }
 
     private fun key(create: Boolean): SecretKey? {
+        cached?.let { return it }
+        return loadKey(create)?.also { cached = it }
+    }
+
+    private fun loadKey(create: Boolean): SecretKey? = synchronized(KEY_LOCK) {
+        // Two first seals must not each make a key under the same alias: the second would orphan the value sealed first.
         val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (store.getKey(keyAlias, null) as? SecretKey)?.let { return it }
-        if (!create) return null
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                keyAlias,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(KEY_BITS)
-                .setRandomizedEncryptionRequired(true)
-                .build(),
-        )
-        return generator.generateKey()
+        val existing = store.getKey(keyAlias, null) as? SecretKey
+        when {
+            existing != null -> existing
+            !create -> null
+            else -> {
+                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                generator.init(
+                    KeyGenParameterSpec.Builder(
+                        keyAlias,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(KEY_BITS)
+                        .setRandomizedEncryptionRequired(true)
+                        .build(),
+                )
+                generator.generateKey()
+            }
+        }
     }
 
     private companion object {
@@ -161,6 +213,7 @@ class KeystoreSecretCipher(private val keyAlias: String) : SecretCipher {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_BITS = 256
         const val TAG_BITS = 128
+        val KEY_LOCK = Any()
     }
 }
 

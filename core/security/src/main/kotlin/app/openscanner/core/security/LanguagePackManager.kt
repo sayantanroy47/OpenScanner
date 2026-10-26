@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
@@ -53,40 +54,42 @@ class LanguagePackManager(
     suspend fun install(packId: String, onProgress: (Float) -> Unit = {}): PackDownloadResult {
         val pack = catalogue.firstOrNull { it.id == packId }
             ?: return PackDownloadResult.Failed("error_pack_unknown")
-        inProgress.value = inProgress.value + (packId to 0f)
-        failed.value = failed.value - packId
+        // Every state change is an atomic update: two packs download at once from different threads, and a plain read-then-write
+        // of the map could lose the other pack's row.
+        inProgress.update { it + (packId to 0f) }
+        failed.update { it - packId }
         val result = try {
             installer.install(pack) { fraction ->
                 reportProgress(packId, fraction)
                 onProgress(fraction)
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            inProgress.value = inProgress.value - packId
+            inProgress.update { it - packId }
             throw cancelled
         }
-        inProgress.value = inProgress.value - packId
+        inProgress.update { it - packId }
         when (result) {
-            is PackDownloadResult.Installed -> installed.value = installed.value + packId
+            is PackDownloadResult.Installed -> installed.update { it + packId }
             PackDownloadResult.BlockedByConsent -> Unit
-            else -> failed.value = failed.value + packId
+            else -> failed.update { it + packId }
         }
         return result
     }
 
     /** Shows a pack as downloading from the moment it is queued, so the row answers the tap at once. */
     fun markQueued(packId: String) {
-        if (packId !in inProgress.value) inProgress.value = inProgress.value + (packId to 0f)
-        failed.value = failed.value - packId
+        inProgress.update { if (packId in it) it else it + (packId to 0f) }
+        failed.update { it - packId }
     }
 
     /** Takes a pack out of the downloading state, as when the person cancels a queued one. */
     fun markIdle(packId: String) {
-        inProgress.value = inProgress.value - packId
+        inProgress.update { it - packId }
     }
 
     /** Records how far a download is, for the row's progress bar. */
     fun reportProgress(packId: String, fraction: Float) {
-        if (packId in inProgress.value) inProgress.value = inProgress.value + (packId to fraction.coerceIn(0f, 1f))
+        inProgress.update { if (packId in it) it + (packId to fraction.coerceIn(0f, 1f)) else it }
     }
 
     /** Removes a pack and its files. */
@@ -95,8 +98,8 @@ class LanguagePackManager(
             return@withContext OsResult.failure(OsError.Failed("error_pack_bundled"))
         }
         if (store.remove(packId)) {
-            installed.value = installed.value - packId
-            failed.value = failed.value - packId
+            installed.update { it - packId }
+            failed.update { it - packId }
             OsResult.success(Unit)
         } else {
             OsResult.failure(OsError.Failed("error_pack_remove_failed"))

@@ -16,6 +16,9 @@ dependencies {
     implementation(project(":engine:imaging:api"))
     implementation(project(":engine:ocr:api"))
     implementation(project(":feature:camera:api"))
+    implementation(project(":feature:editor:api"))
+    // The privacy promise that waits for the first saved page (R.10, FirstSaveSettings).
+    implementation(project(":core:datastore"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

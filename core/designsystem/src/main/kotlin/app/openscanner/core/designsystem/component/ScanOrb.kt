@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -217,8 +219,12 @@ private fun Modifier.orbFill(look: OrbLook, morph: Float, tilt: State<Float>): M
 }
 
 /**
- * One slot of the dock: a line icon, its label and a dot under the active one — the board's dock item, in ink
- * rather than saffron (the orb is the dock's one accent).
+ * One stop of the dock: a line icon, its label and a dot under the active one — the board's dock item, in ink rather than
+ * saffron (the orb is the dock's one accent).
+ *
+ * The slot takes the width its caller gives it, so the four stops share a bar of any width (Milestone R, N2). [labelAlpha]
+ * fades the label as the dock slims on scroll. With [showLabel] false the label is not drawn at all (small widths and large
+ * text); the slot's content description carries the name for TalkBack instead.
  */
 @Composable
 fun OsDockSlot(
@@ -227,6 +233,8 @@ fun OsDockSlot(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    labelAlpha: Float = 1f,
+    showLabel: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val color = if (selected) OsTheme.colors.ink else OsTheme.colors.inkFaint
@@ -239,14 +247,20 @@ fun OsDockSlot(
     }
     Column(
         modifier = modifier
-            .size(width = 64.dp, height = 60.dp)
+            .defaultMinSize(minWidth = 48.dp)
+            .height(60.dp)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .semantics { this.selected = selected },
+            // The name is always the slot's own: the drawn label fades to nothing as the dock slims, and a fully transparent node
+            // leaves the accessibility tree, which left TalkBack four unlabelled buttons (critique 2026-10-26).
+            .semantics {
+                this.selected = selected
+                contentDescription = label
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
@@ -261,7 +275,17 @@ fun OsDockSlot(
                 modifier = Modifier.size(23.dp),
             )
         }
-        Text(text = label, color = color, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp))
+        if (showLabel) {
+            Text(
+                text = label,
+                color = color,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                maxLines = 1,
+                modifier = Modifier
+                    .graphicsLayer { alpha = labelAlpha }
+                    .clearAndSetSemantics { },
+            )
+        }
         Box(
             Modifier
                 .size(4.dp)

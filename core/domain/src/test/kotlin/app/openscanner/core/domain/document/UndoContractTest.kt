@@ -5,11 +5,14 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.PageEntity
+import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeCodec
+import app.openscanner.core.model.RotationSource
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
@@ -139,6 +142,42 @@ class UndoContractTest {
             store.pagesOf(documentId.value).size,
             "trashing touches no page and no file; the trash exists so a delete is reversible",
         )
+    }
+
+    @Test
+    fun `a turn from the document screen is the person's own and processes the page again`() = runTest {
+        val documentId = seedDocument()
+        val ids = seedFivePages(documentId)
+        val requested = mutableListOf<DocumentId>()
+        val screen = DocumentActions(repository, dispatchers, ProcessingRequester { requested += it })
+
+        screen.rotatePage(ids[1], 90).getOrThrow()
+
+        val turned = repository.page(ids[1])?.recipe
+        assertEquals(90, turned?.rotation)
+        assertEquals(
+            RotationSource.USER,
+            turned?.rotationSource,
+            "a turn marked AUTO would be turned back by the orientation model, which judges a page only once",
+        )
+        assertEquals(
+            listOf(documentId),
+            requested,
+            "the grid's thumbnail follows the turn only when the page is processed again",
+        )
+    }
+
+    @Test
+    fun `a page reset from the document screen goes back to the crop it was captured with`() = runTest {
+        val documentId = seedDocument()
+        val ids = seedFivePages(documentId)
+        val captured = Quad.FULL
+        repository.updateRecipe(ids[0], Recipe(quad = captured, capturedQuad = captured, rotation = 90))
+
+        actions.resetPage(ids[0]).getOrThrow()
+
+        assertEquals(captured, repository.page(ids[0])?.recipe?.capturedQuad, "reset keeps the detected corners to return to")
+        assertEquals(captured, repository.page(ids[0])?.recipe?.quad)
     }
 
     @Test

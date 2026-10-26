@@ -179,14 +179,14 @@ object InkExtraction {
             }
         }
 
+        // Each pixel's run across the picture is measured once for the whole picture, not walked again for every candidate pixel.
+        val acrossVertically = runLengths(seed, width, height, vertical = true)
+        val acrossHorizontally = runLengths(seed, width, height, vertical = false)
         val rule = BooleanArray(width * height)
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                val i = y * width + x
-                // A horizontal candidate is a rule when it is thin across the picture; a vertical one when it is thin across.
-                if (horizontal[i] && runLength(seed, width, height, x, y, vertical = true) <= maxThickness) rule[i] = true
-                if (vertical[i] && runLength(seed, width, height, x, y, vertical = false) <= maxThickness) rule[i] = true
-            }
+        for (i in rule.indices) {
+            // A horizontal candidate is a rule when it is thin across the picture; a vertical one when it is thin across.
+            if (horizontal[i] && acrossVertically[i] <= maxThickness) rule[i] = true
+            if (vertical[i] && acrossHorizontally[i] <= maxThickness) rule[i] = true
         }
         // The light pixels next to a rule go with it, so the rule leaves no grey edge behind.
         val halo = rule.copyOf()
@@ -205,33 +205,40 @@ object InkExtraction {
         return halo
     }
 
-    /** How many seed pixels run through (x, y) across the picture (vertically or horizontally), counting the pixel itself. */
-    private fun runLength(seed: BooleanArray, width: Int, height: Int, x: Int, y: Int, vertical: Boolean): Int {
-        var length = 1
+    /**
+     * For every seed pixel, the length of the seed run through it across the picture (vertically or horizontally), the pixel
+     * itself included. Each run is walked once, so the whole picture costs one pass rather than a walk per pixel.
+     */
+    private fun runLengths(seed: BooleanArray, width: Int, height: Int, vertical: Boolean): IntArray {
+        val lengths = IntArray(width * height)
         if (vertical) {
-            var yy = y - 1
-            while (yy >= 0 && seed[yy * width + x]) {
-                length++
-                yy--
-            }
-            yy = y + 1
-            while (yy < height && seed[yy * width + x]) {
-                length++
-                yy++
+            for (x in 0 until width) {
+                var y = 0
+                while (y < height) {
+                    if (!seed[y * width + x]) {
+                        y++
+                        continue
+                    }
+                    val start = y
+                    while (y < height && seed[y * width + x]) y++
+                    for (yi in start until y) lengths[yi * width + x] = y - start
+                }
             }
         } else {
-            var xx = x - 1
-            while (xx >= 0 && seed[y * width + xx]) {
-                length++
-                xx--
-            }
-            xx = x + 1
-            while (xx < width && seed[y * width + xx]) {
-                length++
-                xx++
+            for (y in 0 until height) {
+                var x = 0
+                while (x < width) {
+                    if (!seed[y * width + x]) {
+                        x++
+                        continue
+                    }
+                    val start = x
+                    while (x < width && seed[y * width + x]) x++
+                    for (xi in start until x) lengths[y * width + xi] = x - start
+                }
             }
         }
-        return length
+        return lengths
     }
 
     private val NEIGHBOURS = arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)

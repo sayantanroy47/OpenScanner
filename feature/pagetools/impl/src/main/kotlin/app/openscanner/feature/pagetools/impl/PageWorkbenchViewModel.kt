@@ -3,7 +3,9 @@ package app.openscanner.feature.pagetools.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.domain.pdf.PageRotation
 import app.openscanner.core.domain.pdf.workbench.BatesNumbering
 import app.openscanner.core.domain.pdf.workbench.BreakPage
@@ -12,6 +14,7 @@ import app.openscanner.core.domain.pdf.workbench.ExhibitNumbering
 import app.openscanner.core.domain.pdf.workbench.ExhibitStamp
 import app.openscanner.core.domain.pdf.workbench.FitMode
 import app.openscanner.core.domain.pdf.workbench.ImageMark
+import app.openscanner.core.domain.pdf.workbench.Imposition
 import app.openscanner.core.domain.pdf.workbench.OverlaySpec
 import app.openscanner.core.domain.pdf.workbench.PageCell
 import app.openscanner.core.domain.pdf.workbench.PageKind
@@ -22,6 +25,7 @@ import app.openscanner.core.domain.pdf.workbench.StampAnchor
 import app.openscanner.core.domain.pdf.workbench.StampFont
 import app.openscanner.core.domain.pdf.workbench.StampLine
 import app.openscanner.core.domain.pdf.workbench.StampPlan
+import app.openscanner.core.domain.pdf.workbench.StampTokens
 import app.openscanner.core.domain.pdf.workbench.WatermarkMark
 import app.openscanner.core.domain.pdf.workbench.WorkbenchDestination
 import app.openscanner.core.domain.pdf.workbench.WorkbenchJob
@@ -43,6 +47,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,7 +63,14 @@ enum class WorkbenchTab { ORDER, STAMPS, LAYOUT, SCAN }
 enum class WorkbenchLayoutMode { PAGES, NUP, BOOKLET }
 
 /** A PDF in the grid: its id, its title, its page count, and whether its password is still needed. */
-data class WorkbenchFile(val documentId: DocumentId, val title: String, val pageCount: Int, val locked: Boolean)
+data class WorkbenchFile(
+    val documentId: DocumentId,
+    val title: String,
+    val pageCount: Int,
+    val locked: Boolean,
+    /** The document's cover picture, for the desk. */
+    val thumbPath: String? = null,
+)
 
 /**
  * One tile of the grid: a page of a file, or a blank page (a null [documentId]). [key] identifies the tile across reorders, so a
@@ -76,10 +88,20 @@ data class WorkbenchCell(
 /** A JPEG chosen for an image watermark, with its pixel size. */
 class WatermarkImageSource(val jpeg: ByteArray, val widthPx: Int, val heightPx: Int)
 
+/**
+ * The words the library titles of written documents carry: the untitled default, and the suffixes of a picture document and of a
+ * document without its images. The English here is what the tests and a screen without labels use.
+ */
+data class WorkbenchLabels(
+    val untitled: String = "Workbench",
+    val pictures: String = "pictures",
+    val withoutImages: String = "without images",
+)
+
 /** The stamp fields as the person typed them. Numbers stay text until a run reads them, so a half-typed number does not reset the form. */
 data class StampForm(
     val headerText: String = "",
-    val footerText: String = "Page {page} of {pages}",
+    val footerText: String = "",
     val batesOn: Boolean = false,
     val batesPrefix: String = "",
     val batesStart: String = "1",
@@ -138,7 +160,12 @@ data class PageWorkbenchUiState(
     val undoSteps: Int = 0,
     val redoSteps: Int = 0,
     val busy: Boolean = false,
+    /** Pages written so far by the run (or the rasterizing), out of [progressTotal]; both zero until the write has counted them. */
+    val progressDone: Int = 0,
+    val progressTotal: Int = 0,
     val errorKey: String? = null,
+    /** True when the run itself failed: the original is unchanged, and the screen offers Try again. */
+    val failedWrite: Boolean = false,
     /** The document a run made, which the screen opens. */
     val resultDocumentId: String? = null,
     /** The documents a split made, when it made more than one. */
@@ -148,9 +175,19 @@ data class PageWorkbenchUiState(
     /** The document whose password the grid is waiting for, or null. */
     val pendingUnlock: DocumentId? = null,
     val wrongPassword: Boolean = false,
+    /**
+     * After "Replace this document": the document and the version the replacement kept of its original, which the snackbar's
+     * Undo restores (Milestone R D4). Null otherwise, and once the Undo has been offered.
+     */
+    val replacedVersion: Pair<DocumentId, String>? = null,
 ) {
     /** The grid tiles the selection names, or every tile when nothing is selected: what the order and split tools act on. */
     val targets: List<WorkbenchCell> get() = if (selected.isEmpty()) pages else pages.filter { it.key in selected }
+
+    /** Whether anything differs from the start: the grid has an edit to take back, or a form or image has been set. */
+    val hasChanges: Boolean
+        get() = undoSteps > 0 || stamps != StampForm() || layout != LayoutForm() || crop != CropForm() ||
+            scan != ScanForm() || watermarkImage != null || replaceInPlace
 }
 
 sealed interface PageWorkbenchAction {
@@ -224,6 +261,12 @@ sealed interface PageWorkbenchAction {
 
     data class SetReplaceInPlace(val value: Boolean) : PageWorkbenchAction
 
+    /** The picture chosen for a watermark could not be read as an image: the watermark is not set, and the screen says so. */
+    data object WatermarkImageUnreadable : PageWorkbenchAction
+
+    /** The words the new documents' titles carry, in the person's language. The screen sends them once. */
+    data class SetLabels(val labels: WorkbenchLabels) : PageWorkbenchAction
+
     /** Writes the grid with its layout, stamps, crop and overlay (FR-PDF-006 to 015). */
     data object Run : PageWorkbenchAction
 
@@ -238,6 +281,9 @@ sealed interface PageWorkbenchAction {
 
     /** The images were asked for while the targets span several files: says that one file is needed, before any file is made. */
     data object NeedOneFile : PageWorkbenchAction
+
+    /** Throws the unsaved edits away: the grid goes back to the pages the files have, and the forms to their starting values. */
+    data object Discard : PageWorkbenchAction
 
     data object DismissMessage : PageWorkbenchAction
 }
@@ -258,9 +304,28 @@ class PageWorkbenchViewModel(
     val state: StateFlow<PageWorkbenchUiState> = screen.asStateFlow()
 
     private val opened = HashMap<DocumentId, WorkbenchSource>()
-    private val history = ArrayDeque<List<WorkbenchCell>>()
-    private val redo = ArrayDeque<List<WorkbenchCell>>()
+    private val history = ArrayDeque<GridSnapshot>()
+    private val redo = ArrayDeque<GridSnapshot>()
     private var nextKey = 0L
+
+    /** Whether the screen's first Start has opened the grid; the screen sends Start again after a rotation. */
+    private var started = false
+
+    /** The files being opened now, so a second tap on a file adds it once. */
+    private val opening = HashSet<DocumentId>()
+
+    /** The words for the titles the written documents get; the screen sets them once. */
+    private var labels = WorkbenchLabels()
+
+    /**
+     * One step of the grid's history: its tiles, the files they came from and those files' open sources, as they were.
+     * Undo brings back a removed file's chip and source with its pages, so the result can still be written from them.
+     */
+    private class GridSnapshot(
+        val pages: List<WorkbenchCell>,
+        val files: List<WorkbenchFile>,
+        val sources: Map<DocumentId, WorkbenchSource>,
+    )
 
     init {
         viewModelScope.launch {
@@ -278,7 +343,11 @@ class PageWorkbenchViewModel(
             is PageWorkbenchAction.RotatePage -> edit { rotate(it, action.key, action.quarterTurns) }
             is PageWorkbenchAction.RemovePage -> edit { cells -> cells.filterNot { it.key == action.key } }
             is PageWorkbenchAction.ToggleSelect -> screen.update {
-                it.copy(selected = if (action.key in it.selected) it.selected - action.key else it.selected + action.key)
+                // A message about an earlier choice is out of date once the person picks again, so it goes with the pick.
+                it.copy(
+                    selected = if (action.key in it.selected) it.selected - action.key else it.selected + action.key,
+                    errorKey = null,
+                )
             }
             is PageWorkbenchAction.SelectRange -> selectRange(action.text)
             PageWorkbenchAction.ClearSelection -> screen.update { it.copy(selected = emptySet(), rangeText = "") }
@@ -288,24 +357,39 @@ class PageWorkbenchViewModel(
             is PageWorkbenchAction.DropBefore -> dropBefore(action.targetKey)
             PageWorkbenchAction.CancelPick -> screen.update { it.copy(picked = null) }
             PageWorkbenchAction.Reverse -> edit { cells -> reorderTargets(cells) { PageOrder.reversed(it) } }
-            PageWorkbenchAction.SortByOrigin -> edit { cells -> sortByOrigin(cells) }
+            PageWorkbenchAction.SortByOrigin -> edit { cells -> reorderTargets(cells) { sortByOrigin(it) } }
             is PageWorkbenchAction.Interleave -> edit { cells -> interleave(cells, action.first, action.second, action.reverseSecond) }
             is PageWorkbenchAction.Split -> edit { cells -> split(cells, action.columns, action.rows, action.rightToLeft) }
             is PageWorkbenchAction.Classify -> classify(action.detectSeparators)
             PageWorkbenchAction.RemoveBlankPages -> removeBlankPages()
             is PageWorkbenchAction.SplitAtBreaks -> splitAtBreaks(action.kind, action.keepSeparator)
-            is PageWorkbenchAction.SetTab -> screen.update { it.copy(tab = action.tab) }
+            is PageWorkbenchAction.SetTab -> screen.update {
+                // Opening Numbers on an untouched form offers the usual footer; nothing is stamped until the person goes there.
+                val offered = action.tab == WorkbenchTab.STAMPS && it.stamps == StampForm()
+                it.copy(tab = action.tab, stamps = if (offered) it.stamps.copy(footerText = DEFAULT_FOOTER) else it.stamps)
+            }
             is PageWorkbenchAction.EditStamps -> screen.update { it.copy(stamps = action.form) }
-            is PageWorkbenchAction.EditLayout -> screen.update { it.copy(layout = action.form) }
+            is PageWorkbenchAction.EditLayout -> screen.update {
+                // The overlay is drawn on the one-page-per-sheet layout only, so leaving that layout drops the overlay.
+                val form = if (action.form.mode == WorkbenchLayoutMode.PAGES) {
+                    action.form
+                } else {
+                    action.form.copy(overlayDocumentId = null)
+                }
+                it.copy(layout = form)
+            }
             is PageWorkbenchAction.EditCrop -> screen.update { it.copy(crop = action.form) }
             is PageWorkbenchAction.EditScan -> screen.update { it.copy(scan = action.form) }
             is PageWorkbenchAction.SetWatermarkImage -> screen.update { it.copy(watermarkImage = action.image) }
             is PageWorkbenchAction.SetReplaceInPlace -> screen.update { it.copy(replaceInPlace = action.value) }
+            PageWorkbenchAction.WatermarkImageUnreadable -> screen.update { it.copy(errorKey = REASON_IMAGE_UNREADABLE) }
+            is PageWorkbenchAction.SetLabels -> labels = action.labels
             PageWorkbenchAction.Run -> run()
             PageWorkbenchAction.Rasterize -> rasterize()
             is PageWorkbenchAction.ExtractImages -> extractImages(action.output)
             PageWorkbenchAction.RemoveImages -> removeImages()
             PageWorkbenchAction.NeedOneFile -> screen.update { it.copy(errorKey = REASON_ONE_FILE) }
+            PageWorkbenchAction.Discard -> discard()
             PageWorkbenchAction.DismissMessage -> screen.update {
                 it.copy(errorKey = null, resultDocumentId = null, resultDocumentIds = emptyList(), doneCount = null)
             }
@@ -315,6 +399,10 @@ class PageWorkbenchViewModel(
     // ---------------------------------------------------------------- the files
 
     private fun start(action: PageWorkbenchAction.Start) {
+        // The screen sends Start again on a rotation and on each recomposition; only the first one opens the grid, so a removed
+        // file does not come back and a tab the person chose is not reset.
+        if (started) return
+        started = true
         action.tab?.let { name -> screen.update { it.copy(tab = tabOf(name)) } }
         val initial = action.initialDocumentId ?: return
         if (screen.value.files.none { it.documentId == initial }) addFile(initial, password = null)
@@ -322,40 +410,57 @@ class PageWorkbenchViewModel(
 
     private fun addFile(documentId: DocumentId, password: String?) {
         if (password == null && screen.value.files.any { it.documentId == documentId }) return
+        // Marked before the open starts, so a second tap while the file is opening does not add it twice.
+        if (!opening.add(documentId)) return
         viewModelScope.launch {
-            when (val result = tools.open(documentId, password)) {
-                is WorkbenchOpen.Opened -> {
-                    val source = result.source
-                    opened[documentId] = source
-                    val title = screen.value.library.firstOrNull { it.id == documentId }?.title.orEmpty()
-                    val file = WorkbenchFile(documentId, title, source.info.pageCount, locked = false)
-                    val incoming = (0 until source.info.pageCount).map { index ->
-                        cell(documentId, title, index, source.info.pages[index].rotation)
+            try {
+                when (val result = tools.open(documentId, password)) {
+                    is WorkbenchOpen.Opened -> {
+                        val source = result.source
+                        opened[documentId] = source
+                        val document = screen.value.library.firstOrNull { it.id == documentId }
+                        val title = document?.title.orEmpty()
+                        val file = WorkbenchFile(documentId, title, source.info.pageCount, locked = false, thumbPath = document?.coverThumbPath)
+                        val incoming = (0 until source.info.pageCount).map { index ->
+                            cell(documentId, title, index, source.info.pages[index].rotation)
+                        }
+                        screen.update {
+                            it.copy(
+                                files = it.files.filterNot { existing -> existing.documentId == documentId } + file,
+                                // A file's pages are added once: any pages of it already in the grid are replaced, not doubled.
+                                pages = it.pages.filterNot { cell -> cell.documentId == documentId } + incoming,
+                                pendingUnlock = null,
+                                wrongPassword = false,
+                                errorKey = null,
+                            )
+                        }
                     }
-                    screen.update {
-                        it.copy(
-                            files = it.files.filterNot { existing -> existing.documentId == documentId } + file,
-                            pages = it.pages + incoming,
-                            pendingUnlock = null,
-                            wrongPassword = false,
-                            errorKey = null,
-                        )
-                    }
-                }
 
-                WorkbenchOpen.PasswordRequired -> screen.update { it.copy(pendingUnlock = documentId, wrongPassword = false) }
-                WorkbenchOpen.WrongPassword -> screen.update { it.copy(pendingUnlock = documentId, wrongPassword = true) }
-                is WorkbenchOpen.Failed -> screen.update { it.copy(errorKey = result.reasonKey) }
+                    WorkbenchOpen.PasswordRequired -> screen.update { it.copy(pendingUnlock = documentId, wrongPassword = false) }
+                    WorkbenchOpen.WrongPassword -> screen.update { it.copy(pendingUnlock = documentId, wrongPassword = true) }
+                    is WorkbenchOpen.Failed -> screen.update { it.copy(errorKey = result.reasonKey) }
+                }
+            } finally {
+                opening.remove(documentId)
             }
         }
     }
 
     private fun removeFile(documentId: DocumentId) {
-        opened.remove(documentId)
+        // The edit is recorded before the source is let go, so Undo can bring the file back with its pages.
         edit(
             change = { cells -> cells.filterNot { it.documentId == documentId } },
-            extra = { it.copy(files = it.files.filterNot { file -> file.documentId == documentId }) },
+            extra = {
+                // The overlay page names a file the grid no longer holds, so it goes with the file.
+                val overlay = if (it.layout.overlayDocumentId == documentId) {
+                    it.layout.copy(overlayDocumentId = null)
+                } else {
+                    it.layout
+                }
+                it.copy(files = it.files.filterNot { file -> file.documentId == documentId }, layout = overlay)
+            },
         )
+        opened.remove(documentId)
     }
 
     private fun cell(documentId: DocumentId?, title: String, index: Int, rotation: Int): WorkbenchCell =
@@ -372,7 +477,7 @@ class PageWorkbenchViewModel(
         val current = screen.value
         val next = change(current.pages)
         if (next == current.pages && extra(current) == current) return
-        history.addLast(current.pages)
+        pushHistory(snapshotOf(current))
         redo.clear()
         screen.update {
             extra(it).copy(
@@ -382,25 +487,60 @@ class PageWorkbenchViewModel(
                 selected = emptySet(),
                 rangeText = "",
                 resultDocumentId = null,
+                // A result or a count from an earlier run is out of date once the grid has changed, so its card goes too.
+                doneCount = null,
+                resultDocumentIds = emptyList(),
+                picked = null,
+                // A message or a failed run is about the grid as it was; the change answers it, so both go.
+                errorKey = null,
+                failedWrite = false,
+            )
+        }
+    }
+
+    private fun snapshotOf(state: PageWorkbenchUiState): GridSnapshot = GridSnapshot(state.pages, state.files, HashMap(opened))
+
+    private fun undo() {
+        val previous = history.removeLastOrNull() ?: return
+        redo.addLast(snapshotOf(screen.value))
+        restore(previous)
+    }
+
+    private fun redoLast() {
+        val next = redo.removeLastOrNull() ?: return
+        pushHistory(snapshotOf(screen.value))
+        restore(next)
+    }
+
+    /** Keeps one more undo step, letting the oldest go once [MAX_UNDO_STEPS] are held: each step keeps a whole grid and its sources. */
+    private fun pushHistory(step: GridSnapshot) {
+        if (history.size == MAX_UNDO_STEPS) history.removeFirst()
+        history.addLast(step)
+    }
+
+    /** Puts a history step back: its tiles, its files and the sources they are written from. */
+    private fun restore(step: GridSnapshot) {
+        opened.clear()
+        opened.putAll(step.sources)
+        screen.update {
+            it.copy(
+                pages = step.pages,
+                files = step.files,
+                undoSteps = history.size,
+                redoSteps = redo.size,
+                selected = emptySet(),
                 picked = null,
             )
         }
     }
 
-    private fun undo() {
-        val previous = history.removeLastOrNull() ?: return
-        redo.addLast(screen.value.pages)
-        screen.update { it.copy(pages = previous, undoSteps = history.size, redoSteps = redo.size, selected = emptySet(), picked = null) }
-    }
-
-    private fun redoLast() {
-        val next = redo.removeLastOrNull() ?: return
-        history.addLast(screen.value.pages)
-        screen.update { it.copy(pages = next, undoSteps = history.size, redoSteps = redo.size, selected = emptySet(), picked = null) }
-    }
-
     private fun selectRange(text: String) {
         val pages = screen.value.pages
+        // A blank field is no choice at all: the selection and any message about it go, rather than an error on an empty field.
+        if (text.isBlank()) {
+            screen.update { it.copy(selected = emptySet(), rangeText = text, errorKey = null) }
+            return
+        }
         when (val result = WorkbenchRange.parse(text, pages.size)) {
             is WorkbenchRange.Result.Pages -> screen.update {
                 it.copy(selected = result.indices.map { position -> pages[position].key }.toSet(), rangeText = text, errorKey = null)
@@ -429,13 +569,25 @@ class PageWorkbenchViewModel(
         )
     }
 
-    private fun interleave(cells: List<WorkbenchCell>, first: DocumentId, second: DocumentId, reverseSecond: Boolean): List<WorkbenchCell> {
-        val fronts = cells.filter { it.documentId == first }
-        val backs = cells.filter { it.documentId == second }
+    /**
+     * Alternates the chosen pages of the two files (all of them when none is chosen). The alternating pages take the places of the
+     * pages they replace, so every other tile stays where it was.
+     */
+    private fun interleave(
+        cells: List<WorkbenchCell>,
+        first: DocumentId,
+        second: DocumentId,
+        reverseSecond: Boolean,
+    ): List<WorkbenchCell> {
+        val selected = screen.value.selected
+        fun inScope(cell: WorkbenchCell): Boolean =
+            (cell.documentId == first || cell.documentId == second) && (selected.isEmpty() || cell.key in selected)
+        val fronts = cells.filter { it.documentId == first && inScope(it) }
+        val backs = cells.filter { it.documentId == second && inScope(it) }
         if (fronts.isEmpty() || backs.isEmpty()) return cells
-        val combined = PageOrder.interleave(fronts, backs, reverseSecond)
-        val rest = cells.filterNot { it.documentId == first || it.documentId == second }
-        return combined + rest
+        val combined = PageOrder.interleave(fronts, backs, reverseSecond).iterator()
+        val slots = cells.filter(::inScope).map { it.key }.toSet()
+        return cells.map { if (it.key in slots) combined.next() else it }
     }
 
     private fun split(cells: List<WorkbenchCell>, columns: Int, rows: Int, rightToLeft: Boolean): List<WorkbenchCell> {
@@ -486,16 +638,19 @@ class PageWorkbenchViewModel(
 
     private fun classify(detectSeparators: Boolean) {
         val current = screen.value
+        if (current.busy) return
         val source = sourceOfTargets(current) ?: return
         val targets = current.targets.filter { it.documentId == source.documentId }
         val pages = targets.map { it.pageIndex }.distinct()
         screen.update { it.copy(busy = true, errorKey = null) }
         viewModelScope.launch {
-            tools.classifyPages(source, pages, detectSeparators)
+            guarded { tools.classifyPages(source, pages, detectSeparators) }
                 .onSuccess { kinds ->
                     val byPage = pages.zip(kinds).toMap()
+                    // Only the pages classified now change: the kinds the file already had for its other pages are kept.
                     screen.update { state ->
-                        state.copy(busy = false, kinds = state.kinds + (source.documentId to byPage))
+                        val known = state.kinds[source.documentId].orEmpty()
+                        state.copy(busy = false, kinds = state.kinds + (source.documentId to (known + byPage)))
                     }
                 }
                 .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey) } }
@@ -510,6 +665,7 @@ class PageWorkbenchViewModel(
 
     private fun splitAtBreaks(kind: PageKind, keepSeparator: Boolean) {
         val current = screen.value
+        if (current.busy) return
         val kinds = pageKindsOf(current) ?: return
         val document = current.targetDocument() ?: return
         val cells = current.targets.filter { it.documentId == document }
@@ -523,13 +679,15 @@ class PageWorkbenchViewModel(
             screen.update { it.copy(errorKey = REASON_NOTHING_TO_SPLIT) }
             return
         }
+        // Every section's job is built before the run starts, so a form that does not read leaves the screen idle with its error.
+        val jobs = sections.map { section ->
+            buildJob(current, section.map { WorkbenchPage(it.documentId, it.pageIndex, it.rotation, it.part) }) ?: return
+        }
         screen.update { it.copy(busy = true, errorKey = null, resultDocumentIds = emptyList()) }
         viewModelScope.launch {
             val made = ArrayList<String>(sections.size)
-            for (section in sections) {
-                val job = buildJob(current, section.map { WorkbenchPage(it.documentId, it.pageIndex, it.rotation, it.part) })
-                    ?: return@launch
-                val result = tools.write(job, WorkbenchDestination.NewDocument)
+            for (job in jobs) {
+                val result = writeJob(job, WorkbenchDestination.NewDocument)
                 val outcome = result.getOrNull()
                 if (outcome == null) {
                     screen.update { it.copy(busy = false, errorKey = result.errorOrNull()?.messageKey, resultDocumentIds = made) }
@@ -567,46 +725,158 @@ class PageWorkbenchViewModel(
         } else {
             WorkbenchDestination.NewDocument
         }
-        screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null) }
+        screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
         viewModelScope.launch {
-            val result = tools.write(job, destination)
+            val result = writeJob(job, destination) { done, total ->
+                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            }
             finish(result)
+            // "Replace this document" overwrote the file after a snapshot: that version is what the Undo restores (Y1, D4).
+            val replaced = (destination as? WorkbenchDestination.Replace)?.documentId
+            if (replaced != null && result.isSuccess) {
+                val kept = tools.newestVersionId(replaced)
+                if (kept != null) screen.update { it.copy(replacedVersion = replaced to kept) }
+            }
         }
     }
 
-    private fun finish(result: OsResult<WorkbenchOutcome>) {
+    /** The snackbar's Undo after "Replace this document". A plain suspend call, so it works after the screen has gone. */
+    suspend fun undoReplace(documentId: DocumentId, versionId: String): Boolean = tools.restoreVersion(documentId, versionId)
+
+    /** The Undo has been offered; it is not offered again. */
+    fun replaceUndoOffered() {
+        screen.update { it.copy(replacedVersion = null) }
+    }
+
+    /**
+     * Writes [job]. A job the domain refuses, such as a booklet of the wrong size, is a failed write with the form
+     * message, not a crash.
+     */
+    private suspend fun writeJob(
+        job: WorkbenchJob,
+        destination: WorkbenchDestination,
+        onProgress: PageProgress? = null,
+    ): OsResult<WorkbenchOutcome> = guarded { tools.write(job, destination, onProgress) }
+
+    /**
+     * Runs one of the tool's calls. A failure the tool did not report as a result, such as a full disk while a page is
+     * written, is a failed result with the write's reason: the screen shows it, not the app closing on the main thread.
+     */
+    private suspend fun <T> guarded(call: suspend () -> OsResult<T>): OsResult<T> = try {
+        call()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: IllegalArgumentException) {
+        // A value the domain refuses, which slipped past the form checks.
+        OsResult.failure(OsError.Failed(REASON_FORM))
+    } catch (error: Exception) {
+        OsResult.failure(OsError.Failed(REASON_WRITE))
+    }
+
+    /**
+     * Shows what a run made or why it failed. A failed write keeps its card, with Try again. [writeFailure] is false for the
+     * other tools: their failures are only a line, since Try again would run the write instead.
+     */
+    private fun finish(result: OsResult<WorkbenchOutcome>, writeFailure: Boolean = true) {
         result.onSuccess { outcome ->
-            screen.update { it.copy(busy = false, resultDocumentId = outcome.document.id.value) }
+            screen.update { it.copy(busy = false, resultDocumentId = outcome.document.id.value, failedWrite = false) }
         }.onFailure { error ->
-            screen.update { it.copy(busy = false, errorKey = error.messageKey) }
+            screen.update { it.copy(busy = false, errorKey = error.messageKey, failedWrite = writeFailure) }
+        }
+    }
+
+    /**
+     * Throws the edits away (R.2's confirm asks first, and only when [PageWorkbenchUiState.hasChanges]): the grid goes back to the
+     * pages each file has, in its own order and turns, and the forms and the watermark image go back to their starting values.
+     */
+    private fun discard() {
+        history.clear()
+        redo.clear()
+        val originals = screen.value.files.flatMap { file ->
+            val source = opened[file.documentId]
+            (0 until file.pageCount).map { index ->
+                cell(file.documentId, file.title, index, source?.info?.pages?.getOrNull(index)?.rotation ?: 0)
+            }
+        }
+        screen.update {
+            it.copy(
+                pages = originals,
+                undoSteps = 0,
+                redoSteps = 0,
+                selected = emptySet(),
+                rangeText = "",
+                picked = null,
+                kinds = emptyMap(),
+                stamps = StampForm(),
+                layout = LayoutForm(),
+                crop = CropForm(),
+                scan = ScanForm(),
+                watermarkImage = null,
+                replaceInPlace = false,
+                errorKey = null,
+                failedWrite = false,
+                resultDocumentId = null,
+                doneCount = null,
+            )
         }
     }
 
     private fun rasterize() {
         val current = screen.value
+        if (current.busy) return
         val source = sourceOfTargets(current) ?: return
-        val pages = current.targets.filter { it.documentId == source.documentId }.map { it.pageIndex }.distinct()
+        val targets = current.targets.filter { it.documentId == source.documentId }
         val dpi = current.scan.dpi.toIntOrNull()
         if (dpi == null) {
             screen.update { it.copy(errorKey = REASON_FORM) }
             return
         }
-        screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null) }
-        viewModelScope.launch { finish(tools.rasterize(source, pages, dpi, current.scan.deskew, current.scan.ocr)) }
+        // The picture tool makes each page as the file has it: a turned or split page would come out as the file's own page.
+        if (targets.any { it.part != null || it.rotation != source.info.pages[it.pageIndex].rotation }) {
+            screen.update { it.copy(errorKey = REASON_GRID_CHANGED) }
+            return
+        }
+        val pages = targets.map { it.pageIndex }.distinct()
+        screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
+        viewModelScope.launch {
+            val result = guarded {
+                tools.rasterize(source, pages, dpi, current.scan.deskew, current.scan.ocr, labels.pictures) { done, total ->
+                    screen.update { it.copy(progressDone = done, progressTotal = total) }
+                }
+            }
+            finish(result, writeFailure = false)
+        }
     }
 
     private fun removeImages() {
         val current = screen.value
+        if (current.busy) return
         val source = sourceOfTargets(current) ?: return
+        // The image tool writes the file as it is on disk, so a grid that has changed from the file is refused, not ignored.
+        if (!gridIsFile(current, source)) {
+            screen.update { it.copy(errorKey = REASON_GRID_CHANGED) }
+            return
+        }
         val pages = current.targets.filter { it.documentId == source.documentId }.map { it.pageIndex }.distinct()
         screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null) }
-        viewModelScope.launch { finish(tools.removeImages(source, pages)) }
+        viewModelScope.launch {
+            finish(guarded { tools.removeImages(source, pages, labels.withoutImages) }, writeFailure = false)
+        }
+    }
+
+    /** Whether the grid holds [source]'s pages exactly as the file has them: every page, in order, as the file turns it. */
+    private fun gridIsFile(current: PageWorkbenchUiState, source: WorkbenchSource): Boolean {
+        val own = current.pages.filter { it.documentId == source.documentId }
+        val filePages = source.info.pages
+        return own.size == filePages.size && own.withIndex().all { (index, cell) ->
+            cell.pageIndex == index && cell.part == null && cell.rotation == filePages[index].rotation
+        }
     }
 
     private fun extractImages(output: OutputStream) {
         val current = screen.value
         // The stream the save dialog opened is closed whatever happens; left open, a refusal also left the file it made half-written.
-        val source = sourceOfTargets(current)
+        val source = if (current.busy) null else sourceOfTargets(current)
         if (source == null) {
             runCatching { output.close() }
             return
@@ -614,7 +884,7 @@ class PageWorkbenchViewModel(
         val pages = current.targets.filter { it.documentId == source.documentId }.map { it.pageIndex }.distinct()
         screen.update { it.copy(busy = true, errorKey = null, doneCount = null) }
         viewModelScope.launch {
-            tools.extractImagesZip(source, pages, output)
+            guarded { tools.extractImagesZip(source, pages, output) }
                 .onSuccess { count -> screen.update { it.copy(busy = false, doneCount = count) } }
                 .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey) } }
         }
@@ -627,19 +897,29 @@ class PageWorkbenchViewModel(
             screen.update { it.copy(errorKey = REASON_ONE_FILE) }
             return null
         }
-        return opened[document]
+        // A file whose source is not open (after a removal that was not undone, say) is said so, not skipped without a word.
+        return opened[document] ?: run {
+            screen.update { it.copy(errorKey = REASON_MISSING) }
+            null
+        }
     }
 
     /** The job the forms describe for [pages], or null (with an error on the screen) when a form does not read. */
     private fun buildJob(current: PageWorkbenchUiState, pages: List<WorkbenchPage>): WorkbenchJob? {
-        val stamps = stampPlan(current.stamps, current.watermarkImage) ?: return fail(REASON_FORM)
+        // The stamps and the watermark belong to the Numbers and Watermark modes; the Order tab's run writes only the page order.
+        val form = current.stampsApplied()
+        val image = if (current.tab == WorkbenchTab.ORDER) null else current.watermarkImage
+        // A token the stamp does not know would be printed as written, so the run is refused until the person fixes it.
+        val lines = listOf(form.headerText, form.footerText)
+        if (lines.any { StampTokens.unknownTokens(it).isNotEmpty() }) return fail(REASON_UNKNOWN_TOKEN)
+        val stamps = stampPlan(form, image) ?: return fail(REASON_FORM)
         val layout = layoutOf(current.layout) ?: return fail(REASON_FORM)
         // An overlay that is named but cannot be read (its file is not open, or its page is not there) is a form error, not no overlay.
         val overlay = if (current.layout.overlayDocumentId == null) null else overlayOf(current.layout) ?: return fail(REASON_FORM)
         val margins = cropValues(current.crop) ?: return fail(REASON_FORM)
         val crop = if (margins.all { it == 0f }) null else CropInsets(margins[0], margins[1], margins[2], margins[3])
         return WorkbenchJob(
-            title = current.files.firstOrNull()?.title?.ifEmpty { null } ?: DEFAULT_TITLE,
+            title = current.files.firstOrNull()?.title?.ifEmpty { null } ?: labels.untitled,
             date = LocalDate.now().toString(),
             sources = opened.values.toList(),
             pages = pages,
@@ -672,7 +952,8 @@ class PageWorkbenchViewModel(
         }
         val exhibit = if (form.exhibitOn) {
             val numbering = if (form.exhibitNumbers) ExhibitNumbering.NUMBERS else ExhibitNumbering.LETTERS
-            ExhibitStamp(form.exhibitPrefix, numbering)
+            // A prefix too long for the stamp does not read: the run is refused with the form message, not a crash.
+            runCatching { ExhibitStamp(form.exhibitPrefix, numbering) }.getOrNull() ?: return null
         } else {
             null
         }
@@ -722,29 +1003,6 @@ class PageWorkbenchViewModel(
         }.getOrNull()
     }
 
-    /** The layout the form names, or null when a number on it does not read. */
-    private fun layoutOf(form: LayoutForm): WorkbenchLayout? = when (form.mode) {
-        WorkbenchLayoutMode.PAGES -> WorkbenchLayout.Pages
-        WorkbenchLayoutMode.NUP -> {
-            val columns = form.columns.toIntOrNull()
-            val rows = form.rows.toIntOrNull()
-            if (columns == null || rows == null) {
-                null
-            } else {
-                runCatching { WorkbenchLayout.NUp(columns, rows) }.getOrNull()
-            }
-        }
-
-        WorkbenchLayoutMode.BOOKLET -> {
-            val size = if (form.pagesPerSignature.isBlank()) null else form.pagesPerSignature.toIntOrNull()
-            if (form.pagesPerSignature.isNotBlank() && size == null) {
-                null
-            } else {
-                runCatching { WorkbenchLayout.Booklet(size) }.getOrNull()
-            }
-        }
-    }
-
     /** The overlay the form names, or null when its file is not open or its page number does not read or is not in the file. */
     private fun overlayOf(form: LayoutForm): OverlaySpec? {
         val id = form.overlayDocumentId ?: return null
@@ -755,6 +1013,9 @@ class PageWorkbenchViewModel(
     }
 
     companion object {
+        /** The most changes that can be undone, so a long session does not keep every grid it ever had. */
+        private const val MAX_UNDO_STEPS = 50
+
         /** The message for a form whose number does not read. */
         const val REASON_FORM = "pdf_workbench_form"
 
@@ -767,7 +1028,21 @@ class PageWorkbenchViewModel(
         /** The message for a split with no break page in the file. */
         const val REASON_NOTHING_TO_SPLIT = "pdf_workbench_nothing_to_split"
 
-        private const val DEFAULT_TITLE = "Workbench"
+        /** The message for a header or footer that uses a token the stamps do not have. */
+        const val REASON_UNKNOWN_TOKEN = "pdf_workbench_unknown_token"
+
+        /** The message for a watermark picture that is not an image this device can read. */
+        const val REASON_IMAGE_UNREADABLE = "pdf_watermark_image_unreadable"
+
+        /** The message for an image or picture tool asked for on a grid whose pages no longer match the file. */
+        const val REASON_GRID_CHANGED = "pdf_workbench_grid_changed"
+
+        /** The message for a write that failed without a reason from the tool: a full disk, say. */
+        const val REASON_WRITE = "pdf_write_failed"
+
+        /** The message for a document whose file is not open in the workbench. */
+        const val REASON_MISSING = "pdf_missing"
+
         private const val DEFAULT_MARGIN = "36"
         private const val BATES_TOKEN = "{bates}"
         private const val EXHIBIT_TOKEN = "{exhibit}"
@@ -788,3 +1063,52 @@ internal fun PageWorkbenchUiState.targetDocument(): DocumentId? {
     val ids = targets.mapNotNull { it.documentId }.distinct()
     return ids.singleOrNull()
 }
+
+/** The layout the form names, or null when a number on it does not read or is not a layout (a grid of 0, a bad signature). */
+internal fun layoutOf(form: LayoutForm): WorkbenchLayout? = when (form.mode) {
+    WorkbenchLayoutMode.PAGES -> WorkbenchLayout.Pages
+    WorkbenchLayoutMode.NUP -> {
+        val columns = form.columns.toIntOrNull()
+        val rows = form.rows.toIntOrNull()
+        if (columns == null || rows == null) {
+            null
+        } else {
+            runCatching { WorkbenchLayout.NUp(columns, rows) }.getOrNull()
+        }
+    }
+
+    WorkbenchLayoutMode.BOOKLET -> {
+        val size = if (form.pagesPerSignature.isBlank()) null else form.pagesPerSignature.toIntOrNull()
+        if (form.pagesPerSignature.isNotBlank() && size == null) {
+            null
+        } else {
+            runCatching { WorkbenchLayout.Booklet(size) }.getOrNull()
+        }
+    }
+}
+
+/** The footer the Numbers mode offers the first time it is opened. */
+internal const val DEFAULT_FOOTER = "Page {page} of {pages}"
+
+/**
+ * The stamps the run and the desk apply: what the person set, whichever tab is showing. The form starts empty (see SetTab), so
+ * reordering or halving pages never stamps a "Page N of M" nobody asked for, and a footer that was set is not dropped by
+ * switching to another tab before Run.
+ */
+internal fun PageWorkbenchUiState.stampsApplied(): StampForm = stamps
+
+/**
+ * How many pages the result has: one per grid tile in the one-per-page layout, one per sheet of an N-up layout, and two
+ * per folded sheet of a booklet (one for each face). A layout the form does not read counts one per tile; the run refuses it.
+ */
+internal fun PageWorkbenchUiState.outputPageCount(): Int {
+    val count = pages.size
+    return when (val layout = layoutOf(this.layout)) {
+        is WorkbenchLayout.NUp -> Imposition.nUp(count, layout.columns, layout.rows).size
+        is WorkbenchLayout.Booklet -> Imposition.booklet(count, layout.pagesPerSignature).size * FACES_PER_SHEET
+        WorkbenchLayout.Pages, null -> count
+    }
+}
+
+/** A booklet sheet is printed on both faces, and each face is a page of the result. */
+private const val FACES_PER_SHEET = 2

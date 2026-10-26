@@ -106,6 +106,12 @@ interface DocumentDetector {
     suspend fun detectAll(frame: LumaImage): List<Detection> =
         detect(frame).takeIf { it.isUsable }?.let(::listOf).orEmpty()
 
+    /**
+     * True when [detectAll] can return more than one page. A detector that keeps the default answers at most the one
+     * page [detect] finds, so the registry can skip it when that answer is already known or cannot win.
+     */
+    val findsSeveral: Boolean get() = false
+
     /** Forgets whatever the detector remembers between frames; called when the viewfinder restarts. */
     fun reset() = Unit
 }
@@ -209,13 +215,32 @@ class DetectorRegistry(
     /**
      * Every page in [frame], from whichever detector finds the most (M1 1.18-01). The learned detector finds one page; the classic
      * one can find several, so the camera's several-documents mode gets its answer from there when it finds more.
+     *
+     * [known] is what [detect] already returned for this same frame with the same [hints], when the caller has it. A detector
+     * that finds one page at most ([DocumentDetector.findsSeveral] false) is then not run a second time: its answer is
+     * [known] when [known] came from it, and nothing usable otherwise, because [detect] tries those detectors in this same
+     * order and stops at the first usable answer. Running it again would cost a second model run per frame and, for a
+     * tracking detector, move its tracker twice on one frame. A single-page detector is also skipped once an earlier one has
+     * found a page, since it could only tie, and a tie goes to the earlier detector.
      */
-    suspend fun detectAll(frame: LumaImage, hints: DetectionHints = DetectionHints.NONE): List<Detection> {
+    suspend fun detectAll(
+        frame: LumaImage,
+        hints: DetectionHints = DetectionHints.NONE,
+        known: Detection? = null,
+    ): List<Detection> {
         val ordered = detectors.filter { it.isAvailable }.sortedByDescending { it.source == preferredSource() }
-        val found = ordered.map { detector ->
-            detector.detectAll(frame).map { hints.rescore(it, frame.width, frame.height) }.filter { it.isUsable }
+        var best: List<Detection> = emptyList()
+        for (detector in ordered) {
+            val found = when {
+                !detector.findsSeveral && best.isNotEmpty() -> continue
+                !detector.findsSeveral && known != null ->
+                    if (known.isUsable && known.source == detector.source) listOf(known) else emptyList()
+                else ->
+                    detector.detectAll(frame).map { hints.rescore(it, frame.width, frame.height) }.filter { it.isUsable }
+            }
+            if (found.size > best.size) best = found
         }
-        return found.maxByOrNull { it.size }.orEmpty()
+        return best
     }
 
     /** Forgets every detector's frame-to-frame memory; the camera calls this whenever the viewfinder restarts. */

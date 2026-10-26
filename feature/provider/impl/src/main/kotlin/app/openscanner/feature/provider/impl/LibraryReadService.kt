@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -90,16 +92,40 @@ class LibraryReadService(
     suspend fun exportPdf(id: DocumentId, folder: File): File? {
         val document = document(id) ?: return null
         return withContext(dispatchers.io) {
-            folder.mkdirs()
-            val name = "${id.value}-${document.updatedAt.toEpochMilliseconds()}.pdf"
-            val target = File(folder, name)
-            if (target.isFile && target.length() > 0L) return@withContext target
-            val stale = Regex(Regex.escape(id.value) + "-\\d+\\.pdf")
-            folder.listFiles()?.filter { stale.matches(it.name) }?.forEach { it.delete() }
-            val artifact = export.export(document, ExportSpec(format = ExportFormat.PDF)).getOrNull()
-                ?: return@withContext null
-            File(artifact.path).copyTo(target, overwrite = true)
-            target
+            // One export at a time: two opens of the same document would otherwise delete and write the same cache file, and a
+            // reader could be handed a copy that is still being written.
+            exportLock.withLock {
+                folder.mkdirs()
+                val name = "${id.value}-${document.updatedAt.toEpochMilliseconds()}.pdf"
+                val target = File(folder, name)
+                if (target.isFile && target.length() > 0L) return@withLock target
+                val stale = Regex(Regex.escape(id.value) + "-\\d+\\.pdf(\\.part)?")
+                folder.listFiles()?.filter { stale.matches(it.name) && it.name != name }?.forEach { it.delete() }
+                val artifact = export.export(document, ExportSpec(format = ExportFormat.PDF)).getOrNull()
+                    ?: return@withLock null
+                // The copy is written under a partial name and renamed once whole, so a copy cut short by a crash is never reused:
+                // the reuse test above only looks at the size.
+                val partial = File(folder, "$name.part")
+                File(artifact.path).copyTo(partial, overwrite = true)
+                target.delete()
+                if (!partial.renameTo(target)) {
+                    partial.delete()
+                    return@withLock null
+                }
+                target
+            }
+        }
+    }
+
+    /**
+     * Removes the cache copies in [folder] of documents that may no longer be shown: deleted, trashed or marked sensitive since
+     * they were copied. A copy is kept only while its document is visible; nothing else in the folder is touched.
+     */
+    suspend fun removeHiddenCopies(folder: File) {
+        val copies = withContext(dispatchers.io) { folder.listFiles()?.toList().orEmpty() }
+        for (copy in copies) {
+            val id = COPY_NAME.matchEntire(copy.name)?.groupValues?.get(1) ?: continue
+            if (document(DocumentId(id)) == null) withContext(dispatchers.io) { copy.delete() }
         }
     }
 
@@ -118,7 +144,12 @@ class LibraryReadService(
 
     private fun visible(document: Document): Boolean = !document.isTrashed && !document.sensitive
 
+    private val exportLock = Mutex()
+
     private companion object {
         const val CHANGE_DEBOUNCE_MILLIS = 300L
+
+        /** A cache copy's name: its document's id, then the time the document was last changed, as `exportPdf` names it. */
+        val COPY_NAME = Regex("(.+)-\\d+\\.pdf(\\.part)?")
     }
 }

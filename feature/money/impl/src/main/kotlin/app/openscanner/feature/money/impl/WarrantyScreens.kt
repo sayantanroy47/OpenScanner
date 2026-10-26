@@ -44,12 +44,13 @@ import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSnackbarHost
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.money.WarrantyStatuses
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Warranty
 import app.openscanner.core.model.WarrantyId
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import java.time.LocalDate
 
 /** The words a warranty problem is shown with. */
@@ -61,12 +62,17 @@ internal fun warrantyProblemRes(problem: WarrantyProblem): Int = when (problem) 
     WarrantyProblem.NOT_FOUND -> R.string.os_feature_money_impl_problem_not_found
     WarrantyProblem.STORAGE -> R.string.os_feature_money_impl_problem_storage
     WarrantyProblem.PACK -> R.string.os_feature_money_impl_problem_pack
+    WarrantyProblem.RESTORE -> R.string.os_feature_money_impl_problem_restore
 }
 
-/** The warranty list (M2 6.2-05, FR-AI-013): every product with the date its cover ends and where it stands. */
+/**
+ * The warranty list (M2 6.2-05, FR-AI-013): every product with the date its cover ends and where it stands. A list screen on the
+ * workbench's frame (R.14): the back arrow, the title, and "New warranty" as the + icon.
+ */
 @Composable
 fun WarrantiesScreen(
     viewModel: WarrantiesViewModel,
+    onBack: () -> Unit,
     onAdd: () -> Unit,
     onOpen: (WarrantyId) -> Unit,
 ) {
@@ -74,6 +80,7 @@ fun WarrantiesScreen(
     val hostState = remember { SnackbarHostState() }
     val deletedMessage = stringResource(R.string.os_feature_money_impl_deleted)
     val undoLabel = stringResource(R.string.os_feature_money_impl_undo)
+    val restoreFailedMessage = stringResource(R.string.os_feature_money_impl_restore_failed)
 
     LaunchedEffect(state.lastDeleted) {
         if (state.lastDeleted != null) {
@@ -82,10 +89,18 @@ fun WarrantiesScreen(
         }
     }
 
+    LaunchedEffect(state.restoreFailed) {
+        if (state.restoreFailed) {
+            hostState.showSnackbar(message = restoreFailedMessage)
+            viewModel.acknowledgeRestoreFailure()
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
-        OsScreen(
+        OsWorkbenchListFrame(
             title = stringResource(R.string.os_feature_money_impl_warranties_title),
-            trailing = {
+            onBack = onBack,
+            actions = {
                 OsIconButton(
                     icon = OsIcons.Add,
                     contentDescription = stringResource(R.string.os_feature_money_impl_warranty_new),
@@ -93,7 +108,7 @@ fun WarrantiesScreen(
                 )
             },
         ) { modifier ->
-            LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+            LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = OsSpacing.xl)) {
                 if (state.loaded && state.warranties.isEmpty()) {
                     item {
                         OsEmptyState(
@@ -134,6 +149,7 @@ private fun WarrantyRow(
         title = warranty.product,
         subtitle = stringResource(R.string.os_feature_money_impl_warranty_expires, warranty.expiresOn.toString()) + " · " + status,
         onClick = onOpen,
+        modifier = Modifier.padding(horizontal = OsSpacing.md),
         trailing = {
             OsIconButton(
                 icon = OsIcons.Delete,
@@ -169,10 +185,14 @@ fun WarrantyEditorScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        OsScreen(
+        OsWorkbenchListFrame(
             title = stringResource(
                 if (state.isNew) R.string.os_feature_money_impl_warranty_new else R.string.os_feature_money_impl_warranty_edit,
             ),
+            onBack = onDone,
+            primaryLabel = stringResource(R.string.os_feature_money_impl_save),
+            onPrimary = { viewModel.save() },
+            primaryEnabled = !state.saving,
         ) { modifier ->
             val picking = state.picking
             if (picking != null) {
@@ -239,11 +259,6 @@ fun WarrantyEditorScreen(
                         )
                     }
 
-                    OsPrimaryButton(
-                        text = stringResource(R.string.os_feature_money_impl_save),
-                        onClick = { viewModel.save() },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    )
                     if (saved != null) {
                         OsSecondaryButton(
                             text = stringResource(R.string.os_feature_money_impl_warranty_remind),

@@ -92,7 +92,8 @@ class RestoreSwapTest {
         swap.markPending()
         swap.applyIfAny()
 
-        repeat(RestoreSwap.MAX_UNCONFIRMED_STARTS - 1) { assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.NONE) }
+        // The restored library gets MAX_UNCONFIRMED_STARTS starts to confirm; the start after those puts the old one back.
+        repeat(RestoreSwap.MAX_UNCONFIRMED_STARTS) { assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.NONE) }
         assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.ROLLED_BACK)
 
         assertThat(layout.database.readText()).isEqualTo("old db")

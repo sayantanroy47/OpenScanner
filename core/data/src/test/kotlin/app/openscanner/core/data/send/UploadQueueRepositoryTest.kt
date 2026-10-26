@@ -53,6 +53,49 @@ private class FakeUploadJobDao : UploadJobDao {
         changes.value++
     }
 
+    override suspend fun claim(id: Long, contentHash: String, now: Long): Int {
+        val row = rows[id] ?: return 0
+        if (row.contentHash != contentHash || row.state == "SENT" || row.state == "CANCELLED") return 0
+        rows[id] = row.copy(state = "RUNNING", attempts = row.attempts + 1, nextAttemptAt = null, updatedAt = now)
+        changes.value++
+        return 1
+    }
+
+    override suspend fun updateUnlessCancelled(
+        id: Long,
+        contentHash: String,
+        displayName: String,
+        state: String,
+        inboxRemove: Boolean,
+        attempts: Int,
+        remoteId: String?,
+        remoteSize: Long?,
+        resumeToken: String?,
+        bytesDone: Long,
+        bytesTotal: Long,
+        reasonKey: String?,
+        nextAttemptAt: Long?,
+        updatedAt: Long,
+    ): Int {
+        val row = rows[id] ?: return 0
+        if (row.contentHash != contentHash || (row.state == "CANCELLED" && state != "SENT")) return 0
+        rows[id] = row.copy(
+            displayName = displayName, state = state, inboxRemove = inboxRemove, attempts = attempts, remoteId = remoteId,
+            remoteSize = remoteSize, resumeToken = resumeToken, bytesDone = bytesDone, bytesTotal = bytesTotal,
+            reasonKey = reasonKey, nextAttemptAt = nextAttemptAt, updatedAt = updatedAt,
+        )
+        changes.value++
+        return 1
+    }
+
+    override suspend fun cancel(id: Long, now: Long): Int {
+        val row = rows[id] ?: return 0
+        if (UploadJobState.valueOf(row.state).isTerminal) return 0
+        rows[id] = row.copy(state = "CANCELLED", nextAttemptAt = null, updatedAt = now)
+        changes.value++
+        return 1
+    }
+
     override suspend fun pruneFinished(before: Long): Int {
         val doomed = rows.values.filter { UploadJobState.valueOf(it.state).isTerminal && it.updatedAt < before }
         doomed.forEach { rows.remove(it.id) }
@@ -240,6 +283,16 @@ class UploadQueueRepositoryTest {
         assertEquals(1, pruned)
         assertNull(repository.byId(old.id))
         assertNotNull(repository.byId(recent.id))
+    }
+
+    @Test
+    fun `a worker's result after a cancel does not bring the send back`() = runBlocking {
+        val job = enqueue().job
+        repository.claim(job.id, "rev-1")
+        repository.cancel(job.id)
+        val written = repository.update(job.id, "rev-1") { it.copy(state = UploadJobState.WAITING) }
+        assertNull(written)
+        assertEquals(UploadJobState.CANCELLED, repository.byId(job.id)!!.state)
     }
 
     @Test

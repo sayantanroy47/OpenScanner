@@ -24,6 +24,16 @@ internal object ObsidianVaultNames {
     const val VAULT_NAME = "obsidian.vault_name"
 }
 
+/** Releases the persisted read and write grant the picker gave the app on [uri]; a grant that is already gone is not an error. */
+internal fun releaseFolderGrant(context: Context, uri: String) {
+    runCatching {
+        context.contentResolver.releasePersistableUriPermission(
+            Uri.parse(uri),
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
+    }
+}
+
 /**
  * Obsidian or Logseq as a destination (FR-SND-015): a note and its file, written into a vault folder the person chose.
  *
@@ -36,12 +46,15 @@ internal object ObsidianVaultNames {
 class ObsidianDestination internal constructor(
     private val vault: SecretVault,
     private val documents: ObsidianDocuments,
+    /** Gives back the read and write grant the app holds on a vault folder, when the vault is forgotten. */
+    private val releaseGrant: (String) -> Unit = {},
     private val storeFor: (String) -> ObsidianStore,
 ) : UploadDestination {
     @Inject
     constructor(context: Context, vault: SecretVault, documents: ObsidianSource) : this(
         vault = vault,
         documents = documents,
+        releaseGrant = { uri -> releaseFolderGrant(context, uri) },
         storeFor = { uri -> SafObsidianStore(context.contentResolver, Uri.parse(uri)) },
     )
 
@@ -64,8 +77,12 @@ class ObsidianDestination internal constructor(
     /** The setup screen, which picks the folder. It is started by the destinations settings. */
     override fun connectIntent(context: Context): Intent = Intent(context, ObsidianSetupActivity::class.java)
 
-    /** Forgets the vault. The folder's grant is left to lapse; nothing is written to it until the person picks it again. */
+    /**
+     * Forgets the vault and gives its folder's grant back. A persisted grant never lapses on its own, and each pick adds one more against
+     * the app's limit, so the app keeps no access to a folder it no longer uses.
+     */
     override suspend fun disconnect() {
+        vault.read(ObsidianVaultNames.FOLDER_URI)?.let(releaseGrant)
         vault.delete(ObsidianVaultNames.FOLDER_URI)
         vault.delete(ObsidianVaultNames.VAULT_NAME)
     }

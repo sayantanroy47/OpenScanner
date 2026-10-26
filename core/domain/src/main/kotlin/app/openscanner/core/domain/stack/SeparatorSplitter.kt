@@ -70,10 +70,13 @@ class SeparatorCutter(
         groups.drop(1).forEachIndexed { i, group ->
             val part = moves.splitOff(group.pages, title(i + 2)).getOrNull() ?: return failed(::rollBack)
             undos += part.undo
+            // A label that did not save is a part that lost its number, so it fails the cut like the first part's label does.
             if (group.asn != null ||
                 group.barcode != null
-            )
-                repository.setLabels(part.document, group.asn, group.barcode, group.barcodeFormat)
+            ) {
+                repository.setLabels(part.document, group.asn, group.barcode, group.barcodeFormat).getOrNull()
+                    ?: return failed(::rollBack)
+            }
             made += part.document
         }
         return OsResult.success(SeparatorCut(made) { rollBack() })

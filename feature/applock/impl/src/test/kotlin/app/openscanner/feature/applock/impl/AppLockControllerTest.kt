@@ -164,6 +164,26 @@ class AppLockControllerTest {
     }
 
     @Test
+    fun `the lock comes up while the app is still away, once the timeout has run out`() = runBlocking {
+        boot()
+        enableLock(LockTimeout.ONE_MINUTE)
+        lock.onBackgrounded()
+        clock.advance(59_000)
+        assertEquals(AppLockState.Open, lock.state.value)
+        clock.advance(2_000)
+        // No return to the app: a background reader such as the DocumentsProvider must already see the lock.
+        assertTrue(lock.state.value is AppLockState.Locked)
+    }
+
+    @Test
+    fun `an immediate timeout locks as soon as the app leaves`() = runBlocking {
+        boot()
+        enableLock(LockTimeout.IMMEDIATELY)
+        lock.onBackgrounded()
+        assertTrue(lock.state.value is AppLockState.Locked)
+    }
+
+    @Test
     fun `an immediate timeout locks on every return`() = runBlocking {
         boot()
         enableLock(LockTimeout.IMMEDIATELY)
@@ -217,6 +237,17 @@ class AppLockControllerTest {
         enableLock()
         lock.lockNow()
         repeat(5) { lock.verifyPin(newPin) }
+        assertEquals(PinCheck.BackingOff(waitMillis = 30_000L), lock.verifyPin(pin))
+    }
+
+    @Test
+    fun `moving the wall clock forward does not end a wait`() = runBlocking {
+        boot()
+        enableLock()
+        lock.lockNow()
+        repeat(5) { lock.verifyPin(newPin) }
+        // The person sets the phone's clock a minute ahead: the wait is on the monotonic clock, so it still applies.
+        clock.wall += 60_000
         assertEquals(PinCheck.BackingOff(waitMillis = 30_000L), lock.verifyPin(pin))
     }
 

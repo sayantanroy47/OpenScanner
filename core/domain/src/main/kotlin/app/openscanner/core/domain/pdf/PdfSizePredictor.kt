@@ -12,6 +12,13 @@ import java.util.UUID
 import kotlin.math.roundToLong
 
 /**
+ * A measurement the writer could not make, for example because the storage is full. The actions that predict a size catch it and
+ * report [reasonKey] as their failure, so a full disk never reaches the screen as a crash.
+ */
+class SizePredictionException(val reasonKey: String, cause: Throwable?) :
+    IllegalStateException("the size prediction failed: $reasonKey", cause)
+
+/**
  * Predicts the size of a PDF before it is written (FR-PDF-004: "predicted size shown before export", within ±15 %).
  *
  * The prediction is measured, not modelled. The real writer produces a one-page file and a few-page file from sample pages
@@ -62,7 +69,7 @@ class PdfSizePredictor(
             )
             return when (result) {
                 is PdfWriteResult.Written -> result.sizeBytes
-                is PdfWriteResult.Failed -> throw IllegalStateException("the size prediction failed: ${result.reasonKey}", result.cause)
+                is PdfWriteResult.Failed -> throw SizePredictionException(result.reasonKey, result.cause)
             }
         } finally {
             target.delete()

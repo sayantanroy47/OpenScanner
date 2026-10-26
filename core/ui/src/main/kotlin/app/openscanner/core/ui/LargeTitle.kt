@@ -2,12 +2,15 @@
 package app.openscanner.core.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
@@ -23,6 +26,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -35,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.GlassSurface
+import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 
@@ -115,8 +121,21 @@ fun OsLargeTitle(
 }
 
 /**
- * The glass bar the title collapses into. [collapse] runs 0 (the big title is in view, the bar is hidden) to 1 (the
- * title has scrolled away); the bar fades and settles in over that range.
+ * The bar the title collapses into. [collapse] runs 0 (the big title is in view, the bar is hidden) to 1 (the title
+ * has scrolled away); the bar fades and settles in over that range.
+ *
+ * ## Solid by default (Milestone R, phase R.1)
+ *
+ * The first bar was clear glass, and the 2026-10 critique found rows reading through it while they scrolled under
+ * the title. Since R.1 the bar is **solid**: the blur still runs underneath, but the screen's paper lies over it at
+ * 88 % (the board's `.cbar`, paper at 86–90 %), and a hairline closes its lower edge instead of rounded corners. Text
+ * never reads through, and the bar still feels lifted rather than painted on. [solid] false keeps the earlier clear
+ * glass bar with rounded lower corners, for a screen that floats the bar over a picture.
+ *
+ * @param subtitle a second line under the title in tabular faint ink: the group in view and its count ("October
+ *   2026 · 12", "This week · 35"). It follows the scroll, so pass a value derived from the list state.
+ * @param leading the back arrow of a pushed screen (the redesign's one header rule: back on the start side).
+ * @param trailing the screen's actions (Search, the menu), at the end.
  */
 @Composable
 fun OsCollapsedTitleBar(
@@ -124,38 +143,104 @@ fun OsCollapsedTitleBar(
     collapse: () -> Float,
     glassState: GlassState,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    solid: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    GlassSurface(
-        state = glassState,
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                val c = collapse()
-                alpha = c
-                translationY = -(1f - c) * 10.dp.toPx()
-            },
-        shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
-    ) {
-        Row(
-            Modifier
+    val settle = Modifier.graphicsLayer {
+        val c = collapse()
+        alpha = c
+        translationY = -(1f - c) * 10.dp.toPx()
+    }
+    if (!solid) {
+        GlassSurface(
+            state = glassState,
+            modifier = modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(start = 22.dp, end = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .then(settle),
+            shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
         ) {
+            CollapsedBarRow(title = title, subtitle = subtitle, leading = leading, trailing = trailing)
+        }
+        return
+    }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .then(settle),
+    ) {
+        // The blur, clipped to the bar so the glass's floating shadow does not fall across the rows below it: the bar's
+        // lower edge is a hairline, not a shadow.
+        Box(
+            Modifier
+                .matchParentSize()
+                .clipToBounds(),
+        ) {
+            GlassSurface(
+                state = glassState,
+                modifier = Modifier.fillMaxSize(),
+                shape = RectangleShape,
+                borderWidth = 0.dp,
+            ) {}
+        }
+        // The paper over the blur: the colour the screen's paper surface paints, at 88 %.
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(OsTheme.colors.background.copy(alpha = SOLID_BAR_PAPER_ALPHA)),
+        )
+        Column(Modifier.fillMaxWidth()) {
+            CollapsedBarRow(title = title, subtitle = subtitle, leading = leading, trailing = trailing)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(OsTheme.colors.outline),
+            )
+        }
+    }
+}
+
+/** The bar's content: the back arrow, the title and its subtitle, and the actions. At least 52 dp, taller with text. */
+@Composable
+private fun CollapsedBarRow(
+    title: String,
+    subtitle: String?,
+    leading: (@Composable () -> Unit)?,
+    trailing: (@Composable () -> Unit)?,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            // A minimum rather than a fixed height: at 200 % font the title and its subtitle grow, and a fixed 52 dp cut
+            // them off.
+            .heightIn(min = 52.dp)
+            .padding(start = if (leading != null) 6.dp else 22.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        if (leading != null) leading()
+        Column(Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = OsTheme.colors.ink,
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
-            if (trailing != null) trailing()
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = OsTheme.colors.inkFaint,
+                    style = AppType.metadata.tabular(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        if (trailing != null) trailing()
     }
 }
 
@@ -209,6 +294,9 @@ fun OsGroupHeading(text: String, count: Int, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/** The solid bar's paper over its blur: the board's 86–90 %, so no row reads through. */
+private const val SOLID_BAR_PAPER_ALPHA = 0.88f
 
 /** How far the big title scrolls before the bar is fully in. */
 private const val COLLAPSE_DISTANCE = 72f

@@ -54,6 +54,8 @@ data class ImportUiState(
     val target: DocumentId? = null,
     /** What a PDF the person chooses becomes (FR-CAP-012). Only the choice screen changes it, before anything is picked. */
     val pdfs: PdfImportMode = PdfImportMode.DEFAULT,
+    /** True when copying stopped because the phone is full: the files left out were not unreadable, so they are not named. */
+    val phoneFull: Boolean = false,
 ) {
     /** The one document to open when the import made exactly one; with several, the library is the place to look. */
     val openable: DocumentId? get() = outcome?.documents?.singleOrNull() ?: target.takeIf { outcome != null }
@@ -99,6 +101,9 @@ class ImportViewModel(
     private val mutable = MutableStateFlow(ImportUiState(target = target?.let(::DocumentId)))
     val state: StateFlow<ImportUiState> = mutable.asStateFlow()
 
+    /** The names of the chosen files that could not be copied in, listed with what the import itself failed to bring in. */
+    private var skipped: List<String> = emptyList()
+
     init {
         val running = workId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         if (running != null) watch(running)
@@ -113,11 +118,18 @@ class ImportViewModel(
                 if (action.uris.isEmpty() || mutable.value.phase != ImportPhase.CHOOSE) return
                 mutable.update { it.copy(phase = ImportPhase.STAGING) }
                 viewModelScope.launch {
-                    val staged = stager.stage(action.uris)
-                    val request = ImportRequest(staged, mutable.value.target, pdfs = mutable.value.pdfs)
-                    val id = if (staged.isEmpty()) null else scheduler.enqueue(request)
+                    val batch = stager.stageAll(action.uris)
+                    // The files that could not be copied are named in the outcome, so the person knows which were left out. A full
+                    // phone is not an unreadable file: those are not named as unreadable, and the screen says the phone is full.
+                    skipped = if (batch.noSpace) emptyList() else batch.unreadable
+                    mutable.update { it.copy(phoneFull = batch.noSpace) }
+                    val request = ImportRequest(batch.files, mutable.value.target, pdfs = mutable.value.pdfs)
+                    val id = if (batch.files.isEmpty()) null else scheduler.enqueue(request)
                     if (id == null) {
-                        mutable.update { it.copy(phase = ImportPhase.FAILED) }
+                        val names = skipped + batch.files.map { it.displayName }
+                        mutable.update {
+                            it.copy(phase = ImportPhase.FAILED, outcome = ImportOutcome(emptyList(), pagesImported = 0, failed = names))
+                        }
                     } else {
                         watch(id)
                     }
@@ -142,7 +154,9 @@ class ImportViewModel(
 
                         is ImportProgress.Finished -> current.copy(
                             phase = if (progress.outcome.isTotalFailure) ImportPhase.FAILED else ImportPhase.DONE,
-                            outcome = progress.outcome,
+                            outcome = progress.outcome.copy(failed = skipped + progress.outcome.failed),
+                            // A shared import staged its files before this screen opened, so a full phone is learned from the outcome.
+                            phoneFull = current.phoneFull || progress.outcome.noSpace,
                         )
 
                         ImportProgress.Lost -> current.copy(phase = ImportPhase.FAILED)

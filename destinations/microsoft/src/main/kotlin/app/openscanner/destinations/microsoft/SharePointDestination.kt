@@ -31,7 +31,7 @@ import dev.zacsweers.metro.SingleIn
 @SingleIn(AppScope::class)
 class SharePointDestination internal constructor(
     private val settings: MicrosoftSettings,
-    private val account: MicrosoftAccount,
+    internal val account: MicrosoftAccount,
 ) : UploadDestination {
     @Inject
     constructor(vault: SecretVault, http: EgressHttp) : this(MicrosoftSettings.fromBuildConfig(), vault, http)

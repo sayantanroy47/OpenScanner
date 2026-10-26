@@ -199,12 +199,12 @@ class AppLockSettingsViewModel(
 
                 is PinCheck.Wrong -> {
                     updateVerify { it.copy(entry = "", busy = false, message = PinMessage.WrongPin(outcome.freeAttemptsLeft)) }
-                    if (outcome.waitMillis > 0) countdown.start(clock.wallMillis() + outcome.waitMillis)
+                    if (outcome.waitMillis > 0) countdown.start(clock.elapsedMillis() + outcome.waitMillis)
                 }
 
                 is PinCheck.BackingOff -> {
                     updateVerify { it.copy(entry = "", busy = false) }
-                    countdown.start(clock.wallMillis() + outcome.waitMillis)
+                    countdown.start(clock.elapsedMillis() + outcome.waitMillis)
                 }
 
                 // No lock to check against: the change has nothing to protect, so the panel closes and nothing is changed.

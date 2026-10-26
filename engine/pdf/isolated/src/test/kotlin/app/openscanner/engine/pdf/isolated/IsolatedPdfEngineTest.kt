@@ -14,6 +14,11 @@ import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.File
@@ -134,6 +139,7 @@ class IsolatedPdfEngineTest {
             PdfWorkerFailure.UNKNOWN_DOCUMENT to PdfOpenFailure.UNSAFE,
             PdfWorkerFailure.CANCELLED to PdfOpenFailure.UNSAFE,
             PdfWorkerFailure.BAD_REQUEST to PdfOpenFailure.UNSAFE,
+            PdfWorkerFailure.REPLY_TOO_LARGE to PdfOpenFailure.UNSAFE,
         )
         for ((workerFailure, expected) in mapping) {
             val factory = FakeLinkFactory(worker { request ->
@@ -277,6 +283,29 @@ class IsolatedPdfEngineTest {
         factory.links.single().simulateDeath()
 
         document.close()
+    }
+
+    @Test
+    fun `a document closed by a cancelled caller is still closed on the worker`() = runTest {
+        var closeAnswered = false
+        val factory = FakeLinkFactory(worker { request ->
+            if (request is PdfWorkerRequest.Close) {
+                // A transport that stops for a cancelled caller, as the Android link does.
+                currentCoroutineContext().ensureActive()
+                closeAnswered = true
+                PdfWorkerReply.Closed
+            } else {
+                null
+            }
+        })
+        val document = engine(factory).open(source)
+
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            cancel()
+            document.close()
+        }.join()
+
+        assertThat(closeAnswered).isTrue()
     }
 
     @Test

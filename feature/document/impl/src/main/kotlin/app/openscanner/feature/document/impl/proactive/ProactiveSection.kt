@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.document.impl.proactive
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,6 +31,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
@@ -151,16 +157,24 @@ internal fun ProactiveSection(
         }
     }
 
+    // A reminder is a notification, and from Android 13 a notification is shown only once the person has allowed them. The request
+    // is made here, when a reminder is set (the confirm tap), the way the other runtime permissions of the app are asked for.
+    val askForNotifications = rememberNotificationRequest()
+    val onActionAsking: (ProactiveAction) -> Unit = { action ->
+        if (action is ProactiveAction.ConfirmReminder || action is ProactiveAction.ConfirmActionReminder) askForNotifications()
+        onAction(action)
+    }
+
     Column(modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         DueDatesBlock(
             state = state,
             zone = zone,
             locale = locale,
-            onAction = onAction,
+            onAction = onActionAsking,
             onStart = start,
             onShareCalendar = shareCalendar,
         )
-        ActionsBlock(state = state, zone = zone, locale = locale, onAction = onAction, onStart = start)
+        ActionsBlock(state = state, zone = zone, locale = locale, onAction = onActionAsking, onStart = start)
         EntitiesBlock(
             entities = state.entities,
             onStart = start,
@@ -175,6 +189,23 @@ internal fun ProactiveSection(
         DuplicatesBlock(state = state, onOpenDocument = onOpenDocument)
         RelatedBlock(state = state, onOpenDocument = onOpenDocument)
         LinksBlock(state = state, onAction = onAction, onOpenDocument = onOpenDocument)
+    }
+}
+
+/**
+ * Asks for the notification permission on Android 13 and later, when it has not been given. The answer is not waited for: the
+ * reminder is set either way, and a refusal only means its notification is not shown.
+ */
+@Composable
+private fun rememberNotificationRequest(): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    return {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !granted) {
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }
 
@@ -269,6 +300,10 @@ private fun DueRow(
                 onClick = { onAction(ProactiveAction.DismissDue(due)) },
             )
         }
+    }
+    // A reminder that cannot be set any more says why, under its greyed chip, instead of leaving the chip unexplained.
+    if (due.state != DueState.REMINDER_SET && ReminderPlan.fireAt(due.date, zone, System.currentTimeMillis()) == null) {
+        WarningLine(stringResource(R.string.os_feature_document_impl_proactive_notice_too_late))
     }
 }
 
@@ -387,10 +422,13 @@ private fun EntitiesBlock(
     onStart: (Intent) -> Unit,
     onCopy: (String) -> Unit,
 ) {
+    // The first MAX_ENTITIES are listed at first; the rest are one tap away, so none of the text's dates or amounts is lost.
+    var showAll by remember { mutableStateOf(false) }
     if (entities.isEmpty()) return
     OsSectionHeader(text = stringResource(R.string.os_feature_document_impl_proactive_text_title))
     val calendarTitle = stringResource(R.string.os_feature_document_impl_proactive_event_from_text)
-    entities.take(MAX_ENTITIES).forEach { entity ->
+    val shown = if (showAll) entities else entities.take(MAX_ENTITIES)
+    shown.forEach { entity ->
         OsListRow(
             title = entity.text,
             subtitle = stringResource(entity.kind.labelRes()),
@@ -413,6 +451,13 @@ private fun EntitiesBlock(
                 )
             }
         }
+    }
+    if (!showAll && entities.size > MAX_ENTITIES) {
+        OsTextButton(
+            text = stringResource(R.string.os_feature_document_impl_proactive_show_all, entities.size),
+            onClick = { showAll = true },
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
     }
 }
 

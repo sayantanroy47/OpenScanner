@@ -26,11 +26,14 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 
 /** What the page viewer shows (FR-OCR-005, FR-OCR-006, M1 1.8-09..11). */
@@ -171,12 +174,18 @@ class PageViewerViewModel(
     private val mutable = MutableStateFlow(PageViewerState())
     val state: StateFlow<PageViewerState> = mutable.asStateFlow()
 
+    /** The reads of pages that are running now, by page, so a page swiped over twice is read once (see [startRead]). */
+    private val reads = HashMap<PageId, Job>()
+
+    /** One correction at a time: each one is computed from the text the last one stored, not from the text before it. */
+    private val edits = Mutex()
+
     init {
         viewModelScope.launch {
             val pages = repository.pages(documentId)
             val start = startPageId?.let { id -> pages.indexOfFirst { it.id == id } }?.takeIf { it >= 0 } ?: 0
             mutable.update { it.copy(loading = false, pages = pages, index = start) }
-            read(start)
+            startRead(start)
         }
     }
 
@@ -184,7 +193,8 @@ class PageViewerViewModel(
         when (action) {
             is PageViewerAction.Show -> {
                 mutable.update { it.copy(index = action.index, selection = null) }
-                viewModelScope.launch { read(action.index) }
+                cancelReadsExcept(mutable.value.page?.id)
+                startRead(action.index)
             }
 
             is PageViewerAction.Press -> {
@@ -315,34 +325,65 @@ class PageViewerViewModel(
 
     private suspend fun applyWord(text: String) = changeWord { result, ref -> OcrEdit.replaceWord(result, ref, text) }
 
+    /**
+     * The text is read inside [edits], after any correction still being stored: a correction started while another was being
+     * written would otherwise be computed from the text before that one, and the first would be lost from storage.
+     */
     private suspend fun changeWord(change: (OcrPageResult, OcrSelection.WordRef) -> OcrPageResult) {
-        val current = mutable.value
-        val page = current.page ?: return
-        val result = current.result ?: return
-        val ref = current.checking ?: return
-        val edited = change(result, ref)
-        if (edited == result) {
-            mutable.update { it.copy(checking = null, candidates = emptyList()) }
-            return
-        }
-        ocr.markEdited(page, edited)
-        mutable.update {
-            it.copy(
-                results = it.results + (page.id to edited),
-                highlights = it.highlights + (page.id to OcrHighlights.matching(edited, terms)),
-                checking = null,
-                candidates = emptyList(),
-                selection = null,
-            )
+        edits.withLock {
+            val current = mutable.value
+            val page = current.page ?: return
+            val result = current.result ?: return
+            val ref = current.checking ?: return
+            val edited = change(result, ref)
+            if (edited == result) {
+                mutable.update { it.copy(checking = null, candidates = emptyList()) }
+                return
+            }
+            ocr.markEdited(page, edited)
+            mutable.update {
+                it.copy(
+                    results = it.results + (page.id to edited),
+                    highlights = it.highlights + (page.id to OcrHighlights.matching(edited, terms)),
+                    checking = null,
+                    candidates = emptyList(),
+                    selection = null,
+                )
+            }
         }
     }
 
-    /** Reads page [index]'s text unless this screen already has it. */
-    private suspend fun read(index: Int) {
+    /**
+     * Starts reading the text of the page at [index], unless this screen already has it or is already reading it. Swiping over
+     * a page several times used to start one read, and so one full recognition, per swipe.
+     */
+    private fun startRead(index: Int) {
         val page = mutable.value.pages.getOrNull(index) ?: return
         if (page.id in mutable.value.results) return
+        if (reads[page.id]?.isActive == true) return
+        reads[page.id] = viewModelScope.launch { read(page) }
+    }
+
+    /**
+     * Cancels the reads of the pages the person has swiped away from, so a swipe over many pages reads only the one on screen.
+     * A cancelled read records nothing here, and a page shown again is read again; OCR that finished anyway is kept in the
+     * page's recorded result by [OcrJob], so that later read is cheap.
+     */
+    private fun cancelReadsExcept(keep: PageId?) {
+        val stale = reads.entries.filter { (id, job) -> id != keep && job.isActive }
+        if (stale.isEmpty()) return
+        stale.forEach { (id, job) ->
+            job.cancel()
+            reads.remove(id)
+        }
+        mutable.update { it.copy(reading = false) }
+    }
+
+    private suspend fun read(page: Page) {
         mutable.update { it.copy(reading = true) }
         val recorded = ocr.readRecorded(page) ?: ocr.recognize(page).getOrNull()
+        // The text of a page the person has already left is not shown: the reading flag belongs to the page on screen.
+        if (mutable.value.page?.id != page.id) return
         val marked = if (recorded == null || terms.isEmpty()) emptyList() else OcrHighlights.matching(recorded, terms)
         mutable.update {
             it.copy(
@@ -354,17 +395,19 @@ class PageViewerViewModel(
     }
 
     private suspend fun save(text: String) {
-        val page = mutable.value.page ?: return
-        val result = mutable.value.result ?: return
-        val edited = OcrEdit.apply(result, text)
-        ocr.markEdited(page, edited)
-        mutable.update {
-            it.copy(
-                results = it.results + (page.id to edited),
-                highlights = it.highlights + (page.id to OcrHighlights.matching(edited, terms)),
-                editing = null,
-                selection = null,
-            )
+        edits.withLock {
+            val page = mutable.value.page ?: return
+            val result = mutable.value.result ?: return
+            val edited = OcrEdit.apply(result, text)
+            ocr.markEdited(page, edited)
+            mutable.update {
+                it.copy(
+                    results = it.results + (page.id to edited),
+                    highlights = it.highlights + (page.id to OcrHighlights.matching(edited, terms)),
+                    editing = null,
+                    selection = null,
+                )
+            }
         }
     }
 }

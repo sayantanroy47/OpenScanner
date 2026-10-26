@@ -107,8 +107,10 @@ class FilterStep(
                     FilterIds.MAGIC_COLOR
                 else
                     chosen.filterId
-                val merged = if (adjust.isDefault) chosen.adjustments else adjust
-                val result = ops.applyFilter(input.jpeg, recipeFilter.copy(id = filterId), merged)
+                // Every filter Auto picks already flattens the light and sets the levels, so the brightness and contrast the
+                // raw photo's histogram asks for are not added on top: stacked on a page that is already white they clipped
+                // the paper and burnt out the print. Only what the user set is applied.
+                val result = ops.applyFilter(input.jpeg, recipeFilter.copy(id = filterId), adjust)
                 return OsResult.success(
                     StepOutput(result.jpeg, result.widthPx, result.heightPx, engines + (AUTO_KEY to filterId)),
                 )

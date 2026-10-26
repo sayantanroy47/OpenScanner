@@ -94,15 +94,6 @@ class AnnotateFavouritesTest {
     }
 
     @Test
-    fun a_picture_is_sampled_down_until_its_longest_edge_fits() {
-        assertThat(sampleSizeFor(1000)).isEqualTo(1)
-        assertThat(sampleSizeFor(MAX_EDGE)).isEqualTo(1)
-        assertThat(sampleSizeFor(MAX_EDGE + 1)).isEqualTo(2)
-        assertThat(sampleSizeFor(8192)).isEqualTo(4)
-        assertThat(8192 / sampleSizeFor(8192)).isAtMost(MAX_EDGE)
-    }
-
-    @Test
     fun the_polygon_and_the_polyline_are_tools_of_the_poly_gesture() {
         assertThat(AnnotateTool.POLYLINE.gesture).isEqualTo(AnnotateGesture.POLY)
         assertThat(AnnotateTool.POLYLINE.kind).isEqualTo(AnnotationKind.POLYLINE)

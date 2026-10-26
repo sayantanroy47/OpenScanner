@@ -13,14 +13,27 @@ package app.openscanner.core.domain.proactive
 object ReferenceNumbers {
     private const val MIN_LENGTH = 4
 
+    /** The digits a value with no letter needs before it can be a reference: fewer are a count, a price or a year. */
+    private const val MIN_DIGITS = 5
+
+    /** A year, or a year and a month, which a label often sits beside and which is not a reference. */
+    private val YEAR = Regex("""(19|20)\d{2}([-/.]\d{1,2})?""")
+
     /** The normalised reference numbers in [text], as a set. */
     fun find(text: String): Set<String> {
         val found = LinkedHashSet<String>()
         LABELLED.findAll(text).forEach { match ->
-            val normalised = match.groupValues[1].filter { it.isLetterOrDigit() }.uppercase()
-            if (normalised.length >= MIN_LENGTH && normalised.any { it.isDigit() }) found += normalised
+            val value = match.groupValues[1]
+            val normalised = value.filter { it.isLetterOrDigit() }.uppercase()
+            if (normalised.length >= MIN_LENGTH && normalised.any { it.isDigit() } && isReference(value, normalised)) found += normalised
         }
         return found
+    }
+
+    /** A value is a reference when it has a letter, or enough digits, and it is not a year. `Case 2025` is a year, not a case number. */
+    private fun isReference(value: String, normalised: String): Boolean {
+        if (YEAR.matches(value)) return false
+        return value.any { it.isLetter() } || normalised.count { it.isDigit() } >= MIN_DIGITS
     }
 
     private val LABELLED = Regex(

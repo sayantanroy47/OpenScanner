@@ -2,6 +2,8 @@
 package app.openscanner.core.domain.proactive
 
 import app.openscanner.core.model.DocumentId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * When two documents are the same document (FR-AI-016), read page by page.
@@ -50,7 +52,7 @@ class ProactiveInsights(
     /** The page-set report of [documentId], given each page's recognised text in page order. */
     suspend fun pageSet(documentId: DocumentId, pageTexts: List<String>): PageSetReport {
         val base = PageNumbers.check(pageTexts.map { PageNumbers.readFrom(it) })
-        val blank = store.fingerprintsOf(documentId).filter { it.blank }.map { it.pageIndex }.sorted()
+        val blank = store.fingerprintsOf(documentId).filter { it.blank && it.pageIndex >= 0 }.map { it.pageIndex }.sorted()
         return base.copy(blankPages = blank)
     }
 
@@ -59,17 +61,19 @@ class ProactiveInsights(
      * or partly rescanned copy is found. The text is read only for the documents whose pages already match enough, so a large library
      * costs a comparison of hashes for each document and a text read for the few that look alike.
      */
-    suspend fun duplicatesOf(documentId: DocumentId): List<DuplicateMatch> {
+    suspend fun duplicatesOf(documentId: DocumentId): List<DuplicateMatch> = withContext(Dispatchers.Default) {
+        // The page comparisons and the word matching are CPU work over the whole library, so they run on the default dispatcher, not on
+        // the caller's Main (document-review #4).
         val mine = store.fingerprintsOf(documentId).filterNot { it.blank }.sortedBy { it.pageIndex }.map { it.dhash }
-        if (mine.isEmpty()) return emptyList()
+        if (mine.isEmpty()) return@withContext emptyList()
         val close = store.pageHashesExcept(documentId).mapNotNull { (other, theirs) ->
             val matched = DuplicateRules.matchedPages(mine, theirs)
             val compared = DuplicateRules.comparedPages(mine, theirs)
             if (matched.toFloat() / compared < DuplicateRules.MATCHED_PAGES) null else Triple(other, matched, compared)
         }
-        if (close.isEmpty()) return emptyList()
+        if (close.isEmpty()) return@withContext emptyList()
         val myWords = TextSimilarity.tokens(store.pageTextOf(documentId))
-        return close.mapNotNull { (other, matched, compared) ->
+        close.mapNotNull { (other, matched, compared) ->
             val similarity = TextSimilarity.jaccard(myWords, TextSimilarity.tokens(store.pageTextOf(other)))
             if (DuplicateRules.isDuplicate(matched.toFloat() / compared, similarity)) {
                 DuplicateMatch(documentId = other, matchedPages = matched, comparedPages = compared, textSimilarity = similarity)
@@ -83,17 +87,19 @@ class ProactiveInsights(
      * The documents that are "See also" for [documentId]: those that share one of its reference numbers, those with the same
      * [issuer], and those that contain the same distinctive words (FR-AI-015). Ranked by [RelatedRules].
      */
-    suspend fun relatedOf(documentId: DocumentId, issuer: String?, limit: Int = RelatedRules.DEFAULT_LIMIT): List<RelatedMatch> {
-        val matches = LinkedHashMap<DocumentId, MutableSet<RelatedReason>>()
-        fun mark(ids: Collection<DocumentId>, reason: RelatedReason) {
-            ids.forEach { other -> if (other != documentId) matches.getOrPut(other) { mutableSetOf() } += reason }
+    suspend fun relatedOf(documentId: DocumentId, issuer: String?, limit: Int = RelatedRules.DEFAULT_LIMIT): List<RelatedMatch> =
+        withContext(Dispatchers.Default) {
+            val matches = LinkedHashMap<DocumentId, MutableSet<RelatedReason>>()
+            fun mark(ids: Collection<DocumentId>, reason: RelatedReason) {
+                ids.forEach { other -> if (other != documentId) matches.getOrPut(other) { mutableSetOf() } += reason }
+            }
+            mark(store.documentsWithReferences(store.referencesOf(documentId), documentId), RelatedReason.SHARED_REFERENCE)
+            if (!issuer.isNullOrBlank()) mark(store.documentsWithIssuer(issuer, documentId), RelatedReason.SAME_ISSUER)
+            // The distinctive words are picked out of the text on the default dispatcher (document-review #4).
+            val words = TextSimilarity.distinctive(store.pageTextOf(documentId), SIMILARITY_WORDS)
+            if (words.size >= MIN_SIMILARITY_WORDS) mark(withWords(words.joinToString(" ")), RelatedReason.SIMILAR_WORDS)
+            RelatedRules.rank(matches, limit)
         }
-        mark(store.documentsWithReferences(store.referencesOf(documentId), documentId), RelatedReason.SHARED_REFERENCE)
-        if (!issuer.isNullOrBlank()) mark(store.documentsWithIssuer(issuer, documentId), RelatedReason.SAME_ISSUER)
-        val words = TextSimilarity.distinctive(store.pageTextOf(documentId), SIMILARITY_WORDS)
-        if (words.size >= MIN_SIMILARITY_WORDS) mark(withWords(words.joinToString(" ")), RelatedReason.SIMILAR_WORDS)
-        return RelatedRules.rank(matches, limit)
-    }
 
     /**
      * The documents linked to [start], by the links the person made, as a chain: first [start] itself, then the documents one link

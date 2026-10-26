@@ -82,8 +82,23 @@ class MigrationStore(private val root: File) {
             .forEach { it.deleteRecursively() }
     }
 
-    private companion object {
-        const val MANIFEST = "manifest.json"
+    /**
+     * Removes the folders of scans that were looked through and then abandoned: no manifest, and untouched for
+     * [STALE_MILLIS]. A scan
+     * that is still being extracted is younger than that, so it is left alone. Called when a migration screen opens, so a ZIP the
+     * person looked at and left does not stay on the phone until the next scan of any source.
+     */
+    fun sweepStale(now: Long) {
+        root.listFiles().orEmpty()
+            .filter { it.isDirectory && !File(it, MANIFEST).isFile && now - it.lastModified() > STALE_MILLIS }
+            .forEach { it.deleteRecursively() }
+    }
+
+    companion object {
+        private const val MANIFEST = "manifest.json"
+
+        /** How long a scan that was never started may sit on the phone. */
+        const val STALE_MILLIS = 60L * 60 * 1000
     }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.mupdf.viewer
 
+import app.openscanner.engine.pdf.annot.PdfAnnotationException
 import app.openscanner.engine.pdf.form.DrawnBoxKind
 import app.openscanner.engine.pdf.form.FormDesignKind
 import app.openscanner.engine.pdf.form.FormFieldSpec
@@ -389,6 +390,16 @@ class MuPdfFormDocumentTest {
         assertThat(document.flattenInto(destination)).isTrue()
         assertThat(forms.flattened).containsExactly(destination.absolutePath)
         assertThat(reader.dropped).hasSize(1)
+    }
+
+    @Test
+    fun `after a flatten the baked document is never saved back into the original`() = runBlocking<Unit> {
+        val annots = FakeAnnots(dirty = true)
+        val document = open(FakeReader(), annots, FakeForms())
+        document.flattenInto(File("flat.pdf"))
+        val refused = runCatching { document.save() }.exceptionOrNull()
+        assertThat(refused).isInstanceOf(PdfAnnotationException::class.java)
+        assertThat(annots.savedTo).isEmpty()
     }
 
     @Test

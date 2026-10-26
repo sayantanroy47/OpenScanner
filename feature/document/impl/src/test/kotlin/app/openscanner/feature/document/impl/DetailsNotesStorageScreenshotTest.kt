@@ -48,14 +48,8 @@ class DetailsNotesStorageScreenshotTest(
         screenshot.setContent {
             DetailsContent(
                 document = document,
-                onRename = {},
                 onFields = {},
-                onMerge = {},
-                onInsertFile = {},
-                onDelete = {},
-                onSplit = {},
                 onColor = {},
-                onOpenNotes = {},
             )
         }
         screenshot.capture("details_notes_entry")
@@ -66,14 +60,8 @@ class DetailsNotesStorageScreenshotTest(
         screenshot.setContent {
             DetailsContent(
                 document = document,
-                onRename = {},
                 onFields = {},
-                onMerge = {},
-                onInsertFile = {},
-                onDelete = {},
-                onSplit = {},
                 onColor = {},
-                onOpenNotes = {},
                 storage = StorageBreakdown(
                     originalBytes = 5_500_000L,
                     cacheBytes = 400_000L,

@@ -2,6 +2,7 @@
 package app.openscanner.feature.search.impl
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -72,12 +75,15 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.search.AnswerComposer
 import app.openscanner.core.domain.search.SearchHit
+import app.openscanner.core.domain.search.TimelineMonth
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Tag
 import app.openscanner.core.model.TagId
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.adaptive.LocalOsWindowSize
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 
 /**
  * Searching the library (FR-SRCH-001, M6 6.4).
@@ -109,14 +115,32 @@ fun SearchScreen(
     openSmartFolderId: String? = null,
     /** The Home pin of the open folder, or null when the screen does not offer one (M2 6.6). */
     smartPin: SmartPin? = null,
+    /** Find, the top-level tab (Milestone R, N2): no back arrow, the title, and the sections under the field while it is empty. */
+    topLevel: Boolean = false,
+    /** Opens the cards shelf from Find's "Show a card" row. */
+    onOpenShelf: () -> Unit = {},
+    /** The months Find offers as tiles, newest first; each tile opens the timeline. */
+    months: List<TimelineMonth> = emptyList(),
+    /** The recent searches, newest first; a tap runs one again. */
+    recentSearches: List<String> = emptyList(),
+    onRecentSearch: (String) -> Unit = {},
+    onForgetRecent: () -> Unit = {},
+    /** The tools and settings the typed words name, each with what opening it does. */
+    actionCandidates: List<FindCandidate<() -> Unit>> = emptyList(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val undoHost = app.openscanner.core.ui.LocalUndoHost.current
+    val trashedMessage = stringResource(R.string.os_feature_search_impl_trashed)
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
     val focusRequester = androidx.compose.runtime.remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     // The folder from Home is run once, so closing it does not run it again when the folders next change.
     var openedFromHome by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // The actions the typed words name. Matched here, on the query on screen, so a stale list never answers a new question.
+    val actionMatches = androidx.compose.runtime.remember(state.query, actionCandidates) {
+        FindMatcher.match(state.query, actionCandidates)
+    }
     // The result whose long press asked to delete it, until the person answers.
-    var pendingDelete by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         // Focus on entry, once: re-requesting it on every recomposition would fight the user for the
@@ -132,16 +156,29 @@ fun SearchScreen(
     }
 
     Column(modifier.fillMaxSize().statusBarsPadding()) {
+        // Find is a tab, so it has the title and no back arrow; a search opened from elsewhere keeps its back arrow (N2).
+        if (topLevel) {
+            Text(
+                text = stringResource(R.string.os_feature_search_impl_title_find),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 16.dp),
+            )
+        }
         // The board's search bar: back, and the soft field with the search icon, the query and a clear.
         Row(
             Modifier.fillMaxWidth().padding(start = 6.dp, end = 18.dp, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OsIconButton(
-                icon = OsIcons.Back,
-                contentDescription = stringResource(R.string.os_feature_search_impl_cd_back),
-                onClick = onBack,
-            )
+            if (topLevel) {
+                Spacer(Modifier.width(16.dp))
+            } else {
+                OsIconButton(
+                    icon = OsIcons.Back,
+                    contentDescription = stringResource(R.string.os_feature_search_impl_cd_back),
+                    onClick = onBack,
+                )
+            }
             Row(
                 Modifier
                     .weight(1f)
@@ -204,10 +241,22 @@ fun SearchScreen(
             onFolder = { viewModel.onAction(SearchAction.SetFolderFilter(it)) },
         )
         if (state.query.isBlank()) {
+            if (topLevel) {
+                FindSections(
+                    recentSearches = recentSearches,
+                    onRecentSearch = onRecentSearch,
+                    onForgetRecent = onForgetRecent,
+                    months = months,
+                    onOpenTimeline = onOpenTimeline,
+                    onOpenShelf = onOpenShelf,
+                )
+            }
             SmartViewsRow(
                 smartFolders = state.smartFolders,
                 onOpenFolder = { viewModel.onAction(SearchAction.OpenFolder(it)) },
                 onOpenTimeline = onOpenTimeline,
+                // Find's month tiles already open the timeline, so the chip for it is not repeated there.
+                showTimeline = !topLevel,
             )
         } else if (state.isSavedQuery || state.canSave) {
             SavedQueryActions(
@@ -218,6 +267,12 @@ fun SearchScreen(
             )
         }
 
+        // The tools and settings the typed words name come first, above the documents they sit beside (N2).
+        if (state.query.isNotBlank() && actionMatches.isNotEmpty()) {
+            ActionMatchRows(actionMatches)
+        }
+
+        Box(Modifier.weight(1f)) {
         when {
             state.searching && state.results.isEmpty() -> {
                 SearchProgress()
@@ -231,6 +286,7 @@ fun SearchScreen(
                         R.string.os_feature_search_impl_no_results_subtitle,
                         state.query.trim(),
                     ),
+                    modifier = Modifier.padding(bottom = FIND_DOCK_CLEARANCE),
                 )
             }
 
@@ -239,14 +295,20 @@ fun SearchScreen(
                     title = stringResource(R.string.os_feature_search_impl_empty_index),
                     art = PaperCutArt.LIBRARY,
                     message = stringResource(R.string.os_feature_search_impl_empty_index_subtitle),
+                    modifier = Modifier.padding(bottom = FIND_DOCK_CLEARANCE),
                 )
             }
+
+            // Find's own sections fill the space under an empty field; the prompt below them had no room and was cut in half
+            // (critique 2026-10-26).
+            topLevel && state.query.isBlank() -> Unit
 
             state.results.isEmpty() -> {
                 OsEmptyState(
                     title = stringResource(R.string.os_feature_search_impl_prompt),
                     art = PaperCutArt.TEXT,
                     message = stringResource(R.string.os_feature_search_impl_prompt_subtitle),
+                    modifier = Modifier.padding(bottom = FIND_DOCK_CLEARANCE),
                 )
             }
 
@@ -255,39 +317,25 @@ fun SearchScreen(
                     state = state,
                     pageInfo = pageInfo,
                     onOpen = { hit -> viewModel.onAction(SearchAction.Open(hit.documentId, hit.pageId)) },
-                    onDelete = { pendingDelete = it },
+                    onDelete = { documentId ->
+                        // To Trash at once, with Undo (Y1): the long press asks nothing, and a mistake costs one tap.
+                        viewModel.onAction(SearchAction.Delete(documentId))
+                        // The Undo goes through the view model, which searches again, so the document is listed at once (R.fix1).
+                        undoHost?.showUndo(trashedMessage, undoLabel) { viewModel.onAction(SearchAction.Restore(documentId)) }
+                    },
                 )
             }
         }
+        }
     }
 
-    // A long press is easy to make by accident while scrolling, so it asks before a document goes to the trash.
-    pendingDelete?.let { documentId ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(stringResource(R.string.os_feature_search_impl_delete_title)) },
-            text = { Text(stringResource(R.string.os_feature_search_impl_delete_message)) },
-            confirmButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_search_impl_delete_confirm),
-                    onClick = {
-                        pendingDelete = null
-                        viewModel.onAction(SearchAction.Delete(documentId))
-                    },
-                )
-            },
-            dismissButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_search_impl_delete_cancel),
-                    onClick = { pendingDelete = null },
-                )
-            },
-        )
-    }
 }
 
 /** What a result row shows about its page: the thumbnail and the page's number, or no number for a PDF document's title row. */
 data class PageInfo(val thumbPath: String?, val number: Int?)
+
+/** The room the dock takes at the bottom of a browsing screen: an empty state is drawn above it, as the library's list is (R.4 fix). */
+private val FIND_DOCK_CLEARANCE = 148.dp
 
 /**
  * Which results the list shows.
@@ -413,7 +461,7 @@ private fun ResultGroupHeader(text: String) {
   * with the
   * match highlighted. The title is highlighted too when that is where the query matched. Moving the document to the
   * trash is
- * a long press, as in the library.
+ * a long press that asks nothing and offers Undo (Y1). The library's long press selects instead, so this row is not the library's.
  */
 @Composable
 private fun ResultRow(
@@ -646,16 +694,19 @@ private fun SmartViewsRow(
     smartFolders: List<SmartFolderRow>,
     onOpenFolder: (String) -> Unit,
     onOpenTimeline: () -> Unit,
+    showTimeline: Boolean = true,
 ) {
     LazyRow(
         contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item(key = "timeline") {
-            OsChip(
-                text = stringResource(R.string.os_feature_search_impl_timeline),
-                onClick = onOpenTimeline,
-            )
+        if (showTimeline) {
+            item(key = "timeline") {
+                OsChip(
+                    text = stringResource(R.string.os_feature_search_impl_timeline),
+                    onClick = onOpenTimeline,
+                )
+            }
         }
         items(smartFolders, key = { it.folder.id }) { row ->
             val label = row.count?.let { count ->
@@ -677,8 +728,9 @@ private fun SavedQueryActions(
     onRemove: () -> Unit,
     pin: SmartPin? = null,
 ) {
+    // A text button carries its own 16 dp inset, so the row starts at the edge and the words sit on the 16 dp margin (R.4 fix).
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isSaved) {
@@ -686,7 +738,7 @@ private fun SavedQueryActions(
                 text = stringResource(R.string.os_feature_search_impl_saved_folder),
                 color = OsTheme.colors.inkFaint,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f).padding(start = 6.dp),
+                modifier = Modifier.weight(1f).padding(start = 16.dp),
             )
             if (pin != null) {
                 OsTextButton(
@@ -706,5 +758,172 @@ private fun SavedQueryActions(
                 onClick = onSave,
             )
         }
+    }
+}
+
+/**
+ * Find's sections under the empty field (Milestone R, N2): the recent searches, Show a card (the cards shelf, a card in two taps) and
+ * By month (a tile per month, each opening the timeline). Each is left out when it has nothing to offer.
+ */
+@Composable
+private fun FindSections(
+    recentSearches: List<String>,
+    onRecentSearch: (String) -> Unit,
+    onForgetRecent: () -> Unit,
+    months: List<TimelineMonth>,
+    onOpenTimeline: () -> Unit,
+    onOpenShelf: () -> Unit,
+) {
+    if (recentSearches.isNotEmpty()) {
+        RecentSearchRow(recentSearches, onRecentSearch, onForgetRecent)
+    }
+    // The headings and the row keep the screen's 22 dp edge, as the field and the month tiles do (they started at the very edge).
+    Column(Modifier.padding(horizontal = 22.dp)) {
+        ResultGroupHeader(stringResource(R.string.os_feature_search_impl_cards_title))
+        FindRow(
+            icon = OsIcons.IdCard,
+            title = stringResource(R.string.os_feature_search_impl_cards_row),
+            subtitle = stringResource(R.string.os_feature_search_impl_cards_subtitle),
+            onClick = onOpenShelf,
+        )
+        if (months.isNotEmpty()) ResultGroupHeader(stringResource(R.string.os_feature_search_impl_months_title))
+    }
+    if (months.isNotEmpty()) MonthTiles(months, onOpenTimeline)
+}
+
+/** The recent searches as chips, with a Remove that empties the list (Remove takes something off a list, the glossary's word). */
+@Composable
+private fun RecentSearchRow(
+    queries: List<String>,
+    onPick: (String) -> Unit,
+    onForget: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.os_feature_search_impl_recent_title),
+            color = OsTheme.colors.inkFaint,
+            style = AppType.sectionHeader,
+            modifier = Modifier.weight(1f).padding(top = 14.dp, bottom = 8.dp),
+        )
+        OsTextButton(
+            text = stringResource(R.string.os_feature_search_impl_recent_remove),
+            onClick = onForget,
+        )
+    }
+    LazyRow(
+        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(items = queries, key = { "recent-$it" }) { query ->
+            OsChip(text = query, onClick = { onPick(query) })
+        }
+    }
+}
+
+/** The months with documents, as tiles: the month's name and its count. A tile opens the timeline, which lists every month. */
+@Composable
+private fun MonthTiles(
+    months: List<TimelineMonth>,
+    onOpen: () -> Unit,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    val thisYear = YearMonth.now().year
+    LazyRow(
+        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(items = months, key = { it.month.toString() }) { entry ->
+            val pattern = if (entry.month.year == thisYear) "LLLL" else "LLLL yyyy"
+            Column(
+                Modifier
+                    .size(width = 124.dp, height = 72.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(OsTheme.colors.field)
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = DateTimeFormatter.ofPattern(pattern, locale).format(entry.month),
+                    color = OsTheme.colors.ink,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                )
+                Text(
+                    text = pluralStringResource(R.plurals.os_feature_search_impl_month_count, entry.count, entry.count),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                )
+            }
+        }
+    }
+}
+
+/** The tools and settings the typed words name, above the documents (Milestone R, N2). Each row opens what it names. */
+@Composable
+private fun ActionMatchRows(matches: List<FindCandidate<() -> Unit>>) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+        ResultGroupHeader(stringResource(R.string.os_feature_search_impl_actions_title))
+        matches.forEach { match ->
+            FindRow(
+                icon = OsIcons.Sliders,
+                title = match.title,
+                subtitle = match.subtitle,
+                onClick = match.value,
+            )
+        }
+    }
+}
+
+/** One row of Find: an icon, a name, a line under it, and a chevron. The whole row is the button. */
+@Composable
+private fun FindRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = OsTheme.colors.inkMuted,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            imageVector = OsIcons.ChevronRight,
+            contentDescription = null,
+            tint = OsTheme.colors.inkFaint,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

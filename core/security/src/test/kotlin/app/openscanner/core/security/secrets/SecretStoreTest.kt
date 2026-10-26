@@ -172,4 +172,13 @@ class SecretStoreTest {
         SecretStore(TestAead.create(), nested).put("k", plaintext)
         assertTrue(nested.exists())
     }
+
+    @Test
+    fun `a damaged file may contain a name it still mentions, and fails closed for it`() = runBlocking {
+        val store = SecretStore(TestAead.create(), storeFile())
+        assertFalse(store.mayContain("app_lock.pin"))
+        storeFile().writeText("{\"app_lock.pin\": \"trunc")
+        assertTrue(store.mayContain("app_lock.pin"))
+        assertFalse(store.mayContain("other.name"))
+    }
 }

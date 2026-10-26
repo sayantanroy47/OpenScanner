@@ -17,12 +17,17 @@ import java.util.UUID
  * Nothing is recorded until [start] is called, which the panel does only after the person has granted the microphone permission.
  */
 internal class VoiceCommentRecorder(private val context: Context) {
+    /**
+     * Guards [recorder] and [file]. A stop, which runs on the IO thread, and a cancel, which runs on the main thread, can both come
+     * while the recorder is in use; the lock makes only one of them take it, so it is stopped and released once.
+     */
+    private val lock = Any()
     private var recorder: MediaRecorder? = null
     private var file: File? = null
 
     /** Starts recording. False when the microphone could not be opened, in which case nothing is left behind. */
     fun start(): Boolean {
-        if (recorder != null) return true
+        if (synchronized(lock) { recorder != null }) return true
         val target = File(folder(), "${UUID.randomUUID()}.m4a")
         val candidate = newRecorder()
         return try {
@@ -34,8 +39,10 @@ internal class VoiceCommentRecorder(private val context: Context) {
             candidate.setOutputFile(target.absolutePath)
             candidate.prepare()
             candidate.start()
-            recorder = candidate
-            file = target
+            synchronized(lock) {
+                recorder = candidate
+                file = target
+            }
             true
         } catch (refused: IOException) {
             candidate.release()
@@ -53,10 +60,7 @@ internal class VoiceCommentRecorder(private val context: Context) {
      * finish (a recording stopped within a moment of starting often is refused).
      */
     fun stop(): ByteArray {
-        val running = recorder ?: return ByteArray(0)
-        val target = file
-        recorder = null
-        file = null
+        val (running, target) = take() ?: return ByteArray(0)
         val bytes = runCatching {
             running.stop()
             target?.readBytes()
@@ -68,12 +72,22 @@ internal class VoiceCommentRecorder(private val context: Context) {
 
     /** Stops and throws the recording away: the panel calls it when it leaves the screen, or when the person cancels. */
     fun cancel() {
-        val running = recorder ?: return
-        recorder = null
+        val (running, target) = take() ?: return
         runCatching { running.stop() }
         running.release()
-        file?.delete()
+        target?.delete()
+    }
+
+    /**
+     * Takes the recorder and its file out of this recorder, so the caller alone stops and releases them: a stop and a cancel that
+     * overlap cannot both use the same recorder. Null when nothing is running.
+     */
+    private fun take(): Pair<MediaRecorder, File?>? = synchronized(lock) {
+        val running = recorder ?: return null
+        val target = file
+        recorder = null
         file = null
+        running to target
     }
 
     private fun folder(): File = File(context.cacheDir, FOLDER).apply { mkdirs() }

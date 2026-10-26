@@ -33,14 +33,31 @@ class LkQuadTracker(
     private var previous: Pyramid? = null
     private var quad: Quad? = null
 
+    /**
+     * The pyramid of a frame that is no longer needed, kept so the next frame is written into its planes. A pyramid is
+     * about 1.6 MB of floats at the analysis size, and the tracker builds one per frame, so reusing two buffers in turn
+     * keeps a 30 fps viewfinder from producing that much garbage every frame.
+     */
+    private var spare: Pyramid? = null
+
     override fun reset(frame: LumaImage, quad: Quad) {
-        previous = Pyramid(frame, levels)
+        val old = previous
+        previous = pyramidOf(frame)
+        if (old != null) spare = old
         this.quad = quad
     }
 
     override fun clear() {
+        previous?.let { spare = it }
         previous = null
         quad = null
+    }
+
+    /** The pyramid of [frame], built in the spare planes when they are the right size. */
+    private fun pyramidOf(frame: LumaImage): Pyramid {
+        val reused = spare?.takeIf { it.width == frame.width && it.height == frame.height && it.depth == levels }
+        spare = null
+        return (reused ?: Pyramid(frame.width, frame.height, levels)).also { it.load(frame) }
     }
 
     override fun track(frame: LumaImage): Quad? {
@@ -50,7 +67,7 @@ class LkQuadTracker(
             clear()
             return null
         }
-        val after = Pyramid(frame, levels)
+        val after = pyramidOf(frame)
         val w = frame.width.toFloat()
         val h = frame.height.toFloat()
         val moved = ArrayList<Point>(4)
@@ -63,6 +80,7 @@ class LkQuadTracker(
         }
         val result = Quad(moved[0], moved[1], moved[2], moved[3])
         if (!isSane(last, result)) return lost()
+        spare = before
         previous = after
         quad = result
         return result
@@ -172,17 +190,24 @@ class LkQuadTracker(
         return true
     }
 
-    /** Float copies of a frame at successively halved sizes. */
-    private class Pyramid(frame: LumaImage, count: Int) {
-        val width = frame.width
-        val height = frame.height
+    /** Float copies of a frame at successively halved sizes, allocated once for a frame size and refilled by [load]. */
+    private class Pyramid(val width: Int, val height: Int, val depth: Int) {
         val levels: List<Plane>
 
         init {
-            val pixels = FloatArray(frame.width * frame.height) { (frame.luminance[it].toInt() and 0xFF).toFloat() }
-            val all = arrayListOf(Plane(frame.width, frame.height, pixels))
-            while (all.size < count && all.last().canHalve()) all += all.last().halved()
+            val all = arrayListOf(Plane(width, height, FloatArray(width * height)))
+            while (all.size < depth && all.last().canHalve()) {
+                val last = all.last()
+                all += Plane(last.width / 2, last.height / 2, FloatArray((last.width / 2) * (last.height / 2)))
+            }
             levels = all
+        }
+
+        fun load(frame: LumaImage) {
+            val base = levels[0].data
+            val luminance = frame.luminance
+            for (index in 0 until width * height) base[index] = (luminance[index].toInt() and 0xFF).toFloat()
+            for (level in 1 until levels.size) levels[level - 1].halveInto(levels[level])
         }
     }
 
@@ -203,17 +228,17 @@ class LkQuadTracker(
 
         fun canHalve(): Boolean = width >= MIN_LEVEL_SIZE * 2 && height >= MIN_LEVEL_SIZE * 2
 
-        fun halved(): Plane {
-            val w = width / 2
-            val h = height / 2
-            val out = FloatArray(w * h)
+        /** Writes this plane's 2x2 box average into [target], which is half this size. */
+        fun halveInto(target: Plane) {
+            val w = target.width
+            val h = target.height
+            val out = target.data
             for (y in 0 until h) {
                 for (x in 0 until w) {
                     val i = (2 * y) * width + 2 * x
                     out[y * w + x] = (data[i] + data[i + 1] + data[i + width] + data[i + width + 1]) * 0.25f
                 }
             }
-            return Plane(w, h, out)
         }
     }
 

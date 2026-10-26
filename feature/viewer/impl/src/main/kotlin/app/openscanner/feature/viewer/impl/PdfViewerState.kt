@@ -45,6 +45,8 @@ data class SearchUi(
     /** The index of the hit being shown, or -1 before the first step. */
     val active: Int = -1,
     val running: Boolean = false,
+    /** True when the search ended early because a page could not be read; the hits found before it are kept. */
+    val stopped: Boolean = false,
 )
 
 /** The panels that slide up over the pages. */
@@ -138,8 +140,13 @@ data class PdfViewerState(
     val loupe: FillLoupeUi? = null,
     /** True when the file was opened from outside the library (M3 3.2, FR-VWR-008). */
     val external: Boolean = false,
-    /** True once an outside file has been copied into the library by the import queue. */
+    /** True once an outside file has been queued to be copied into the library. The copy itself may still fail after this. */
     val addedToLibrary: Boolean = false,
+    /**
+     * True after the file changed under the viewer while annotations were unsaved: they went with the old copy, and the screen says so
+     * until the person dismisses it.
+     */
+    val annotationsDiscarded: Boolean = false,
     /** The colours the pages are drawn in (M3 3.2, FR-VWR-006). */
     val theme: PdfReadingTheme = PdfReadingTheme.DEFAULT,
     /** True while the screen is kept on (M3 3.2, FR-VWR-006). */
@@ -176,6 +183,13 @@ sealed interface PdfViewerAction {
     /** A pinch or a zoom step to [zoom], keeping the content under ([focusX], [focusY]) where it was. */
     data class Zoom(val zoom: Float, val focusX: Float, val focusY: Float) : PdfViewerAction
 
+    /**
+     * A pinch that grew or shrank the content by [factor] since the last report, keeping the content under ([focusX], [focusY])
+     * where it was. Like [Moved] it is relative: the view model multiplies it onto the zoom it holds, so two pinch reports before
+     * the screen has redrawn still add up.
+     */
+    data class ZoomBy(val factor: Float, val focusX: Float, val focusY: Float) : PdfViewerAction
+
     /** A double tap at ([x], [y]) on screen: toggles between fit-width and a reading size. */
     data class DoubleTap(val x: Float, val y: Float) : PdfViewerAction
 
@@ -184,6 +198,12 @@ sealed interface PdfViewerAction {
 
     /** Goes to a page, [fraction] of the way down it, and records the place left. */
     data class GoTo(val page: Int, val fraction: Float = 0f) : PdfViewerAction
+
+    /**
+     * Moves to [page] as the person drags the bottom scrubber. [start] is the first report of a drag: only it records the place
+     * the drag began from, so Back returns there and not to every page the drag passed.
+     */
+    data class Scrub(val page: Int, val start: Boolean) : PdfViewerAction
 
     /** Goes to a page, a number or a label typed by the person. */
     data class GoToText(val text: String) : PdfViewerAction
@@ -258,6 +278,9 @@ sealed interface PdfViewerAction {
 
     data class KeepAwake(val on: Boolean) : PdfViewerAction
 
+    /** The notice that unsaved annotations were discarded when the file changed is dismissed. */
+    data object DismissDiscardNotice : PdfViewerAction
+
     /** The password typed for a protected PDF; [remember] keeps it, sealed, for the next time. */
     data class SubmitPassword(val password: String, val remember: Boolean) : PdfViewerAction
 
@@ -266,4 +289,7 @@ sealed interface PdfViewerAction {
 
     /** Forgets the password remembered for this file: the next visit asks for it again. */
     data object ForgetPassword : PdfViewerAction
+
+    /** The locked file's "Enter password": puts the password question back on the screen (R.14d). */
+    data object AskPassword : PdfViewerAction
 }

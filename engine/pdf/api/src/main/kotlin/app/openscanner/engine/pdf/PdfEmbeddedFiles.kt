@@ -13,4 +13,13 @@ interface PdfEmbeddedFiles {
      * cannot be read: a file that does not open has no attachments to offer.
      */
     suspend fun read(path: String): List<PdfAttachment>
+
+    /**
+     * The embedded files of the PDF at [path] that [accept] takes, judged by name and declared size (null when the file does not
+     * say) before any bytes are read, so a PDF carrying large attachments the caller does not want never has them copied into
+     * memory. The declared size is the file's own claim: a caller with a limit checks the bytes it gets as well. The default reads
+     * every file and filters afterwards.
+     */
+    suspend fun read(path: String, accept: (name: String, declaredBytes: Long?) -> Boolean): List<PdfAttachment> =
+        read(path).filter { accept(it.name, it.bytes.size.toLong()) }
 }

@@ -4,6 +4,7 @@ package app.openscanner.feature.viewer.impl
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
 import app.openscanner.engine.pdf.annot.PdfTextQuads
+import app.openscanner.engine.pdf.viewer.PdfRect
 import kotlin.math.max
 import kotlin.math.min
 
@@ -18,10 +19,10 @@ internal object AnnotateTextSelection {
     fun nearestCharacter(text: PdfTextQuads, point: PdfPoint): Int? {
         var best: Int? = null
         var bestDistance = Float.MAX_VALUE
+        // Every character of the page is measured on each move of a drag, so the quads are read from their values, not as objects.
         for (index in 0 until text.size) {
             if (text.codePoints[index] == PdfTextQuads.NEWLINE) continue
-            val quad = text.quad(index)
-            val distance = distanceToBounds(quad, point)
+            val distance = distanceToBounds(text.quads, index * QUAD_VALUES, point)
             if (distance < bestDistance) {
                 bestDistance = distance
                 best = index
@@ -57,6 +58,36 @@ internal object AnnotateTextSelection {
         return quads
     }
 
+    /**
+     * The box of each line of text on the page, in page points, from its characters: a line ends at a newline. The smart pen
+     * reads a stroke across one of these as a strike-through.
+     */
+    fun lineBounds(text: PdfTextQuads): List<PdfRect> {
+        val lines = ArrayList<PdfRect>()
+        var box: PdfRect? = null
+        for (index in 0 until text.size) {
+            if (text.codePoints[index] == PdfTextQuads.NEWLINE) {
+                box?.let { lines += it }
+                box = null
+                continue
+            }
+            val bounds = text.quad(index).bounds()
+            val current = box
+            box = if (current == null) {
+                bounds
+            } else {
+                PdfRect(
+                    min(current.left, bounds.left),
+                    min(current.top, bounds.top),
+                    max(current.right, bounds.right),
+                    max(current.bottom, bounds.bottom),
+                )
+            }
+        }
+        box?.let { lines += it }
+        return lines
+    }
+
     private fun addLine(text: PdfTextQuads, start: Int, end: Int, into: MutableList<PdfQuad>) {
         if (start < 0 || end < start) return
         var first = start
@@ -72,10 +103,29 @@ internal object AnnotateTextSelection {
     private fun isSpace(code: Int): Boolean = code <= ' '.code
 
     /** Zero when [point] is inside the quad's box; otherwise the distance to the nearest edge of it. */
-    private fun distanceToBounds(quad: PdfQuad, point: PdfPoint): Float {
-        val box = quad.bounds()
-        val dx = max(max(box.left - point.x, 0f), point.x - box.right)
-        val dy = max(max(box.top - point.y, 0f), point.y - box.bottom)
+    /**
+     * The distance from [point] to the bounds of the quad at [at] in [quads] (eight values: four corners, x then y). It is the distance
+     * [PdfQuad.bounds] gives, worked out from the values without building the quad.
+     */
+    private fun distanceToBounds(quads: FloatArray, at: Int, point: PdfPoint): Float {
+        var left = quads[at]
+        var right = left
+        var top = quads[at + 1]
+        var bottom = top
+        for (corner in 1 until CORNERS) {
+            val x = quads[at + 2 * corner]
+            val y = quads[at + 2 * corner + 1]
+            left = min(left, x)
+            right = max(right, x)
+            top = min(top, y)
+            bottom = max(bottom, y)
+        }
+        val dx = max(max(left - point.x, 0f), point.x - right)
+        val dy = max(max(top - point.y, 0f), point.y - bottom)
         return kotlin.math.sqrt(dx * dx + dy * dy)
     }
+
+    /** The values of one character's quad in [PdfTextQuads.quads]: four corners of two coordinates each. */
+    private const val QUAD_VALUES = 8
+    private const val CORNERS = 4
 }

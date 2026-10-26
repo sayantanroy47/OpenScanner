@@ -58,7 +58,27 @@ data class AnnotateUi(
     /** The order of the comments list (FR-ANN-009). */
     val commentSort: ThreadSort = ThreadSort.PAGE,
     val message: AnnotateMessage? = null,
+    /** A change over the whole document while it runs (Remove all, an import), with how far it has got; null when none runs (R.14d2). */
+    val work: AnnotateWork? = null,
 )
+
+/** What a change over the whole document is doing (R.14d2). */
+enum class AnnotateWorkKind {
+    /** Remove all: page by page. */
+    REMOVING,
+
+    /** An XFDF or FDF import: annotation by annotation. */
+    IMPORTING,
+}
+
+/**
+ * A change over the whole document while it runs: [done] of [total] pages (removing) or annotations (importing). The screen shows it as
+ * real progress ("Page 3 of 12"), never as a bare "working" line.
+ */
+data class AnnotateWork(val kind: AnnotateWorkKind, val done: Int, val total: Int) {
+    /** How far it has got, from 0 to 1. Zero while there is nothing to count. */
+    val fraction: Float get() = if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
+}
 
 /** Where a voice comment will be pinned: the page and the point the person tapped (FR-ANN-010). */
 data class VoicePlacement(val page: Int, val point: PdfPoint)

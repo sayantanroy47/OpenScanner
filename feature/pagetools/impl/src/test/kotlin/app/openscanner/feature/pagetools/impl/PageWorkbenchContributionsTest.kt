@@ -14,7 +14,7 @@ class PageWorkbenchContributionsTest {
 
         assertThat(tool.needsDocument).isFalse()
         assertThat(tool.routeFor(documentId = null)).isEqualTo(PdfWorkbenchRoute(documentId = null))
-        assertThat(tool.group).isEqualTo(ToolGroup.ORGANIZE)
+        assertThat(tool.group).isEqualTo(ToolGroup.PAGES)
     }
 
     @Test
@@ -23,7 +23,7 @@ class PageWorkbenchContributionsTest {
     }
 
     @Test
-    fun `the workbench's document action applies to PDF documents only`() {
+    fun `the workbench document action applies to a PDF, which is the only kind the grid can read`() {
         val pdf = testDocument("pdf", "Report").copy(kind = DocumentKind.PDF)
         val scan = testDocument("scan", "Scan").copy(kind = DocumentKind.SCAN)
 

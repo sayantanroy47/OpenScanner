@@ -208,7 +208,7 @@ data object WarrantiesRoute : NavKey
 
 /** One warranty to add or change, with its expiry, its reminder and its claim pack (M2 6.2, FR-AI-013). */
 @Serializable
-data class WarrantyRoute(val warrantyId: String? = null) : NavKey
+data class WarrantyRoute(val warrantyId: String? = null, val documentId: String? = null) : NavKey
 
 /**
  * What was read from a receipt or an invoice: its values, its checks and the ledger entry it suggests (M2 6.2, FR-AI-008). A null
@@ -318,19 +318,19 @@ data object ToolsRoute : NavKey
 
 /** Images to PDF: pick pictures, put them in order, choose the page and add the PDF to the library (FR-CNV-001). */
 @Serializable
-data object ImagesToPdfRoute : NavKey
+data class ImagesToPdfRoute(val pickedUri: String? = null) : NavKey
 
 /** PDF to pictures: pick a PDF and save its pages as JPG, PNG or WebP, one file per page or in a ZIP (FR-CNV-002). */
 @Serializable
-data object PdfToImagesRoute : NavKey
+data class PdfToImagesRoute(val documentId: String? = null, val pickedUri: String? = null) : NavKey
 
 /** PDF to Office: pick a PDF and save its text and layout as a Word, PowerPoint, HTML, Markdown, JSON or EPUB file (M5 5.3). */
 @Serializable
-data object PdfToOfficeRoute : NavKey
+data class PdfToOfficeRoute(val documentId: String? = null, val pickedUri: String? = null) : NavKey
 
 /** Archival images: pick a PDF and save its pages losslessly, one PNG per page or one multi-page TIFF (FR-CNV-013). */
 @Serializable
-data object ArchivalImagesRoute : NavKey
+data class ArchivalImagesRoute(val pickedUri: String? = null) : NavKey
 
 /** What a flowed-text or comic conversion reads. Each is a Tools hub entry of its own (FR-CNV-011). */
 @Serializable
@@ -348,18 +348,57 @@ enum class FlowKind {
 
 /** Text, book or page to PDF, for the kind it is opened with (FR-CNV-011). The result is queued into the library as a PDF. */
 @Serializable
-data class FlowToPdfRoute(val kind: FlowKind) : NavKey
+data class FlowToPdfRoute(val kind: FlowKind, val pickedUri: String? = null) : NavKey
 
-/** The dock's three slots, in order. */
+/**
+ * The dock's stops (Milestone R, N2): Library, Find, the orb (the scan), Tools and Settings, in the order a thumb meets them.
+ * The orb is the middle slot and is a destination too, so the shell can highlight it while the camera is open.
+ */
 enum class DockDestination(val route: NavKey, val labelKey: String) {
     LIBRARY(LibraryRoute, "nav_library"),
+    FIND(SearchRoute, "nav_find"),
     SCAN(CameraRoute(), "nav_scan"),
+    TOOLS(ToolsRoute, "nav_tools"),
     SETTINGS(SettingsRoute, "nav_settings"),
     ;
 
     companion object {
+        /** The four stops the bar draws, in order; the orb sits between the second and the third. */
+        val barStops: List<DockDestination> = listOf(LIBRARY, FIND, TOOLS, SETTINGS)
+
         fun forRoute(route: NavKey?): DockDestination? = entries.firstOrNull { it.route == route }
     }
+}
+
+/**
+ * The stop a screen opened from a stop belongs to, so a wide window keeps that stop highlighted: Find's results, the timeline
+ * and the cards shelf are Find's; the tool screens are Tools'. Null for every other key.
+ */
+fun NavKey.dockSubStop(): DockDestination? = when {
+    this is SearchResultsRoute || this is TimelineRoute || this is ShelfRoute -> DockDestination.FIND
+    isToolRoute() -> DockDestination.TOOLS
+    else -> null
+}
+
+/**
+ * The screens the Tools stop opens (Milestone R, N2 and T2): the document tools, the conversions, the money and records, the
+ * automations, the Suggestions inbox and the transfer. Kept beside [DockDestination] so the stop and its sub-screens agree.
+ */
+fun NavKey.isToolRoute(): Boolean = when {
+    this is ImagesToPdfRoute || this is PdfToImagesRoute || this is PdfToOfficeRoute || this is ArchivalImagesRoute -> true
+    this is ConvertFileRoute || this is FlowToPdfRoute || this is PdfMergeRoute || this is PdfSplitRoute || this is PdfCompressRoute -> true
+    this is PdfProtectRoute || this is PdfUnlockRoute || this is PdfWorkbenchRoute || this is PdfStructureRoute -> true
+    this is PdfContentEditRoute || this is PdfExpertCompressRoute || this is PdfFillSignRoute -> true
+    this is PdfFormDesignerRoute || this is PdfOrganizeRoute || this is PdfCopyRoute -> true
+    this is LedgerRoute || this is ExpenseReportRoute || this is ExpenseRoute || this is WarrantiesRoute || this is WarrantyRoute -> true
+    this is ReceiptReadRoute || this is InvoiceFileRoute || this is BarcodeHistoryRoute -> true
+    this is RecipesRoute || this is RecipeEditRoute || this is RecipeRunSetupRoute || this is RecipeRunRoute -> true
+    this is RuleEditRoute || this is RuleLogRoute || this is InboxRoute -> true
+    this is MigrationImportRoute || this is LibraryExportRoute || this is TransferRoute -> true
+    this is AllToolsRoute -> true
+    this is AutomationsRoute || this is AutomationEditRoute || this is AutomationLogRoute -> true
+    this is AutomationOtherAppsRoute || this is AutomationOtherAppsAdvancedRoute -> true
+    else -> false
 }
 
 /** PDF structure tools for one document: making it searchable, its bookmarks, or its page labels (M3 5.2). [section] names the tab. */
@@ -408,7 +447,7 @@ data object LibraryExportRoute : NavKey
 
 /** Send documents to a computer's browser over Wi-Fi, with a PIN (M7 7.4, FR-SND-016). */
 @Serializable
-data object TransferRoute : NavKey
+data class TransferRoute(val documentId: String? = null) : NavKey
 
 /** Encrypted library backup (M7 7.3, FR-SND-013): back up now, or with [restore], restore from a backup file. */
 @Serializable

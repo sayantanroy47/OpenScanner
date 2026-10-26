@@ -123,15 +123,18 @@ class RuleEngineTest {
     }
 
     @Test
-    fun `each new finish is a new event, so a re-processed document is looked at again`() = runTest {
-        save(rule("tagger", actions = listOf(RuleAction.AddTags(listOf(TAX)))))
+    fun `a document that finishes again is not acted on again, so a page move does not send it twice`() = runTest {
+        // A "when finished" rule fires once per document. A page move, a duplicate or a re-processing finishes the document again,
+        // and that must not send, copy or file it a second time, so the finish is one event whatever the clock says.
+        save(receiptRule)
 
         engine.documentFinished(d1)
         clock.now += 1
         val again = engine.documentFinished(d1)
 
-        assertThat(again).hasSize(1)
-        assertThat(store.entriesSnapshot).hasSize(2)
+        assertThat(again).isEmpty()
+        assertThat(sender.sent).hasSize(1)
+        assertThat(store.entriesSnapshot).hasSize(1)
     }
 
     @Test
@@ -377,14 +380,15 @@ class RuleEngineTest {
     }
 
     @Test
-    fun `an action that would change nothing is not logged as a change`() = runTest {
+    fun `an action that would change nothing writes no log entry, so the log counts only runs that did something`() = runTest {
         docs.docs[d1] = Facts.doc(tags = setOf(TAX))
         save(rule("again", actions = listOf(RuleAction.AddTags(listOf(TAX)))))
 
         val run = engine.documentFinished(d1).single()
 
         assertThat(run.status).isEqualTo(RuleLogStatus.APPLIED)
-        assertThat(store.entry(run.entryId)!!.changes).isEmpty()
+        assertThat(run.entryId).isEqualTo(-1L)
+        assertThat(store.entriesSnapshot).isEmpty()
         assertThat(docs.writes).isEmpty()
     }
 

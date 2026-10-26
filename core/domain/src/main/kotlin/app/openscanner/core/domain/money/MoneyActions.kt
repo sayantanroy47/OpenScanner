@@ -110,7 +110,12 @@ class MoneyActions(
      */
     override suspend fun readInvoiceFile(path: String): FinancialRead? = withContext(dispatchers.io) {
         if (path.endsWith(".pdf", ignoreCase = true)) {
-            EInvoiceReader.fromAttachments(embeddedFiles.read(path))
+            // Only XML files that do not declare themselves too large are copied out of the PDF; a large attachment the reader
+            // would refuse is never read into memory. EInvoiceReader still checks the size of the bytes it gets.
+            val invoices = embeddedFiles.read(path) { name, declared ->
+                name.endsWith(".xml", ignoreCase = true) && (declared == null || declared <= EInvoiceReader.MAX_BYTES)
+            }
+            EInvoiceReader.fromAttachments(invoices)
         } else {
             fileStore.readBytesAt(path, EInvoiceReader.MAX_BYTES.toLong())?.let { EInvoiceReader.read(it) }
         }

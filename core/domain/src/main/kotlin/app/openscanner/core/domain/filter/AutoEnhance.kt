@@ -8,6 +8,7 @@ import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Automatic enhancement (FR-EDT-004's "auto", FR-EDT-005's sliders).
@@ -46,6 +47,11 @@ object AutoEnhance {
          * Thresholding a page with mid-tones destroys whatever produced them.
          */
         val midToneFraction: Float = 0f,
+        /**
+         * How many of the sampled pixels are at or near black, as a count. A share of a small picture is a handful of pixels, so a
+         * share alone cannot tell a page with one line of print from a page with none.
+         */
+        val inkPixels: Int = 0,
         /**
          * True when there was a plane to measure.
          *
@@ -168,13 +174,15 @@ object AutoEnhance {
         }
         if (count == 0) return EMPTY_STATS
         val mean = (sum.toFloat() / count)
+        val inkFraction = fractionBelow(histogram, count, INK_LEVEL)
         return Stats(
             mean = mean,
             p05 = percentile(histogram, count, 0.05f),
             p95 = percentile(histogram, count, 0.95f),
-            inkFraction = fractionBelow(histogram, count, INK_LEVEL),
+            inkFraction = inkFraction,
             paperFraction = fractionAbove(histogram, count, PAPER_LEVEL),
             midToneFraction = fractionBetween(histogram, count, INK_LEVEL, PAPER_LEVEL),
+            inkPixels = (inkFraction * count).roundToInt(),
         )
     }
 
@@ -250,24 +258,27 @@ object AutoEnhance {
     /**
      * A rough "is this page a photograph of a scene or a sheet of paper" test.
      *
-     * Used to decide whether white balance is worth doing. Colourfulness is the mean absolute deviation
-     * of the two chroma channels from neutral, which is a standard cheap measure.
+     * Used to decide whether a page keeps its colour. The test counts the share of sampled pixels that are saturated, not the
+     * page's mean chroma: a coloured stamp or a logo covers a few per cent of a page, and a mean over the whole page would dilute
+     * it below any threshold that a tinted but otherwise neutral sheet stays under.
      */
     fun isColourful(uChroma: ByteArray, vChroma: ByteArray, count: Int): Boolean {
         if (count <= 0) return false
-        var deviation = 0L
         val step = max(1, count / COLOUR_SAMPLE_COUNT)
         var index = 0
         var sampled = 0
+        var saturated = 0
         while (index < count) {
-            deviation += abs((uChroma[index].toInt() and 0xFF) - 128)
-            deviation += abs((vChroma[index].toInt() and 0xFF) - 128)
+            val chroma = max(
+                abs((uChroma[index].toInt() and 0xFF) - 128),
+                abs((vChroma[index].toInt() and 0xFF) - 128),
+            )
+            if (chroma > COLOURED_PIXEL_CHROMA) saturated++
             index += step
             sampled++
         }
         if (sampled == 0) return false
-        val meanDeviation = deviation.toFloat() / (sampled * 2)
-        return meanDeviation > COLOUR_THRESHOLD
+        return saturated.toFloat() / sampled > COLOURED_SHARE
     }
 
     /**
@@ -308,7 +319,13 @@ object AutoEnhance {
     /** The tonal range a page needs before a shadow pass is worth doing. */
     private const val SHADOW_MIN_RANGE = 60f
     private const val BRIGHT_PAGE_MEAN = 190f
-    private const val COLOUR_THRESHOLD = 18f
+    /**
+     * How far a pixel's chroma must be from neutral to count as coloured. Paper under a lamp carries a faint warm cast of a few
+     * levels, and that must not make a page colourful; a red or blue stamp is well past this.
+     */
+    private const val COLOURED_PIXEL_CHROMA = 24
+    /** The share of sampled pixels that must be coloured for the page to keep its colour. */
+    private const val COLOURED_SHARE = 0.01f
     private const val COLOUR_SAMPLE_COUNT = 4096
 }
 

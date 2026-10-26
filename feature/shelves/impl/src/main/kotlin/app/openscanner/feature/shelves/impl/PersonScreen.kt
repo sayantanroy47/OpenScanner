@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +36,8 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ExpiryState
 import app.openscanner.core.model.PersonDocument
 import app.openscanner.core.model.PersonId
-import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.LocalUndoHost
+import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.osAssistedViewModel
 import kotlin.time.Instant
 
@@ -59,9 +59,17 @@ fun PersonScreen(
         extras = personId.asPersonExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val undoHost = LocalUndoHost.current
+    val inTrash = stringResource(R.string.os_feature_shelves_impl_person_in_trash)
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
 
     LaunchedEffect(state.deleted) {
-        if (state.deleted) onBack()
+        if (!state.deleted) return@LaunchedEffect
+        // Deleted to Trash at once (Y1 + Y2): the page closes and the screen behind offers Undo.
+        state.trashed?.let { item ->
+            undoHost?.showUndo(inTrash, undoLabel) { viewModel.putBack(item) }
+        }
+        onBack()
     }
     PersonContent(
         state = state,
@@ -82,33 +90,26 @@ internal fun PersonContent(
     modifier: Modifier = Modifier,
 ) {
     var expiryFor by remember { mutableStateOf<PersonDocument?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
 
     val person = state.person
-    OsScreen(
+    OsWorkbenchListFrame(
         title = person?.name ?: stringResource(R.string.os_feature_shelves_impl_person_title),
+        onBack = onBack,
         modifier = modifier,
-        trailing = {
-            Row {
-                OsIconButton(
-                    icon = OsIcons.Pin,
-                    contentDescription = stringResource(
-                        if (state.pinned) R.string.os_feature_shelves_impl_unpin_home else R.string.os_feature_shelves_impl_pin_home,
-                    ),
-                    onClick = { onAction(PersonAction.TogglePinned) },
-                    selected = state.pinned,
-                )
-                OsIconButton(
-                    icon = OsIcons.Delete,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_person_delete),
-                    onClick = { confirmDelete = true },
-                )
-                OsIconButton(
-                    icon = OsIcons.Back,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_back),
-                    onClick = onBack,
-                )
-            }
+        actions = {
+            OsIconButton(
+                icon = OsIcons.Pin,
+                contentDescription = stringResource(
+                    if (state.pinned) R.string.os_feature_shelves_impl_unpin_home else R.string.os_feature_shelves_impl_pin_home,
+                ),
+                onClick = { onAction(PersonAction.TogglePinned) },
+                selected = state.pinned,
+            )
+            OsIconButton(
+                icon = OsIcons.Delete,
+                contentDescription = stringResource(R.string.os_feature_shelves_impl_person_delete),
+                onClick = { onAction(PersonAction.Delete) },
+            )
         },
     ) { contentModifier ->
         LazyColumn(contentModifier) {
@@ -171,29 +172,6 @@ internal fun PersonContent(
                 expiryFor = null
             },
             onDismiss = { expiryFor = null },
-        )
-    }
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.os_feature_shelves_impl_person_delete_title)) },
-            text = { Text(stringResource(R.string.os_feature_shelves_impl_person_delete_message)) },
-            confirmButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_shelves_impl_person_delete_confirm),
-                    onClick = {
-                        confirmDelete = false
-                        onAction(PersonAction.Delete)
-                    },
-                )
-            },
-            dismissButton = {
-                OsTextButton(
-                    text = stringResource(R.string.os_feature_shelves_impl_cancel),
-                    onClick = { confirmDelete = false },
-                )
-            },
         )
     }
 }
@@ -265,14 +243,14 @@ private fun AssignedRow(
     )
 }
 
-/** The date picker for one assignment's expiry, with a way to clear it. The picked day is taken as the start of that day in UTC. */
+/** The date picker for one assignment's expiry, with a way to clear it. The picked day is stored as its start in the person's zone. */
 @Composable
 private fun ExpiryDialog(
     current: Instant?,
     onPick: (Instant?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val picker = rememberDatePickerState(initialSelectedDateMillis = current?.toEpochMilliseconds())
+    val picker = rememberDatePickerState(initialSelectedDateMillis = current?.let(::expiryPickerMillis))
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -280,7 +258,7 @@ private fun ExpiryDialog(
                 text = stringResource(R.string.os_feature_shelves_impl_expiry_save),
                 onClick = {
                     val millis = picker.selectedDateMillis
-                    if (millis != null) onPick(Instant.fromEpochMilliseconds(millis))
+                    if (millis != null) onPick(pickedExpiry(millis))
                 },
             )
         },

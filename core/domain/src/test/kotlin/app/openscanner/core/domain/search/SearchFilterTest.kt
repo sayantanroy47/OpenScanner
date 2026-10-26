@@ -82,6 +82,11 @@ class SearchFilterTest {
     }
 
     @Test
+    fun `a full stop that ends the sentence is not part of a currency amount`() {
+        assertThat(MoneyText.amountsIn("Paid \$1,234.56.")).containsExactly(1234.56)
+    }
+
+    @Test
     fun `a money value is parsed in both the English and the European notation`() {
         assertThat(MoneyText.parse("1,234.56")).isEqualTo(1234.56)
         assertThat(MoneyText.parse("1.234,56")).isEqualTo(1234.56)

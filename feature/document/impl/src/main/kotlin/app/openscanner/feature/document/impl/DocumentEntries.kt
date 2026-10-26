@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
@@ -16,9 +17,12 @@ import app.openscanner.core.data.storage.StorageRepository
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.StorageBreakdown
+import app.openscanner.core.navigation.AllToolsRoute
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
+import app.openscanner.core.navigation.DocumentHistoryRoute
 import app.openscanner.core.navigation.DocumentRoute
+import app.openscanner.core.navigation.DoMoreOffer
 import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.IdPhotoRoute
@@ -27,6 +31,7 @@ import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
 import app.openscanner.core.navigation.NotesRoute
 import app.openscanner.core.navigation.PageViewerRoute
+import app.openscanner.core.navigation.PdfCopyRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.TableRoute
 import app.openscanner.core.navigation.VerifyRoute
@@ -35,6 +40,7 @@ import app.openscanner.core.navigation.detailPaneMetadata
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsFileDropTarget
 import app.openscanner.feature.document.impl.evidence.VerifyScreen
+import app.openscanner.feature.document.impl.pdfcopy.PdfCopyScreen
 import app.openscanner.feature.document.impl.table.TableScreen
 import app.openscanner.feature.document.impl.viewer.PageViewerScreen
 import app.openscanner.feature.viewer.api.pdfViewerRouteFor
@@ -42,6 +48,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.launch
 
 /**
  * The document destination (ADR-0014).
@@ -73,6 +80,10 @@ class DocumentEntries(
     private val documents: DocumentRepository,
     private val storage: StorageRepository,
     private val toolMenu: DocumentToolMenu,
+    /** The layout the person last chose for the pages, remembered per install (Milestone R D9). */
+    private val viewStore: DocumentViewStore,
+    /** The library's folder move, for the overflow's Move to folder (Milestone R, R.fix1). */
+    private val documentFolders: DocumentFolders,
 ) : EntryInstaller {
     override val order: Int = 150
 
@@ -113,11 +124,27 @@ class DocumentEntries(
                             // Another document from the see-also and linked lists opens as a document of its own (M6 6.3).
                             onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
                             toolMenu = toolMenu,
+                            viewStore = viewStore,
+                            documentFolders = documentFolders,
                             onOpenTool = { destination -> navigator.goTo(destination) },
+                            // The full list of tools, from the Do more sheet (Milestone R D2, R6's route).
+                            onAllTools = { navigator.goTo(AllToolsRoute(route.documentId)) },
+                            // The versions, from Advanced in the Details tab.
+                            onOpenVersions = { id -> navigator.goTo(DocumentHistoryRoute(id.value)) },
+                            // Search in the document opens the page viewer on the matches, from the page the person is on.
+                            onSearch = { pageId, query -> navigator.goTo(PageViewerRoute(route.documentId, pageId, query)) },
                         )
                     }
                 }
             }
+        }
+        // A PDF tool chosen for a scan asks for a PDF copy first, then opens on the copy in place of this step.
+        entry<PdfCopyRoute> { route ->
+            PdfCopyScreen(
+                route = route,
+                onBack = { navigator.back() },
+                onOpen = { next -> navigator.replaceTop(next) },
+            )
         }
         entry<VerifyRoute> { route ->
             VerifyScreen(
@@ -183,12 +210,20 @@ private fun DocumentScreenHost(
     breakdownOf: suspend (DocumentId) -> StorageBreakdown,
     onOpenDocument: (String) -> Unit,
     toolMenu: DocumentToolMenu,
+    viewStore: DocumentViewStore,
+    documentFolders: DocumentFolders,
     onOpenTool: (NavKey) -> Unit,
+    onAllTools: () -> Unit,
+    onOpenVersions: (DocumentId) -> Unit,
+    onSearch: (pageId: String, query: String) -> Unit,
 ) {
-    // The tools that apply to this document, read once for it; the screen offers them in its overflow menu.
-    val tools by produceState(initialValue = emptyList<DocumentTool>(), documentId, toolMenu) {
-        value = toolMenu.toolsFor(documentId)
+    // What "Do more" offers for this document, worked out once for it: the top tools, the rest and the advanced ones (R6's seam).
+    val doMore by produceState<DoMoreOffer?>(initialValue = null, documentId, toolMenu) {
+        value = toolMenu.doMoreFor(documentId)
     }
+    // The layout the person last chose, so the screen opens the way they left it (Milestone R D9).
+    val layout by viewStore.layout.collectAsStateWithLifecycle(initialValue = viewStore.latest)
+    val scope = rememberCoroutineScope()
     DocumentScreen(
         documentId = documentId,
         onBack = onBack,
@@ -204,7 +239,13 @@ private fun DocumentScreenHost(
         breakdownOf = breakdownOf,
         onOpenDocument = onOpenDocument,
         undoHost = LocalUndoHost.current,
-        tools = tools,
+        documentFolders = documentFolders,
+        doMore = doMore,
         onOpenTool = onOpenTool,
+        onAllTools = onAllTools,
+        onOpenVersions = onOpenVersions,
+        onSearch = onSearch,
+        layout = layout,
+        onLayoutChange = { next -> scope.launch { viewStore.setLayout(next) } },
     )
 }

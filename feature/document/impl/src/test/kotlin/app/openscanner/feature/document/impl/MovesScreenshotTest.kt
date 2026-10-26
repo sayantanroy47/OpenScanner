@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -44,8 +45,9 @@ class MovesScreenshotTest(
         val pages = (0 until 3).map(::page)
         val state = DocumentUiState(loading = false, pages = pages, selected = setOf(pages[0].id, pages[1].id))
         screenshot.setContent {
+            val glass = rememberGlassState()
             Column(Modifier.fillMaxSize().background(OsTheme.colors.paper)) {
-                SelectionBar(state = state, onAction = {}, onMakeIdPhoto = {}, onDeleted = {})
+                SelectionBar(state = state, glass = glass, onAction = {}, onMakeIdPhoto = {}, onDeleted = {})
             }
         }
         screenshot.capture("document_selection_bar")
