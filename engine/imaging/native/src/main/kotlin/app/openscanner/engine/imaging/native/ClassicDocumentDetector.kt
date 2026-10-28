@@ -177,13 +177,17 @@ class ClassicDocumentDetector(
         val area = polygonArea(quad)
         if (area < minArea) return 0f
 
-        val cornerScore = quad.corners()
+        // Angles and the aspect are measured on the picture's own pixels. The quad is in normalised units, where x is
+        // divided by the width and y by the height, so on a frame that is not square a right angle is no longer one and
+        // a page's shape is stretched.
+        val pixels = quad.scaledTo(width, height)
+        val cornerScore = pixels.corners()
             .map { (corner, previous, next) -> cornerAngleScore(corner, previous, next) }
             .average()
             .toFloat()
         if (cornerScore < MIN_CORNER_SCORE) return 0f
 
-        val aspect = quad.approximateAspectRatio()
+        val aspect = pixels.approximateAspectRatio()
         if (aspect < MIN_ASPECT || aspect > MAX_ASPECT) return 0f
 
         // Weighted so edge coverage dominates: it is the term that identifies the page.

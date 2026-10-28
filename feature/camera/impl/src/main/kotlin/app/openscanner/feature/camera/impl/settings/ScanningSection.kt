@@ -119,6 +119,11 @@ class ScanningSection(
             advanced = true,
         ),
         SettingEntry(
+            id = "scanning.crop_check",
+            title = stringResource(R.string.os_feature_camera_impl_crop_check),
+            keywords = listOf("crop", "corners", "edges", "straight", "review"),
+        ),
+        SettingEntry(
             id = "scanning.continuous",
             title = stringResource(R.string.os_feature_camera_impl_continuous_title),
             keywords = listOf("stack", "many pages", "continuous"),
@@ -200,6 +205,14 @@ class ScanningSection(
                     checked = state.shutterSound,
                     onCheckedChange = { viewModel.onAction(ScanningAction.SetShutterSound(it)) },
                     modifier = Modifier.settingsRowHighlight("scanning.shutter_sound", highlightEntryId),
+                )
+                OsDivider()
+                OsSwitchRow(
+                    title = stringResource(R.string.os_feature_camera_impl_crop_check),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_crop_check_subtitle),
+                    checked = state.checkCropAfterShot,
+                    onCheckedChange = { viewModel.onAction(ScanningAction.SetCheckCrop(it)) },
+                    modifier = Modifier.settingsRowHighlight("scanning.crop_check", highlightEntryId),
                 )
                 // Stacks (M1 1.16): continuous capture, cutting at separator sheets, and dropping blank backs.
                 OsDivider()

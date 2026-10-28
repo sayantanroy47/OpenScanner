@@ -73,6 +73,14 @@ internal fun CameraSettingsSheet(
                     onCheckedChange = { onAction(CameraAction.ToggleContinuous) },
                 )
             }
+            if (takesPages) {
+                OsSwitchRow(
+                    title = stringResource(R.string.os_feature_camera_impl_crop_check),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_crop_check_subtitle),
+                    checked = state.checkCropAfterShot,
+                    onCheckedChange = { onAction(CameraAction.ToggleCropCheck) },
+                )
+            }
             if (mode?.pageTurnCapture == true) {
                 OsSwitchRow(
                     title = stringResource(R.string.os_feature_camera_impl_hands_free),

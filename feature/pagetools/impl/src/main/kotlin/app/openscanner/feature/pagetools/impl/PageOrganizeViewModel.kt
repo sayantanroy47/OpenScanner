@@ -237,10 +237,12 @@ class PageOrganizeViewModel(
         }
     }
 
-    private fun edit(change: (List<OutputPage>) -> List<OutputPage>) {
+    private fun edit(insertion: Boolean = false, change: (List<OutputPage>) -> List<OutputPage>) {
         val current = screen.value
         // A page read for an insertion is placed at a position that the pages must still have when it lands, so no edit waits in between.
-        if (current.status != OrganizeStatus.READY || inserting.isNotEmpty()) return
+        // The insertion's own landing is let through: it is still marked as reading when it lands, and refusing it made every insertion
+        // from another document do nothing.
+        if (current.status != OrganizeStatus.READY || (inserting.isNotEmpty() && !insertion)) return
         val next = change(current.pages)
         if (next == current.pages) return
         if (history.size == MAX_UNDO_STEPS) history.removeFirst()
@@ -279,7 +281,7 @@ class PageOrganizeViewModel(
                             OutputPage(sourceIndex = index, rotation = result.info.pages[index].rotation, document = documentId)
                         }
                         screen.update { it.copy(pickerAfter = null) }
-                        edit { pages -> insertAt(pages, after + 1, inserted) }
+                        edit(insertion = true) { pages -> insertAt(pages, after + 1, inserted) }
                     }
 
                     PdfOpenResult.PasswordRequired, PdfOpenResult.WrongPassword ->

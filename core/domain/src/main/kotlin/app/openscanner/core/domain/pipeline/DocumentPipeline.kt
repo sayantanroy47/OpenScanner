@@ -201,7 +201,9 @@ class DocumentPipeline(
         val stage = orientation
         val recipe = page.recipe
         val mine = recipe.rotationSource == RotationSource.AUTO && !recipe.orientationChecked
-        if (stage == null || !stage.isAvailable || !mine) return page
+        // A classifier that cannot run still leaves the deskew to do: the stage then only levels the text lines, and the
+        // quarter turn stays as it was. Skipping the whole stage left every page with the tilt the camera gave it.
+        if (stage == null || !mine) return page
         // A photograph has no lines of text to level and no "upright" a page model can judge: it is left as it was taken.
         if (repository.document(page.documentId)?.docType == DocumentType.PHOTO) {
             return page.copy(recipe = writeOrientation(page) { it.copy(orientationChecked = true) })

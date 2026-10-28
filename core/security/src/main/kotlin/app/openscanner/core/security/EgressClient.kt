@@ -5,6 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
@@ -83,7 +84,8 @@ class EgressClient(
             return@withContext EgressResult.Blocked(purpose)
         }
 
-        inFlight.value += 1
+        // Updated atomically: requests run on the IO pool, and a plain read-add-write could drop one of two increments at once.
+        inFlight.update { it + 1 }
         // The transfer re-reads consent as it moves, so turning downloads off stops one already running, not only the next.
         val meter = EgressMeter { approvedNow || consent().allows(purpose) }
         try {
@@ -99,7 +101,7 @@ class EgressClient(
             noteEachHost(purpose, host, meter, EgressOutcome.FAILED, errorKey = "error_egress_failed")
             EgressResult.Failed(throwable)
         } finally {
-            inFlight.value -= 1
+            inFlight.update { it - 1 }
         }
     }
 

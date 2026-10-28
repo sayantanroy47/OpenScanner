@@ -20,7 +20,6 @@ import app.openscanner.engine.pdf.forms.FdfFormat
 import app.openscanner.engine.pdf.forms.FieldNamer
 import app.openscanner.engine.pdf.forms.FormDataApplier
 import app.openscanner.engine.pdf.forms.FormDataAction
-import app.openscanner.engine.pdf.forms.FormDataException
 import app.openscanner.engine.pdf.forms.FormDesignProblem
 import app.openscanner.engine.pdf.forms.FormDesignRules
 import app.openscanner.engine.pdf.forms.FormDesignWarning
@@ -630,12 +629,16 @@ class FormDesignerViewModel(
         val opened = session ?: return
         viewModelScope.launch {
             screen.update { it.copy(busy = true) }
-            val bytes = withContext(Dispatchers.IO) { input.use { it.readBytes() } }
-            // XFDF is XML, so its first character is `<`; anything else is read as FDF.
-            val xfdf = bytes.firstOrNull { !it.toInt().toChar().isWhitespace() }?.toInt()?.toChar() == '<'
+            // A file that cannot be read, or that the parsers trip over in a way they do not report as FormDataException, is an
+            // invalid import too: let out of this coroutine, it left the screen busy and every later action refused.
             val entries = try {
+                val bytes = withContext(Dispatchers.IO) { input.use { it.readBytes() } }
+                // XFDF is XML, so its first character is `<`; anything else is read as FDF.
+                val xfdf = bytes.firstOrNull { !it.toInt().toChar().isWhitespace() }?.toInt()?.toChar() == '<'
                 if (xfdf) XfdfFormat.read(bytes) else FdfFormat.read(bytes)
-            } catch (error: FormDataException) {
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 screen.update { it.copy(busy = false, notice = DesignNotice.ImportInvalid) }
                 return@launch
             }

@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -154,8 +156,14 @@ class ViewerToolsViewModel(
     private var reflowWanted = false
     private var pageUsageWanted = false
 
+    /** Held by the first open and by each reopen, so a change to the file that arrives during the open does not open the document twice. */
+    private val opening = Mutex()
+
     init {
-        viewModelScope.launch { open() }
+        viewModelScope.launch { opening.withLock { open() } }
+        // The file is replaced under this copy when the viewer or a tool writes it (a signature, a form, a content edit). The copy is
+        // opened again then, as the viewer's is, so the search, the reflow and the inspector read the file as it is now.
+        viewModelScope.launch { library.fileChanges(documentId).collect { reopen() } }
     }
 
     public override fun onCleared() {
@@ -394,10 +402,21 @@ class ViewerToolsViewModel(
     }
 
     /** Opens the document again from its file, after the file was replaced, and reads its facts again. */
-    private suspend fun reopen() {
-        // The page usage read of the old file stops before its document closes, and is read again for the file as it is now.
+    private suspend fun reopen() = opening.withLock { reopenWhileLocked() }
+
+    private suspend fun reopenWhileLocked() {
+        // The reads of the old file stop before its document closes: a read that finished on the closed document would be taken for the
+        // file as it is now. Each is read again for the new file when it is next asked for, or at once if it was already being shown.
         pageUsageJob?.cancel()
         pageUsageJob = null
+        reflowJob?.cancel()
+        reflowJob = null
+        searchJob?.cancel()
+        searchJob = null
+        // What those reads found is of the old file, so it goes; the search that was running is not running any more.
+        mutable.update {
+            it.copy(reflow = emptyList(), reflowHeadings = emptyList(), reflowReady = false, regex = it.regex.copy(running = false))
+        }
         val old = document
         document = null
         if (old != null) old.close()
@@ -411,5 +430,8 @@ class ViewerToolsViewModel(
         document = opened
         readFileFacts(opened)
         startWantedReads(opened)
+        // A pattern searched over the old file is searched again over this one, with the options it was typed with.
+        val regex = mutable.value.regex
+        if (regex.pattern.isNotBlank()) search(regex.pattern, regex.caseSensitive, regex.ignoreDiacritics)
     }
 }

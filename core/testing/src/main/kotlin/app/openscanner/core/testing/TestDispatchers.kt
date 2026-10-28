@@ -5,6 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 
@@ -20,9 +21,16 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
  * timing, where an unconfined dispatcher keeps the test readable.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class TestDispatchers(eager: Boolean = false) : AppDispatchers {
+class TestDispatchers(
+    eager: Boolean = false,
+    /**
+     * The scheduler to share with the test's own `runTest`, for code that hops between dispatchers mid-flow (a `flowOn`, a
+     * `combine`): a second scheduler there fails with "Detected use of different schedulers".
+     */
+    scheduler: TestCoroutineScheduler? = null,
+) : AppDispatchers {
     private val delegate: TestDispatcher =
-        if (eager) UnconfinedTestDispatcher() else StandardTestDispatcher()
+        if (eager) UnconfinedTestDispatcher(scheduler) else StandardTestDispatcher(scheduler)
 
     override val main: CoroutineDispatcher = delegate
     override val io: CoroutineDispatcher = delegate

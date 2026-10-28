@@ -9,6 +9,8 @@ import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.form.FormFieldScripts
 import app.openscanner.engine.pdf.form.FormFieldType
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -33,7 +35,9 @@ class FillSignSessionTest {
             annotations = pdf,
             pages = pdf,
             library = library,
-            scope = this,
+            // The session reads actions for as long as its screen lives. On the test's dispatcher, so advanceUntilIdle runs its work,
+            // but under a Job of its own: as a child of the test, its endless read kept runTest waiting until it timed out.
+            scope = CoroutineScope(coroutineContext + Job()),
             active = active,
             onPageWritten = { page -> written += page },
             nowMillis = { october18 },

@@ -37,7 +37,6 @@
     <string name="os_feature_editor_impl_paper_custom">Custom</string>
     <string name="os_feature_editor_impl_width_mm">Width mm</string>
     <string name="os_feature_editor_impl_height_mm">Height mm</string>
-    <string name="os_feature_editor_impl_cd_loupe">Magnifier</string>
     <string name="os_feature_editor_impl_cd_result">The page as it will be saved</string>
     <string name="os_feature_editor_impl_error_save">The change could not be saved.</string>
     <string name="os_feature_editor_impl_error_render">The page could not be drawn.</string>

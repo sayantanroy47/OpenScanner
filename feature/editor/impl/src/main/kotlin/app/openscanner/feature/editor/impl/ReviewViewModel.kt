@@ -37,6 +37,7 @@ import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.Quad
+import app.openscanner.core.ui.crop.CropEditor
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.engine.ocr.PageQualityReport

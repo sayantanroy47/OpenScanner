@@ -249,7 +249,8 @@ class SearchViewModel(
 
             SearchAction.Retry -> {
                 viewModelScope.launch { refreshIndexCount() }
-                queryFlow.value = state.value.query
+                // Run now: the query flow would drop the same text as no change, so a retry of an unchanged question never ran.
+                run(state.value.query)
             }
 
             is SearchAction.Open -> {

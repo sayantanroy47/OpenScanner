@@ -554,8 +554,12 @@ class LibraryViewModel(
                     // To Trash, not purged (Y1 + Y2): the scan leaves the Continue card at once, and Undo, or Put back for 30
                     // days, makes it the unfinished scan again. Its files never move.
                     val draft = repository.document(action.id)
-                    actions.trash(action.id)
-                    discardedScan.value = draft
+                    // A discard that failed leaves the scan on the desk, so it is not offered for Undo as if it were in Trash.
+                    if (actions.trash(action.id).isSuccess) {
+                        discardedScan.value = draft
+                    } else {
+                        notify(NoticeKind.FAILED, 0, undo = null)
+                    }
                 }
 
                 is LibraryAction.OpenFolder -> {
@@ -728,6 +732,8 @@ class LibraryViewModel(
     }
 
     private suspend fun deleteFolder(id: FolderId, contents: FolderContents) {
+        // Read before the folder goes: its parent is where the contents of a kept folder now are, so the list moves there, not to the top.
+        val parent = state.value.folders.firstOrNull { it.id == id }?.parentId
         val undo = organize.deleteFolder(id, contents).getOrNull()
         transient.update { it.copy(sheet = null) }
         if (undo != null) {
@@ -735,9 +741,9 @@ class LibraryViewModel(
         } else {
             notify(NoticeKind.FAILED, 0, undo = null)
         }
-        // The folder being shown is gone: the list goes up one level, to where its contents now are.
+        // The folder being shown is gone: the list goes up one level, to the folder it sat in (the top level for a top-level folder).
         if (nav.value.filter.folder == id) {
-            nav.update { it.copy(filter = it.filter.copy(folder = null)) }
+            nav.update { it.copy(filter = it.filter.copy(folder = parent)) }
         }
     }
 

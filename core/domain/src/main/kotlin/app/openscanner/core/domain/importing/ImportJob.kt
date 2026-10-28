@@ -6,6 +6,7 @@ import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.document.recipeWrites
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.imaging.detect
 import app.openscanner.core.domain.pipeline.ProcessingRequester
@@ -15,6 +16,7 @@ import app.openscanner.core.model.SourceMode
 import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.pdf.DocumentRasterizer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -198,8 +200,12 @@ class ImportJob(
         // A scan or a screenshot is already the page: a detected outline inside it would only cut into it or skew it.
         if (orNull { detector?.fillsFrame(path) } == true) return
         val found = orNull { detector?.detect(path) } ?: return
-        val page = repository.page(pageId) ?: return
-        repository.updateRecipe(pageId, page.recipe.copy(quad = found.quad, capturedQuad = found.quad))
+        // Read and written under the shared recipe lock, as every other change to a page's recipe is: a turn the pipeline settles
+        // meanwhile must not be written back over with the recipe read here.
+        recipeWrites.withLock {
+            val page = repository.page(pageId) ?: return@withLock
+            repository.updateRecipe(pageId, page.recipe.copy(quad = found.quad, capturedQuad = found.quad))
+        }
     }
 
     /** [block]'s result, or null when it fails; a cancellation is not a failure and still stops the import. */

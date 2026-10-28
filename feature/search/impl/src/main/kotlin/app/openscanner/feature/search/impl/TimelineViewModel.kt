@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.ZoneId
+import kotlin.coroutines.CoroutineContext
 
 /**
  * What the timeline shows: the months with documents, newest first. [loaded] is false until the library has been read once,
@@ -33,6 +34,8 @@ data class TimelineUiState(
 class TimelineViewModel(
     documents: Flow<List<Document>>,
     zone: ZoneId = ZoneId.systemDefault(),
+    /** Where the grouping runs; a test runs it inline, so the state it reads is already grouped. */
+    work: CoroutineContext = Dispatchers.Default,
 ) : ViewModel() {
     private val state = MutableStateFlow(TimelineUiState())
     val uiState: StateFlow<TimelineUiState> = state.asStateFlow()
@@ -43,7 +46,7 @@ class TimelineViewModel(
             // (library-organise #16).
             documents
                 .map { live -> Timeline.byMonth(live, zone) }
-                .flowOn(Dispatchers.Default)
+                .flowOn(work)
                 .collect { months -> state.value = TimelineUiState(months = months, loaded = true) }
         }
     }

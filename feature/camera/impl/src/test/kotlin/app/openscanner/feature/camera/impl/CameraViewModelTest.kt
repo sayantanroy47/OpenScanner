@@ -225,6 +225,8 @@ class CameraViewModelTest {
         withTrash: Boolean = false,
         /** The first run (R.12): the camera opens in Document mode with the modes out of sight. */
         firstRun: Boolean = false,
+        /** Each shot waits on its crop; off for the tests about what a shot does once it is kept. */
+        checkCrop: Boolean = false,
     ): Rig {
         val store = sharedStore
         val dispatchers = TestDispatchers(eager = true)
@@ -270,7 +272,42 @@ class CameraViewModelTest {
             jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
             cropLeft = 0, cropTop = 0, cropRight = 400, cropBottom = 300,
         )
+        if (!checkCrop) viewModel.onAction(CameraAction.ToggleCropCheck)
         return Rig(viewModel, facade, repository, store)
+    }
+
+    @Test
+    fun a_shot_waits_on_its_crop_and_keeps_the_corners_the_person_moved() = runTest {
+        val rig = rig(checkCrop = true)
+
+        rig.viewModel.onAction(CameraAction.Shutter)
+
+        val check = rig.viewModel.uiState.value.cropCheck!!
+        assertThat(rig.viewModel.uiState.value.session!!.pages).isEmpty()
+        val moved = Quad(Point(0.1f, 0.1f), Point(0.9f, 0.12f), Point(0.88f, 0.9f), Point(0.12f, 0.88f))
+        rig.viewModel.onAction(CameraAction.KeepCrop(moved))
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.cropCheck).isNull()
+        assertThat(state.session!!.pages.map { it.id }).containsExactly(check.pageId)
+        val stored = rig.repository.page(check.pageId)!!.recipe
+        assertThat(stored.quad).isEqualTo(moved)
+        assertThat(stored.capturedQuad).isEqualTo(check.quad)
+    }
+
+    @Test
+    fun a_retaken_shot_leaves_nothing_behind() = runTest {
+        val rig = rig(checkCrop = true)
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+
+        rig.viewModel.onAction(CameraAction.Shutter)
+        rig.viewModel.onAction(CameraAction.RetakeShot)
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.cropCheck).isNull()
+        assertThat(state.capturing).isFalse()
+        assertThat(state.session!!.pages).isEmpty()
+        assertThat(rig.repository.pages(documentId)).isEmpty()
     }
 
     @Test
@@ -451,7 +488,7 @@ class CameraViewModelTest {
 
     @Test
     fun a_code_seen_in_two_frames_opens_the_sheet_and_goes_in_the_history() = runTest {
-        val history = BarcodeHistory(sharedStore.barcodeScans, TestDispatchers(eager = true), sealer = testSealedText(), now = { 1_000L })
+        val history = BarcodeHistory(sharedStore.barcodeScans, TestDispatchers(eager = true, scheduler = testScheduler), sealer = testSealedText(), now = { 1_000L })
         val rig = barcodeRig(history)
         inView = listOf(code("https://example.org"))
 

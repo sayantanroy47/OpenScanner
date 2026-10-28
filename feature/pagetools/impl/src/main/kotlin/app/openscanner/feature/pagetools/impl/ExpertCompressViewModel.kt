@@ -240,7 +240,12 @@ class ExpertCompressViewModel(
      * The snackbar's Undo after "Compress in place": the original comes back from Versions. A plain suspend call, so it works
      * after the panel has closed; Versions keeps the compressed file too, as the restore's own snapshot.
      */
-    suspend fun undoApply(versionId: String): Boolean = tools.restoreVersion(documentId, versionId).isSuccess
+    suspend fun undoApply(versionId: String): Boolean {
+        val restored = tools.restoreVersion(documentId, versionId).isSuccess
+        // The file is the original again, so the settings unlock and the panel offers to compress once more, as it did before the apply.
+        if (restored) screen.update { it.copy(applied = false, appliedBytes = null, predictedBytes = null) }
+        return restored
+    }
 
     /** The Undo has been offered; it is not offered again when the panel is shown again. */
     fun undoOffered() {

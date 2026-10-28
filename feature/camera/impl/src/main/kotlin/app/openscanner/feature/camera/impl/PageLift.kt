@@ -66,6 +66,9 @@ internal fun PageLift(
     val lastCount = remember { intArrayOf(pageCount) }
 
     LaunchedEffect(pageCount) {
+        // A change of count cancels the lift that was on its way, and that lift never reaches its own `shown = null`: left
+        // as it was, the sheet would hang over the viewfinder part way along its flight. Every run starts with the sheet down.
+        shown = null
         val added = pageCount > lastCount[0]
         lastCount[0] = pageCount
         if (!added || !armed[0]) return@LaunchedEffect

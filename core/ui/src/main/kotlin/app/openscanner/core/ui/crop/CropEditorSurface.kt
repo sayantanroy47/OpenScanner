@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-package app.openscanner.feature.editor.impl
+package app.openscanner.core.ui.crop
 
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
@@ -104,6 +104,9 @@ fun CropEditorSurface(
     var activeHandle by remember { mutableStateOf(CropHandle.NONE) }
     var dragPosition by remember { mutableStateOf(Offset.Zero) }
     var snappedTo by remember { mutableStateOf<Point?>(null) }
+    // Where the held corner would be without snapping: the finger's own path. Snapping each move from the snapped corner kept a
+    // corner that started on a detected corner there for good, since every small move landed inside the snap radius again.
+    var unsnapped by remember { mutableStateOf<Point?>(null) }
     // A saffron ring that spreads from a corner the moment it snaps onto the detected edge (idea board 22).
     val snapPulse = remember { Animatable(0f) }
     val pulseMotion = OsTheme.motion.animationsEnabled
@@ -126,7 +129,7 @@ fun CropEditorSurface(
     val viewport = remember(boxSize, imageWidth, imageHeight) {
         CropViewport.fit(boxSize, imageWidth, imageHeight)
     }
-    val contentDescription = stringResource(R.string.os_feature_editor_impl_crop_hint)
+    val contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_hint)
     // Read in composition: a Canvas draw lambda is not a composable scope.
     val scrimColor = OsTheme.colors.scrim
     val accentColor = OsTheme.colors.accent
@@ -160,14 +163,17 @@ fun CropEditorSurface(
                         // fast finger hand the crop to a different corner halfway through.
                         dragPosition = start
                         activeHandle = CropEditor.handleAt(currentQuad, start, viewport, handleTouchPx)
+                        unsnapped = focusOf(currentQuad, activeHandle)
                     },
                     onDragEnd = {
                         activeHandle = CropHandle.NONE
                         snappedTo = null
+                        unsnapped = null
                     },
                     onDragCancel = {
                         activeHandle = CropHandle.NONE
                         snappedTo = null
+                        unsnapped = null
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
@@ -192,8 +198,9 @@ fun CropEditorSurface(
                             else -> {
                                 // The corner moves by the finger's movement, as the edges and the body do. Moving it to the finger's
                                 // absolute position made a corner grabbed off-centre jump by the grab offset on the first move.
-                                val corner = focusOf(currentQuad, activeHandle)
-                                val wanted = Point(corner.x + dx, corner.y + dy)
+                                val corner = unsnapped ?: focusOf(currentQuad, activeHandle)
+                                val wanted = Point((corner.x + dx).coerceIn(0f, 1f), (corner.y + dy).coerceIn(0f, 1f))
+                                unsnapped = wanted
                                 val snapped = CropEditor.snapped(wanted, currentDetected?.points.orEmpty(), snapFraction)
                                 if (snapped != wanted && snapped != snappedTo) haptics.perform(HapticCue.SNAP)
                                 snappedTo = snapped.takeIf { it != wanted }
@@ -384,7 +391,7 @@ private fun CropLoupe(
     val gap = sizePx * LOUPE_GAP
     val x = if (fingerPx.x - sizePx - gap >= 0f) fingerPx.x - sizePx - gap / 2 else fingerPx.x + gap / 2
     val y = if (fingerPx.y - sizePx - gap >= 0f) fingerPx.y - sizePx - gap else fingerPx.y + gap
-    val label = stringResource(R.string.os_feature_editor_impl_cd_loupe)
+    val label = stringResource(app.openscanner.core.ui.R.string.os_core_ui_cd_loupe)
     Box(
         Modifier
             .offset {

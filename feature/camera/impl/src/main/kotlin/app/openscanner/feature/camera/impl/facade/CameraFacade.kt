@@ -372,52 +372,66 @@ class CameraXFacade(
                 continuation.resume(CaptureResult.Failed("camera_not_started"))
                 return@suspendCancellableCoroutine
             }
-            capture.takePicture(
-                stillExecutor,
-                object : ImageCapture.OnImageCapturedCallback() {
-                    override fun onCaptureSuccess(image: ImageProxy) {
-                        // The JPEG bytes are read here and never retained: a 12 MP image is several
-                        // megabytes and holding one per capture would exhaust the heap (ARD 8).
-                        val still = try {
-                            val bytes = image.planes.first().buffer.let { buffer ->
-                                val array = ByteArray(buffer.remaining())
-                                buffer.get(array)
-                                array
-                            }
-                            val crop = image.cropRect
-                            val rotation = image.imageInfo.rotationDegrees
-                            CapturedStill(
-                                jpeg = ExifOrientation.ensure(bytes, rotation, context.cacheDir),
-                                width = image.width,
-                                height = image.height,
-                                rotationDegrees = rotation,
-                                cropLeft = crop.left,
-                                cropTop = crop.top,
-                                cropRight = crop.right,
-                                cropBottom = crop.bottom,
-                            )
-                        } catch (failure: Exception) {
-                            // A still that cannot be read is a failed shot. Left unresumed, the shutter would wait for it
-                            // for the rest of the session.
-                            if (continuation.isActive) {
-                                continuation.resume(CaptureResult.Failed("capture_failed", failure))
-                            }
-                            return
-                        } finally {
-                            image.close()
-                        }
-                        onImage(still)
-                        if (continuation.isActive) continuation.resume(CaptureResult.Saved)
-                    }
-
-                    override fun onError(exception: ImageCaptureException) {
-                        if (continuation.isActive) {
-                            continuation.resume(CaptureResult.Failed("capture_failed", exception))
-                        }
-                    }
-                },
-            )
+            // A use case caught mid-rebind can refuse the request by throwing here rather than through onError; let out of
+            // this coroutine, that left the shutter marked busy, and the shutter and auto-capture dead, for the whole screen.
+            try {
+                takeWith(capture, continuation, onImage)
+            } catch (failure: RuntimeException) {
+                if (continuation.isActive) continuation.resume(CaptureResult.Failed("capture_failed", failure))
+            }
         }
+
+    private fun takeWith(
+        capture: ImageCapture,
+        continuation: kotlinx.coroutines.CancellableContinuation<CaptureResult>,
+        onImage: (CapturedStill) -> Unit,
+    ) {
+        capture.takePicture(
+            stillExecutor,
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    // The JPEG bytes are read here and never retained: a 12 MP image is several
+                    // megabytes and holding one per capture would exhaust the heap (ARD 8).
+                    val still = try {
+                        val bytes = image.planes.first().buffer.let { buffer ->
+                            val array = ByteArray(buffer.remaining())
+                            buffer.get(array)
+                            array
+                        }
+                        val crop = image.cropRect
+                        val rotation = image.imageInfo.rotationDegrees
+                        CapturedStill(
+                            jpeg = ExifOrientation.ensure(bytes, rotation, context.cacheDir),
+                            width = image.width,
+                            height = image.height,
+                            rotationDegrees = rotation,
+                            cropLeft = crop.left,
+                            cropTop = crop.top,
+                            cropRight = crop.right,
+                            cropBottom = crop.bottom,
+                        )
+                    } catch (failure: Exception) {
+                        // A still that cannot be read is a failed shot. Left unresumed, the shutter would wait for it
+                        // for the rest of the session.
+                        if (continuation.isActive) {
+                            continuation.resume(CaptureResult.Failed("capture_failed", failure))
+                        }
+                        return
+                    } finally {
+                        image.close()
+                    }
+                    onImage(still)
+                    if (continuation.isActive) continuation.resume(CaptureResult.Saved)
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    if (continuation.isActive) {
+                        continuation.resume(CaptureResult.Failed("capture_failed", exception))
+                    }
+                }
+            },
+        )
+    }
 
     override fun setFrameListener(pool: LumaPool?, listener: ((LumaImage) -> Unit)?) {
         val useCase = analysis ?: return

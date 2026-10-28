@@ -442,7 +442,7 @@ fun CameraScreen(
     // system gets them back the moment the camera leaves the screen, and while a sheet or a question is over the
     // viewfinder, where a press would take a picture the person is not looking at.
     val sheetOver = askClose || settingsOpen || moreModesOpen || state.editingBookStart ||
-        state.textGrab != TextGrabState.None || state.barcodeResult != null
+        state.textGrab != TextGrabState.None || state.barcodeResult != null || state.cropCheck != null
     val currentSheetOver by androidx.compose.runtime.rememberUpdatedState(sheetOver)
     app.openscanner.core.ui.OnHardwareKey { keyCode ->
         val volume =
@@ -714,6 +714,15 @@ fun CameraScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding(),
+                )
+            }
+
+            // Over everything, the shot just taken on its crop: the camera waits for Keep or Retake.
+            state.cropCheck?.let { check ->
+                CropCheckOverlay(
+                    check = check,
+                    onKeep = { viewModel.onAction(CameraAction.KeepCrop(it)) },
+                    onRetake = { viewModel.onAction(CameraAction.RetakeShot) },
                 )
             }
         }

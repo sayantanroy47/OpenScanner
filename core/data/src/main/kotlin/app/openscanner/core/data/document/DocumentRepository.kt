@@ -417,8 +417,12 @@ class DocumentRepository(
             touched.forEach { source ->
                 resequence(source)
                 refreshCounters(source)
+                refreshFirstLine(source)
             }
-            if (moved.isNotEmpty()) refreshCounters(to)
+            if (moved.isNotEmpty()) {
+                refreshCounters(to)
+                refreshFirstLine(to)
+            }
             moved.toList()
         }.fold(
             { OsResult.success(it) },
@@ -820,6 +824,8 @@ class DocumentRepository(
             }
             resequence(DocumentId(entity.documentId))
             refreshCounters(DocumentId(entity.documentId))
+            // The first line is the first page's text: deleting the first page must not leave the deleted page's line on the card.
+            refreshFirstLine(DocumentId(entity.documentId))
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_delete_page", it)) })
     }
 
@@ -992,8 +998,11 @@ class DocumentRepository(
 
     suspend fun reorderPages(documentId: DocumentId, orderedIds: List<PageId>): OsResult<Unit> =
         withContext(dispatchers.io) {
-            runCatching { pages.reorder(documentId.value, orderedIds.map { it.value }) }
-                .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_reorder", it)) })
+            runCatching {
+                pages.reorder(documentId.value, orderedIds.map { it.value })
+                // The first line is read from the first page, so a page moved to the front changes the card's line.
+                refreshFirstLine(documentId)
+            }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_reorder", it)) })
         }
 
     /**

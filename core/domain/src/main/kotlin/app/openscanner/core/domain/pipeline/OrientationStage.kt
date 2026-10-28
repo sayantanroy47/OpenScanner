@@ -31,7 +31,7 @@ class OrientationStage(
         val analysis = analyse(renderedJpeg)
         if (analysis.width <= 0 || analysis.height <= 0) return Decision(null, null)
         val page = LumaImage(analysis.width, analysis.height, analysis.luminance)
-        val verdict = classifier.classify(page)
+        val verdict = if (classifier.isAvailable) classifier.classify(page) else null
         val quarter = verdict?.correction?.takeIf { verdict.confidence >= minConfidence }
         // The lines can only be measured level once the page is the right way up.
         val upright = if (quarter == null || quarter == 0) page else page.turnedClockwise(quarter / QUARTER)

@@ -96,9 +96,9 @@ class AppNavigatorImpl : AppNavigator {
 
     override fun popUpTo(key: NavKey) {
         val stack = backStack ?: return
-        while (stack.size > 1) {
+        // Checks before it pops: a key already on top stays there, and only the entries above it go.
+        while (stack.size > 1 && stack.lastOrNull() != key) {
             stack.removeAt(stack.lastIndex)
-            if (stack.lastOrNull() == key) return
         }
     }
 

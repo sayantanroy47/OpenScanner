@@ -42,7 +42,7 @@ class TimelineViewModelTest {
 
     @Test
     fun `an empty library is loaded once read, and has no months`() {
-        val viewModel = TimelineViewModel(MutableStateFlow(emptyList<Document>()), ZoneOffset.UTC)
+        val viewModel = TimelineViewModel(MutableStateFlow(emptyList<Document>()), ZoneOffset.UTC, Dispatchers.Unconfined)
 
         assertThat(viewModel.uiState.value.loaded).isTrue()
         assertThat(viewModel.uiState.value.months).isEmpty()
@@ -54,7 +54,7 @@ class TimelineViewModelTest {
             listOf(doc("a", LocalDate.of(2026, 8, 2)), doc("b", LocalDate.of(2026, 10, 9))),
         )
 
-        val viewModel = TimelineViewModel(library, ZoneOffset.UTC)
+        val viewModel = TimelineViewModel(library, ZoneOffset.UTC, Dispatchers.Unconfined)
 
         assertThat(viewModel.uiState.value.months.map { it.month })
             .containsExactly(YearMonth.of(2026, 10), YearMonth.of(2026, 8)).inOrder()
@@ -63,7 +63,7 @@ class TimelineViewModelTest {
     @Test
     fun `a document added to the library appears under its month without the screen being reopened`() {
         val library = MutableStateFlow(listOf(doc("a", LocalDate.of(2026, 8, 2))))
-        val viewModel = TimelineViewModel(library, ZoneOffset.UTC)
+        val viewModel = TimelineViewModel(library, ZoneOffset.UTC, Dispatchers.Unconfined)
 
         library.value = library.value + doc("b", LocalDate.of(2026, 8, 20))
 
@@ -73,7 +73,7 @@ class TimelineViewModelTest {
     @Test
     fun `a trashed document leaves the timeline when the library drops it`() {
         val library = MutableStateFlow(listOf(doc("a", LocalDate.of(2026, 8, 2)), doc("b", LocalDate.of(2026, 8, 3))))
-        val viewModel = TimelineViewModel(library, ZoneOffset.UTC)
+        val viewModel = TimelineViewModel(library, ZoneOffset.UTC, Dispatchers.Unconfined)
 
         library.value = listOf(doc("a", LocalDate.of(2026, 8, 2), trashed = true), doc("b", LocalDate.of(2026, 8, 3)))
 

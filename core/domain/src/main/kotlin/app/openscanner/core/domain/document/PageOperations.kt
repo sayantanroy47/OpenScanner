@@ -177,7 +177,8 @@ class PageOperations(
         processing.request(copy.documentId)
         return OsResult.success(
             UndoToken(UndoToken.Operation.DUPLICATE) {
-                repository.deletePages(listOf(copy.id))
+                // Nothing brings the copy back, so its files go with its row: keeping them would leave a folder no page names.
+                repository.deletePage(copy.id)
                 processing.request(copy.documentId)
             },
         )

@@ -214,7 +214,10 @@ class DocumentActions(
 
     /** Restores pages the user just deleted, in their original order. */
     suspend fun restorePages(documents: List<Page>): OsResult<Unit> {
-        documents.sortedBy { it.index }.forEach { page -> repository.reinsertPage(page) }
+        // A page that cannot go back is reported, not passed over: the caller must not say "restored" about a page that is still gone.
+        documents.sortedBy { it.index }.forEach { page ->
+            repository.reinsertPage(page).errorOrNull()?.let { return OsResult.failure(it) }
+        }
         return OsResult.success(Unit)
     }
 

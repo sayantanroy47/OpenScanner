@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-package app.openscanner.feature.editor.impl
+package app.openscanner.core.ui.crop
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size

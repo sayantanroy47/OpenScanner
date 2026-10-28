@@ -49,6 +49,14 @@ class FormDesignerViewModelTest {
         }
     }
 
+    /** Waits for Find fields, which matches words to boxes off the main thread, to say what it found. */
+    private fun FormDesignerViewModel.awaitDetected() {
+        repeat(WAIT_STEPS) {
+            if (state.value.notice != null || state.value.sheet != DesignSheet.NONE) return
+            Thread.sleep(WAIT_STEP_MS)
+        }
+    }
+
     /** Lays [text] on one line from [left] at [top], each character six points wide and ten tall. */
     private fun layout(text: String, left: Float, top: Float): Pair<IntArray, FloatArray> {
         val codes = IntArray(text.length) { text[it].code }
@@ -373,6 +381,7 @@ class FormDesignerViewModelTest {
         api.session.text = PdfPageText(codes + underscores, boxes + underscoreBoxes)
         val model = model()
         model.onAction(FormDesignerAction.Detect)
+        model.awaitDetected()
         assertThat(model.state.value.sheet).isEqualTo(DesignSheet.PROPOSALS)
         assertThat(model.state.value.proposals.map { it.proposal.name }).containsExactly("name")
         assertThat(model.state.value.proposals.single().selected).isTrue()
@@ -390,6 +399,7 @@ class FormDesignerViewModelTest {
         api.session.text = PdfPageText(codes + underscores, boxes + underscoreBoxes)
         val model = model()
         model.onAction(FormDesignerAction.Detect)
+        model.awaitDetected()
         model.onAction(FormDesignerAction.SetProposal(0, selected = false))
         model.onAction(FormDesignerAction.AddProposals)
         assertThat(api.session.calls).isEmpty()
@@ -399,6 +409,7 @@ class FormDesignerViewModelTest {
     fun `a page with nothing to propose opens no sheet and says so`() {
         val model = model()
         model.onAction(FormDesignerAction.Detect)
+        model.awaitDetected()
         assertThat(model.state.value.sheet).isEqualTo(DesignSheet.NONE)
         assertThat(model.state.value.notice).isEqualTo(DesignNotice.NothingFound)
     }
@@ -410,6 +421,7 @@ class FormDesignerViewModelTest {
         api.session.text = PdfPageText(codes, boxes)
         val model = model()
         model.onAction(FormDesignerAction.Detect)
+        model.awaitDetected()
         assertThat(model.state.value.proposals.single().proposal.kind).isEqualTo(FormDesignKind.CHECKBOX)
     }
 
@@ -460,6 +472,7 @@ class FormDesignerViewModelTest {
     fun `dismissing a notice clears it`() {
         val model = model()
         model.onAction(FormDesignerAction.Detect)
+        model.awaitDetected()
         assertThat(model.state.value.notice).isNotNull()
         model.onAction(FormDesignerAction.DismissNotice)
         assertThat(model.state.value.notice).isNull()

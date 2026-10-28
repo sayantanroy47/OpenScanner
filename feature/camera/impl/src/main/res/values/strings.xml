@@ -275,4 +275,12 @@
     <string name="os_feature_camera_impl_sheets_intro">These print on plain paper. Put the sheet between two documents to split them when you scan a stack.</string>
     <string name="os_feature_camera_impl_summary_auto_on">Auto-capture on</string>
     <string name="os_feature_camera_impl_summary_auto_off">Auto-capture off</string>
+    <!-- The crop check after each shot. -->
+    <string name="os_feature_camera_impl_crop_check_title">Check the crop</string>
+    <string name="os_feature_camera_impl_crop_check_keep">Keep</string>
+    <string name="os_feature_camera_impl_crop_check_retake">Retake</string>
+    <string name="os_feature_camera_impl_crop_check_whole">Whole picture</string>
+    <string name="os_feature_camera_impl_crop_check_found">Found page</string>
+    <string name="os_feature_camera_impl_crop_check">Check the crop</string>
+    <string name="os_feature_camera_impl_crop_check_subtitle">Shows each shot on its crop before the next one, to adjust or retake</string>
 </resources>

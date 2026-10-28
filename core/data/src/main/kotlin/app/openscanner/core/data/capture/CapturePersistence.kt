@@ -162,6 +162,15 @@ class CapturePersistence(
     /** Removes a page from the session, files included (FR-CAP-009 retake and delete). */
     suspend fun discardPage(pageId: PageId): OsResult<Unit> = repository.deletePage(pageId)
 
+    /**
+     * Sets the crop the person settled on when the camera showed them the shot. The camera's own outline stays as the
+     * captured quad, so the review's Reset can still go back to it.
+     */
+    suspend fun setCrop(pageId: PageId, quad: Quad): OsResult<Unit> {
+        val page = repository.page(pageId) ?: return OsResult.failure(OsError.Failed("error_persist_page"))
+        return repository.updateRecipe(pageId, page.recipe.copy(quad = quad))
+    }
+
     /** Applies the tray's order to the page rows (FR-CAP-009). */
     suspend fun reorder(documentId: DocumentId, orderedIds: List<PageId>): OsResult<Unit> =
         repository.reorderPages(documentId, orderedIds)

@@ -62,6 +62,20 @@ class BarcodeReadTrackerTest {
     }
 
     @Test
+    fun after_the_sheet_is_closed_the_same_code_in_view_is_read_again() {
+        frame(code("a"))
+        assertThat(frame(code("a"))).isNotNull()
+        tracker.dismissed()
+
+        // A moment to move the phone away: the code still in view does not reopen the sheet at once.
+        assertThat(frame(code("a"))).isNull()
+        assertThat(frame(code("a"))).isNull()
+        now += BarcodeReadTracker.DEFAULT_REARM_MILLIS
+        frame(code("a"))
+        assertThat(frame(code("a"))?.text).isEqualTo("a")
+    }
+
+    @Test
     fun the_same_text_as_a_different_symbology_is_a_different_code() {
         frame(code("123456789012", Symbology.EAN_13))
         frame(code("123456789012", Symbology.EAN_13))

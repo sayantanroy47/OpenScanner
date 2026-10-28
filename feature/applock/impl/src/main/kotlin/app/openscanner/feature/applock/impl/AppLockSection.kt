@@ -62,37 +62,53 @@ class AppLockSection : SettingsSection {
     @Composable
     override fun subtitle(): String = stringResource(R.string.os_feature_applock_impl_section_subtitle)
 
-    /** The rows search finds. A password is a PIN here, so a search for "password" reaches the PIN row (see SettingsSearch). */
+    /**
+     * The rows search finds. A password is a PIN here, so a search for "password" reaches the PIN row (see SettingsSearch).
+     *
+     * The timeout, biometric and change-PIN rows are drawn only while a lock is set (see [SettingsRows]), so search offers them only
+     * then: a result for a row that is not drawn would open the section and highlight nothing.
+     */
     @Composable
-    override fun entries(): List<SettingEntry> = listOf(
-        SettingEntry(
-            id = "applock.lock",
-            title = stringResource(R.string.os_feature_applock_impl_switch_title),
-            keywords = listOf("lock", "pin", "passphrase", "password", "security", "privacy"),
-        ),
-        SettingEntry(
-            id = "applock.timeout",
-            title = stringResource(R.string.os_feature_applock_impl_timeout_label),
-            kind = SettingKind.CHOICE,
-            keywords = listOf("lock after", "timeout", "minutes", "idle", "away"),
-        ),
-        SettingEntry(
-            id = "applock.biometric",
-            title = stringResource(R.string.os_feature_applock_impl_biometric_title),
-            keywords = listOf("fingerprint", "face", "biometric", "unlock", "biometrics"),
-        ),
-        SettingEntry(
-            id = "applock.change_pin",
-            title = stringResource(R.string.os_feature_applock_impl_change_pin),
-            kind = SettingKind.LINK,
-            keywords = listOf("pin", "password", "passphrase", "passcode", "change", "code"),
-        ),
-        SettingEntry(
-            id = "applock.screenshots",
-            title = stringResource(R.string.os_feature_applock_impl_screenshots_title),
-            keywords = listOf("screenshot", "recents", "recent apps", "blank", "block", "task switcher"),
-        ),
-    )
+    override fun entries(): List<SettingEntry> {
+        val viewModel = osViewModel<AppLockSettingsViewModel>(key = "app_lock_settings")
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        val lockOnly = if (state.lockEnabled) {
+            listOf(
+                SettingEntry(
+                    id = "applock.timeout",
+                    title = stringResource(R.string.os_feature_applock_impl_timeout_label),
+                    kind = SettingKind.CHOICE,
+                    keywords = listOf("lock after", "timeout", "minutes", "idle", "away"),
+                ),
+                SettingEntry(
+                    id = "applock.biometric",
+                    title = stringResource(R.string.os_feature_applock_impl_biometric_title),
+                    keywords = listOf("fingerprint", "face", "biometric", "unlock", "biometrics"),
+                ),
+                SettingEntry(
+                    id = "applock.change_pin",
+                    title = stringResource(R.string.os_feature_applock_impl_change_pin),
+                    kind = SettingKind.LINK,
+                    keywords = listOf("pin", "password", "passphrase", "passcode", "change", "code"),
+                ),
+            )
+        } else {
+            emptyList<SettingEntry>()
+        }
+        return listOf(
+            SettingEntry(
+                id = "applock.lock",
+                title = stringResource(R.string.os_feature_applock_impl_switch_title),
+                keywords = listOf("lock", "pin", "passphrase", "password", "security", "privacy"),
+            ),
+        ) + lockOnly + listOf(
+            SettingEntry(
+                id = "applock.screenshots",
+                title = stringResource(R.string.os_feature_applock_impl_screenshots_title),
+                keywords = listOf("screenshot", "recents", "recent apps", "blank", "block", "task switcher"),
+            ),
+        )
+    }
 
     /** Whether the lock is on, from the same store the switch writes. */
     @Composable

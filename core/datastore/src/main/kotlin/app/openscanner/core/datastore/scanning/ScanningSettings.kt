@@ -95,6 +95,11 @@ data class ScanningSettings(
     val barcodeHistory: Boolean = true,
     /** The first number on the next sheet of ASN labels printed (M1 1.16-03), so no two labels share a number. */
     val nextAsnLabel: Long = 1,
+    /**
+     * Each shot opens on its crop, to be kept, adjusted or taken again, before the camera takes the next one. A page the
+     * camera outlined wrongly was otherwise found only in the review, after the whole stack was taken.
+     */
+    val checkCropAfterShot: Boolean = true,
 ) {
     companion object {
         val Default = ScanningSettings()

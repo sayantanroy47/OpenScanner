@@ -116,6 +116,7 @@ import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.PageThumbnail
+import app.openscanner.core.ui.crop.CropEditorSurface
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.feature.editor.api.reviewPageSharedKey
 import kotlinx.coroutines.delay

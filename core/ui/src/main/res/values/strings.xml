@@ -49,4 +49,7 @@
         <item quantity="one">%1$d tool works on this document</item>
         <item quantity="other">%1$d tools work on this document</item>
     </plurals>
+    <!-- The crop editor, shared by the review screen and the camera's crop check. -->
+    <string name="os_core_ui_crop_hint">Drag a corner or an edge to fit the page</string>
+    <string name="os_core_ui_cd_loupe">Magnifier</string>
 </resources>

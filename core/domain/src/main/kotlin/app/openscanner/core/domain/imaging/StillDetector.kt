@@ -8,6 +8,8 @@ import app.openscanner.engine.imaging.Detection
 import app.openscanner.engine.imaging.DetectionHints
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.LumaImage
+import app.openscanner.engine.imaging.QuadRefiner
+import app.openscanner.engine.imaging.shrunkTo
 import kotlinx.coroutines.withContext
 
 /** What a screen needs from still-picture detection, so a test can supply the answer. */
@@ -62,12 +64,32 @@ object FlatPage {
 suspend fun StillPageDetector.detect(path: String): Detection? = detect(path, DetectionHints.NONE)
 
 /**
+ * The page in a still, found the way the viewfinder finds it and then put on its real edges (M1 1.5-06, FR-CAP-002).
+ *
+ * The detector sees the still at about the size of a preview frame ([DETECTION_EDGE]), which is what it was tuned on; its
+ * rough corners are then moved onto the page's edges in the still at [DECODE_EDGE] by [QuadRefiner]. Without that second
+ * step the straightened page kept the detector's error, a degree or more of tilt on most pages.
+ */
+object StillOutline {
+    /** The size a still is decoded at to be looked at: enough detail to find an edge to a fraction of a degree. */
+    const val DECODE_EDGE = 1280
+
+    /** About the size of an analysis frame, which is what the detector was tuned and trained on. */
+    const val DETECTION_EDGE = 640
+
+    /** The usable detection in [still] (upright luminance at about [DECODE_EDGE]), refined; null when there is no page. */
+    suspend fun detect(registry: DetectorRegistry, still: LumaImage, hints: DetectionHints): Detection? {
+        val found = registry.detect(still.shrunkTo(DETECTION_EDGE), hints).takeIf { it.isUsable } ?: return null
+        return found.copy(quad = QuadRefiner.refine(still, found.quad))
+    }
+}
+
+/**
  * Finds the page in a still picture, the way the viewfinder finds it in a frame (M1 1.5-06).
  *
  * The review screen's Auto button and its corner snapping need to know where the page is in the *original*, and the
- * camera's detector is the same detector: the original is decoded upright at about the size of a preview frame,
- * turned into luminance, and handed to the registry. Running the same code means Auto agrees with what the outline
- * showed at capture, rather than being a second opinion from a different algorithm.
+ * camera's detector is the same detector, followed by the edge refinement every still gets ([StillOutline]). Running the
+ * same code means Auto agrees with what the camera kept, rather than being a second opinion from a different algorithm.
  */
 class StillDetector(
     private val registry: DetectorRegistry?,
@@ -77,17 +99,18 @@ class StillDetector(
     override suspend fun detect(path: String, hints: DetectionHints): Detection? =
         withContext(dispatchers.default) {
             val detector = registry ?: return@withContext null
-            val bitmap = UprightBitmap.decodeFile(path, maxEdge = DETECTION_EDGE) ?: return@withContext null
-            try {
-                detector.detect(Luma.fromBitmap(bitmap), hints).takeIf { it.isUsable }
+            val bitmap = UprightBitmap.decodeFile(path, maxEdge = StillOutline.DECODE_EDGE) ?: return@withContext null
+            val luma = try {
+                Luma.fromBitmap(bitmap)
             } finally {
                 bitmap.recycle()
             }
+            StillOutline.detect(detector, luma, hints)
         }
 
     override suspend fun fillsFrame(path: String): Boolean = withContext(dispatchers.default) {
         val detector = registry ?: return@withContext false
-        val bitmap = UprightBitmap.decodeFile(path, maxEdge = DETECTION_EDGE) ?: return@withContext false
+        val bitmap = UprightBitmap.decodeFile(path, maxEdge = StillOutline.DETECTION_EDGE) ?: return@withContext false
         try {
             val luma = Luma.fromBitmap(bitmap)
             if (!FlatPage.fillsFrame(luma)) return@withContext false
@@ -101,9 +124,6 @@ class StillDetector(
     }
 
     private companion object {
-        /** About the size of an analysis frame, which is what the detector was tuned and trained on. */
-        const val DETECTION_EDGE = 640
-
         /** The share of the frame the detected page must cover for the picture to be the page itself. */
         const val FILLS_FRAME_SHARE = 0.85f
     }

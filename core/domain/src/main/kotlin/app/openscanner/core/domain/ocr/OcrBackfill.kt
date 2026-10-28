@@ -145,8 +145,8 @@ class OcrBackfillWorker(
  * Asking for the backfill, and watching it (M1 1.21-03).
  *
  * The work asks the system to run it **when the battery is not low** and, being a long job over many pages, to be retried with a
- * back-off if it fails; one job runs at a time (asking while one is queued or going keeps the one that is), and it is asked for
- * at app start, when a language pack is installed, and when the languages change.
+ * back-off if it fails; one job runs at a time (asking again replaces the one that is queued or going, so a new language or
+ * charging rule takes effect), and it is asked for at app start, when a language pack is installed, and when the languages change.
  */
 class OcrBackfillScheduler(private val context: Context) {
     /** Queues the reading; [whileCharging] holds it until the phone is charging (the setting's default). */
@@ -162,8 +162,10 @@ class OcrBackfillScheduler(private val context: Context) {
             // The work chip's job for reading text (Milestone R, P2).
             .addTag(WorkTags.kindTag(WorkKind.READING_TEXT))
             .build()
-        // REPLACE when the charging rule changed is not needed: a queued run that has not started is replaced by the next ask.
-        manager.enqueueUniqueWork(OcrBackfillWorker.UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
+        // REPLACE, so a new ask takes effect. A run reads its languages once, when it starts, and KEEP would drop a language pack
+        // installed while a run is going until the next app start. The run is resumable (its pages are a query), so one replaced
+        // part-way starts again where it stopped.
+        manager.enqueueUniqueWork(OcrBackfillWorker.UNIQUE_NAME, ExistingWorkPolicy.REPLACE, request)
     }
 
     /**

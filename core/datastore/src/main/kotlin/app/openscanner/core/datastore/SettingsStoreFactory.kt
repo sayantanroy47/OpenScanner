@@ -13,7 +13,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -86,15 +89,25 @@ class TypedSettingsStore<T>(
      * again a few times, so a collector that lives as long as the process keeps getting updates after a passing error rather than
      * stopping for good at the first one. After the last try the default is the value until the collector starts again.
      */
-    val flow: Flow<T> = dataStore.data
-        .retryWhen { cause, attempt ->
-            if (cause !is IOException) return@retryWhen false
-            if (attempt == 0L) emit(default)
-            if (attempt >= READ_RETRIES) return@retryWhen false
-            delay(RETRY_PAUSE_MILLIS * (attempt + 1))
-            true
-        }
-        .catch { throwable -> if (throwable is IOException) emit(default) else throw throwable }
+    val flow: Flow<T> = flow {
+        // The tries are counted per collector and start again after every good read. retryWhen's own count runs for the life of
+        // the collector, so three passing errors over a whole session ended the flow, and every screen and the app lock that
+        // collect it stopped hearing of changes for good.
+        var failures = 0L
+        emitAll(
+            dataStore.data
+                .onEach { failures = 0L }
+                .retryWhen { cause, _ ->
+                    if (cause !is IOException) return@retryWhen false
+                    val attempt = failures++
+                    if (attempt == 0L) emit(default)
+                    if (attempt >= READ_RETRIES) return@retryWhen false
+                    delay(RETRY_PAUSE_MILLIS * (attempt + 1))
+                    true
+                }
+                .catch { throwable -> if (throwable is IOException) emit(default) else throw throwable },
+        )
+    }
 
     /**
      * The value now, or the default when it cannot be read. A cancelled caller is cancelled, not handed the default: it must stop,

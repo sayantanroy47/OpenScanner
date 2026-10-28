@@ -7,6 +7,8 @@ dependencies {
     implementation(platform(libs.compose.bom))
     api(project(":core:model"))
     api(project(":core:designsystem"))
+    // UprightBitmap and UprightRegion, which the crop editor decodes the original with.
+    implementation(project(":core:common"))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)

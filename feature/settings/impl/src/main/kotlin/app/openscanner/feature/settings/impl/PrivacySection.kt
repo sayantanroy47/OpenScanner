@@ -104,38 +104,49 @@ class PrivacySection(
     override fun subtitle(): String = stringResource(R.string.os_feature_settings_impl_privacy_subtitle)
 
     @Composable
-    override fun entries(): List<SettingEntry> = listOf(
+    override fun entries(): List<SettingEntry> {
+        val viewModel = osViewModel<PrivacyViewModel>(key = "privacy")
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        // The clear button is drawn only while the ledger has rows (see PrivacyContent), so search offers it only then.
+        val clearLog = if (state.entries.isNotEmpty()) {
+            listOf(
+                SettingEntry(
+                    id = "privacy.clear_activity",
+                    title = stringResource(R.string.os_feature_settings_impl_privacy_clear_log),
+                    kind = SettingKind.LINK,
+                    keywords = listOf("clear", "delete", "log", "activity"),
+                ),
+            )
+        } else {
+            emptyList<SettingEntry>()
+        }
         // The consent itself is a row of the Network page (see PrivacyNetworkSlice); this row opens that page.
-        SettingEntry(
-            id = "privacy.network",
-            title = stringResource(R.string.os_feature_settings_impl_network_title),
-            kind = SettingKind.LINK,
-            keywords = listOf("network", "internet", "wifi", "mobile data", "download", "offline", "cloud", "consent", "permission"),
-        ),
-        SettingEntry(
-            id = "privacy.crash_reports",
-            title = stringResource(R.string.os_feature_settings_impl_crash_allow_title),
-            keywords = listOf("crash", "report", "closes", "unexpectedly"),
-        ),
-        SettingEntry(
-            id = "privacy.crash_report",
-            title = stringResource(R.string.os_feature_settings_impl_crash_row),
-            kind = SettingKind.LINK,
-            keywords = listOf("crash", "report", "share", "delete", "read", "closes", "unexpectedly"),
-        ),
-        SettingEntry(
-            id = "privacy.activity",
-            title = stringResource(R.string.os_feature_settings_impl_privacy_ledger_title),
-            kind = SettingKind.LINK,
-            keywords = listOf("activity", "log", "network log", "sent", "ledger", "blocked"),
-        ),
-        SettingEntry(
-            id = "privacy.clear_activity",
-            title = stringResource(R.string.os_feature_settings_impl_privacy_clear_log),
-            kind = SettingKind.LINK,
-            keywords = listOf("clear", "delete", "log", "activity"),
-        ),
-    )
+        return listOf(
+            SettingEntry(
+                id = "privacy.network",
+                title = stringResource(R.string.os_feature_settings_impl_network_title),
+                kind = SettingKind.LINK,
+                keywords = listOf("network", "internet", "wifi", "mobile data", "download", "offline", "cloud", "consent", "permission"),
+            ),
+            SettingEntry(
+                id = "privacy.crash_reports",
+                title = stringResource(R.string.os_feature_settings_impl_crash_allow_title),
+                keywords = listOf("crash", "report", "closes", "unexpectedly"),
+            ),
+            SettingEntry(
+                id = "privacy.crash_report",
+                title = stringResource(R.string.os_feature_settings_impl_crash_row),
+                kind = SettingKind.LINK,
+                keywords = listOf("crash", "report", "share", "delete", "read", "closes", "unexpectedly"),
+            ),
+            SettingEntry(
+                id = "privacy.activity",
+                title = stringResource(R.string.os_feature_settings_impl_privacy_ledger_title),
+                kind = SettingKind.LINK,
+                keywords = listOf("activity", "log", "network log", "sent", "ledger", "blocked"),
+            ),
+        ) + clearLog
+    }
 
     /** The one sentence the room leads with: what has left this phone, from the ledger (never a cached count). */
     @Composable
@@ -313,7 +324,10 @@ private fun PrivacyContent(
 
         // What the app has tried to send, newest first; empty is the normal case and says so.
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 4.dp, top = 6.dp)
+                .settingsRowHighlight("privacy.activity", highlightEntryId),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -326,6 +340,7 @@ private fun PrivacyContent(
                 OsTextButton(
                     text = stringResource(R.string.os_feature_settings_impl_privacy_clear_log),
                     onClick = { confirmingDeleteLog = true },
+                    modifier = Modifier.settingsRowHighlight("privacy.clear_activity", highlightEntryId),
                 )
             }
             OsTextButton(

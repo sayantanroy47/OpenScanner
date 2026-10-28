@@ -23,6 +23,7 @@ import app.openscanner.core.domain.imaging.GuidanceScores
 import app.openscanner.core.domain.imaging.Luma
 import app.openscanner.core.domain.imaging.SheetComposer
 import app.openscanner.core.domain.imaging.StillGeometry
+import app.openscanner.core.domain.imaging.StillOutline
 import app.openscanner.core.domain.stack.ContinuousPolicy
 import app.openscanner.core.domain.stack.Duplex
 import app.openscanner.core.domain.stack.DuplicateGuard
@@ -54,7 +55,9 @@ import app.openscanner.engine.imaging.DetectionHints
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.engine.imaging.LumaPool
+import app.openscanner.engine.imaging.QuadRefiner
 import app.openscanner.engine.imaging.QuadSmoother
+import app.openscanner.engine.imaging.shrunkTo
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
@@ -67,6 +70,7 @@ import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CaptureResult
 import app.openscanner.feature.camera.impl.facade.CapturedStill
 import app.openscanner.feature.camera.impl.facade.LensOption
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -201,6 +205,10 @@ data class CameraUiState(
     val pinnedModeIds: List<String> = CameraModeSettings.DEFAULT_PINNED,
     /** True once the person has pinned a mode, which is when the one-time "hold a mode" hint is done with. */
     val pinHintSeen: Boolean = false,
+    /** Whether each shot opens on its crop before the next one is taken (Settings, Scanning). */
+    val checkCropAfterShot: Boolean = true,
+    /** The shot being checked: its picture and the crop the camera found, until the person keeps it or takes it again. */
+    val cropCheck: CropCheck? = null,
 ) {
     /** The one instruction the viewfinder gives next: a skipped duplicate, the pass of a two-sided stack, or the mode's. */
     val promptKey: String?
@@ -234,6 +242,25 @@ data class CameraUiState(
     val addedCount: Int get() = session?.pages?.count { it.id !in baselinePageIds } ?: 0
     val canFinish: Boolean get() = (addedCount > 0 || resumedDraft) && !busy
     val pageCount: Int get() = session?.pages?.size ?: 0
+}
+
+/**
+ * A shot shown on its crop before it joins the tray. [imagePath] is the original, upright at [width] x [height]; [quad] is
+ * the outline the camera found in it, which is also what a corner snaps to while it is dragged.
+ */
+data class CropCheck(
+    val pageId: PageId,
+    val imagePath: String,
+    val width: Int,
+    val height: Int,
+    val quad: Quad,
+)
+
+/** What the person decided about a shot shown on its crop. */
+private sealed interface CropDecision {
+    data class Keep(val quad: Quad) : CropDecision
+
+    data object Retake : CropDecision
 }
 
 /** A page deleted from the tray, waiting in Trash (Milestone R D3). [token] tells two deletes in a row apart. */
@@ -366,6 +393,15 @@ sealed interface CameraAction {
 
     /** Chooses how the sheets of a stack are taken (R.10): the one choice that merges the Two sides and Backs chips. */
     data class SetTwoSides(val choice: TwoSides) : CameraAction
+
+    /** The shot on its crop is kept, with the crop as the person left it. */
+    data class KeepCrop(val quad: Quad) : CameraAction
+
+    /** The shot on its crop is thrown away, so the page can be taken again. */
+    data object RetakeShot : CameraAction
+
+    /** Turns the crop check after each shot on or off, for this and later sessions. */
+    data object ToggleCropCheck : CameraAction
 }
 
 class CameraViewModel(
@@ -491,6 +527,7 @@ class CameraViewModel(
      */
     private val detectorResetRequested = AtomicBoolean(false)
     private val barcodeResetRequested = AtomicBoolean(false)
+    private val barcodeDismissRequested = AtomicBoolean(false)
     private val continuousResetRequested = AtomicBoolean(false)
     private val pageTurnResetRequested = AtomicBoolean(false)
     private val forgetAllRequested = AtomicBoolean(false)
@@ -521,6 +558,7 @@ class CameraViewModel(
                         dropBlankBacks = settings.dropBlankBacks,
                         handsFreeIntervalMillis = settings.handsFreeIntervalMillis.toLong(),
                         keepBarcodeHistory = settings.barcodeHistory,
+                        checkCropAfterShot = settings.checkCropAfterShot,
                         session = it.session?.copy(shutterSoundEnabled = settings.shutterSound),
                     )
                 }
@@ -704,6 +742,7 @@ class CameraViewModel(
         }
         if (detectorResetRequested.getAndSet(false)) detectors?.reset()
         if (barcodeResetRequested.getAndSet(false)) barcodeTracker.reset()
+        if (barcodeDismissRequested.getAndSet(false)) barcodeTracker.dismissed()
         if (continuousResetRequested.getAndSet(false)) continuousPolicy.reset()
         if (pageTurnResetRequested.getAndSet(false)) pageTurn.reset()
         if (forgetAllRequested.getAndSet(false)) duplicates.forget()
@@ -928,6 +967,8 @@ class CameraViewModel(
 
             CameraAction.DismissBarcode -> {
                 state.update { it.copy(barcodeResult = null) }
+                // The code can be read again once the person keeps pointing at it; the lane, which owns the tracker, re-arms it.
+                barcodeDismissRequested.set(true)
             }
 
             CameraAction.Shutter -> {
@@ -1111,6 +1152,20 @@ class CameraViewModel(
                 viewModelScope.launch { cameraModes?.update { it.pinned(action.modeId) } }
             }
 
+            is CameraAction.KeepCrop -> {
+                cropDecision?.complete(CropDecision.Keep(action.quad))
+            }
+
+            CameraAction.RetakeShot -> {
+                cropDecision?.complete(CropDecision.Retake)
+            }
+
+            CameraAction.ToggleCropCheck -> {
+                val enabled = !state.value.checkCropAfterShot
+                state.update { it.copy(checkCropAfterShot = enabled) }
+                viewModelScope.launch { scanning?.update { it.copy(checkCropAfterShot = enabled) } }
+            }
+
             is CameraAction.SetTwoSides -> {
                 // A stack whose backs are being taken keeps its way: the choice is locked until the stack is done.
                 state.update { current ->
@@ -1197,7 +1252,8 @@ class CameraViewModel(
             rotationDegrees = still.rotationDegrees,
         )
         val liveQuad = quadAtShutter?.let { StillGeometry.toStill(it, viewport) }
-        val pageQuad = outlineInStill(still.jpeg, liveQuad, viewport, mode) ?: liveQuad ?: viewport.asQuad()
+        val stillLuma = decodeStill(still.jpeg)
+        val pageQuad = outlineInStill(stillLuma, liveQuad, viewport, mode) ?: viewport.asQuad()
         val quarterTurned = still.rotationDegrees % 180 != 0
         val persisted = persistence.persistPage(
             documentId = session.documentId,
@@ -1208,7 +1264,14 @@ class CameraViewModel(
         )
 
         persisted.fold(
-            onSuccess = { page ->
+            onSuccess = { taken ->
+                // The person sees the shot on its crop first, when they asked for that: a wrong outline is put right, or
+                // the page taken again, while it is still under the camera.
+                val page = checkCrop(taken, pageQuad, mode) ?: run {
+                    persistence.discardPage(taken.id)
+                    state.value = state.value.copy(capturing = false)
+                    return@fold
+                }
                 // The page joins the session before the mode hears about it: a mode that asks for the last
                 // page (a book spread, an ID card second side) must get the page that was just taken.
                 // The tray may have changed while the shutter was open (a page deleted, moved or retaken), so the
@@ -1289,7 +1352,9 @@ class CameraViewModel(
                         openStream = { still.jpeg.inputStream() },
                         width = if (quarterTurned) still.height else still.width,
                         height = if (quarterTurned) still.width else still.height,
-                        quad = StillGeometry.toStill(other, viewport),
+                        quad = StillGeometry.toStill(other, viewport).let { quad ->
+                            stillLuma?.let { refineOn(it, quad) } ?: quad
+                        },
                     ).getOrNull() ?: return@forEach
                     state.update { it.copy(session = it.session?.withPage(extra)) }
                     checkQuality(extra.id)
@@ -1301,42 +1366,98 @@ class CameraViewModel(
         )
     }
 
+    /** Waits for the person's answer to a shot shown on its crop; set only while one is shown. Touched on the main thread. */
+    private var cropDecision: CompletableDeferred<CropDecision>? = null
+
     /**
-     * The page's outline found again in the still itself, or null to keep the viewfinder's.
+     * Shows [page] on its crop and waits: the page to keep, with the crop the person settled on written to it, or null when
+     * they want it taken again. A shot is not checked where checking would stop a flow that takes pages by itself
+     * (continuous, hands-free), where one shot makes several pages or pieces, or where the mode does its own cutting.
+     */
+    private suspend fun checkCrop(page: CapturedPage, quad: Quad, mode: CaptureMode): CapturedPage? {
+        val current = state.value
+        val wanted = current.checkCropAfterShot && !current.continuous && !current.multiDocument &&
+            !(current.handsFree && mode.pageTurnCapture) && !mode.joinsPieces && !mode.opensIdPhotoMaker
+        if (!wanted) return page
+        val decision = CompletableDeferred<CropDecision>()
+        cropDecision = decision
+        state.update {
+            it.copy(capturing = false, cropCheck = CropCheck(page.id, page.originalPath, page.width, page.height, quad))
+        }
+        val answer = try {
+            decision.await()
+        } finally {
+            cropDecision = null
+            state.update { it.copy(cropCheck = null) }
+        }
+        return when (answer) {
+            is CropDecision.Keep -> {
+                if (answer.quad != quad) persistence.setCrop(page.id, answer.quad)
+                page
+            }
+
+            CropDecision.Retake -> {
+                null
+            }
+        }
+    }
+
+    /** The still, upright and grey at [StillOutline.DECODE_EDGE], for finding the page in it; null when it cannot be read. */
+    private suspend fun decodeStill(jpeg: ByteArray): LumaImage? = runCatching {
+        withContext(workContext) {
+            val bitmap = UprightBitmap.decode(jpeg, maxEdge = StillOutline.DECODE_EDGE) ?: return@withContext null
+            try {
+                Luma.fromBitmap(bitmap)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }.getOrNull()
+
+    /** [quad] put on the page's real edges in [still] (see [QuadRefiner]); [quad] itself if that fails. */
+    private suspend fun refineOn(still: LumaImage, quad: Quad): Quad =
+        runCatching { withContext(workContext) { QuadRefiner.refine(still, quad) } }.getOrDefault(quad)
+
+    /**
+     * The page's outline in the still, put on the page's edges, or null when neither the still nor the viewfinder found one.
      *
      * The viewfinder's outline is from a smoothed preview frame taken before the shutter fired, so a hand that moved in
      * between left the crop a little off the page, and the straightened page came out skewed. The still is what is kept,
-     * so the outline is looked for in it. It is used only when it is the same page the person framed: its centre inside
-     * the viewfinder, and, when the viewfinder had an outline, every corner near that outline's corner.
+     * so the outline is looked for in it. The still's own outline is used only when it is the same page the person framed:
+     * its centre inside the viewfinder, and, when the viewfinder had an outline, every corner near that outline's corner.
+     * Whichever outline is kept is then moved onto the edges the still shows ([QuadRefiner]): the detector's corners are
+     * only roughly right, and that roughness is the tilt of the straightened page.
      */
     private suspend fun outlineInStill(
-        jpeg: ByteArray,
+        still: LumaImage?,
         live: Quad?,
         viewport: StillGeometry.FractionRect,
         mode: CaptureMode,
     ): Quad? {
-        val registry = detectors ?: return null
-        val found = runCatching {
-            withContext(workContext) {
-                val bitmap = UprightBitmap.decode(jpeg, maxEdge = STILL_DETECTION_EDGE) ?: return@withContext null
-                val luma = try {
-                    Luma.fromBitmap(bitmap)
-                } finally {
-                    bitmap.recycle()
+        val registry = detectors
+        if (still == null) return live
+        val found = if (registry == null) {
+            null
+        } else {
+            runCatching {
+                withContext(workContext) {
+                    val hints = DetectionHints(mode.preferredAspectRatio, mode.aspectSpread, mode.toleratesGlare)
+                    registry.detect(still.shrunkTo(StillOutline.DETECTION_EDGE), hints).takeIf { it.isUsable }?.quad
                 }
-                val hints = DetectionHints(mode.preferredAspectRatio, mode.aspectSpread, mode.toleratesGlare)
-                registry.detect(luma, hints).takeIf { it.isUsable }?.quad
-            }
-        }.getOrNull() ?: return null
-        val centreX = found.points.map { it.x }.average().toFloat()
-        val centreY = found.points.map { it.y }.average().toFloat()
-        val inside = centreX in viewport.left..viewport.right && centreY in viewport.top..viewport.bottom
-        if (!inside) return null
-        if (live == null) return found
-        val near = found.points.zip(live.points).all { (a, b) ->
-            kotlin.math.hypot(a.x - b.x, a.y - b.y) <= STILL_OUTLINE_AGREEMENT
+            }.getOrNull()
         }
-        return found.takeIf { near }
+        val agreed = found?.takeIf { quad ->
+            val centreX = quad.points.map { it.x }.average().toFloat()
+            val centreY = quad.points.map { it.y }.average().toFloat()
+            val inside = centreX in viewport.left..viewport.right && centreY in viewport.top..viewport.bottom
+            inside && (
+                live == null || quad.points.zip(live.points).all { (a, b) ->
+                    kotlin.math.hypot(a.x - b.x, a.y - b.y) <= STILL_OUTLINE_AGREEMENT
+                }
+                )
+        }
+        val chosen = agreed ?: live ?: return null
+        return refineOn(still, chosen)
     }
 
     /** The pages whose quality check is running, so a page is never inspected twice at once. Touched on the main thread. */
@@ -1828,9 +1949,6 @@ private fun TextGrabOutcome.toState(): TextGrabState = when (this) {
     TextGrabOutcome.Unavailable -> TextGrabState.Unavailable
     is TextGrabOutcome.Failed -> TextGrabState.Failed(reasonKey)
 }
-
-/** The still is searched for the page at about the size of a viewfinder frame, which is what the detector was trained on. */
-private const val STILL_DETECTION_EDGE = 640
 
 /** How far, as a fraction of the picture, a corner found in the still may be from the viewfinder's and still be the same page. */
 private const val STILL_OUTLINE_AGREEMENT = 0.08f

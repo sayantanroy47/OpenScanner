@@ -154,6 +154,13 @@ fun SearchScreen(
             viewModel.onAction(SearchAction.OpenFolder(id))
         }
     }
+    // A failed question or change is said once in the snackbar, then cleared: without this a failed search read as "Nothing found".
+    val messageText = state.messageKey?.let { key -> stringResource(searchMessageRes(key)) }
+    LaunchedEffect(state.messageKey) {
+        if (messageText == null) return@LaunchedEffect
+        undoHost?.show(messageText)
+        viewModel.onAction(SearchAction.DismissMessage)
+    }
 
     Column(modifier.fillMaxSize().statusBarsPadding()) {
         // Find is a tab, so it has the title and no back arrow; a search opened from elsewhere keeps its back arrow (N2).
@@ -336,6 +343,14 @@ data class PageInfo(val thumbPath: String?, val number: Int?)
 
 /** The room the dock takes at the bottom of a browsing screen: an empty state is drawn above it, as the library's list is (R.4 fix). */
 private val FIND_DOCK_CLEARANCE = 148.dp
+
+/** The words a failed question or change says, by the key the view model reports; a key with no words of its own says the generic failure. */
+private fun searchMessageRes(key: String): Int = when (key) {
+    "error_delete_failed" -> R.string.os_feature_search_impl_error_delete
+    "error_restore_failed" -> R.string.os_feature_search_impl_error_restore
+    "error_smart_folder_invalid" -> R.string.os_feature_search_impl_error_smart_folder
+    else -> R.string.os_feature_search_impl_error_generic
+}
 
 /**
  * Which results the list shows.

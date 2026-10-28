@@ -63,9 +63,10 @@ class DateParserTest {
     }
 
     @Test
-    fun `a two digit year is read as twenty something`() {
+    fun `a two digit year is read in the hundred years before the last year a date may have`() {
         assertThat(only("17/10/26")).isEqualTo(today)
-        assertThat(only("17.10.99")).isNull()
+        // A birth year on an ID card: 99 is 1999, not a date 73 years ahead.
+        assertThat(only("17.10.99")).isEqualTo(LocalDate.of(1999, 10, 17))
     }
 
     @Test

@@ -270,4 +270,31 @@ fun LumaImage.turnedClockwise(quarters: Int): LumaImage {
     return current
 }
 
+/**
+ * [this] shrunk by a box filter so its longer side is at most [maxEdge]; the same picture when it already is. The detector
+ * was tuned on preview-sized frames, so a still is shown to it at about that size.
+ */
+fun LumaImage.shrunkTo(maxEdge: Int): LumaImage {
+    val longer = maxOf(width, height)
+    if (longer <= maxEdge) return this
+    val outW = maxOf(1, width * maxEdge / longer)
+    val outH = maxOf(1, height * maxEdge / longer)
+    val out = ByteArray(outW * outH)
+    for (oy in 0 until outH) {
+        val y0 = oy * height / outH
+        val y1 = maxOf(y0 + 1, (oy + 1) * height / outH)
+        for (ox in 0 until outW) {
+            val x0 = ox * width / outW
+            val x1 = maxOf(x0 + 1, (ox + 1) * width / outW)
+            var sum = 0
+            for (y in y0 until y1) {
+                val row = y * width
+                for (x in x0 until x1) sum += luminance[row + x].toInt() and 0xFF
+            }
+            out[oy * outW + ox] = (sum / ((y1 - y0) * (x1 - x0))).toByte()
+        }
+    }
+    return LumaImage(outW, outH, out)
+}
+
 private const val QUARTER_TURNS = 4

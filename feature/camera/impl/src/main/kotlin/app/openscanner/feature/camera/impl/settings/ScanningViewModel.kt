@@ -32,6 +32,7 @@ sealed interface ScanningAction {
     data class SetDefaultMode(val modeId: String) : ScanningAction
     data class SetDefaultFilter(val filterId: String) : ScanningAction
     data class SetContinuousMode(val enabled: Boolean) : ScanningAction
+    data class SetCheckCrop(val enabled: Boolean) : ScanningAction
     data class SetSplitAtSeparators(val enabled: Boolean) : ScanningAction
     data class SetDropBlankBacks(val enabled: Boolean) : ScanningAction
     data class SetEvidenceStamp(val enabled: Boolean) : ScanningAction
@@ -100,6 +101,10 @@ class ScanningViewModel(
 
                     is ScanningAction.SetContinuousMode -> {
                         current.copy(continuousMode = action.enabled)
+                    }
+
+                    is ScanningAction.SetCheckCrop -> {
+                        current.copy(checkCropAfterShot = action.enabled)
                     }
 
                     is ScanningAction.SetSplitAtSeparators -> {

@@ -22,6 +22,7 @@ import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrWord
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +38,9 @@ class TrashRepositoryTest {
     @get:Rule
     val temp = TemporaryFileStoreRule()
 
-    private val dispatchers = TestDispatchers(eager = true)
+    /** One scheduler for the test and the repository's dispatchers: the Trash list combines flows that hop onto them. */
+    private val scheduler = TestCoroutineScheduler()
+    private val dispatchers = TestDispatchers(eager = true, scheduler = scheduler)
     private val db = FakeDocumentStore()
     private val items = FakeTrashItemDao()
     private var clock = DAY_ZERO
@@ -97,7 +100,7 @@ class TrashRepositoryTest {
     // --- one list -----------------------------------------------------------------------------
 
     @Test
-    fun `both stores make one list, newest first, and each filter shows its own kind with its count`() = runTest {
+    fun `both stores make one list, newest first, and each filter shows its own kind with its count`() = runTest(scheduler) {
         val (letter, _) = documentWithPages("Tenancy letter", 2)
         documents.trash(letter)
         clock += 1_000
@@ -123,7 +126,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `a discarded camera scan is listed under Other, and a kind no handler claims cannot be put back`() = runTest {
+    fun `a discarded camera scan is listed under Other, and a kind no handler claims cannot be put back`() = runTest(scheduler) {
         val (scan, _) = documentWithPages("Scan 12 Oct", 4, draft = true)
         documents.trash(scan)
         trash.add("gone_kind", ownerRef = "x", title = "From a removed feature", payload = "{}")
@@ -141,7 +144,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `a discarded scan is not offered to continue until it is put back`() = runTest {
+    fun `a discarded scan is not offered to continue until it is put back`() = runTest(scheduler) {
         val (scan, _) = documentWithPages("Scan 12 Oct", 2, draft = true)
         documents.trash(scan)
         assertThat(documents.observeDrafts().first()).isEmpty()
@@ -155,7 +158,7 @@ class TrashRepositoryTest {
     // --- put back and delete forever -----------------------------------------------------------
 
     @Test
-    fun `put back runs the kind's handler, then the row goes`() = runTest {
+    fun `put back runs the kind's handler, then the row goes`() = runTest(scheduler) {
         val item = trash.add(TrashKinds.RULE, ownerRef = "r1", title = "Receipts to Money", payload = "{}")
 
         assertThat(trash.putBack(item.id)).isTrue()
@@ -165,7 +168,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `a handler that fails leaves the thing in Trash`() = runTest {
+    fun `a handler that fails leaves the thing in Trash`() = runTest(scheduler) {
         val item = trash.add(TrashKinds.RULE, ownerRef = "r1", title = "Receipts to Money", payload = "{}")
         rules.fails = true
 
@@ -176,7 +179,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `delete forever runs the handler and removes the row, and a second time finds nothing`() = runTest {
+    fun `delete forever runs the handler and removes the row, and a second time finds nothing`() = runTest(scheduler) {
         val item = trash.add(TrashKinds.RULE, ownerRef = "r1", title = "Receipts to Money", payload = "{}")
 
         assertThat(trash.deleteForever(item.id)).isTrue()
@@ -187,7 +190,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `deleting a document forever drops the Trash rows of its pages, whose files went with it`() = runTest {
+    fun `deleting a document forever drops the Trash rows of its pages, whose files went with it`() = runTest(scheduler) {
         val (letter, pages) = documentWithPages("Tenancy letter", 2)
         trash.add(TrashKinds.PAGE, ownerRef = pages[1].value, title = "Tenancy letter, page 2", payload = "{}", origin = letter.value)
         trash.add(TrashKinds.PAGE, ownerRef = "other", title = "Receipt, page 1", payload = "{}", origin = "another-document")
@@ -200,7 +203,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `empty Trash purges every document and deletes every item`() = runTest {
+    fun `empty Trash purges every document and deletes every item`() = runTest(scheduler) {
         val (letter, _) = documentWithPages("Tenancy letter", 1)
         documents.trash(letter)
         trash.add(TrashKinds.RULE, ownerRef = "r1", title = "Receipts to Money", payload = "{}")
@@ -215,7 +218,7 @@ class TrashRepositoryTest {
     // --- the 30-day purge and Storage ----------------------------------------------------------
 
     @Test
-    fun `the purge takes the items whose 30 days have passed, through their handler, and leaves the rest`() = runTest {
+    fun `the purge takes the items whose 30 days have passed, through their handler, and leaves the rest`() = runTest(scheduler) {
         val old = trash.add(TrashKinds.RULE, ownerRef = "old", title = "Old rule", payload = "{}")
         clock += 20.days.inWholeMilliseconds
         trash.add(TrashKinds.RULE, ownerRef = "new", title = "New rule", payload = "{}")
@@ -230,7 +233,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `Storage counts what Trash holds, documents and items together`() = runTest {
+    fun `Storage counts what Trash holds, documents and items together`() = runTest(scheduler) {
         val (letter, _) = documentWithPages("Tenancy letter", 1)
         documents.trash(letter)
         trash.add(TrashKinds.PAGE, ownerRef = "p1", title = "A page", payload = "{}", sizeBytes = 500)
@@ -240,7 +243,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `an owning screen counts its own kind`() = runTest {
+    fun `an owning screen counts its own kind`() = runTest(scheduler) {
         trash.add(TrashKinds.RULE, ownerRef = "r1", title = "One", payload = "{}")
         trash.add(TrashKinds.RULE, ownerRef = "r2", title = "Two", payload = "{}")
         trash.add(TrashKinds.PAGE, ownerRef = "p1", title = "Page", payload = "{}")
@@ -251,7 +254,7 @@ class TrashRepositoryTest {
     // --- pages ----------------------------------------------------------------------------------
 
     @Test
-    fun `a deleted page is put back at its old place, and its files were never touched`() = runTest {
+    fun `a deleted page is put back at its old place, and its files were never touched`() = runTest(scheduler) {
         val (invoice, pages) = documentWithPages("Invoice", 3)
         val handler = PageTrash(documents)
         val middle = documents.pages(invoice).single { it.id == pages[1] }
@@ -272,7 +275,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `a deleted page leaves Find, and putting it back brings its text, its correction and its quality check back`() = runTest {
+    fun `a deleted page leaves Find, and putting it back brings its text, its correction and its quality check back`() = runTest(scheduler) {
         // A repository wired to the search index and the recognition rows, as the app wires it.
         val indexed = DocumentRepository(
             db.documents, db.pages, db.versions, temp.store, dispatchers, now = { clock },
@@ -312,7 +315,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `delete forever removes a page's files, and a page whose document is gone cannot go back`() = runTest {
+    fun `delete forever removes a page's files, and a page whose document is gone cannot go back`() = runTest(scheduler) {
         val (invoice, pages) = documentWithPages("Invoice", 2)
         val handler = PageTrash(documents)
         val last = documents.pages(invoice).single { it.id == pages[1] }
@@ -327,7 +330,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `a page put back into a document in Trash brings the document out with it`() = runTest {
+    fun `a page put back into a document in Trash brings the document out with it`() = runTest(scheduler) {
         val (invoice, pages) = documentWithPages("Invoice", 2)
         val first = documents.pages(invoice).first()
         val item = trash.addPages(listOf(first)) { "Invoice, page 1" }.single()
@@ -340,7 +343,7 @@ class TrashRepositoryTest {
     }
 
     @Test
-    fun `the page id in an item is its owner reference`() = runTest {
+    fun `the page id in an item is its owner reference`() = runTest(scheduler) {
         val (invoice, pages) = documentWithPages("Invoice", 1)
         val page = documents.pages(invoice).single()
         val item = trash.addPages(listOf(page)) { "Invoice, page 1" }.single()

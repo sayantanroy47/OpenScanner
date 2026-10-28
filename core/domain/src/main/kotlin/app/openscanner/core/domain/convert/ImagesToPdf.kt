@@ -308,7 +308,12 @@ class ImagesToPdf(
             }
             held?.recycle()
             // ARGB_8888: a 565 sheet bands the light greys and the photographs it is given, as a scan of a page is made of them.
-            return createBitmap(width, height, Bitmap.Config.ARGB_8888).also { sheet = it }
+            // A new bitmap is transparent, which a JPEG writes as black: it is painted white like a reused one, or the first page
+            // of every batch, and each page of a new shape, had black margins.
+            return createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                it.eraseColor(Color.WHITE)
+                sheet = it
+            }
         }
 
         fun release() {

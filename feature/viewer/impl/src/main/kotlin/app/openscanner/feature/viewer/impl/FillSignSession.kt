@@ -110,7 +110,22 @@ internal class FillSignSession(
     fun start() {
         scope.launch {
             lock.withLock { load() }
-            for (action in actions) lock.withLock { reduce(action) }
+            for (action in actions) lock.withLock { reduceOrSay(action) }
+        }
+    }
+
+    /**
+     * Runs [action], and a failure is said rather than left to end the queue: the actions sent after it still run, as they do in [finish]. A
+     * cancellation is not a failure, so it still stops the queue with the scope.
+     */
+    private suspend fun reduceOrSay(action: FillSignAction) {
+        try {
+            reduce(action)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            OsLog.w("FillSignSession", "an action failed: ${failed.javaClass.simpleName}")
+            mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
         }
     }
 

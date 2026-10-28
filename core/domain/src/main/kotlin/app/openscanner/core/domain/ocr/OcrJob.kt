@@ -139,8 +139,9 @@ class OcrJob(
         }
 
         // The pass took a while, and a correction may have been saved for this page meanwhile. A correction is newer than
-        // the pass that was reading the page, so it is kept and the pass's text is dropped.
-        readRecorded(page)?.takeIf { it.userEdited }?.let { return OsResult.success(it) }
+        // the pass that was reading the page, so it is kept and the pass's text is dropped. Not for a forced pass: that is the
+        // person asking for the correction to be read again, and keeping it made "Recognise again" do nothing on a corrected page.
+        if (!force) readRecorded(page)?.takeIf { it.userEdited }?.let { return OsResult.success(it) }
         persist(page, result)
         return OsResult.success(result)
     }
