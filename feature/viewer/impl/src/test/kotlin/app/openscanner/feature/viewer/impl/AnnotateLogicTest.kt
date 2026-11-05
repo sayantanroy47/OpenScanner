@@ -338,6 +338,17 @@ class AnnotateLogicTest {
     }
 
     @Test
+    fun the_points_taken_before_a_move_do_not_change_when_the_stroke_grows() {
+        val stroke = InkStroke()
+        stroke.add(point(0f, 0f), 1f)
+        val before = stroke.points()
+        stroke.add(point(5f, 0f), 1f)
+        assertThat(before).containsExactly(point(0f, 0f))
+        assertThat(stroke.points()).isNotEqualTo(before)
+        assertThat(stroke.points()).containsExactly(point(0f, 0f), point(5f, 0f)).inOrder()
+    }
+
+    @Test
     fun the_mean_pressure_is_the_average_of_the_points() {
         val stroke = InkStroke()
         stroke.add(point(0f, 0f), 0.2f)
@@ -422,6 +433,8 @@ class AnnotateLogicTest {
     fun a_colour_that_is_not_six_hex_digits_is_not_a_colour() {
         assertThat(colorFromHex("12345")).isNull()
         assertThat(colorFromHex("GG0000")).isNull()
+        assertThat(colorFromHex("+00FF00")).isNull()
+        assertThat(colorFromHex("-00FF00")).isNull()
     }
 
     @Test

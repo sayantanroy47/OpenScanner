@@ -191,5 +191,6 @@ internal fun sendOutcomeRes(key: String): Int = when (key) {
     SendTargetsViewModel.MESSAGE_QUEUED -> R.string.os_feature_sendto_impl_send_queued
     SendTargetsViewModel.MESSAGE_ALREADY_SENT -> R.string.os_feature_sendto_impl_send_already_sent
     SendTargetsViewModel.MESSAGE_NO_DOCUMENT -> R.string.os_feature_sendto_impl_document_missing
+    SendTargetsViewModel.MESSAGE_NO_FOLDER -> R.string.os_feature_sendto_impl_send_no_folder
     else -> R.string.os_feature_sendto_impl_send_no_destination
 }

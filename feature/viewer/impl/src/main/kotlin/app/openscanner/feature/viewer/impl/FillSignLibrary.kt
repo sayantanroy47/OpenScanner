@@ -14,6 +14,7 @@ import app.openscanner.core.domain.extract.ScanTextExtractor
 import app.openscanner.core.domain.extract.ScanTextFields
 import app.openscanner.core.domain.proactive.ProactiveStore
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.forms.ProfileField
 import app.openscanner.engine.pdf.PdfOverlay
 import app.openscanner.engine.pdf.PdfOverlayWriter
@@ -55,10 +56,10 @@ interface FillSignLibrary {
 
     /**
      * The values read off the library's scans, by profile-field name, the first document that has each value winning: first the fields
-     * of its cards and passports the scan stage kept, then the values its recognised text gives by rules (FR-FRM-005). Empty when no scan
-     * has been read.
+     * of its cards and passports the scan stage kept, then the values its recognised text gives by rules (FR-FRM-005). Each carries the
+     * title of the scan it came from, so a suggestion can say where it was read (A12b-025). Empty when no scan has been read.
      */
-    suspend fun scannedValues(): Map<String, String>
+    suspend fun scannedValues(): Map<String, ScannedValue>
 
     /** The signatures, initials and stamps in the library, as the library lists them. */
     suspend fun signatures(): List<SignatureAssetRecord>
@@ -77,6 +78,12 @@ interface FillSignLibrary {
 
     /** Replaces the document's file with [copy] and removes [copy]. False when the file cannot be replaced. */
     suspend fun replaceFile(id: DocumentId, copy: File): Boolean
+
+    /**
+     * True when [id] is a scan that has no PDF file yet: its PDF copy has to be made before Fill & Sign can write into it. A
+     * refused write is then reported as that step, not as a missing or unwritable file (A4c-013).
+     */
+    suspend fun needsPdfCopy(id: DocumentId): Boolean
 }
 
 @Inject
@@ -102,39 +109,41 @@ class DocumentFillSignLibrary(
     override suspend fun saveRecentEntries(fieldName: String, entries: List<String>) =
         profiles.saveRecentEntries(fieldName, entries)
 
-    override suspend fun scannedValues(): Map<String, String> {
-        val found = LinkedHashMap<String, String>()
-        fun offer(field: ProfileField, value: String?) {
+    override suspend fun scannedValues(): Map<String, ScannedValue> {
+        val found = LinkedHashMap<String, ScannedValue>()
+        // Each value keeps the title of the scan it was read off, so the suggestion can name it (A12b-025).
+        fun offer(field: ProfileField, value: String?, source: String) {
             val text = value?.trim().orEmpty()
-            if (text.isNotEmpty()) found.putIfAbsent(field.name, text)
+            if (text.isNotEmpty()) found.putIfAbsent(field.name, ScannedValue(text, source))
         }
         // The person's live documents, most recent first: trashed documents and drafts are not read for values.
-        val ids = documents.observeRecent(SCANNED_DOCUMENTS).first().map { it.id }
+        val recent = documents.observeRecent(SCANNED_DOCUMENTS).first()
         // The fields the scan stage kept come first: they were read off a card or a passport, so they are the surer values.
-        for (id in ids) {
-            when (val scan = fieldsOfScans.get(id)) {
+        for (document in recent) {
+            val source = document.title
+            when (val scan = fieldsOfScans.get(document.id)) {
                 is DocumentFields.Passport -> {
                     val mrz = scan.mrz
-                    offer(ProfileField.PASSPORT_NUMBER, mrz.documentNumber)
-                    offer(ProfileField.FIRST_NAME, mrz.givenNames)
-                    offer(ProfileField.LAST_NAME, mrz.surname)
-                    offer(ProfileField.FULL_NAME, listOf(mrz.givenNames, mrz.surname).filter { it.isNotBlank() }.joinToString(" "))
+                    offer(ProfileField.PASSPORT_NUMBER, mrz.documentNumber, source)
+                    offer(ProfileField.FIRST_NAME, mrz.givenNames, source)
+                    offer(ProfileField.LAST_NAME, mrz.surname, source)
+                    offer(ProfileField.FULL_NAME, listOf(mrz.givenNames, mrz.surname).filter { it.isNotBlank() }.joinToString(" "), source)
                 }
                 is DocumentFields.Contact -> {
                     val draft = scan.draft
-                    offer(ProfileField.FULL_NAME, draft.name)
-                    offer(ProfileField.EMAIL, draft.emails.firstOrNull())
-                    offer(ProfileField.PHONE, draft.phones.firstOrNull()?.number)
-                    offer(ProfileField.ADDRESS, draft.address)
+                    offer(ProfileField.FULL_NAME, draft.name, source)
+                    offer(ProfileField.EMAIL, draft.emails.firstOrNull(), source)
+                    offer(ProfileField.PHONE, draft.phones.firstOrNull()?.number, source)
+                    offer(ProfileField.ADDRESS, draft.address, source)
                 }
                 null -> Unit
             }
         }
         // The recognised text of each scan gives what those fields did not hold.
-        for (id in ids) {
-            val text = proactive.pageTextOf(id)
+        for (document in recent) {
+            val text = proactive.pageTextOf(document.id)
             if (text.isBlank()) continue
-            for ((field, value) in ScanTextExtractor.extract(text).profileEntries()) offer(field, value)
+            for ((field, value) in ScanTextExtractor.extract(text).profileEntries()) offer(field, value, document.title)
         }
         return found
     }
@@ -147,6 +156,9 @@ class DocumentFillSignLibrary(
         documents.pdfFile(id)?.let { file -> File(file.parentFile, "${file.nameWithoutExtension}.flattened.tmp") }
 
     override suspend fun keepVersion(id: DocumentId): Boolean = documents.snapshot(id, FILL_REASON).getOrNull() != null
+
+    override suspend fun needsPdfCopy(id: DocumentId): Boolean =
+        documents.document(id)?.kind == DocumentKind.SCAN && documents.pdfFile(id) == null
 
     override suspend fun drawOnFile(id: DocumentId, overlays: List<PdfOverlay>): Boolean {
         if (overlays.isEmpty()) return false

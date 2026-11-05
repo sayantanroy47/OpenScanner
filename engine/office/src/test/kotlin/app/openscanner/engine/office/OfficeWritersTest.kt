@@ -4,6 +4,7 @@ package app.openscanner.engine.office
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.time.LocalDate
 import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -62,6 +63,33 @@ class OfficeWritersTest {
     }
 
     // ---- XLSX --------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun a_date_cell_is_its_serial_number_in_a_yyyy_mm_dd_format_so_a_spreadsheet_sorts_it_as_a_date() {
+        val workbook = listOf(
+            Sheet("Ledger", listOf(listOf(Cell.Date(LocalDate.of(2026, 10, 2))), listOf(Cell.Date(LocalDate.of(1970, 1, 1))))),
+        )
+        val parts = entries(XlsxWriter.write(workbook))
+
+        val sheet = parts.getValue("xl/worksheets/sheet1.xml")
+        assertThat(sheet).contains("<c r=\"A1\" s=\"2\"><v>46297</v></c>")
+        assertThat(sheet).contains("<c r=\"A2\" s=\"2\"><v>25569</v></c>")
+        val styles = parts.getValue("xl/styles.xml")
+        assertThat(styles).contains("<numFmt numFmtId=\"164\" formatCode=\"yyyy\\-mm\\-dd\"/>")
+        assertThat(styles).contains("<cellXfs count=\"3\">")
+        parts.values.forEach { parse(it) }
+    }
+
+    @Test
+    fun a_date_cell_takes_the_date_style_even_in_a_header_row() {
+        val workbook = listOf(
+            Sheet("Dates", listOf(listOf(Cell.Date(LocalDate.of(2026, 1, 31))), listOf(Cell.Text("x"))), headerRow = true),
+        )
+        val sheet = entries(XlsxWriter.write(workbook)).getValue("xl/worksheets/sheet1.xml")
+
+        assertThat(sheet).contains("<c r=\"A1\" s=\"2\"><v>46053</v></c>")
+        assertThat(sheet).doesNotContain("r=\"A1\" s=\"1\"")
+    }
 
     private fun entries(bytes: ByteArray): Map<String, String> {
         val out = LinkedHashMap<String, String>()
@@ -153,6 +181,34 @@ class OfficeWritersTest {
     }
 
     @Test
+    fun a_lone_surrogate_is_dropped_from_cell_text_and_a_pair_of_them_survives() {
+        val parts = entries(XlsxWriter.write(listOf(Sheet("S", listOf(listOf(Cell.Text("a\uD800b😀")))))))
+
+        assertThat(parts.getValue("xl/sharedStrings.xml")).contains("<t>ab😀</t>")
+        parse(parts.getValue("xl/sharedStrings.xml"))
+    }
+
+    @Test
+    fun a_sheet_name_drops_the_characters_xml_cannot_hold_and_keeps_an_emoji() {
+        val names = XlsxWriter.uniqueNames(listOf("Ta\u0001ble", "Bad￾name", "Smile😀"))
+
+        assertThat(names).containsExactly("Ta ble", "Bad name", "Smile😀").inOrder()
+    }
+
+    @Test
+    fun a_number_that_is_not_finite_is_written_as_its_words_so_the_workbook_still_opens() {
+        val parts = entries(
+            XlsxWriter.write(listOf(Sheet("S", listOf(listOf(Cell.Number(Double.NaN), Cell.Number(Double.POSITIVE_INFINITY)))))),
+        )
+
+        val sheet = parts.getValue("xl/worksheets/sheet1.xml")
+        assertThat(sheet).doesNotContain("<v>NaN</v>")
+        parse(sheet)
+        assertThat(parts.getValue("xl/sharedStrings.xml")).contains("<t>NaN</t>")
+        assertThat(parts.getValue("xl/sharedStrings.xml")).contains("<t>Infinity</t>")
+    }
+
+    @Test
     fun cell_references_and_sheet_names_follow_the_rules() {
         assertThat(XlsxWriter.reference(0, 0)).isEqualTo("A1")
         assertThat(XlsxWriter.reference(25, 8)).isEqualTo("Z9")
@@ -182,6 +238,15 @@ class OfficeWritersTest {
     }
 
     @Test
+    fun a_number_longer_than_a_spreadsheet_holds_exactly_stays_text() {
+        // A card number of 16 digits is stored rounded as a number, so it stays the text the person typed.
+        assertThat(Cell.infer("4111111111111111")).isEqualTo(Cell.Text("4111111111111111"))
+        assertThat(Cell.infer("-123456789012345.6")).isEqualTo(Cell.Text("-123456789012345.6"))
+        // A barcode of 13 digits would be exact, but a spreadsheet shows it as 5.9E+12, so it is an identifier and stays text.
+        assertThat(Cell.infer("5901234123457")).isEqualTo(Cell.Text("5901234123457"))
+    }
+
+    @Test
     fun merged_ranges_follow_the_sheet_data_and_name_their_corners() {
         val sheet =
             Sheet(
@@ -199,5 +264,17 @@ class OfficeWritersTest {
     fun a_workbook_with_no_sheet_is_refused() {
         val failure = runCatching { XlsxWriter.write(emptyList()) }.exceptionOrNull()
         assertThat(failure).isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun a_sheet_name_loses_the_apostrophes_at_its_ends_which_excel_refuses() {
+        assertThat(XlsxWriter.uniqueNames(listOf("'Quoted'", "It's fine"))).containsExactly("Quoted", "It's fine").inOrder()
+    }
+
+    @Test
+    fun a_cell_longer_than_excel_holds_is_cut_to_its_limit() {
+        val parts = entries(XlsxWriter.write(listOf(Sheet("S", listOf(listOf(Cell.Text("x".repeat(40_000))))))))
+
+        assertThat(parts.getValue("xl/sharedStrings.xml")).contains("<t>" + "x".repeat(32_767) + "</t>")
     }
 }

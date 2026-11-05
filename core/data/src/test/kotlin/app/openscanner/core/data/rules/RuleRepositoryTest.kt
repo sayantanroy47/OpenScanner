@@ -313,6 +313,10 @@ private class FakeRuleLogDao : RuleLogDao {
 
     override suspend fun byId(id: Long): RuleLogEntity? = rows.firstOrNull { it.id == id }
 
+    override suspend fun delete(id: Long) {
+        rows.removeAll { it.id == id }
+    }
+
     override suspend fun recent(limit: Int): List<RuleLogEntity> = rows.sortedByDescending { it.at }.take(limit)
 
     override fun observeRecent(limit: Int): Flow<List<RuleLogEntity>> = MutableStateFlow(rows.sortedByDescending { it.at }.take(limit))

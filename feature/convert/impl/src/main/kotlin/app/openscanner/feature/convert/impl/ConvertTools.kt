@@ -65,6 +65,10 @@ class PdfToImagesTool : ToolDescriptor {
     override val order: Int = 20
     override val folded: Boolean = true
 
+    // Opens on the document it is started from (A12c-404): a PDF as it is, a scan through its searchable PDF, exported the way Share
+    // and a drag export it (A5-018), so a scan converts too.
+    override val takesOptionalDocument: Boolean = true
+
     override fun routeFor(documentId: String?): NavKey = PdfToImagesRoute(documentId = documentId)
 }
 
@@ -99,6 +103,10 @@ class PdfToOfficeTool : ToolDescriptor {
     override val icon: ImageVector = OsIcons.Page
     override val order: Int = 40
     override val folded: Boolean = true
+
+    // Opens on the document it is started from (A12c-404): a PDF as it is, a scan through its searchable PDF, exported the way Share
+    // and a drag export it (A5-018), so a scan converts too.
+    override val takesOptionalDocument: Boolean = true
 
     override fun routeFor(documentId: String?): NavKey = PdfToOfficeRoute(documentId = documentId)
 }

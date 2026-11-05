@@ -14,8 +14,18 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!--
+      The group the AUTOMATE permission sits in (X2-013), so a grant is one prompt the person can read, under this name, instead of an
+      ungrouped dangerous permission whose prompt is not defined.
+    -->
+    <permission-group
+        android:name="${applicationId}.permission-group.AUTOMATION"
+        android:label="@string/os_feature_automation_impl_permission_group_label"
+        android:description="@string/os_feature_automation_impl_permission_group_description" />
+
     <permission
         android:name="${applicationId}.permission.AUTOMATE"
+        android:permissionGroup="${applicationId}.permission-group.AUTOMATION"
         android:protectionLevel="dangerous"
         android:label="@string/os_feature_automation_impl_permission_label"
         android:description="@string/os_feature_automation_impl_permission_description" />

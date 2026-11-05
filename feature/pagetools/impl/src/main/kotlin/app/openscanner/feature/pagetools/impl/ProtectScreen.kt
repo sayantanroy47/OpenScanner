@@ -29,6 +29,8 @@ fun ProtectScreen(
     onBack: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the protected copy, which the finished card offers first (A6b-022). */
+    onOpenDocument: (String) -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<ProtectViewModel>(
         key = "pdf-protect-${documentId.value}",
@@ -40,6 +42,7 @@ fun ProtectScreen(
         onAction = viewModel::onAction,
         onBack = onBack,
         onDone = onDone,
+        onOpenDocument = onOpenDocument,
         modifier = modifier,
     )
 }
@@ -50,6 +53,7 @@ private fun ProtectContent(
     onAction: (ProtectAction) -> Unit,
     onBack: () -> Unit,
     onDone: () -> Unit,
+    onOpenDocument: (String) -> Unit,
     modifier: Modifier,
 ) {
     val finished = state.resultDocumentId != null
@@ -59,6 +63,7 @@ private fun ProtectContent(
         busy = state.busy,
         done = state.progressDone,
         total = state.progressTotal,
+        onStop = { onAction(ProtectAction.Stop) },
     )
     val job: WorkbenchJob = when {
         finished -> WorkbenchJob.Done(
@@ -81,11 +86,16 @@ private fun ProtectContent(
         title = stringResource(R.string.os_feature_pagetools_impl_protect_title),
         onBack = onBack,
         primaryLabel = if (finished) {
-            stringResource(R.string.os_feature_pagetools_impl_done)
+            stringResource(R.string.os_feature_pagetools_impl_workbench_open_result)
         } else {
             stringResource(R.string.os_feature_pagetools_impl_protect_run)
         },
-        onPrimary = { if (finished) onDone() else onAction(ProtectAction.Protect) },
+        onPrimary = {
+            when {
+                finished -> state.resultDocumentId?.let(onOpenDocument) ?: onDone()
+                else -> onAction(ProtectAction.Protect)
+            }
+        },
         primaryEnabled = finished || state.canProtect,
         page = { ProtectDesk(state = state, onBack = onBack) },
         options = { ProtectOptions(state = state, onAction = onAction) },

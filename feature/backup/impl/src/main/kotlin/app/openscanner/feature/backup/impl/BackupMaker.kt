@@ -51,10 +51,11 @@ class BackupMaker(
         onProgress: (done: Long, total: Long) -> Unit = { _, _ -> },
     ): BackupManifest = try {
         writing.withLock { writeAlone(out, passphrase, onProgress) }
-    } catch (cancelled: CancellationException) {
-        // Stopped while waiting for another backup: [out] was never handed on, and is closed here as the contract says.
+    } catch (failure: Throwable) {
+        // Stopped, or failed before the archive took [out] over (a snapshot that did not copy, a stopped wait for another backup):
+        // [out] is closed here as the contract says, so a provider's file is not left open. Closing twice is harmless.
         runCatching { out.close() }
-        throw cancelled
+        throw failure
     }
 
     /**
@@ -76,7 +77,7 @@ class BackupMaker(
         val snapshot = File(workDir, "snapshot.db")
         try {
             source.copyDatabase(snapshot)
-            StagedDatabase.emptyBarcodeHistory(snapshot)
+            StagedDatabase.emptySealedRows(snapshot)
             val counts = source.counts()
             val (versionName, versionCode) = source.appVersion()
             val meta = BackupMeta(
@@ -109,6 +110,20 @@ class BackupMaker(
         val dir = File(context.cacheDir, WORK_DIR).apply { mkdirs() }
         // The snapshot and the backup are both in the cache while the backup is written.
         return dir.usableSpace >= librarySize() * 2 + SPACE_MARGIN
+    }
+
+    /**
+     * Reads back a backup just written to a folder and checks every byte of it against its manifest (A11b-018). Nothing is kept
+     * but the database's schema, read from a scratch copy in the cache, which is removed.
+     */
+    suspend fun verify(input: InputStream, passphrase: CharArray): BackupManifest = withContext(dispatchers.io) {
+        val job = coroutineContext.job
+        BackupArchive.verify(
+            input,
+            passphrase,
+            File(context.cacheDir, WORK_DIR),
+            checkCancelled = { job.ensureActive() },
+        )
     }
 
     /**
@@ -152,6 +167,21 @@ class BackupMaker(
         }
     }
 
+    /**
+     * How many documents on this phone the staged restore would remove: those whose id the backup does not hold, which were made
+     * after it. Null when the count cannot be made; the preview then says nothing about it rather than a wrong number (A11a-010).
+     */
+    suspend fun documentsRemovedByStaged(): Long? = withContext(dispatchers.io) {
+        try {
+            val kept = StagedDatabase.documentIds(PendingRestore.layoutFor(context).stagedDatabase)
+            documentsOnlyHere(source.documentIds(), kept)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** Marks the staged restore to be applied at the next start. The caller restarts the app. */
     suspend fun confirmRestore() = withContext(dispatchers.io) { PendingRestore.swapFor(context).markPending() }
 
@@ -165,3 +195,6 @@ class BackupMaker(
         const val SPACE_MARGIN = 64L shl 20
     }
 }
+
+/** The documents whose id is in [live] but not in [kept]: the ones a restore to [kept] would remove (A11a-010). */
+internal fun documentsOnlyHere(live: Collection<String>, kept: Set<String>): Long = live.count { it !in kept }.toLong()

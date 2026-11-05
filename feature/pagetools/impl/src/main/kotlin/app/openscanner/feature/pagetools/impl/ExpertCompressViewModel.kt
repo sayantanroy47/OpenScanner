@@ -4,6 +4,7 @@ package app.openscanner.feature.pagetools.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfCompression
@@ -22,7 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -143,7 +143,7 @@ class ExpertCompressViewModel(
 
     private fun open(password: String?) {
         screen.update { it.copy(status = OrganizeStatus.LOADING, errorKey = null) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ExpertCompressViewModel.open") {
             when (val result = tools.openForTool(documentId, password)) {
                 is OpenState.Ready -> {
                     opened = result.opened
@@ -198,7 +198,7 @@ class ExpertCompressViewModel(
         if (current.busy || current.predicting || current.status != OrganizeStatus.READY) return
         val setting = compressionOf(current)
         screen.update { it.copy(predicting = true, errorKey = null) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ExpertCompressViewModel.preview") {
             val result = tools.predictCompression(documentId, document.password, document.info, setting)
             // A measurement of settings the person has since changed is not shown: the size would be for other settings.
             result.onSuccess { bytes ->
@@ -215,7 +215,7 @@ class ExpertCompressViewModel(
         val current = screen.value
         if (current.busy || current.predicting || current.status != OrganizeStatus.READY || current.applied) return
         screen.update { it.copy(busy = true, errorKey = null) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ExpertCompressViewModel.compressInPlace") {
             val result = tools.compressInPlace(documentId, document.password, document.info, compressionOf(screen.value))
             result.onSuccess {
                 val size = tools.document(documentId)?.sizeBytes ?: current.originalBytes

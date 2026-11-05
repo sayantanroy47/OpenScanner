@@ -4,6 +4,7 @@ package app.openscanner.feature.viewer.impl
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.viewer.PdfSize
 import kotlin.math.max
+import kotlin.math.min
 
 /** A page's place in the scrollable content, in pixels: its left and top edge, and its size on screen. */
 data class PageFrame(
@@ -32,7 +33,8 @@ data class PageFrame(
  * - [PdfViewMode.CONTINUOUS]: pages run down the content, centred across it.
  * - [PdfViewMode.SINGLE_PAGE]: each page has a slot one viewport wide (wider when zoomed past its width), and the slots run
  *   across; the viewer turns the page by scrolling sideways.
- * - [PdfViewMode.SPREAD]: pages sit in rows of two, as in a book, with the first page alone on the right.
+ * - [PdfViewMode.SPREAD]: pages sit in rows of two, 1 with 2, 3 with 4, as in a two-page view. With [coverAlone] the first page
+ *   sits by itself on the right, as a book's cover does, and the pairs start from page 2.
  */
 class ViewerLayout private constructor(
     val mode: PdfViewMode,
@@ -50,6 +52,32 @@ class ViewerLayout private constructor(
 
     /** The frame of [page], or null when the layout does not place it. */
     fun frameOf(page: Int): PageFrame? = frames.firstOrNull { it.page == page }
+
+    /**
+     * The content point (x, y) as a place on the nearest page: the page, and where the point sits on it as fractions of the page's
+     * width and height. A point in the gap beside a page takes that page with fractions outside 0 to 1, so it still lands in the
+     * same place after a zoom. Null when the layout has no pages.
+     */
+    fun pagePointAt(x: Float, y: Float): PagePoint? {
+        val frame = frames.minByOrNull { frame ->
+            val dx = max(max(frame.left - x, 0f), x - frame.right)
+            val dy = max(max(frame.top - y, 0f), y - frame.bottom)
+            dx * dx + dy * dy
+        } ?: return null
+        if (frame.width <= 0f || frame.height <= 0f) return null
+        return PagePoint(frame.page, (x - frame.left) / frame.width, (y - frame.top) / frame.height)
+    }
+
+    /**
+     * The scroll that puts [point] under the focus ([focusX], [focusY]) on the viewport, in this layout. The scroll is kept inside the
+     * content. Null when the layout does not place the point's page.
+     */
+    fun scrollKeeping(point: PagePoint, focusX: Float, focusY: Float, viewportWidth: Float, viewportHeight: Float): Scroll? {
+        val frame = frameOf(point.page) ?: return null
+        val x = frame.left + point.fx * frame.width
+        val y = frame.top + point.fy * frame.height
+        return Scroll(x - focusX, y - focusY).clamped(this, viewportWidth, viewportHeight)
+    }
 
     /** The page whose middle is nearest the point (centreX, centreY): the page the person is reading. */
     fun currentPage(centreX: Float, centreY: Float): Int? =
@@ -95,7 +123,8 @@ class ViewerLayout private constructor(
 
         /**
          * Lays out [pageCount] pages in [mode]. [sizeOf] gives a page's size in points, or null while it is not known. [zoom] is
-         * 1 at fit-width. A document with no pages, or a viewport with no width, has no frames.
+         * 1 at fit-width. [coverAlone] only matters in spread: it puts the first page alone on the right. A document with no
+         * pages, or a viewport with no width, has no frames.
          */
         fun build(
             mode: PdfViewMode,
@@ -104,17 +133,23 @@ class ViewerLayout private constructor(
             viewportWidth: Float,
             viewportHeight: Float,
             zoom: Float,
+            coverAlone: Boolean = false,
         ): ViewerLayout {
             if (pageCount <= 0 || viewportWidth <= 0f) {
                 return ViewerLayout(mode, emptyList(), 1f, max(0f, viewportWidth), max(0f, viewportHeight))
             }
             val reference = sizeOf(0)?.takeIf { it.width > 0f } ?: FALLBACK
             val size = { page: Int -> sizeOf(page)?.takeIf { it.width > 0f && it.height > 0f } ?: reference }
-            val scale = viewportWidth * zoom / reference.width
+            // Continuous pages keep their gutter on both sides at every zoom, so fit-width is the viewport less the two gutters
+            // (A7-010). Single page and spread lay out their own gaps and keep the full viewport.
+            val scale = when (mode) {
+                PdfViewMode.CONTINUOUS -> max(1f, viewportWidth - 2 * GAP_PX) * zoom / reference.width
+                else -> viewportWidth * zoom / reference.width
+            }
             return when (mode) {
                 PdfViewMode.CONTINUOUS -> continuous(pageCount, size, scale, viewportWidth, viewportHeight)
                 PdfViewMode.SINGLE_PAGE -> singlePage(pageCount, size, scale, viewportWidth, viewportHeight)
-                PdfViewMode.SPREAD -> spread(pageCount, size, reference, viewportWidth, viewportHeight, zoom)
+                PdfViewMode.SPREAD -> spread(pageCount, size, reference, viewportWidth, viewportHeight, zoom, coverAlone)
             }
         }
 
@@ -178,6 +213,7 @@ class ViewerLayout private constructor(
             viewportWidth: Float,
             viewportHeight: Float,
             zoom: Float,
+            coverAlone: Boolean,
         ): ViewerLayout {
             // At 100 % two pages and the gap between them, inside the margins, fill the viewport: the scale comes from two
             // reference widths, not one.
@@ -185,23 +221,23 @@ class ViewerLayout private constructor(
             val margin = GAP_PX
             val frames = ArrayList<PageFrame>(pageCount)
             var top = margin
-            var rowIndex = 0
             var next = 0
             while (next < pageCount) {
-                // Row 0 is the first page alone, on the right. After it, pages pair up: 1 with 2, 3 with 4, and so on.
-                val row = if (rowIndex == 0) listOf(0) else listOf(next, next + 1).filter { it < pageCount }
+                // Pages pair up from the first: 1 with 2, 3 with 4, and an odd last page sits alone on the left. With the cover
+                // alone, the first page is a row of its own on the right, and the pairs start from page 2.
+                val coverRow = coverAlone && next == 0
+                val row = if (coverRow) listOf(0) else listOf(next, next + 1).filter { it < pageCount }
                 val sizes = row.map { size(it) }
                 val rowHeight = sizes.maxOf { it.height * spreadScale }
                 row.forEachIndexed { index, page ->
                     val width = sizes[index].width * spreadScale
                     val height = sizes[index].height * spreadScale
-                    // Left page ends at the gap, right page starts after it; a lone page is placed on the right.
-                    val left = if (rowIndex != 0 && index == 0) -GAP_PX / 2f - width else GAP_PX / 2f
+                    // A left page ends at the gap, a right page starts after it; the cover, alone, is placed on the right.
+                    val left = if (index == 0 && !coverRow) -GAP_PX / 2f - width else GAP_PX / 2f
                     frames += PageFrame(page, left = left, top = top + (rowHeight - height) / 2f, width = width, height = height)
                 }
                 top += rowHeight + GAP_PX
-                next = if (rowIndex == 0) 1 else next + 2
-                rowIndex++
+                next = if (coverRow) 1 else next + 2
             }
             // The spread's bounding box is centred in the content, which is at least the viewport wide.
             val minLeft = frames.minOf { it.left }
@@ -249,6 +285,12 @@ data class Scroll(val x: Float, val y: Float) {
 /** A place in the document: a page, and how far down it from 0 at its top to 1 at its foot. */
 data class ViewerPosition(val page: Int, val fraction: Float)
 
+/**
+ * A point of the content held as a place on a page: the page, and the point's offset across and down it as fractions of the page's
+ * size. A zoom keeps the place, where a content pixel would drift: the gaps between pages do not scale with the zoom.
+ */
+data class PagePoint(val page: Int, val fx: Float, val fy: Float)
+
 /** Zoom limits and the arithmetic that keeps the point under a finger where it is (FR-VWR-001: 25 % to 1600 %). */
 object ViewerZoom {
     /** Zoom is a factor of fit-width: 1 is 100 %, 0.25 is 25 %, 16 is 1600 %. */
@@ -259,6 +301,17 @@ object ViewerZoom {
     const val DOUBLE_TAP: Float = 2.5f
 
     fun clamp(zoom: Float): Float = if (zoom.isNaN()) 1f else zoom.coerceIn(MIN, MAX)
+
+    /**
+     * The zoom at which a whole page is in the viewport (A7a-D01): its height fills the viewport's height, and it is never wider
+     * than fit-width. A page that is shorter than the viewport at fit-width is whole already, so that is 1. [pixelsPerPoint] is the
+     * scale the layout draws at now, at [zoom]; the scale at fit-width is found from the two. Null when a size is not known.
+     */
+    fun fitPage(viewportHeight: Float, pageHeight: Float, pixelsPerPoint: Float, zoom: Float): Float? {
+        if (viewportHeight <= 0f || pageHeight <= 0f || pixelsPerPoint <= 0f || zoom <= 0f) return null
+        val fitWidthScale = pixelsPerPoint / zoom
+        return clamp(min(1f, viewportHeight / (pageHeight * fitWidthScale)))
+    }
 
     fun percent(zoom: Float): Int = (zoom * 100f).toInt()
 

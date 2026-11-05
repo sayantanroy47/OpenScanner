@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.openscanner.feature.rules.impl
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -46,19 +48,31 @@ fun AutomationLogDestination(onBack: () -> Unit) {
         AutomationLogContent(
             state = state,
             onUndo = { entry ->
-                viewModel.undo(entry) { result ->
-                    // "Undone" is the past of Undo (the glossary); a name the person set since is kept, and said so.
-                    val kept = (result as? UndoResult.Undone)?.kept ?: 0
-                    val message = if (kept > 0) R.string.os_feature_rules_impl_undone_kept else R.string.os_feature_rules_impl_undone
-                    undoHost?.show(resources.getString(message))
-                }
+                viewModel.undo(
+                    entry,
+                    onResult = { result -> undoHost?.show(resources.getString(undoMessageRes(result))) },
+                    onFailed = { undoHost?.show(resources.getString(R.string.os_feature_rules_impl_undo_failed)) },
+                )
             },
-            onApply = viewModel::apply,
-            onDismiss = viewModel::dismiss,
+            onApply = { entry ->
+                viewModel.apply(entry, onFailed = { undoHost?.show(resources.getString(R.string.os_feature_rules_impl_apply_failed)) })
+            },
+            onDismiss = { entry ->
+                viewModel.dismiss(entry, onFailed = { undoHost?.show(resources.getString(R.string.os_feature_rules_impl_dismiss_failed)) })
+            },
             onOpenRun = viewModel::openRun,
             onBack = onBack,
         )
     }
+}
+
+/**
+ * What an Undo says when it is done (R.7). "Undone" is the past of Undo (the glossary); a name the person set since is kept, and said
+ * so. An entry that could not be undone, or was already gone, is not called undone.
+ */
+internal fun undoMessageRes(result: UndoResult): Int = when (result) {
+    is UndoResult.Undone -> if (result.kept > 0) R.string.os_feature_rules_impl_undone_kept else R.string.os_feature_rules_impl_undone
+    UndoResult.NotUndoable, UndoResult.NotFound -> R.string.os_feature_rules_impl_undo_failed
 }
 
 /** The log as drawn (R.7): newest first, each line what one automation did, with Undo, Apply and Dismiss where they apply. */
@@ -143,7 +157,8 @@ private fun EntryRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // A row of buttons that wraps: at 200 % font the three or four labels do not fit one line (A11e).
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             when {
                 entry.status == RuleLogStatus.HELD -> {
                     OsTextButton(text = stringResource(R.string.os_feature_rules_impl_log_apply), onClick = onApply)

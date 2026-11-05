@@ -71,4 +71,15 @@ class DueReminderNotificationsTest {
 
         assertThat(posted().extras.getString(Notification.EXTRA_TITLE)).contains("Due")
     }
+
+    @Test
+    fun a_tap_on_a_reminder_opens_its_document_not_the_library() {
+        DueReminderNotifications(context).show(
+            ReminderData(id = 10L, kind = "DUE", date = "2026-11-01", literal = "1 Nov 2026", documentId = "doc-42"),
+        )
+
+        val tapped = shadowOf(posted().contentIntent).savedIntent
+        assertThat(tapped.action).isEqualTo(LaunchRoutes.ACTION_OPEN)
+        assertThat(tapped.getStringExtra(LaunchRoutes.EXTRA_DOCUMENT)).isEqualTo("doc-42")
+    }
 }

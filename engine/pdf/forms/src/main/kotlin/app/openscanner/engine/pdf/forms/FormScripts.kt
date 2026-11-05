@@ -21,6 +21,14 @@ class FormScripts(
 ) {
     private val order: Map<String, Int> = calculationOrder.withIndex().associate { (index, name) -> name to index }
 
+    /**
+     * The number style of each field whose format rule is `AFNumber_Format`, by field name. A calculation reads such a field's stored text
+     * in its own style: a field shown as `1,234` holds 1234, not the decimal 1.234 that the text alone would read as.
+     */
+    private val numberStyles: Map<String, NumberStyle> = fields.mapNotNull { field ->
+        field.scripts.format?.let { script -> AcrobatRunner.numberStyleOf(script)?.let { field.name to it } }
+    }.toMap()
+
     /** The fields with a calculate script, in the order they are calculated. */
     val calculated: List<PdfFormField> = fields
         .filter { it.scripts.calculate != null }
@@ -60,7 +68,7 @@ class FormScripts(
         val changed = LinkedHashMap<String, String>()
         for (field in calculated) {
             val script = field.scripts.calculate ?: continue
-            val result = AcrobatRunner.calculate(script) { name -> working[name] }
+            val result = AcrobatRunner.calculate(script) { name -> working[name]?.let { plainNumber(name, it) } }
             if (result !is ScriptOutcome.Ran) continue
             val shown = displayText(field, result.value)
             if (working[field.name] != shown) {
@@ -69,5 +77,27 @@ class FormScripts(
             }
         }
         return changed
+    }
+
+    companion object {
+        /**
+         * Whether [text] can be drawn in a form field's appearance: printable ASCII, Latin-1, Greek, Cyrillic and the punctuation the standard
+         * fonts carry. Other scripts (CJK, Indic, Arabic, Hebrew, Thai) are drawn as replacement glyphs or not at all while the value
+         * still changes, so they are refused before anything is written (A4e-D1, A12-011). The native writer checks the same rule.
+         */
+        fun canDraw(text: String): Boolean = text.codePoints().allMatch { drawable(it) }
+
+        private fun drawable(codePoint: Int): Boolean = when (codePoint) {
+            0x09, 0x0A, 0x0D -> true
+            in 0x20..0x7E, in 0xA0..0xFF, in 0x0370..0x03FF, in 0x0400..0x04FF -> true
+            0x20AC, 0x2013, 0x2014, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2022, 0x2026, 0x2030, 0x2039, 0x203A -> true
+            else -> false
+        }
+    }
+
+    /** [name]'s text as a plain decimal, read in the field's own number style; the text as it is when it reads as no number. */
+    private fun plainNumber(name: String, text: String): String {
+        val style = numberStyles[name] ?: return text
+        return AcrobatNumber.parse(text, style)?.toPlainString() ?: text
     }
 }

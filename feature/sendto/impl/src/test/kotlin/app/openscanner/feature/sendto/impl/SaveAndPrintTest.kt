@@ -87,6 +87,31 @@ class SaveAndPrintTest {
     }
 
     @Test
+    fun a_file_that_could_not_be_given_its_name_is_a_failed_save_not_a_saved_one() {
+        val export = temp.newFile("x.pdf").apply { writeBytes(byteArrayOf(9)) }
+        val target = temp.newFolder("saved")
+        // The sink writes every file, but the provider refuses the final name: the save must say so, and leave nothing behind.
+        val sink = object : FolderSink {
+            val written = mutableListOf<File>()
+
+            override fun create(name: String, mimeType: String): OutputStream? {
+                val file = File(target, ".$name.partial")
+                written += file
+                return file.outputStream()
+            }
+
+            override fun commit(): Boolean = false
+
+            override fun discardCreated() {
+                written.forEach { it.delete() }
+            }
+        }
+
+        assertThat(FolderSaver.save(artifact(export, ExportFormat.PDF, "Scan.pdf"), sink)).isNull()
+        assertThat(target.list().orEmpty()).isEmpty()
+    }
+
+    @Test
     fun an_empty_export_directory_is_a_failure() {
         val export = temp.newFolder("empty")
 

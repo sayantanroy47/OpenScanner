@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.rules
 
+import app.openscanner.core.common.FailureNotices
 import app.openscanner.core.data.rules.RuleStore
 import app.openscanner.core.model.Automation
 import app.openscanner.core.model.AutomationConversion
@@ -19,6 +20,7 @@ import app.openscanner.core.model.RuleLogEntry
 import app.openscanner.core.model.RuleLogStatus
 import app.openscanner.core.model.TagId
 import app.openscanner.core.model.TotalsRead
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.Locale
@@ -186,9 +188,19 @@ class RuleEngine(
         for (automation in store.automations()) {
             val trigger = automation.trigger as? AutomationTrigger.Scheduled ?: continue
             if (!automation.enabled || !AutomationTriggers.due(trigger, automation.lastRunAt, now)) continue
-            val eventKey = "scheduled:$now"
+            // The key names the due slot (the last run, or none yet), not this attempt's clock: a run that died part way is run
+            // again from the same slot. The documents it finished are recognised and left alone, and the one it died on is logged
+            // as PENDING, so it is left alone too: a send that may already have gone is never repeated.
+            val eventKey = "scheduled:${automation.id.value}:${automation.lastRunAt ?: 0L}"
             for (id in documents.liveDocuments()) {
-                applyOne(automation, id, eventKey)
+                // One document's failure (a read, a write) is reported and the rest of the run goes on; a cancellation still stops it.
+                try {
+                    applyOne(automation, id, eventKey)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    FailureNotices.report("automation.run", failure)
+                }
             }
             store.markRun(automation.id, now)
             ran++
@@ -209,6 +221,9 @@ class RuleEngine(
     suspend fun applyHeld(entryId: Long): RuleLogEntry? = gate.withLock {
         val entry = store.entry(entryId) ?: return@withLock null
         if (entry.status != RuleLogStatus.HELD) return@withLock null
+        // Marked PENDING before any step runs, as an automatic run is: a run that dies part way (a send, in particular) is then
+        // seen as done, and a second tap on Apply does not send it again.
+        store.updateEntry(entry.copy(status = RuleLogStatus.PENDING))
         // The automation as it is now; when it has been deleted since, the actions the entry planned.
         val automation = store.automation(AutomationId(entry.ruleId.value))
         val changes = if (automation != null && automation.makesCopies) {
@@ -346,17 +361,28 @@ class RuleEngine(
             }
 
             Verdict.MATCH -> {
+                // The entry is written first, as PENDING, so a run that dies part way (the app stops, a step throws) is seen as done
+                // on the next event: its steps, a send in particular, are not repeated. A run that changes nothing drops its entry;
+                // one that changes something becomes APPLIED.
+                val pending = newEntry(automation, documentId, facts.title, key, RuleLogStatus.PENDING, emptyList(), emptyList())
+                val id = store.append(pending)
+                if (id < 0) return null
                 val changes = if (automation.makesCopies) listOf(copyOf(automation, documentId)) else execute(steps, documentId)
                 val stops = automation.options.stopProcessing
-                if (changes.isEmpty()) return RuleRun(ruleId, documentId, RuleLogStatus.APPLIED, NOT_LOGGED, stops)
-                val title = documents.facts(documentId)?.title ?: facts.title
-                val entry = newEntry(automation, documentId, title, key, RuleLogStatus.APPLIED, changes, emptyList())
-                val id = store.append(entry)
-                if (id < 0) {
-                    null
-                } else {
-                    RuleRun(ruleId, documentId, RuleLogStatus.APPLIED, id, stopsProcessing = stops)
+                if (changes.isEmpty()) {
+                    store.removeEntry(id)
+                    return RuleRun(ruleId, documentId, RuleLogStatus.APPLIED, NOT_LOGGED, stops)
                 }
+                val title = documents.facts(documentId)?.title ?: facts.title
+                val applied = pending.copy(
+                    id = id,
+                    status = RuleLogStatus.APPLIED,
+                    changes = changes,
+                    documentTitle = title,
+                    at = clock(),
+                )
+                store.updateEntry(applied)
+                RuleRun(ruleId, documentId, RuleLogStatus.APPLIED, id, stopsProcessing = stops)
             }
         }
     }
@@ -456,6 +482,7 @@ class RuleEngine(
             is ExpenseOutcome.Added -> ExpenseAdded(outcome.expenseId)
             ExpenseOutcome.AlreadyFiled -> null
             ExpenseOutcome.NoTotal -> RuleChange.Skipped(SkipReason.NO_TOTAL.name)
+            ExpenseOutcome.NoDate -> RuleChange.Skipped(SkipReason.NO_DATE.name)
         }
     }
 

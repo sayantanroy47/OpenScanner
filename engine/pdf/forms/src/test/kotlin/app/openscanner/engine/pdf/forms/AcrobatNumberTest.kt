@@ -88,8 +88,8 @@ class AcrobatNumberTest {
     }
 
     @Test
-    fun `negative style 1 drops the minus sign, the colour being the only mark`() {
-        assertThat(AcrobatNumber.format(dec("-1234.5"), style(negative = 1))).isEqualTo("1,234.50")
+    fun `negative style 1 keeps the minus sign, so a negative amount never reads as positive`() {
+        assertThat(AcrobatNumber.format(dec("-1234.5"), style(negative = 1))).isEqualTo("-1,234.50")
     }
 
     @Test
@@ -254,21 +254,25 @@ class AcrobatNumberTest {
     // --- percent ----------------------------------------------------------------------------
 
     @Test
-    fun `a percent is shown as the form holds it, with a sign`() {
-        assertThat(AcrobatNumber.formatPercent(dec("15"), decimals = 0, separators = 0)).isEqualTo("15%")
-        assertThat(AcrobatNumber.formatPercent(dec("15"), decimals = 2, separators = 0)).isEqualTo("15.00%")
-        assertThat(AcrobatNumber.formatPercent(dec("1234.5"), decimals = 1, separators = 0)).isEqualTo("1,234.5%")
+    fun `a percent shows the stored value multiplied by one hundred, with a sign`() {
+        assertThat(AcrobatNumber.formatPercent(dec("0.15"), decimals = 0, separators = 0)).isEqualTo("15%")
+        assertThat(AcrobatNumber.formatPercent(dec("0.15"), decimals = 2, separators = 0)).isEqualTo("15.00%")
+        assertThat(AcrobatNumber.formatPercent(dec("15"), decimals = 0, separators = 0)).isEqualTo("1,500%")
+        assertThat(AcrobatNumber.formatPercent(dec("12.345"), decimals = 1, separators = 0)).isEqualTo("1,234.5%")
     }
 
     @Test
     fun `a percent rounds to its decimals`() {
-        assertThat(AcrobatNumber.formatPercent(dec("0.125"), decimals = 2, separators = 0)).isEqualTo("0.13%")
+        assertThat(AcrobatNumber.formatPercent(dec("0.00125"), decimals = 2, separators = 0)).isEqualTo("0.13%")
     }
 
     @Test
-    fun `formatPercentText reads the typed text and leaves an unreadable one as typed`() {
-        assertThat(AcrobatNumber.formatPercentText("15", decimals = 2, separators = 0)).isEqualTo("15.00%")
+    fun `formatPercentText reads a typed percent as a fraction, and leaves an unreadable text as typed`() {
+        // Typed with a sign, 15% is stored as 0.15 and shown as 15%; typed without one, 15 is shown as 1500%, as Acrobat shows it.
         assertThat(AcrobatNumber.formatPercentText("15%", decimals = 0, separators = 0)).isEqualTo("15%")
+        assertThat(AcrobatNumber.formatPercentText("15", decimals = 2, separators = 0)).isEqualTo("1,500.00%")
+        // Shown text is read again to the same text, so a value formatted twice is not changed.
+        assertThat(AcrobatNumber.formatPercentText("1,500.00%", decimals = 2, separators = 0)).isEqualTo("1,500.00%")
         assertThat(AcrobatNumber.formatPercentText("n/a", decimals = 0, separators = 0)).isEqualTo("n/a")
     }
 

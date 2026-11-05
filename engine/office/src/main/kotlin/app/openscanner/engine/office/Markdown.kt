@@ -48,7 +48,8 @@ object MarkdownWriter {
                     BlockKind.LIST_ITEM -> {
                         val level = OfficeText.listLevel(block.level)
                         val marker = if (OfficeText.isOrdered(block)) "1." else "-"
-                        out.append("  ".repeat(level)).append(marker).append(' ').append(inline(block)).append('\n')
+                        // Four spaces a level: a nested item must sit inside its parent's text, and "1. " puts that text three columns in.
+                        out.append("    ".repeat(level)).append(marker).append(' ').append(inline(block)).append('\n')
                     }
 
                     BlockKind.TABLE -> {
@@ -102,15 +103,18 @@ object MarkdownWriter {
             if (run.bold && run.text.isNotBlank()) "**${text.trim()}**" + (if (run.text.endsWith(" ")) " " else "") else text
         }.trim()
 
-    /** A paragraph line that begins with a character Markdown would read as a heading, quote or list is escaped, so the text stays text. */
+    /**
+     * A paragraph line Markdown would read as something else stays text: a heading, quote or bullet start is escaped, and so is a number
+     * with a dot or bracket after it ("2019. A year" would otherwise open a numbered list).
+     */
     private fun paragraph(text: String): String {
         val first = text.firstOrNull()
-        return if (first != null && (first == '#' || first == '>' || first == '+' || first == '-')) {
-            "\\$text"
-        } else {
-            text
-        }
+        val escaped = if (first != null && (first == '#' || first == '>' || first == '+' || first == '-')) "\\$text" else text
+        return ORDERED_START.replace(escaped) { match -> match.groupValues[1] + "\\" + match.groupValues[2] }
     }
+
+    /** A number of up to nine digits, then a dot or a bracket, then a space or the end of the line: the start of an ordered list item. */
+    private val ORDERED_START = Regex("""^(\d{1,9})([.)])(?=\s|$)""")
 
     private fun table(rows: List<List<String>>): String {
         if (rows.isEmpty()) return ""
@@ -149,7 +153,8 @@ object MarkdownWriter {
 
     /** A YAML double-quoted string: backslashes and quotes escaped, and line breaks turned into spaces. */
     internal fun yamlString(value: String): String {
-        val flat = value.replace(Regex("[\\r\\n\\t]+"), " ")
+        // Line breaks, tabs and every other control character become spaces: YAML double-quoted strings hold no control character.
+        val flat = value.replace(Regex("[\\x00-\\x1F\\x7F]+"), " ")
         val escaped = flat.replace("\\", "\\\\").replace("\"", "\\\"")
         return "\"$escaped\""
     }

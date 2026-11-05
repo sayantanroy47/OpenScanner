@@ -63,6 +63,18 @@ class PresetRepositoryTest {
     }
 
     @Test
+    fun saving_under_a_taken_name_replaces_it_even_when_the_caller_passes_no_list() = runTest {
+        // The unique index on the name would refuse a second row: the replacement is found in the table, not only in the list given.
+        val first = presets.save("Portal", ExportSpec(ExportFormat.PDF, quality = 60))
+        val second = presets.save("Portal", ExportSpec(ExportFormat.PDF, quality = 80))
+
+        assertThat(second.id).isEqualTo(first.id)
+        val mine = presets.observe().first().filterNot { it.isBuiltIn }
+        assertThat(mine).hasSize(1)
+        assertThat(mine.single().spec.quality).isEqualTo(80)
+    }
+
+    @Test
     fun deleting_removes_theirs() = runTest {
         val saved = presets.save("Temporary", ExportSpec(ExportFormat.ZIP))
 

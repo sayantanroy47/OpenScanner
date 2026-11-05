@@ -48,9 +48,17 @@ object FormDataApplier {
             }
             val value = entry.values.firstOrNull().orEmpty()
             when (group.first().type) {
-                FormFieldType.TEXT -> group.forEach { actions += FormDataAction.SetText(it.page, it.id, value) }
+                // A value the standard fonts cannot draw is left out and counted, as a value the form does not offer is. The writer would
+                // refuse it without a word, and the count would not say why the field stayed empty (A12-011).
+                FormFieldType.TEXT -> if (FormScripts.canDraw(value)) {
+                    group.forEach { actions += FormDataAction.SetText(it.page, it.id, value) }
+                } else {
+                    skipped += entry.name
+                }
+
                 FormFieldType.COMBO_BOX -> {
-                    val allowed = group.first().editableChoice || group.first().options.any { matches(it.exportValue, it.label, value) }
+                    val allowed = FormScripts.canDraw(value) &&
+                        (group.first().editableChoice || group.first().options.any { matches(it.exportValue, it.label, value) })
                     if (allowed) {
                         group.forEach { actions += FormDataAction.SetChoice(it.page, it.id, listOf(value)) }
                     } else {

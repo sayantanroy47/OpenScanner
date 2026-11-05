@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -108,9 +109,12 @@ private fun wayLabel(way: FailureWay): Int = when (way) {
  * app can take it, so the screen can say so rather than do nothing.
  */
 internal fun openInAnotherApp(context: Context, uri: String, chooserTitle: String): Boolean {
+    // The read grant is also carried on the clip: the system chooser hands the grant on through the clip, so without it the app
+    // the person picks may not be able to read the file.
     val view = Intent(Intent.ACTION_VIEW)
         .setDataAndType(Uri.parse(uri), PDF_MIME)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .apply { clipData = ClipData.newRawUri(null, Uri.parse(uri)) }
     return try {
         context.startActivity(Intent.createChooser(view, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

@@ -14,26 +14,28 @@ import java.time.LocalDate
  */
 object ReadToLedger {
     /**
-     * The entry [read] suggests, or null when the read has no total. The vendor falls back to [fallbackVendor] and the date to
-     * [fallbackDate] when the read has neither; the currency falls back to [defaultCurrency].
+     * The entry [read] suggests, or null when the read has no total. The vendor falls back to [fallbackVendor] and the currency to
+     * [defaultCurrency].
      *
-     * A negative total (a credit note) gives no draft either: a refund is money coming back, not spending, and the ledger holds
-     * no negative entries. The person can still type the amount in by hand.
+     * The date is only what the receipt shows: a receipt with no date gives a draft with a null date, which the ledger will not
+     * file until the person enters one (A12c-214). A negative total is a refund or a credit note; it is kept as a negative entry, so
+     * it nets the period's total (A12c-218).
      */
     fun draft(
         read: FinancialRead,
         documentId: DocumentId?,
         defaultCurrency: String,
         fallbackVendor: String,
-        fallbackDate: LocalDate,
     ): ExpenseDraft? {
-        val total = read.total?.minor?.takeIf { it >= 0 } ?: return null
-        val date = read.date?.value?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: fallbackDate
+        val total = read.total?.minor ?: return null
+        val date = read.date?.value?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        // A refund's tax comes back with it: a tax the receipt prints as a positive figure takes the sign of its total.
+        val tax = read.tax?.minor?.let { if ((it < 0) != (total < 0)) -it else it }
         return ExpenseDraft(
             vendor = read.vendor?.value?.takeIf { it.isNotBlank() } ?: fallbackVendor,
             occurredOn = date,
             amountMinor = total,
-            taxMinor = read.tax?.minor,
+            taxMinor = tax,
             currency = read.currency?.value?.uppercase() ?: defaultCurrency,
             categoryId = null,
             documentId = documentId,

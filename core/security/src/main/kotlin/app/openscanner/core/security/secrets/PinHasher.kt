@@ -15,6 +15,9 @@ import javax.crypto.spec.PBEKeySpec
  * to hash a four-to-eight digit number would add several megabytes to every build for no gain against an attacker who
  * already holds the hash. PBKDF2 is in the platform, so no dependency is added. The choice is recorded in the phase doc.
  *
+ * OWASP lists Argon2id first. New PINs move to it when the backup format v2 brings an Argon2 implementation (A11b-009): the record
+ * names its algorithm, so that move needs no change to the stored PINs.
+ *
  * The record is self-describing, so the iteration count can be raised later without invalidating existing PINs:
  * `pbkdf2-sha256:<iterations>:<salt, base64>:<hash, base64>`.
  *

@@ -48,8 +48,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
@@ -134,10 +136,15 @@ private fun PinchPage(
     onDoubleTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val path = page.renderPath ?: page.originalPath
+    // The render only: until the pipeline has cropped and straightened the page, the page is a skeleton, never the uncropped original (A8-009).
+    val path = largePagePicture(page)
     val bitmap by produceState<ImageBitmap?>(null, path) {
-        value = withContext(Dispatchers.IO) {
-            DecodedPages.load(path, DECODE_EDGE) { UprightBitmap.decodeFile(path, maxEdge = DECODE_EDGE)?.asImageBitmap() }
+        value = if (path == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                DecodedPages.load(path, DECODE_EDGE) { UprightBitmap.decodeFile(path, maxEdge = DECODE_EDGE)?.asImageBitmap() }
+            }
         }
     }
     var scale by remember(page.id) { mutableFloatStateOf(1f) }
@@ -215,9 +222,13 @@ internal fun DocumentFilmstrip(
     onGoTo: (Int) -> Unit,
     onToggle: (PageId) -> Unit,
     onMove: (PageId, Int) -> Unit,
+    onRotate: (PageId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    val rotateLabel = stringResource(R.string.os_feature_document_impl_cd_rotate)
+    val earlierLabel = stringResource(R.string.os_feature_document_impl_move_left)
+    val laterLabel = stringResource(R.string.os_feature_document_impl_move_right)
     var dragId by remember { mutableStateOf<PageId?>(null) }
     var dragDx by remember { mutableFloatStateOf(0f) }
     val slop = LocalViewConfiguration.current.touchSlop
@@ -287,6 +298,31 @@ internal fun DocumentFilmstrip(
                     .semantics {
                         contentDescription = pageLabel
                         this.selected = isSelected
+                        // A screen reader can turn, and move a page, without a long press (the grid offers the same).
+                        customActions = buildList {
+                            add(
+                                CustomAccessibilityAction(rotateLabel) {
+                                    onRotate(page.id)
+                                    true
+                                },
+                            )
+                            if (index > 0) {
+                                add(
+                                    CustomAccessibilityAction(earlierLabel) {
+                                        onMove(page.id, -1)
+                                        true
+                                    },
+                                )
+                            }
+                            if (index < pages.size - 1) {
+                                add(
+                                    CustomAccessibilityAction(laterLabel) {
+                                        onMove(page.id, 1)
+                                        true
+                                    },
+                                )
+                            }
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -323,6 +359,13 @@ private fun filmstripTarget(state: LazyListState, from: Int, dx: Float): Int {
     val centre = self.offset + self.size / 2f + dx
     return items.firstOrNull { centre >= it.offset && centre < it.offset + it.size }?.index ?: from
 }
+
+/**
+ * The picture the large page shows: the page's render, which carries the crop and the straightening. Null until the render exists,
+ * and the large page then shows a skeleton. It never falls back to the original: a photo shown as the page is the uncropped, tilted
+ * capture the person did not ask to see (A8-009). A failed render is said by the document's Try again chip.
+ */
+internal fun largePagePicture(page: Page): String? = page.renderPath
 
 private const val DECODE_EDGE = 2000
 private const val MAX_SCALE = 5f

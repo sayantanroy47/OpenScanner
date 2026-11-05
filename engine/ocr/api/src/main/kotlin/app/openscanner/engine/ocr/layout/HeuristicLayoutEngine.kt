@@ -60,6 +60,9 @@ object HeuristicLayoutEngine : LayoutEngine {
     const val MARGIN_BAND = 0.08f
 
     private const val MIN_HEIGHT = 1e-4f
+
+    /** The gutter threshold the layout's fraction boxes were tuned with (A3b-001); see [bodyBlocks]. */
+    private const val LEGACY_FRACTION_GUTTER = 1.5f
     private const val MAX_LEVEL = 4
 
     /** A block narrower than this share of the body's span can sit in a column; wider blocks are full width. */
@@ -176,7 +179,9 @@ object HeuristicLayoutEngine : LayoutEngine {
         val context = Body(size, mostlyBold)
         val boxes = body.map { ReadingOrder.Box(it.left, it.top, it.right, it.bottom) }
         val blocks = ArrayList<LayoutBlock>()
-        for (region in ReadingOrder.blocks(boxes)) {
+        // These boxes are page fractions, which are not one unit on both axes, so the gutter threshold stays at the value that
+        // was tuned on them. Passing page-shape-correct boxes (A3b-001, CROSS) lets this move to ReadingOrder's default.
+        for (region in ReadingOrder.blocks(boxes, minVerticalGap = LEGACY_FRACTION_GUTTER)) {
             blocks += regionBlocks(region.lines.map { body[it] }, context)
         }
         // A list item's level is the indent cluster its left edge falls in: the first indent is level 0, the next one 1, and so on.

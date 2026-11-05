@@ -77,6 +77,21 @@ class TaxIdChecksTest {
         assertThat(TaxIdChecks.spanishCif("P4000000B")).isTrue()
     }
 
+    @Test
+    fun `a Spanish type K takes a letter control, and a digit there is not valid`() {
+        // K is in the letter set. For the digits 1234567 the control digit is 4, and the letter at index 4 of "JABCDEFGHI" is D.
+        assertThat(TaxIdChecks.spanishCif("K1234567D")).isTrue()
+        assertThat(TaxIdChecks.spanishCif("K12345674")).isFalse()
+    }
+
+    @Test
+    fun `a Spanish type with either control accepts the digit or the letter`() {
+        // J is not in the letter set and not in the digit set, so either control passes.
+        assertThat(TaxIdChecks.spanishCif("J12345674")).isTrue()
+        assertThat(TaxIdChecks.spanishCif("J1234567D")).isTrue()
+        assertThat(TaxIdChecks.spanishCif("J1234567A")).isFalse()
+    }
+
     // ------------------------------------------------------------------ Netherlands
 
     @Test

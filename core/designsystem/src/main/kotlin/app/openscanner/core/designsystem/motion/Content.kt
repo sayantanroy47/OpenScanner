@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -115,7 +116,9 @@ fun Modifier.developSweep(key: Any?): Modifier {
 
     return this.drawWithContent {
         drawContent()
-        if (progress.value <= 0f) return@drawWithContent
+        // Drawn only while it travels. At rest (1) the band sits on the bottom edge, and its lower half was left as a faint
+        // wash over the bottom of every piece after the sweep had finished.
+        if (progress.value <= 0f || progress.value >= 1f) return@drawWithContent
         val y = size.height * progress.value
         drawRect(
             brush = Brush.verticalGradient(
@@ -160,7 +163,9 @@ fun RollingNumber(
             shown = update
         }
     }
-    Text(text = shown.roundToInt().toString(), modifier = modifier, style = style, color = color)
+    // Derived, so the text recomposes only when the rounded figure changes, not on every frame of the roll.
+    val text by remember { derivedStateOf { shown.roundToInt().toString() } }
+    Text(text = text, modifier = modifier, style = style, color = color)
 }
 
 /**
@@ -177,23 +182,25 @@ fun Modifier.highlighterSweep(
     progressForIndex: Float = 1f,
 ): Modifier {
     val motion = OsTheme.motion
-    if (!motion.animationsEnabled) return this.highlighted(color, fraction = 1f)
+    if (!motion.animationsEnabled) return this.highlighted(color) { 1f }
 
     val sweep = remember { Animatable(0f) }
     LaunchedEffect(key) {
         sweep.snapTo(0f)
         sweep.animateTo(progressForIndex, animationSpec = motion.settle)
     }
-    return this.highlighted(color, fraction = sweep.value)
+    // Read in the draw: a sweep over a row redraws the mark for each frame and recomposes nothing (A13c-003's rule).
+    return this.highlighted(color) { sweep.value }
 }
 
-/** The mark itself, at [fraction] of the full width. Shared by both branches of [highlighterSweep]. */
-private fun Modifier.highlighted(color: Color, fraction: Float): Modifier = drawWithContent {
-    if (fraction > 0f) {
+/** The mark itself, at [fraction] of the full width, read while it draws. Shared by both branches of [highlighterSweep]. */
+private fun Modifier.highlighted(color: Color, fraction: () -> Float): Modifier = drawWithContent {
+    val shown = fraction()
+    if (shown > 0f) {
         drawRect(
             color = color,
             topLeft = Offset(0f, size.height * MARK_TOP_FRACTION),
-            size = Size(size.width * fraction.coerceIn(0f, 1f), size.height * MARK_HEIGHT_FRACTION),
+            size = Size(size.width * shown.coerceIn(0f, 1f), size.height * MARK_HEIGHT_FRACTION),
         )
     }
     drawContent()

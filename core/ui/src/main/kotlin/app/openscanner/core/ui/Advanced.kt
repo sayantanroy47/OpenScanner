@@ -38,6 +38,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.osFocusRing
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -180,6 +181,7 @@ fun AdvancedOptionRow(
                     Modifier
                 },
             )
+            .then(if (onClick != null) Modifier.osFocusRing(interaction, RoundedCornerShape(OsTheme.shape.row)) else Modifier)
             .padding(horizontal = OsSpacing.md, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -233,7 +235,7 @@ fun AdvancedScreen(
                     modifier = Modifier.padding(horizontal = OsSpacing.xxs),
                 )
             }
-            val shape = RoundedCornerShape(20.dp)
+            val shape = RoundedCornerShape(OsTheme.shape.row)
             Column(
                 Modifier
                     .fillMaxWidth()

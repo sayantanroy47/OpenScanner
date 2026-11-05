@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.proactive
 
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.testing.TestDispatchers
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -17,7 +18,7 @@ class ProactiveInsightsTest {
     private fun words(count: Int, prefix: String = "alpha") = (1..count).joinToString(" ") { "$prefix$it" }
 
     private fun insights(store: FakeProactiveStore, withWords: Map<String, Set<DocumentId>> = emptyMap()) =
-        ProactiveInsights(store) { query -> withWords[query].orEmpty() }
+        ProactiveInsights(store, TestDispatchers(eager = true)) { query -> withWords[query].orEmpty() }
 
     // Four page hashes whose pairwise distances are all 32 bits, so no two of them match.
     private val h1 = 0x0000000000000000L
@@ -336,7 +337,7 @@ class ProactiveInsightsTest {
         val store = FakeProactiveStore()
         store.seed(a, text = "garden garden invoice invoice payment")
         var asked: String? = null
-        val spy = ProactiveInsights(store) { query ->
+        val spy = ProactiveInsights(store, TestDispatchers(eager = true)) { query ->
             asked = query
             emptySet()
         }
@@ -351,7 +352,7 @@ class ProactiveInsightsTest {
         val store = FakeProactiveStore()
         store.seed(a, text = "invoice")
         var asked = false
-        val spy = ProactiveInsights(store) {
+        val spy = ProactiveInsights(store, TestDispatchers(eager = true)) {
             asked = true
             emptySet()
         }

@@ -17,14 +17,24 @@ data class TierPolicy(
     val workerParallelism: Int,
     /**
      * The longest side, in pixels, the text detector is shown; a page is shrunk to it, and the recogniser still reads the full-size
-     * page. The same on every tier: 960 on the Lite tier was measured and lost the trailing `<` of a passport's machine-readable
-     * line and every word of a small test page, so the saving is not worth the reading.
+     * page. 1600 on every tier (A3-014, measured on the stress set: 1600 read 0.06 CER against 0.21 at 1280, for about 11 per cent
+     * more detection time). The Lite tier was 1280 until A3-009 (round 3) measured it dropping a whole line of 8 pt Georgia (CER
+     * 0.126 at 1280 against 0.003 at 1600); a slower page is better than a silently missing line, and Lite still decodes photographs
+     * smaller ([decodeLongEdgePx]), which keeps its memory below the standard tier's. 960 on any tier was measured and lost the
+     * trailing `<` of a passport's machine-readable line and every word of a small test page, so it is not used.
      */
     val textDetectionLongSide: Int,
     /** The longest side, in pixels, a page is decoded to for text; the recogniser's strips are cut from this picture. */
     val recognitionMaxEdgePx: Int,
     /** The most pixels a straightened page may have; a larger outline is drawn smaller, in the same shape. */
     val maxRenderPixels: Long,
+    /**
+     * The longest side, in pixels, a photograph is decoded to before its page is straightened (S5-009). A 48-50 MP photo decoded to
+     * 3,508 px gives a page about 210 dpi on A4; the larger values cost memory per warp (about 100 MB at 6,000 px), so each tier
+     * sets its own. The Lite tier is lower to keep its memory; the flagship value is held at the standard one until a peak-heap
+     * measurement on a flagship phone has been made.
+     */
+    val decodeLongEdgePx: Int,
     /** How many lines of text the recogniser reads in one run; a wide line costs hundreds of MB of working memory per run (M1 1.24). */
     val recognitionBatchSize: Int,
     /**
@@ -44,9 +54,10 @@ data class TierPolicy(
         fun of(tier: DeviceTier): TierPolicy = when (tier) {
             DeviceTier.T0_LITE -> TierPolicy(
                 tier = tier,
+                decodeLongEdgePx = 3000,
                 analysisIntervalMillis = 150,
                 workerParallelism = 1,
-                textDetectionLongSide = 1280,
+                textDetectionLongSide = 1600,
                 recognitionMaxEdgePx = 2000,
                 recognitionBatchSize = 2,
                 maxRenderPixels = 9_000_000L,
@@ -56,9 +67,10 @@ data class TierPolicy(
 
             DeviceTier.T1_STANDARD -> TierPolicy(
                 tier = tier,
+                decodeLongEdgePx = 3508,
                 analysisIntervalMillis = 0,
                 workerParallelism = 2,
-                textDetectionLongSide = 1280,
+                textDetectionLongSide = 1600,
                 recognitionMaxEdgePx = 2600,
                 recognitionBatchSize = 8,
                 maxRenderPixels = 24_000_000L,
@@ -68,9 +80,10 @@ data class TierPolicy(
 
             DeviceTier.T2_FLAGSHIP -> TierPolicy(
                 tier = tier,
+                decodeLongEdgePx = 3508,
                 analysisIntervalMillis = 0,
                 workerParallelism = 4,
-                textDetectionLongSide = 1280,
+                textDetectionLongSide = 1600,
                 recognitionMaxEdgePx = 2600,
                 recognitionBatchSize = 8,
                 maxRenderPixels = 36_000_000L,

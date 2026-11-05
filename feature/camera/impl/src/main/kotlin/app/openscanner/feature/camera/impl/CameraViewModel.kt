@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.common.UprightBitmap
+import app.openscanner.core.common.launchSafely
+import app.openscanner.core.common.safeLaunchHandler
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.capture.SplitGroup
@@ -22,6 +24,7 @@ import app.openscanner.core.domain.imaging.GuidanceEngine
 import app.openscanner.core.domain.imaging.GuidanceScores
 import app.openscanner.core.domain.imaging.Luma
 import app.openscanner.core.domain.imaging.SheetComposer
+import app.openscanner.core.domain.imaging.CheckedOutline
 import app.openscanner.core.domain.imaging.StillGeometry
 import app.openscanner.core.domain.imaging.StillOutline
 import app.openscanner.core.domain.stack.ContinuousPolicy
@@ -39,10 +42,12 @@ import app.openscanner.core.model.CaptureSession
 import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.PaperPreset
+import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.SheetPlacement
@@ -66,6 +71,7 @@ import app.openscanner.feature.camera.contract.LiveTextLine
 import app.openscanner.feature.camera.contract.TextGrabOutcome
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.barcode.BarcodeReadTracker
+import app.openscanner.feature.camera.impl.barcode.historyText
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CaptureResult
 import app.openscanner.feature.camera.impl.facade.CapturedStill
@@ -111,16 +117,10 @@ data class CameraUiState(
     /** Set when a capture failed, so the screen can show one message without a log. */
     val lastErrorKey: String? = null,
     val capturing: Boolean = false,
-    /** What the viewfinder is telling the user this frame (FR-CAP-003). */
-    val guidance: Guidance = Guidance(Guidance.Hint.NONE, GuidanceScores(), readyToCapture = false),
-    /** The detected page, for the viewfinder's outline (FR-CAP-002). */
-    val detectedQuad: app.openscanner.core.model.Quad? = null,
     /** True while auto-capture is armed; a mode or the user can turn it off. */
     val autoCapture: Boolean = true,
     /** How long the page must stay locked and steady before auto-capture fires (FR-CAP-003). */
     val autoCaptureMillis: Int = ScanningSettings.DEFAULT_AUTO_CAPTURE_MILLIS,
-    /** Set for one frame when auto-capture fired, so the screen can show the flash it always shows. */
-    val autoCaptureJustFired: Boolean = false,
     /**
      * The pages that were already in the document when the camera opened: a resumed draft's earlier pages, or a
      * finished document's. Only pages outside this set are this session's to finish or discard.
@@ -152,8 +152,25 @@ data class CameraUiState(
     val pendingRetake: PageId? = null,
     /** The code the sheet is showing, set once a code has really been read and cleared when the person closes it. */
     val barcodeResult: BarcodeValue? = null,
+    /**
+     * A second code read while the sheet showed the first (A1-016): it waits here, unseen, and the sheet shows it once the
+     * person closes the first, so the sheet never changes under their finger.
+     */
+    val pendingBarcode: BarcodeValue? = null,
     /** True when the active mode reads codes but this device could not start the reader. */
     val barcodeUnavailable: Boolean = false,
+    /**
+     * A code seen in the picture while Document mode was on (G-003): offered in a small chip that never stops a capture, and
+     * opened in the barcode sheet when tapped. Null when there is none, or the person hid it.
+     */
+    val noticedCode: BarcodeValue? = null,
+    /** Whether Document mode looks for codes in the picture to offer them (Settings, Scanning; G-003). */
+    val noticeCodes: Boolean = true,
+    /**
+     * True when the document the camera was asked to add pages to could not be opened (A1b-014): no draft is started, so the
+     * pages can never be filed somewhere the person did not choose, and the screen closes with a message.
+     */
+    val resumeFailed: Boolean = false,
     /** What Text grab is showing: nothing, a read in progress, or the lines it found (M1 1.15-01). */
     val textGrab: TextGrabState = TextGrabState.None,
     /** The lines Text grab sees in the viewfinder now, outlined on the preview to be tapped (M1 1.15-01). */
@@ -179,8 +196,6 @@ data class CameraUiState(
     val multiDocument: Boolean = false,
     /** False when the scan must end as one document (scan-for-result), so Several is not offered. */
     val canSplit: Boolean = true,
-    /** Every page the detector sees in the current frame, for the outlines the viewfinder draws in several-documents mode. */
-    val detectedQuads: List<Quad> = emptyList(),
     /** Hands-free: the book's pages are taken as they settle after each turn (1.17-02). */
     val handsFree: Boolean = false,
     /** The page the first spread of a book starts on, for the "pp. 34-35" counter (M1 1.7-04). */
@@ -209,6 +224,8 @@ data class CameraUiState(
     val checkCropAfterShot: Boolean = true,
     /** The shot being checked: its picture and the crop the camera found, until the person keeps it or takes it again. */
     val cropCheck: CropCheck? = null,
+    /** The filter a Document-mode page starts on (Settings, Scanning; A1c-017); Auto unless the person chose another. */
+    val defaultFilterId: String = FilterIds.AUTO,
 ) {
     /** The one instruction the viewfinder gives next: a skipped duplicate, the pass of a two-sided stack, or the mode's. */
     val promptKey: String?
@@ -231,6 +248,15 @@ data class CameraUiState(
     val offersAutoCapture: Boolean
         get() = modes.firstOrNull { it.id == activeModeId }?.info?.supportsAutoCapture != false
 
+    /**
+     * True when auto-capture waits out its window before it fires, which is what the shutter's countdown ring shows. Continuous
+     * and hands-free fire without a window (at the sharpest steady frame, or as a turned page settles), so a ring there filled
+     * toward a shot that came at another moment or not at all.
+     */
+    val countsDown: Boolean
+        get() = autoCapture && offersAutoCapture && !continuous &&
+            !(handsFree && modes.firstOrNull { it.id == activeModeId }?.pageTurnCapture == true)
+
     /** True when the active mode reads the viewfinder's text instead of keeping pages (Text grab, M1 1.15-01). */
     val readsTextLive: Boolean
         get() = modes.firstOrNull { it.id == activeModeId }?.let { !it.createsDocument && !it.readsBarcodes } == true
@@ -245,15 +271,33 @@ data class CameraUiState(
 }
 
 /**
- * A shot shown on its crop before it joins the tray. [imagePath] is the original, upright at [width] x [height]; [quad] is
- * the outline the camera found in it, which is also what a corner snaps to while it is dragged.
+ * What the viewfinder draws from each analysed frame (A1b-019): the guidance, the page's outline and, in several-documents
+ * mode, every outline. They change ten to fifteen times a second, so they live in their own flow ([CameraViewModel.liveState]),
+ * read only by the overlay, the guidance and the shutter's countdown; in [CameraUiState] they recomposed the whole camera
+ * screen on every frame.
+ */
+data class CameraLiveState(
+    /** What the viewfinder is telling the user this frame (FR-CAP-003). */
+    val guidance: Guidance = Guidance(Guidance.Hint.NONE, GuidanceScores(), readyToCapture = false),
+    /** The detected page, for the viewfinder's outline (FR-CAP-002). */
+    val detectedQuad: Quad? = null,
+    /** Every page the detector sees in the current frame, for the outlines the viewfinder draws in several-documents mode. */
+    val detectedQuads: List<Quad> = emptyList(),
+)
+
+/**
+ * A shot shown on its crop before it joins the tray. [imagePath] is the original; [quad] is the outline the camera found in
+ * it, which is also what a corner snaps to while it is dragged.
  */
 data class CropCheck(
     val pageId: PageId,
     val imagePath: String,
-    val width: Int,
-    val height: Int,
     val quad: Quad,
+    /**
+     * True when the outline check says the outline is probably not the page (S1-C06, S1-D03): a wrong object, a second
+     * sheet, a page half missed. The check then opens whatever the settings say, and says why.
+     */
+    val doubtful: Boolean = false,
 )
 
 /** What the person decided about a shot shown on its crop. */
@@ -402,6 +446,12 @@ sealed interface CameraAction {
 
     /** Turns the crop check after each shot on or off, for this and later sessions. */
     data object ToggleCropCheck : CameraAction
+
+    /** Opens the code Document mode noticed in the picture in the barcode sheet (G-003). */
+    data object OpenNoticedCode : CameraAction
+
+    /** Hides the noticed code's chip; the same code is not offered again until it has left the picture (G-003). */
+    data object HideNoticedCode : CameraAction
 }
 
 class CameraViewModel(
@@ -463,6 +513,11 @@ class CameraViewModel(
     private val cameraModes: TypedSettingsStore<CameraModeSettings>? = null,
     /** True for the first run (R.12): the camera opens in Document mode with the modes and the settings out of sight. */
     private val firstRun: Boolean = false,
+    /** Decodes a still upright and grey at [StillOutline.DECODE_EDGE]; a test supplies a picture for its few bytes. */
+    private val decodeStillLuma: suspend (jpeg: ByteArray) -> LumaImage? = { decodeStillJpeg(it) },
+    /** Puts an outline on the page's edges in a still and says whether it is probably not the page (S1-C06). */
+    private val refineOutline: suspend (DetectorRegistry?, LumaImage, Quad) -> CheckedOutline =
+        { registry, still, quad -> StillOutline.refineChecked(registry, still, quad) },
 ) : ViewModel() {
     /** Pages deleted from the tray and where they were, so their Undo can put them back in the tray at their place. */
     private val trayTrash = mutableMapOf<TrashItemId, Pair<CapturedPage, Int>>()
@@ -481,6 +536,11 @@ class CameraViewModel(
     )
 
     val uiState: StateFlow<CameraUiState> = state
+
+    /** The per-frame values, apart from [uiState] so a frame recomposes only what draws them (A1b-019). */
+    private val live = MutableStateFlow(CameraLiveState())
+
+    val liveState: StateFlow<CameraLiveState> = live
 
     /** The camera this session drives: the viewfinder binds through the same one the shutter takes pictures with. */
     internal val cameraFacade: CameraFacade get() = facade
@@ -546,33 +606,64 @@ class CameraViewModel(
     /** When the page became ready for auto-capture, or 0 while it is not. Touched only on the analysis lane. */
     private var readySince = 0L
 
+    /** The page's focus and exposure, asked for once per lock and waited for by the shot (A1-010); touched only on the lane. */
+    private val pageFocus = PageFocusGate()
+
+    /** The page focus the current lock asked for, which a shot waits on; 0 when none is waited for. Touched only on the lane. */
+    private var pendingFocus = 0
+
+    /** How many page focuses have been asked for, so each has its own number. Touched only on the lane. */
+    private var focusRequests = 0
+
+    /** The number of the page focus that has reported back, written when the focus returns on the main thread. */
+    @Volatile
+    private var focusSettled = 0
+
+    /** Set by a tap or long press on the viewfinder: the page's focus waits for the next lock (A1-010), applied on the lane. */
+    private val manualFocusRequested = AtomicBoolean(false)
+
+    /**
+     * The scanning settings as last read: a session takes its grid, level and shutter-sound choices from them when it is made,
+     * so a choice made before the session existed is not lost (A1-011).
+     */
+    @Volatile
+    private var scanningNow: ScanningSettings? = null
+
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("CameraViewModel.init") {
+            // A window stored at the old 3.2 s default moves to the new one once (A1-011); a window the person chose stays.
+            val store = scanning ?: return@launchSafely
+            if (store.get().dwellDefaults < ScanningSettings.DWELL_DEFAULTS) store.update { it.withCurrentDwell() }
+        }
+        viewModelScope.launchSafely("CameraViewModel.init") {
             scanning?.flow?.collect { settings ->
+                scanningNow = settings
                 state.update {
                     it.copy(
                         autoCapture = settings.autoCapture,
-                        autoCaptureMillis = settings.autoCaptureMillis,
+                        autoCaptureMillis = settings.withCurrentDwell().autoCaptureMillis,
+                        noticeCodes = settings.noticeCodes,
+                        defaultFilterId = settings.defaultFilterId,
                         continuous = settings.continuousMode,
                         splitAtSeparators = settings.splitAtSeparators,
                         dropBlankBacks = settings.dropBlankBacks,
                         handsFreeIntervalMillis = settings.handsFreeIntervalMillis.toLong(),
                         keepBarcodeHistory = settings.barcodeHistory,
                         checkCropAfterShot = settings.checkCropAfterShot,
-                        session = it.session?.copy(shutterSoundEnabled = settings.shutterSound),
+                        session = it.session?.withRememberedView(settings),
                     )
                 }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("CameraViewModel.init") {
             cameraModes?.flow?.collect { settings ->
                 state.update {
                     it.copy(pinnedModeIds = settings.pinnedModes, pinHintSeen = settings.pinHintSeen)
                 }
             }
         }
-        viewModelScope.launch { startSession() }
-        viewModelScope.launch(analysisContext) {
+        viewModelScope.launchSafely("CameraViewModel.init") { startSession() }
+        viewModelScope.launch(analysisContext + safeLaunchHandler("CameraViewModel.init")) {
             for (frame in frames) {
                 try {
                     analyse(frame)
@@ -592,17 +683,25 @@ class CameraViewModel(
     private suspend fun startSession() {
         val resumeId = resumeDocumentId
         val reopened = resumeId?.let { persistence.resumeSession(it).getOrNull() }
+        if (resumeId != null && reopened == null) {
+            // The camera was opened to add pages to one document. Starting a new draft instead filed the pages as a new
+            // document with nothing said (A1b-014); the camera closes with a message, and nothing is written.
+            state.update { it.copy(resumeFailed = true) }
+            return
+        }
         if (resumeId != null && reopened != null) {
             documentId = resumeId
-            state.value = state.value.copy(
-                session = reopened.session,
-                baselinePageIds = reopened.session.pages.map { it.id }.toSet(),
-                thumbnails = reopened.thumbnails,
-                // An unfinished scan is still the scan being made: its pages can be finished as they are.
-                resumedDraft = reopened.isDraft && reopened.session.pages.isNotEmpty(),
-                activeModeId = modes.all.firstOrNull { it.info.sourceMode == reopened.session.modeId }?.id
-                    ?: state.value.activeModeId,
-            )
+            state.update {
+                it.copy(
+                    session = reopened.session.withRememberedView(scanningNow),
+                    baselinePageIds = reopened.session.pages.map { it.id }.toSet(),
+                    thumbnails = reopened.thumbnails,
+                    // An unfinished scan is still the scan being made: its pages can be finished as they are.
+                    resumedDraft = reopened.isDraft && reopened.session.pages.isNotEmpty(),
+                    activeModeId = modes.all.firstOrNull { it.info.sourceMode == reopened.session.modeId }?.id
+                        ?: it.activeModeId,
+                )
+            }
             return
         }
         val mode = modes.byId(openingModeId)
@@ -623,16 +722,18 @@ class CameraViewModel(
         result.fold(
             onSuccess = { document ->
                 documentId = document.id
-                state.value = state.value.copy(
-                    session = CaptureSession(
-                        documentId = document.id,
-                        modeId = mode.info.sourceMode,
-                        startedAt = Clock.System.now(),
-                    ),
-                )
+                state.update {
+                    it.copy(
+                        session = CaptureSession(
+                            documentId = document.id,
+                            modeId = mode.info.sourceMode,
+                            startedAt = Clock.System.now(),
+                        ).withRememberedView(scanningNow),
+                    )
+                }
             },
             onFailure = { error ->
-                state.value = state.value.copy(lastErrorKey = error.messageKey)
+                state.update { it.copy(lastErrorKey = error.messageKey) }
             },
         )
     }
@@ -647,20 +748,24 @@ class CameraViewModel(
     private fun selectMode(modeId: String) {
         val mode = modes.all.firstOrNull { it.id == modeId } ?: return
         if (mode.id == state.value.activeModeId) return
-        viewModelScope.launch { cameraModes?.update { it.usedMode(mode.id) } }
-        state.value = state.value.copy(
-            activeModeId = mode.id,
-            modeNote = null,
-            liveText = emptyList(),
-            barcodeResult = null,
-            detectedQuad = null,
-            textGrab = TextGrabState.None,
-        )
+        launchGuarded(ACTION_FAILED) { cameraModes?.update { it.usedMode(mode.id) } }
+        state.update {
+            it.copy(
+                activeModeId = mode.id,
+                modeNote = null,
+                liveText = emptyList(),
+                barcodeResult = null,
+                pendingBarcode = null,
+                noticedCode = null,
+                textGrab = TextGrabState.None,
+            )
+        }
+        live.update { it.copy(detectedQuad = null) }
         barcodeResetRequested.set(true)
         guidanceResetRequested = true
         val session = state.value.session ?: return
         if (session.pages.isNotEmpty()) return
-        viewModelScope.launch {
+        launchGuarded(ACTION_FAILED) {
             repository.setSourceMode(session.documentId, mode.info.sourceMode)
             repository.setDocumentType(session.documentId, mode.info.defaultDocType, confidence = null)
         }
@@ -684,30 +789,37 @@ class CameraViewModel(
             torchRestored = true
             // The torch comes back on only if the user asked for that and it was on when they left: a light that
             // switches itself on is a battery drain in the one screen where they cannot see the setting.
-            viewModelScope.launch {
-                val settings = scanning?.get() ?: return@launch
+            viewModelScope.launchSafely("CameraViewModel.onCameraState") {
+                val settings = scanning?.get() ?: return@launchSafely
                 if (settings.rememberTorch && settings.lastTorchOn) {
                     facade.setTorch(true)
                     state.update { it.copy(session = it.session?.copy(torchOn = true)) }
                 }
             }
         }
-        state.value = state.value.copy(
-            camera = cameraState,
-            // A viewfinder that never starts has a reason key and nowhere else to go. Reporting it
-            // through the error banner is what makes a black preview say why it is black.
-            lastErrorKey = when {
-                cameraState is CameraState.Failed -> cameraState.reasonKey
-                // A viewfinder that runs again no longer has the reason it stopped, so the banner over it goes.
-                cameraState is CameraState.Previewing && state.value.camera is CameraState.Failed -> null
-                else -> state.value.lastErrorKey
-            },
-        )
+        state.update {
+            it.copy(
+                camera = cameraState,
+                // A viewfinder that never starts has a reason key and nowhere else to go. Reporting it
+                // through the error banner is what makes a black preview say why it is black.
+                lastErrorKey = when {
+                    cameraState is CameraState.Failed -> cameraState.reasonKey
+                    // A viewfinder that runs again no longer has the reason it stopped, so the banner over it goes.
+                    cameraState is CameraState.Previewing && it.camera is CameraState.Failed -> null
+                    else -> it.lastErrorKey
+                },
+            )
+        }
         if (cameraState !is CameraState.Previewing) {
             // A paused viewfinder has no steady hand to report on, and keeping the last verdict would
             // leave "hold still" on screen behind a permission prompt.
             guidanceResetRequested = true
             detectorResetRequested.set(true)
+            // An outline found before a stop or a restart belongs to the old picture: a rebind can turn the picture (the view's
+            // shape changed), so the outline and the shutter's copy of it are dropped until the new frames give one.
+            latestQuad = null
+            latestQuads = emptyList()
+            live.update { it.copy(detectedQuad = null, detectedQuads = emptyList()) }
         }
     }
 
@@ -746,11 +858,43 @@ class CameraViewModel(
         if (continuousResetRequested.getAndSet(false)) continuousPolicy.reset()
         if (pageTurnResetRequested.getAndSet(false)) pageTurn.reset()
         if (forgetAllRequested.getAndSet(false)) duplicates.forget()
+        if (manualFocusRequested.getAndSet(false)) {
+            pageFocus.onManualFocus()
+            pendingFocus = 0
+        }
         repeat(forgetLastRequests.getAndSet(0)) { duplicates.forgetLast() }
     }
 
     /** True when no shot is being taken or kept and the session is not being finished, so auto-capture may fire. */
     private fun canShoot(): Boolean = !state.value.capturing && !state.value.busy && !captureInFlight
+
+    /**
+     * Asks the camera to focus and meter on the page at [centre], for the lock that has just begun (A1-010). The answer is recorded
+     * under this request's number, so a late answer to an earlier request is not taken for this one.
+     */
+    private fun requestPageFocus(centre: Point) {
+        focusRequests += 1
+        val request = focusRequests
+        pendingFocus = request
+        viewModelScope.launchSafely("CameraViewModel.pageFocus") {
+            recoverUnlessCancelled(false) { facade.focusOnPage(centre.x, centre.y) }
+            focusSettled = request
+        }
+    }
+
+    /** True when a shot that is otherwise due may be taken now: the page's focus has reported back, or its wait has run its cap. */
+    private fun pageFocusMayShoot(now: Long): Boolean =
+        pageFocus.mayShoot(now, settled = pendingFocus == 0 || focusSettled == pendingFocus)
+
+    /**
+     * This session with the view choices the person last made in Settings (A1-011): the grid, the level and the shutter sound.
+     * A session made before the settings were read keeps its defaults until they are.
+     */
+    /** The middle of the outline, in viewfinder fractions. */
+    private fun Quad.centre(): Point = Point(
+        points.map { it.x }.average().toFloat(),
+        points.map { it.y }.average().toFloat(),
+    )
 
     private suspend fun analyse(frame: LumaImage) {
         applyLaneRequests()
@@ -762,9 +906,10 @@ class CameraViewModel(
         if (!mode.createsDocument) {
             // Text grab looks for lines, not a page: no outline, and no page guidance ("hold still") to follow.
             readLiveText(frame)
-            state.update { it.copy(detectedQuad = null, guidance = NO_GUIDANCE) }
+            live.update { it.copy(detectedQuad = null, guidance = NO_GUIDANCE) }
             return
         }
+        if (mode.info.sourceMode == SourceMode.DOCUMENT) noticeCodes(frame)
         val hints = DetectionHints(mode.preferredAspectRatio, mode.aspectSpread, mode.toleratesGlare)
         val multiDocument = state.value.multiDocument
         // Several documents: the single-page detection runs once and is handed to the search as what the one-page
@@ -778,7 +923,7 @@ class CameraViewModel(
         if (multiDocument) {
             val quads = all.map { it.quad }
             latestQuads = quads
-            state.update { it.copy(detectedQuads = quads) }
+            live.update { it.copy(detectedQuads = quads) }
         }
         val autoEnabled = state.value.autoCapture && mode.info.supportsAutoCapture
         val guidance = guidanceEngine.evaluate(frame, detection, autoEnabled)
@@ -787,6 +932,15 @@ class CameraViewModel(
         // when the page has stayed ready for the whole window, and the countdown ring on screen is driven by
         // the same `readyToCapture`, so what the user watches is what the shutter waits for.
         val now = nowMillis()
+        // The page's lock (A1-010): the page's focus and exposure are set once, when the outline first steadies, and a shot that
+        // is due waits for them (pageFocusMayShoot). A lock that is lost lets the next lock ask again.
+        if (guidance.readyToCapture) {
+            val centre = quad?.centre()
+            if (centre != null && pageFocus.onLocked()) requestPageFocus(centre)
+        } else {
+            pageFocus.onUnlocked()
+            pendingFocus = 0
+        }
         var skippedDuplicate = false
         var firedHash: Long? = null
         val shouldFire: Boolean
@@ -797,7 +951,7 @@ class CameraViewModel(
             }
             // Hands-free (M1 1.17-02): a page is taken when the picture settles after a page turn, or when the timer says so.
             val good = guidance.hint == Guidance.Hint.HOLD_STILL || guidance.hint == Guidance.Hint.NONE
-            var fire = pageTurn.onFrame(guidance.scores.steadiness, good, now) && canShoot()
+            var fire = pageTurn.onFrame(guidance.scores.steadiness, good, now) && canShoot() && pageFocusMayShoot(now)
             if (fire) {
                 val hash = PerceptualHash.of(frame)
                 if (duplicates.isDuplicate(hash)) {
@@ -816,7 +970,7 @@ class CameraViewModel(
             // page that looks like one already taken is skipped rather than photographed twice.
             val good = guidance.hint == Guidance.Hint.HOLD_STILL || guidance.hint == Guidance.Hint.NONE
             // The unclamped focus measure: the clamped sharpness saturates, so the policy could not rank frames once it reached the ceiling.
-            var fire = continuousPolicy.onFrame(good, guidance.scores.sharpnessVariance) && canShoot()
+            var fire = continuousPolicy.onFrame(good, guidance.scores.sharpnessVariance) && canShoot() && pageFocusMayShoot(now)
             if (fire) {
                 val hash = PerceptualHash.of(frame)
                 if (duplicates.isDuplicate(hash)) {
@@ -832,35 +986,100 @@ class CameraViewModel(
         } else {
             if (!guidance.readyToCapture) {
                 readySince = 0L
+                dwellPeak.reset()
             } else if (readySince == 0L) {
                 readySince = now
             }
-            val windowElapsed = readySince != 0L && now - readySince >= state.value.autoCaptureMillis
-            shouldFire = guidance.readyToCapture && windowElapsed && canShoot()
+            // The page has been ready for the whole window (A1-011; the sharpness gate is part of readyToCapture). The shot is
+            // then taken at the sharpest frame of the window's end, not at whichever frame happened to end it (G-007).
+            val sinceReady = if (readySince == 0L) -1L else now - readySince
+            val window = state.value.autoCaptureMillis.toLong()
+            val focus = guidance.scores.sharpnessVariance
+            shouldFire = guidance.readyToCapture && dwellPeak.onFrame(sinceReady, window, focus) && canShoot() && pageFocusMayShoot(now)
         }
-        state.update {
-            it.copy(
-                guidance = guidance,
-                detectedQuad = quad,
-                autoCaptureJustFired = shouldFire,
-                // The skipped page is still under the camera until it is taken away; the prompt says so for that long.
-                duplicateSkipped = skippedDuplicate ||
-                    (it.duplicateSkipped && guidance.hint == Guidance.Hint.NEXT_PAGE),
-            )
-        }
+        live.update { it.copy(guidance = guidance, detectedQuad = quad) }
+        // The skipped page is still under the camera until it is taken away; the prompt says so for that long. Written only
+        // when it changes, so an ordinary frame does not touch the screen's state.
+        val skipped = skippedDuplicate || (state.value.duplicateSkipped && guidance.hint == Guidance.Hint.NEXT_PAGE)
+        if (skipped != state.value.duplicateSkipped) state.update { it.copy(duplicateSkipped = skipped) }
         firedHash?.let { duplicates.remember(it) }
         if (shouldFire) {
+            pageFocus.onShot()
             continuousPolicy.reset()
             pageTurn.taken(now)
             // The cooldown is the engine's own: once a capture fires it stays quiet until the page is
             // taken away, so a page left under the phone is photographed once.
             guidanceEngine.noteFired()
             readySince = 0L
+            dwellPeak.reset()
             // The frame that fired was judged steady and in focus, so the shot is taken now: a refocus first would wait up
             // to half a second and photograph a later moment than the sharpest frame the policy chose. A frame the engine
             // called blurry still gets one.
             val refocus = guidance.hint == Guidance.Hint.BLURRY
-            viewModelScope.launch { capture(refocus = refocus) }
+            val fingerprinted = firedHash != null
+            launchGuarded(CAPTURE_FAILED) { capture(refocus = refocus, fingerprinted = fingerprinted) }
+        }
+    }
+
+    /** Picks the sharpest frame at the end of the auto-capture window (G-007); touched only on the analysis lane. */
+    private val dwellPeak = DwellPeak()
+
+    /** When the picture was last looked at for codes, whether a look is running, and the code the person hid (G-003). */
+    private var noticeAt = Long.MIN_VALUE / 2
+
+    @Volatile
+    private var noticeBusy = false
+
+    /** The copy of a frame the code reader reads, reused: only one look runs at a time ([noticeBusy]). */
+    private var noticeBytes = ByteArray(0)
+
+    @Volatile
+    private var noticeMisses = 0
+
+    @Volatile
+    private var hiddenNotice: String? = null
+
+    /**
+     * Looks for a code in a Document-mode frame now and then (G-003): at most twice a second, never two at once, off the lane
+     * so the outline and auto-capture are not held up, on the small analysis frame. A code is offered in a chip; the chip goes
+     * when the code has not been seen for a few looks.
+     */
+    private fun noticeCodes(frame: LumaImage) {
+        val reader = barcodes ?: return
+        val now = nowMillis()
+        val current = state.value
+        if (!current.noticeCodes || noticeBusy || now - noticeAt < NOTICE_EVERY_MS || current.barcodeResult != null) return
+        noticeAt = now
+        noticeBusy = true
+        val size = frame.width * frame.height
+        if (noticeBytes.size != size) noticeBytes = ByteArray(size)
+        val bytes = noticeBytes
+        frame.luminance.copyInto(bytes, endIndex = size)
+        val width = frame.width
+        val height = frame.height
+        viewModelScope.launch(workContext + safeLaunchHandler("CameraViewModel.noticeCodes")) {
+            try {
+                val found = recoverUnlessCancelled<List<BarcodeValue>>(emptyList()) {
+                    if (reader.isAvailable()) reader.decode(bytes, width, height) else emptyList()
+                }.firstOrNull { it.text.isNotEmpty() }
+                if (found == null) {
+                    // Gone for a few looks in a row: the chip goes, and a code the person hid may be offered again.
+                    noticeMisses += 1
+                    if (noticeMisses >= NOTICE_MISSES_TO_CLEAR) {
+                        hiddenNotice = null
+                        if (state.value.noticedCode != null) state.update { it.copy(noticedCode = null) }
+                    }
+                } else {
+                    noticeMisses = 0
+                    // A mode changed while the frame was read is not offered the old mode's code.
+                    val documentMode = modes.byId(state.value.activeModeId).info.sourceMode == SourceMode.DOCUMENT
+                    if (documentMode && found.text != hiddenNotice && state.value.noticedCode?.text != found.text) {
+                        state.update { it.copy(noticedCode = found) }
+                    }
+                }
+            } finally {
+                noticeBusy = false
+            }
         }
     }
 
@@ -902,9 +1121,10 @@ class CameraViewModel(
         frame.luminance.copyInto(bytes, endIndex = size)
         val width = frame.width
         val height = frame.height
-        viewModelScope.launch(workContext) {
+        viewModelScope.launch(workContext + safeLaunchHandler("CameraViewModel.readLiveText")) {
             try {
-                val lines = runCatching { grabber.readFrame(bytes, width, height) }.getOrDefault(emptyList())
+                // A cancelled read (the view model is cleared mid-read) is let through, as in the other reads here.
+                val lines = recoverUnlessCancelled<List<LiveTextLine>>(emptyList()) { grabber.readFrame(bytes, width, height) }
                 // A mode changed while the frame was read is not shown the old mode's text.
                 if (state.value.readsTextLive) state.update { it.copy(liveText = lines) }
             } finally {
@@ -921,24 +1141,32 @@ class CameraViewModel(
     private suspend fun analyseBarcodes(frame: LumaImage) {
         val reader = barcodes
         if (reader == null || !reader.isAvailable()) {
-            state.update { it.copy(barcodeUnavailable = true, detectedQuad = null) }
+            if (!state.value.barcodeUnavailable) state.update { it.copy(barcodeUnavailable = true) }
+            live.update { it.copy(detectedQuad = null) }
             return
         }
         val found = reader.decode(frame.luminance, frame.width, frame.height)
         val read = barcodeTracker.onFrame(found)
         val outline = found.firstOrNull()?.corners?.takeIf { it.size == CORNER_FLOATS }?.let(Quad::fromFloats)
-        state.update {
-            it.copy(
-                detectedQuad = outline,
-                barcodeResult = read ?: it.barcodeResult,
-                barcodeUnavailable = false,
-            )
+        live.update { it.copy(detectedQuad = outline) }
+        if (read != null || state.value.barcodeUnavailable) {
+            state.update {
+                val shown = it.barcodeResult
+                when {
+                    read == null -> it.copy(barcodeUnavailable = false)
+                    shown == null -> it.copy(barcodeResult = read, barcodeUnavailable = false)
+                    // The sheet is open on another code: the new one waits until it is closed (A1-016).
+                    shown.text != read.text -> it.copy(pendingBarcode = read, barcodeUnavailable = false)
+                    else -> it.copy(barcodeUnavailable = false)
+                }
+            }
         }
         // As the launch-time sealing does (AppContainer): a history entry that cannot be written must not end frame analysis, which
         // runs for the rest of the screen, so the failure is logged here rather than thrown out of the loop.
         if (read != null && state.value.keepBarcodeHistory) {
             try {
-                barcodeHistory?.record(read.text, read.symbology.name)
+                // A Wi-Fi code is kept without its password (A1c-022): the network's name is enough to know the entry again.
+                barcodeHistory?.record(historyText(read.text), read.symbology.name)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -950,9 +1178,9 @@ class CameraViewModel(
 
     /** Turns auto-capture on or off for this session (FR-CAP-003). */
     fun setAutoCapture(enabled: Boolean) {
-        state.value = state.value.copy(autoCapture = enabled)
+        state.update { it.copy(autoCapture = enabled) }
         guidanceResetRequested = true
-        viewModelScope.launch { scanning?.update { it.copy(autoCapture = enabled) } }
+        launchGuarded(ACTION_FAILED) { scanning?.update { it.copy(autoCapture = enabled) } }
     }
 
     fun onAction(action: CameraAction) {
@@ -966,7 +1194,8 @@ class CameraViewModel(
             }
 
             CameraAction.DismissBarcode -> {
-                state.update { it.copy(barcodeResult = null) }
+                // A code read while this one was shown is shown next (A1-016).
+                state.update { it.copy(barcodeResult = it.pendingBarcode, pendingBarcode = null) }
                 // The code can be read again once the person keeps pointing at it; the lane, which owns the tracker, re-arms it.
                 barcodeDismissRequested.set(true)
             }
@@ -976,11 +1205,14 @@ class CameraViewModel(
                 // take, so a press there must not add an unseen page to the session.
                 if (modes.byId(state.value.activeModeId).readsBarcodes) return
                 // A press is not a frame judged sharp, so a focus gone stale is refreshed first.
-                viewModelScope.launch { capture(refocus = true) }
+                launchGuarded(CAPTURE_FAILED) { capture(refocus = true, fingerprinted = false) }
             }
 
             is CameraAction.DeletePage -> {
-                viewModelScope.launch { trashPage(action.pageId) }
+                // The tray does not change under a shot being kept or a session being finished: both read it, and a delete
+                // that writes the session back from an older copy would put a page back or drop a new one.
+                if (state.value.busy || captureInFlight) return
+                launchGuarded(ACTION_FAILED) { trashPage(action.pageId) }
             }
 
             is CameraAction.PageBack -> {
@@ -996,31 +1228,36 @@ class CameraViewModel(
                 // The next capture takes this page's place; nothing is deleted until a replacement exists, so
                 // backing out of a retake never costs the page (FR-CAP-009).
                 state.update { it.copy(pendingRetake = action.pageId, focusedPageId = action.pageId) }
+                // The page to take again is under the camera already: auto-capture takes it without its being lifted (A1-015).
+                guidanceResetRequested = true
             }
 
             is CameraAction.DismissQuality -> {
                 state.update { it.copy(quality = it.quality - action.pageId) }
-                viewModelScope.launch { actions.dismissQuality(action.pageId) }
+                launchGuarded(ACTION_FAILED) { actions.dismissQuality(action.pageId) }
             }
 
             is CameraAction.MovePage -> {
-                viewModelScope.launch { movePage(action.pageId, action.delta) }
+                // As for a delete: the order is written from the session as it is when the move starts.
+                if (state.value.busy || captureInFlight) return
+                launchGuarded(ACTION_FAILED) { movePage(action.pageId, action.delta) }
             }
 
             is CameraAction.FocusPage -> {
-                state.value = state.value.copy(focusedPageId = action.pageId)
+                state.update { it.copy(focusedPageId = action.pageId) }
             }
 
             CameraAction.ToggleTorch -> {
                 val session = state.value.session ?: return
                 val enabled = !session.torchOn
                 facade.setTorch(enabled)
-                state.value = state.value.copy(session = session.copy(torchOn = enabled))
-                viewModelScope.launch { scanning?.update { it.copy(lastTorchOn = enabled) } }
+                state.update { it.copy(session = session.copy(torchOn = enabled)) }
+                launchGuarded(ACTION_FAILED) { scanning?.update { it.copy(lastTorchOn = enabled) } }
             }
 
             is CameraAction.FocusAt -> {
                 facade.focusAt(action.x, action.y, action.lock)
+                manualFocusRequested.set(true)
                 state.update { it.copy(focusPoint = FocusPoint(action.x, action.y, action.lock, nowMillis())) }
             }
 
@@ -1035,17 +1272,21 @@ class CameraViewModel(
             }
 
             CameraAction.ToggleGrid -> {
-                state.value = state.value.let { current ->
-                    val session = current.session ?: return@let current
-                    current.copy(session = session.copy(gridVisible = !session.gridVisible))
+                val enabled = !(state.value.session?.gridVisible ?: false)
+                state.update { current ->
+                    val session = current.session ?: return@update current
+                    current.copy(session = session.copy(gridVisible = enabled))
                 }
+                launchGuarded(ACTION_FAILED) { scanning?.update { it.copy(gridVisible = enabled) } }
             }
 
             CameraAction.ToggleLevel -> {
-                state.value = state.value.let { current ->
-                    val session = current.session ?: return@let current
-                    current.copy(session = session.copy(levelVisible = !session.levelVisible))
+                val enabled = !(state.value.session?.levelVisible ?: true)
+                state.update { current ->
+                    val session = current.session ?: return@update current
+                    current.copy(session = session.copy(levelVisible = enabled))
                 }
+                launchGuarded(ACTION_FAILED) { scanning?.update { it.copy(levelVisible = enabled) } }
             }
 
             CameraAction.ToggleAutoCapture -> {
@@ -1054,24 +1295,25 @@ class CameraViewModel(
 
             CameraAction.ToggleShutterSound -> {
                 val enabled = !(state.value.session?.shutterSoundEnabled ?: true)
-                state.value = state.value.let { current ->
-                    val session = current.session ?: return@let current
+                state.update { current ->
+                    val session = current.session ?: return@update current
                     current.copy(session = session.copy(shutterSoundEnabled = enabled))
                 }
-                viewModelScope.launch { scanning?.update { it.copy(shutterSound = enabled) } }
+                launchGuarded(ACTION_FAILED) { scanning?.update { it.copy(shutterSound = enabled) } }
             }
 
             CameraAction.Finish -> {
-                viewModelScope.launch { finish() }
+                launchGuarded(SAVE_FAILED) { finish() }
             }
 
             CameraAction.Discard -> {
                 if (state.value.busy) return
-                viewModelScope.launch { discard() }
+                launchGuarded(SAVE_FAILED) { discard() }
             }
 
             CameraAction.ToggleMultiDocument -> {
-                state.update { it.copy(multiDocument = !it.multiDocument, detectedQuads = emptyList()) }
+                state.update { it.copy(multiDocument = !it.multiDocument) }
+                live.update { it.copy(detectedQuads = emptyList()) }
                 latestQuads = emptyList()
                 // The single-page detection is skipped while several pages are searched for, so its frame-to-frame memory
                 // is stale either way the switch goes.
@@ -1099,7 +1341,7 @@ class CameraViewModel(
                 val enabled = !state.value.continuous
                 state.update { it.copy(continuous = enabled) }
                 continuousResetRequested.set(true)
-                viewModelScope.launch { scanning?.update { it.copy(continuousMode = enabled) } }
+                launchGuarded(ACTION_FAILED) { scanning?.update { it.copy(continuousMode = enabled) } }
             }
 
             CameraAction.ToggleDuplex -> {
@@ -1145,11 +1387,11 @@ class CameraViewModel(
             }
 
             CameraAction.DismissError -> {
-                state.value = state.value.copy(lastErrorKey = null)
+                state.update { it.copy(lastErrorKey = null) }
             }
 
             is CameraAction.PinMode -> {
-                viewModelScope.launch { cameraModes?.update { it.pinned(action.modeId) } }
+                launchGuarded(ACTION_FAILED) { cameraModes?.update { it.pinned(action.modeId) } }
             }
 
             is CameraAction.KeepCrop -> {
@@ -1158,12 +1400,29 @@ class CameraViewModel(
 
             CameraAction.RetakeShot -> {
                 cropDecision?.complete(CropDecision.Retake)
+                // The page is still under the camera: auto-capture takes it again after the window, instead of waiting for it
+                // to be lifted away first (A1-015).
+                guidanceResetRequested = true
+            }
+
+            CameraAction.OpenNoticedCode -> {
+                val code = state.value.noticedCode ?: return
+                hiddenNotice = code.text
+                state.update { it.copy(noticedCode = null, barcodeResult = code) }
+                if (state.value.keepBarcodeHistory) {
+                    launchGuarded(ACTION_FAILED) { barcodeHistory?.record(historyText(code.text), code.symbology.name) }
+                }
+            }
+
+            CameraAction.HideNoticedCode -> {
+                hiddenNotice = state.value.noticedCode?.text
+                state.update { it.copy(noticedCode = null) }
             }
 
             CameraAction.ToggleCropCheck -> {
                 val enabled = !state.value.checkCropAfterShot
                 state.update { it.copy(checkCropAfterShot = enabled) }
-                viewModelScope.launch { scanning?.update { it.copy(checkCropAfterShot = enabled) } }
+                launchGuarded(ACTION_FAILED) { scanning?.update { it.copy(checkCropAfterShot = enabled) } }
             }
 
             is CameraAction.SetTwoSides -> {
@@ -1193,47 +1452,52 @@ class CameraViewModel(
      * only after the bytes are safe, so a mode can reject a capture but never lose one. [refocus] refreshes a focus gone
      * stale before the shot; auto-capture passes false for a frame it judged sharp.
      */
-    private suspend fun capture(refocus: Boolean) {
+    private suspend fun capture(refocus: Boolean, fingerprinted: Boolean) {
         val current = state.value
         // A shot taken while the session is being joined, split or trashed would land in a draft that has already gone, and
         // one taken while the last shot's pages are still being written would race them for the draft's next page index.
         if (current.session == null || current.capturing || current.busy || captureInFlight) return
         captureInFlight = true
         try {
-            takeAndKeep(refocus)
+            takeAndKeep(refocus, fingerprinted)
         } finally {
             captureInFlight = false
         }
     }
 
-    /** The body of [capture], run while [captureInFlight] holds every other shot off. */
-    private suspend fun takeAndKeep(refocus: Boolean) {
+    /**
+     * The body of [capture], run while [captureInFlight] holds every other shot off. [fingerprinted] is true when the lane
+     * remembered the shot's picture as a page already taken (continuous, hands-free), so a shot taken again forgets it.
+     */
+    private suspend fun takeAndKeep(refocus: Boolean, fingerprinted: Boolean) {
         val current = state.value
         val session = current.session ?: return
         val mode = modes.byId(current.activeModeId)
         if (current.capturing || current.busy) return
-        state.value = current.copy(capturing = true, lastErrorKey = null, modeNote = null)
+        state.update { it.copy(capturing = true, lastErrorKey = null, modeNote = null) }
 
         // The outline the user was looking at when they pressed, taken before the shutter's own latency.
         val quadAtShutter = latestQuad
         val quadsAtShutter = if (current.multiDocument) latestQuads else emptyList()
         var captured: CapturedStill? = null
-        val result = facade.takePicture(refocus = refocus) { still ->
+        val result = facade.takePicture(refocus = refocus, refocusAt = quadAtShutter?.centre()) { still ->
             captured = still
         }
 
         val still = captured
         if (result !is CaptureResult.Saved || still == null) {
-            state.value = state.value.copy(
-                capturing = false,
-                lastErrorKey = (result as? CaptureResult.Failed)?.reasonKey ?: "capture_failed",
-            )
+            state.update {
+                it.copy(
+                    capturing = false,
+                    lastErrorKey = (result as? CaptureResult.Failed)?.reasonKey ?: "capture_failed",
+                )
+            }
             return
         }
 
         // A mode that keeps nothing reads the still and shows what it said; no page is made (M1 1.15-01).
         if (!mode.createsDocument) {
-            state.value = state.value.copy(capturing = false, textGrab = TextGrabState.Reading)
+            state.update { it.copy(capturing = false, textGrab = TextGrabState.Reading) }
             val outcome = textGrabber?.read(still.jpeg) ?: TextGrabOutcome.Unavailable
             state.update { it.copy(textGrab = outcome.toState()) }
             return
@@ -1253,7 +1517,11 @@ class CameraViewModel(
         )
         val liveQuad = quadAtShutter?.let { StillGeometry.toStill(it, viewport) }
         val stillLuma = decodeStill(still.jpeg)
-        val pageQuad = outlineInStill(stillLuma, liveQuad, viewport, mode) ?: viewport.asQuad()
+        // A mode that cuts its own crop (a book spread) cuts it inside what the viewfinder showed: the outline the detector
+        // found is often one page of the two, and the halves of that would be two halves of one page. Without this the halves
+        // were cut from the whole sensor picture, a fifth of which on each side the person never saw on a tall screen.
+        val outline = if (mode.cutsOwnCrop) null else outlineInStill(stillLuma, liveQuad, viewport, mode, current.multiDocument)
+        val pageQuad = outline?.quad ?: viewport.asQuad()
         val quarterTurned = still.rotationDegrees % 180 != 0
         val persisted = persistence.persistPage(
             documentId = session.documentId,
@@ -1261,15 +1529,21 @@ class CameraViewModel(
             width = if (quarterTurned) still.height else still.width,
             height = if (quarterTurned) still.width else still.height,
             quad = pageQuad,
+            // The camera's focal length goes into the page's first recipe (S1-C05, CROSS-2), so the straighten step gives the page
+            // its true shape without a second write of the recipe per shot.
+            focalOfLongEdge = still.focalOfLongEdge,
         )
 
         persisted.fold(
             onSuccess = { taken ->
-                // The person sees the shot on its crop first, when they asked for that: a wrong outline is put right, or
-                // the page taken again, while it is still under the camera.
-                val page = checkCrop(taken, pageQuad, mode) ?: run {
+                // The person sees the shot on its crop first, when they asked for that or when the outline is probably not
+                // the page: a wrong outline is put right, or the page taken again, while it is still under the camera.
+                val page = checkCrop(taken, pageQuad, mode, doubtful = outline?.doubtful == true) ?: run {
                     persistence.discardPage(taken.id)
-                    state.value = state.value.copy(capturing = false)
+                    // A shot taken again is not a page already taken: the lane forgets its picture, or the same page would
+                    // be skipped as a repeat.
+                    if (fingerprinted) forgetLastRequests.incrementAndGet()
+                    state.update { it.copy(capturing = false) }
                     return@fold
                 }
                 // The page joins the session before the mode hears about it: a mode that asks for the last
@@ -1280,10 +1554,10 @@ class CameraViewModel(
                 if (withPage == null) {
                     // The session was discarded while the shutter was open, so the page has no draft to join.
                     persistence.discardPage(page.id)
-                    state.value = state.value.copy(capturing = false)
+                    state.update { it.copy(capturing = false) }
                     return@fold
                 }
-                state.value = state.value.copy(session = withPage, focusedPageId = page.id)
+                state.update { it.copy(session = withPage, focusedPageId = page.id) }
                 // What the tray held before the mode heard of the shot: the pages the mode makes from it (a book spread's
                 // second half) are the ones not in here, and only those are checked below.
                 val idsBefore = withPage.pages.mapTo(HashSet()) { it.id }
@@ -1300,15 +1574,22 @@ class CameraViewModel(
                 }
                 if (!accepted) {
                     persistence.discardPage(page.id)
-                    state.value = state.value.copy(
-                        capturing = false,
-                        session = state.value.session?.withoutPage(page.id),
-                        focusedPageId = null,
-                        lastErrorKey = if (modeFailed) "capture_failed" else state.value.lastErrorKey,
-                    )
+                    state.update {
+                        it.copy(
+                            capturing = false,
+                            session = it.session?.withoutPage(page.id),
+                            focusedPageId = null,
+                            lastErrorKey = if (modeFailed) "capture_failed" else it.lastErrorKey,
+                        )
+                    }
                     return@fold
                 }
-                state.value = state.value.copy(capturing = false)
+                state.update { it.copy(capturing = false) }
+                // Document mode's pages start on the filter the person chose in Settings (A1c-017); every other mode keeps its own.
+                val defaultFilter = state.value.defaultFilterId
+                if (mode.info.sourceMode == SourceMode.DOCUMENT && defaultFilter != FilterIds.AUTO) {
+                    contextFor(withPage, mode).setFilter(page.id, defaultFilter)
+                }
                 // One picture is the whole of an ID photo session: it goes straight on to the maker.
                 if (mode.opensIdPhotoMaker) {
                     finish()
@@ -1318,6 +1599,8 @@ class CameraViewModel(
                 if (retaking != null) {
                     val replaced = persistence.replacePage(session.documentId, retaking, page.id)
                     if (replaced.isSuccess) {
+                        // The new page is what the old one was to the mode: an ID card's back stays its back (A1-012).
+                        state.value.session?.let { live -> mode.onReplaced(contextFor(live, mode), retaking, page.id) }
                         state.update { current ->
                             current.copy(
                                 session = current.session?.let { live ->
@@ -1347,7 +1630,7 @@ class CameraViewModel(
                 // Several documents: the other pages in the picture are kept too, each cut by its own outline from the
                 // same still, so one press of the shutter makes as many pages as there are pages on the table (1.18-01).
                 quadsAtShutter.drop(1).forEach { other ->
-                    val extra = persistence.persistPage(
+                    val persistedExtra = persistence.persistPage(
                         documentId = session.documentId,
                         openStream = { still.jpeg.inputStream() },
                         width = if (quarterTurned) still.height else still.width,
@@ -1355,13 +1638,22 @@ class CameraViewModel(
                         quad = StillGeometry.toStill(other, viewport).let { quad ->
                             stillLuma?.let { refineOn(it, quad) } ?: quad
                         },
-                    ).getOrNull() ?: return@forEach
+                        focalOfLongEdge = still.focalOfLongEdge,
+                    )
+                    val extra = persistedExtra.getOrNull()
+                    if (extra == null) {
+                        // A page of the picture that could not be kept is said, not dropped without a word.
+                        persistedExtra.errorOrNull()?.let { error ->
+                            state.update { it.copy(lastErrorKey = error.messageKey) }
+                        }
+                        return@forEach
+                    }
                     state.update { it.copy(session = it.session?.withPage(extra)) }
                     checkQuality(extra.id)
                 }
             },
             onFailure = { error ->
-                state.value = state.value.copy(capturing = false, lastErrorKey = error.messageKey)
+                state.update { it.copy(capturing = false, lastErrorKey = error.messageKey) }
             },
         )
     }
@@ -1372,17 +1664,24 @@ class CameraViewModel(
     /**
      * Shows [page] on its crop and waits: the page to keep, with the crop the person settled on written to it, or null when
      * they want it taken again. A shot is not checked where checking would stop a flow that takes pages by itself
-     * (continuous, hands-free), where one shot makes several pages or pieces, or where the mode does its own cutting.
+     * (continuous, hands-free) or where one shot makes several pages, unless its outline is [doubtful]: such a shot is held
+     * for a look whatever the flow and whatever the setting (S1-D03), because a page kept on the wrong object is otherwise
+     * found only in the review. Nothing is shown where the crop is not the camera's to keep: pieces joined into one, the ID
+     * photo maker's cut, and a book spread, whose halves replace the outline as soon as it is kept (A1-013).
      */
-    private suspend fun checkCrop(page: CapturedPage, quad: Quad, mode: CaptureMode): CapturedPage? {
+    private suspend fun checkCrop(page: CapturedPage, quad: Quad, mode: CaptureMode, doubtful: Boolean): CapturedPage? {
         val current = state.value
-        val wanted = current.checkCropAfterShot && !current.continuous && !current.multiDocument &&
-            !(current.handsFree && mode.pageTurnCapture) && !mode.joinsPieces && !mode.opensIdPhotoMaker
-        if (!wanted) return page
+        val cropIsKept = !mode.joinsPieces && !mode.opensIdPhotoMaker && !mode.cutsOwnCrop
+        val asked = current.checkCropAfterShot && !current.continuous && !current.multiDocument &&
+            !(current.handsFree && mode.pageTurnCapture)
+        if (!cropIsKept || !(asked || doubtful)) return page
         val decision = CompletableDeferred<CropDecision>()
         cropDecision = decision
         state.update {
-            it.copy(capturing = false, cropCheck = CropCheck(page.id, page.originalPath, page.width, page.height, quad))
+            it.copy(
+                capturing = false,
+                cropCheck = CropCheck(page.id, page.originalPath, quad, doubtful = doubtful),
+            )
         }
         val answer = try {
             decision.await()
@@ -1392,7 +1691,13 @@ class CameraViewModel(
         }
         return when (answer) {
             is CropDecision.Keep -> {
-                if (answer.quad != quad) persistence.setCrop(page.id, answer.quad)
+                if (answer.quad != quad) {
+                    // The page is kept on the camera's outline when the person's corners cannot be written. That is said, not
+                    // dropped without a word: the check showed the corners they chose (A1-023).
+                    persistence.setCrop(page.id, answer.quad).errorOrNull()?.let { error ->
+                        state.update { it.copy(lastErrorKey = error.messageKey) }
+                    }
+                }
                 page
             }
 
@@ -1403,20 +1708,50 @@ class CameraViewModel(
     }
 
     /** The still, upright and grey at [StillOutline.DECODE_EDGE], for finding the page in it; null when it cannot be read. */
-    private suspend fun decodeStill(jpeg: ByteArray): LumaImage? = runCatching {
-        withContext(workContext) {
-            val bitmap = UprightBitmap.decode(jpeg, maxEdge = StillOutline.DECODE_EDGE) ?: return@withContext null
-            try {
-                Luma.fromBitmap(bitmap)
-            } finally {
-                bitmap.recycle()
-            }
-        }
-    }.getOrNull()
+    private suspend fun decodeStill(jpeg: ByteArray): LumaImage? = recoverUnlessCancelled<LumaImage?>(null) {
+        withContext(workContext) { decodeStillLuma(jpeg) }
+    }
 
-    /** [quad] put on the page's real edges in [still] (see [QuadRefiner]); [quad] itself if that fails. */
+    /**
+     * Launches [block] for an action from the screen, and turns an exception nothing else caught into the message [errorKey]
+     * names (A1b-016): logged by its class only (a message can carry a code's text or a file name), the busy and capturing
+     * flags cleared so Done, the shutter and Close work again, and the app left running. A cancelled launch is let through.
+     */
+    private fun launchGuarded(errorKey: String, block: suspend () -> Unit): Job = viewModelScope.launch {
+        try {
+            block()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            app.openscanner.core.common.OsLog.w("Camera", "action failed: ${failure::class.simpleName}")
+            state.update { it.copy(busy = false, capturing = false, lastErrorKey = errorKey) }
+        }
+    }
+
+    /** [quad] put on the page's real corners and edges in [still] (see [StillOutline.refine]); [quad] itself if that fails. */
     private suspend fun refineOn(still: LumaImage, quad: Quad): Quad =
-        runCatching { withContext(workContext) { QuadRefiner.refine(still, quad) } }.getOrDefault(quad)
+        recoverUnlessCancelled(quad) { withContext(workContext) { StillOutline.refine(detectors, still, quad) } }
+
+    /**
+     * [quad] put on the page's edges in [still], and whether the outline check thinks it is not the page (S1-C06); [quad]
+     * itself, not doubted, if that fails.
+     */
+    private suspend fun refineChecked(still: LumaImage, quad: Quad): CheckedOutline =
+        recoverUnlessCancelled(CheckedOutline(quad, doubtful = false)) {
+            withContext(workContext) { refineOutline(detectors, still, quad) }
+        }
+
+    /**
+     * [block]'s value, or [fallback] when it throws. Unlike `runCatching`, a cancelled coroutine is not a failure to
+     * recover from: it is let through, so a view model cleared mid-capture stops its work instead of going on with it.
+     */
+    private suspend fun <T> recoverUnlessCancelled(fallback: T, block: suspend () -> T): T = try {
+        block()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        fallback
+    }
 
     /**
      * The page's outline in the still, put on the page's edges, or null when neither the still nor the viewfinder found one.
@@ -1426,38 +1761,55 @@ class CameraViewModel(
      * so the outline is looked for in it. The still's own outline is used only when it is the same page the person framed:
      * its centre inside the viewfinder, and, when the viewfinder had an outline, every corner near that outline's corner.
      * Whichever outline is kept is then moved onto the edges the still shows ([QuadRefiner]): the detector's corners are
-     * only roughly right, and that roughness is the tilt of the straightened page.
+     * only roughly right, and that roughness is the tilt of the straightened page. The outline check then says whether it is
+     * probably not the page at all (S1-C06), which holds the shot on the crop check.
      */
     private suspend fun outlineInStill(
         still: LumaImage?,
         live: Quad?,
         viewport: StillGeometry.FractionRect,
         mode: CaptureMode,
-    ): Quad? {
+        /** Several documents in one picture: the outline must stay on the page it is, never moved onto a neighbour. */
+        several: Boolean = false,
+    ): CheckedOutline? {
         val registry = detectors
-        if (still == null) return live
+        if (still == null) return live?.let { CheckedOutline(it, doubtful = false) }
         val found = if (registry == null) {
             null
         } else {
-            runCatching {
+            recoverUnlessCancelled<Quad?>(null) {
                 withContext(workContext) {
                     val hints = DetectionHints(mode.preferredAspectRatio, mode.aspectSpread, mode.toleratesGlare)
-                    registry.detect(still.shrunkTo(StillOutline.DETECTION_EDGE), hints).takeIf { it.isUsable }?.quad
+                    registry.detectStill(still.shrunkTo(StillOutline.DETECTION_EDGE), hints).takeIf { it.isUsable }?.quad
                 }
-            }.getOrNull()
+            }
         }
         val agreed = found?.takeIf { quad ->
-            val centreX = quad.points.map { it.x }.average().toFloat()
-            val centreY = quad.points.map { it.y }.average().toFloat()
-            val inside = centreX in viewport.left..viewport.right && centreY in viewport.top..viewport.bottom
-            inside && (
+            quad.centredIn(viewport) && (
                 live == null || quad.points.zip(live.points).all { (a, b) ->
                     kotlin.math.hypot(a.x - b.x, a.y - b.y) <= STILL_OUTLINE_AGREEMENT
                 }
                 )
         }
         val chosen = agreed ?: live ?: return null
-        return refineOn(still, chosen)
+        val checked = refineChecked(still, chosen)
+        // The rescue may offer another outline, and it knows nothing of the viewfinder: what the person framed stays the page.
+        if (chosen.centredIn(viewport) && !checked.quad.centredIn(viewport)) return CheckedOutline(refineOn(still, chosen), doubtful = true)
+        // Several documents: the other pages in the picture are kept by their own outlines, so a rescue that moved this one
+        // onto another page made that page twice and lost this one. The outline stays on its page, and is shown for a look.
+        if (several && !checked.quad.near(chosen)) return CheckedOutline(refineOn(still, chosen), doubtful = true)
+        return checked
+    }
+
+    /** True when every corner of this outline is within [STILL_OUTLINE_AGREEMENT] of [other]'s: the same page. */
+    private fun Quad.near(other: Quad): Boolean = points.zip(other.points).all { (a, b) ->
+        kotlin.math.hypot(a.x - b.x, a.y - b.y) <= STILL_OUTLINE_AGREEMENT
+    }
+
+    private fun Quad.centredIn(viewport: StillGeometry.FractionRect): Boolean {
+        val centreX = points.map { it.x }.average().toFloat()
+        val centreY = points.map { it.y }.average().toFloat()
+        return centreX in viewport.left..viewport.right && centreY in viewport.top..viewport.bottom
     }
 
     /** The pages whose quality check is running, so a page is never inspected twice at once. Touched on the main thread. */
@@ -1466,7 +1818,7 @@ class CameraViewModel(
     /** Runs the quality check off the capture path; the result only decorates the tray (FR-CAP-008). */
     private fun checkQuality(pageId: PageId) {
         if (!inspecting.add(pageId)) return
-        viewModelScope.launch {
+        viewModelScope.launchSafely("CameraViewModel.checkQuality") {
             try {
                 val inspection = actions.inspectCapture(pageId)
                 state.update { current ->
@@ -1480,6 +1832,11 @@ class CameraViewModel(
                             ?: current.thumbnails,
                     )
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // The check only decorates the tray. An exception out of it would end the app, as nothing catches it here.
+                app.openscanner.core.common.OsLog.w("Camera", "page check not made: ${failure::class.simpleName}")
             } finally {
                 inspecting.remove(pageId)
             }
@@ -1501,23 +1858,28 @@ class CameraViewModel(
         forgetLastRequests.incrementAndGet()
         repository.deletePages(listOf(pageId))
         trayTrash[item.id] = captured to index
-        trashToken++
-        state.value = state.value.copy(
-            session = session.withoutPage(pageId),
-            focusedPageId = state.value.focusedPageId.takeIf { it != pageId },
-            trashedPage = TrashedPage(item.id, trashToken),
-        )
+        val token = ++trashToken
+        // The session as it is now, not as it was before the trash was written: a page kept meanwhile stays in the tray.
+        state.update {
+            it.copy(
+                session = it.session?.withoutPage(pageId),
+                focusedPageId = it.focusedPageId.takeIf { focused -> focused != pageId },
+                trashedPage = TrashedPage(item.id, token),
+            )
+        }
     }
 
     private suspend fun deletePage(pageId: PageId) {
-        val session = state.value.session ?: return
+        if (state.value.session == null) return
         // The page may be scanned again, so it is no longer one already taken; the lane, which owns the guard, forgets it.
         forgetLastRequests.incrementAndGet()
         persistence.discardPage(pageId)
-        state.value = state.value.copy(
-            session = session.withoutPage(pageId),
-            focusedPageId = state.value.focusedPageId.takeIf { it != pageId },
-        )
+        state.update {
+            it.copy(
+                session = it.session?.withoutPage(pageId),
+                focusedPageId = it.focusedPageId.takeIf { focused -> focused != pageId },
+            )
+        }
     }
 
     private suspend fun movePage(pageId: PageId, delta: Int) {
@@ -1526,7 +1888,7 @@ class CameraViewModel(
         if (from < 0) return
         val moved = session.moved(from, from + delta)
         persistence.reorder(session.documentId, moved.pages.map { it.id })
-        state.value = state.value.copy(session = moved)
+        state.update { it.copy(session = moved) }
     }
 
     /** The message key of a split that failed while the session was being finished; set by the split, read by [finish]. */
@@ -1540,7 +1902,7 @@ class CameraViewModel(
         val session = state.value.session ?: return
         // A second press while the join or split is still running would finish the same pages twice.
         if (session.isEmpty || state.value.busy) return
-        state.value = state.value.copy(busy = true)
+        state.update { it.copy(busy = true) }
         val mode = modes.byId(state.value.activeModeId)
         mode.onSessionFinished(contextFor(session, mode))
         var current = state.value.session ?: session
@@ -1564,31 +1926,38 @@ class CameraViewModel(
         // A split that failed is reported, not finished over: the draft is left for another press of Done.
         splitErrorKey?.let { key ->
             splitErrorKey = null
-            state.value = state.value.copy(busy = false, lastErrorKey = key)
+            state.update { it.copy(busy = false, lastErrorKey = key) }
             return
         }
         val finishedId = if (split != null) {
             split.first()
         } else {
-            persistence.finishSession(session.documentId)
+            // A draft that could not be promoted is not a finished document: the screen must not leave as if it were saved.
+            val promoted = persistence.finishSession(session.documentId)
+            promoted.errorOrNull()?.let { error ->
+                state.update { it.copy(busy = false, lastErrorKey = error.messageKey) }
+                return
+            }
             session.documentId
         }
         evidence?.end(session.documentId)
         // Finishing goes through the persistence layer, which cannot reach the pipeline; without this the finished
         // pages were never rendered, read (OCR) or indexed, so search found nothing — not even the title.
         (split ?: listOf(session.documentId)).forEach(actions::reprocess)
-        state.value = state.value.copy(
-            busy = false,
-            finishedDocumentId = finishedId,
-            finishedIdPhotoPageId = if (mode.opensIdPhotoMaker) current.pages.lastOrNull()?.id else null,
-            finishNotice = FinishNotice(
-                documents = split?.size ?: 1,
-                droppedBlanks = blanks,
-                droppedBlankItems = blankItems,
-                glareReduction = glareReduction.also { glareReduction = null },
-                stitched = stitched.also { stitched = null },
-            ),
-        )
+        state.update {
+            it.copy(
+                busy = false,
+                finishedDocumentId = finishedId,
+                finishedIdPhotoPageId = if (mode.opensIdPhotoMaker) current.pages.lastOrNull()?.id else null,
+                finishNotice = FinishNotice(
+                    documents = split?.size ?: 1,
+                    droppedBlanks = blanks,
+                    droppedBlankItems = blankItems,
+                    glareReduction = glareReduction.also { glareReduction = null },
+                    stitched = stitched.also { stitched = null },
+                ),
+            )
+        }
     }
 
     /**
@@ -1617,7 +1986,7 @@ class CameraViewModel(
         val byId = session.pages.associateBy { it.id }
         val pages = (before + merged).filter { it !in blank }.mapNotNull { byId[it] }
         val next = session.copy(pages = pages)
-        state.value = state.value.copy(session = next, duplexPhase = DuplexPhase.OFF, frontPageIds = emptyList())
+        state.update { it.copy(session = next, duplexPhase = DuplexPhase.OFF, frontPageIds = emptyList()) }
         return DuplexMerge(next, removed, trashed.map { it.id })
     }
 
@@ -1625,11 +1994,14 @@ class CameraViewModel(
     private data class DuplexMerge(val session: CaptureSession, val dropped: List<Page>, val trashed: List<TrashItemId>)
 
     /** True when a back has almost nothing printed on it: ink on under 0.3% of the page, measured on the page and not the desk. */
-    private suspend fun isBlank(context: CaptureContext, pageId: PageId): Boolean = runCatching {
+    private suspend fun isBlank(context: CaptureContext, pageId: PageId): Boolean = recoverUnlessCancelled(false) {
         // A page that cannot be read is kept: finishing must never be stopped, or a page lost, by a picture that will not decode.
-        val luma = pageLuma(context, pageId, BLANK_CHECK_EDGE) ?: return@runCatching false
-        Duplex.isBlank(AutoEnhance.statsOf(luma.width, luma.height, luma.luminance))
-    }.getOrDefault(false)
+        // The cutting and the statistics are picture work, kept off the main thread that finishing runs on.
+        withContext(workContext) {
+            val luma = pageLuma(context, pageId, BLANK_CHECK_EDGE)
+            luma != null && Duplex.isBlank(AutoEnhance.statsOf(luma.width, luma.height, luma.luminance))
+        }
+    }
 
     /** A page's picture cut to the page the camera found in it, so a mark at the top of the page is at the top of the picture. */
     private suspend fun pageLuma(context: CaptureContext, pageId: PageId, edge: Int): LumaImage? =
@@ -1691,18 +2063,26 @@ class CameraViewModel(
     }
 
     /** What a page says about the stack: the codes on it, and whether it carries the patch. */
-    private suspend fun readPage(context: CaptureContext, pageId: PageId): PageReading = runCatching {
+    private suspend fun readPage(context: CaptureContext, pageId: PageId): PageReading = recoverUnlessCancelled(PageReading()) {
         // A page that cannot be read is an ordinary page: finishing must never be stopped by a picture that will not decode.
-        val luma = context.lumaOf(pageId, SEPARATOR_EDGE) ?: return@runCatching PageReading()
-        val reader = barcodes?.takeIf { it.isAvailable() }
-        val decoded = reader?.decode(luma.luminance, luma.width, luma.height).orEmpty()
-        val texts = decoded.map { it.text }
-        val formats = decoded.associate { it.text to it.symbology.name }
-        // The bars are looked for in the same decode, cut to the page: decoding the original a second time doubled the
-        // cost of finishing a stack.
-        val page = cropToPage(luma, pageId)
-        SeparatorReader.read(texts, patchT = PatchT.detect(page), formats = formats)
-    }.getOrDefault(PageReading())
+        val luma = context.lumaOf(pageId, SEPARATOR_EDGE)
+        if (luma == null) {
+            PageReading()
+        } else {
+            // The cutting and the patch search work on a whole page picture, so they run on the work context: finishing runs
+            // on the main thread, and a stack of twenty pages is twenty of these.
+            withContext(workContext) {
+                val reader = barcodes?.takeIf { it.isAvailable() }
+                val decoded = reader?.decode(luma.luminance, luma.width, luma.height).orEmpty()
+                val texts = decoded.map { it.text }
+                val formats = decoded.associate { it.text to it.symbology.name }
+                // The bars are looked for in the same decode, cut to the page: decoding the original a second time doubled the
+                // cost of finishing a stack.
+                val page = cropToPage(luma, pageId)
+                SeparatorReader.read(texts, patchT = PatchT.detect(page), formats = formats)
+            }
+        }
+    }
 
     /**
      * Sends this session's pages to Trash and closes the camera (Milestone R D5, the ROADMAP's call: a mis-tap costs one
@@ -1714,15 +2094,21 @@ class CameraViewModel(
         val session = state.value.session ?: return
         val baseline = state.value.baselinePageIds
         val added = session.pages.filter { it.id !in baseline }
-        state.value = state.value.copy(busy = true)
+        state.update { it.copy(busy = true) }
         if (baseline.isEmpty()) {
-            actions.trash(session.documentId)
+            // A draft that did not reach Trash is still on disk: the camera must not close and offer Undo for a scan that is not there.
+            actions.trash(session.documentId).errorOrNull()?.let { error ->
+                state.update { it.copy(busy = false, lastErrorKey = error.messageKey) }
+                return
+            }
             evidence?.end(session.documentId)
-            state.value = state.value.copy(
-                busy = false,
-                session = null,
-                discarded = DiscardedScan(pages = added.size, documentId = session.documentId),
-            )
+            state.update {
+                it.copy(
+                    busy = false,
+                    session = null,
+                    discarded = DiscardedScan(pages = added.size, documentId = session.documentId),
+                )
+            }
             return
         }
         val trash = trash
@@ -1736,12 +2122,14 @@ class CameraViewModel(
             repository.deletePages(added.map { it.id })
             items.map { it.id }
         }
-        state.value = state.value.copy(
-            busy = false,
-            session = session.copy(pages = session.pages.filter { it.id in baseline }),
-            focusedPageId = null,
-            discarded = DiscardedScan(pages = added.size, itemIds = itemIds),
-        )
+        state.update {
+            it.copy(
+                busy = false,
+                session = session.copy(pages = session.pages.filter { it.id in baseline }),
+                focusedPageId = null,
+                discarded = DiscardedScan(pages = added.size, itemIds = itemIds),
+            )
+        }
     }
 
     /** The surface a mode is allowed to touch. */
@@ -1762,7 +2150,7 @@ class CameraViewModel(
             val current = state.value.session ?: session
             val byId = current.pages.associateBy { it.id }
             val reordered = orderedIds.mapNotNull { byId[it] }
-            state.value = state.value.copy(session = current.copy(pages = reordered))
+            state.update { it.copy(session = current.copy(pages = reordered)) }
         }
 
         override suspend fun setFilter(pageId: PageId, filterId: String) {
@@ -1795,14 +2183,16 @@ class CameraViewModel(
             glareReduction = result?.glareReduction ?: GLARE_NOT_COMBINED
             val made = result?.madePage ?: return null
             val page = repository.page(made) ?: return null
-            state.value = state.value.copy(
-                session = state.value.session?.let { existing ->
-                    val at = existing.pages.indexOfFirst { it.id in pageIds }.coerceAtLeast(0)
-                    val kept = existing.pages.filterNot { it.id in pageIds }
-                    val pages = kept.toMutableList().apply { add(at.coerceAtMost(kept.size), page.toCapturedPage()) }
-                    existing.copy(pages = pages)
-                },
-            )
+            state.update {
+                it.copy(
+                    session = it.session?.let { existing ->
+                        val at = existing.pages.indexOfFirst { it.id in pageIds }.coerceAtLeast(0)
+                        val kept = existing.pages.filterNot { it.id in pageIds }
+                        val pages = kept.toMutableList().apply { add(at.coerceAtMost(kept.size), page.toCapturedPage()) }
+                        existing.copy(pages = pages)
+                    },
+                )
+            }
             return made
         }
 
@@ -1812,14 +2202,16 @@ class CameraViewModel(
             stitched = made != null
             made ?: return null
             val page = repository.page(made) ?: return null
-            state.value = state.value.copy(
-                session = state.value.session?.let { existing ->
-                    val at = existing.pages.indexOfFirst { it.id in pageIds }.coerceAtLeast(0)
-                    val kept = existing.pages.filterNot { it.id in pageIds }
-                    val pages = kept.toMutableList().apply { add(at.coerceAtMost(kept.size), page.toCapturedPage()) }
-                    existing.copy(pages = pages)
-                },
-            )
+            state.update {
+                it.copy(
+                    session = it.session?.let { existing ->
+                        val at = existing.pages.indexOfFirst { it.id in pageIds }.coerceAtLeast(0)
+                        val kept = existing.pages.filterNot { it.id in pageIds }
+                        val pages = kept.toMutableList().apply { add(at.coerceAtMost(kept.size), page.toCapturedPage()) }
+                        existing.copy(pages = pages)
+                    },
+                )
+            }
             return made
         }
 
@@ -1841,14 +2233,16 @@ class CameraViewModel(
         override suspend fun composeSheet(paper: PaperPreset, placements: List<SheetPlacement>): PageId? {
             val composer = sheets ?: return null
             val page = composer.compose(session.documentId, paper, placements) ?: return null
-            state.value = state.value.copy(
-                session = state.value.session?.let { existing ->
-                    existing.copy(
-                        pages =
-                            existing.pages + page.toCapturedPage(),
-                    )
-                },
-            )
+            state.update {
+                it.copy(
+                    session = it.session?.let { existing ->
+                        existing.copy(
+                            pages =
+                                existing.pages + page.toCapturedPage(),
+                        )
+                    },
+                )
+            }
             return page.id
         }
 
@@ -1859,14 +2253,16 @@ class CameraViewModel(
             // The copy lives in the repository, because duplicating a page means copying its original
             // file as well as its row, and only that layer touches storage (ARD 5.2 rule 3).
             val copy = repository.duplicatePage(pageId).getOrNull() ?: return null
-            state.value = state.value.copy(
-                session = state.value.session?.let { existing ->
-                    val index = existing.pages.indexOfFirst { it.id == pageId }
-                    val pages = existing.pages.toMutableList()
-                    pages.add(if (index >= 0) index + 1 else pages.size, copy.toCapturedPage())
-                    existing.copy(pages = pages)
-                },
-            )
+            state.update {
+                it.copy(
+                    session = it.session?.let { existing ->
+                        val index = existing.pages.indexOfFirst { it.id == pageId }
+                        val pages = existing.pages.toMutableList()
+                        pages.add(if (index >= 0) index + 1 else pages.size, copy.toCapturedPage())
+                        existing.copy(pages = pages)
+                    },
+                )
+            }
             return copy.id
         }
         override suspend fun setPageSize(pageSize: PageSize) {
@@ -1883,6 +2279,8 @@ class CameraViewModel(
             val page = repository.page(pageId) ?: return
             repository.updateRecipe(pageId, page.recipe.copy(quad = quad))
         }
+
+        override suspend fun cropOf(pageId: PageId): Quad? = repository.page(pageId)?.recipe?.quad
     }
 
     /**
@@ -1928,6 +2326,17 @@ private val NO_GUIDANCE = Guidance(Guidance.Hint.NONE, GuidanceScores(), readyTo
 /** How often Text grab reads the viewfinder: often enough to follow a hand, rarely enough for a Lite phone. */
 private const val LIVE_TEXT_EVERY_MS = 1_500L
 
+/** How often Document mode looks for a code in the picture (G-003): twice a second is quick enough to notice one. */
+private const val NOTICE_EVERY_MS = 500L
+
+/** How many looks in a row without the code before its chip goes, so a code at the edge of the picture does not flicker. */
+private const val NOTICE_MISSES_TO_CLEAR = 3
+
+/** The messages an action that failed unexpectedly shows (A1b-016), as the screen's banner maps them. */
+private const val CAPTURE_FAILED = "capture_failed"
+private const val SAVE_FAILED = "save_failed"
+private const val ACTION_FAILED = "action_failed"
+
 /** [FinishNotice.glareReduction] when the shots could not be combined. */
 internal const val GLARE_NOT_COMBINED = -1f
 
@@ -1956,6 +2365,16 @@ private const val STILL_OUTLINE_AGREEMENT = 0.08f
 private const val BLANK_CHECK_EDGE = 400
 private const val SEPARATOR_EDGE = 1600
 
+/** A still's JPEG, upright and grey at [StillOutline.DECODE_EDGE] with its colour kept; null when it cannot be decoded. */
+internal fun decodeStillJpeg(jpeg: ByteArray): LumaImage? {
+    val bitmap = UprightBitmap.decode(jpeg, maxEdge = StillOutline.DECODE_EDGE) ?: return null
+    return try {
+        Luma.stillOf(bitmap)
+    } finally {
+        bitmap.recycle()
+    }
+}
+
 internal fun decodeLuma(path: String, maxEdgePx: Int): LumaImage? {
     val bitmap = UprightBitmap.decodeFile(path, maxEdgePx) ?: return null
     return try {
@@ -1963,4 +2382,17 @@ internal fun decodeLuma(path: String, maxEdgePx: Int): LumaImage? {
     } finally {
         bitmap.recycle()
     }
+}
+
+/**
+ * This session with the view choices the person last made in Settings (A1-011): the grid, the level and the shutter sound. With no
+ * settings read yet, the session keeps its own defaults until they are read.
+ */
+internal fun CaptureSession.withRememberedView(settings: ScanningSettings?): CaptureSession {
+    if (settings == null) return this
+    return copy(
+        gridVisible = settings.gridVisible,
+        levelVisible = settings.levelVisible,
+        shutterSoundEnabled = settings.shutterSound,
+    )
 }

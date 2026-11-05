@@ -182,6 +182,18 @@ data class AutomationDraft(
     }
 }
 
+/**
+ * The automation to write for an edited automation, given the copy stored now ([stored]; null for a new one). The run stamp is the
+ * stored one: the editor opened with an older copy, and a scheduled run may have stamped the stored copy since, so writing the
+ * editor's copy back would make the run due again (A11c-038). An automation switched to Scheduled now counts its first period from
+ * [now], so it does not fire at the next check (A11c-039).
+ */
+internal fun keepingRunStamps(automation: Automation, stored: Automation?, now: Long): Automation {
+    if (stored == null) return automation
+    val becameScheduled = automation.trigger is AutomationTrigger.Scheduled && stored.trigger !is AutomationTrigger.Scheduled
+    return automation.copy(lastRunAt = if (becameScheduled) now else stored.lastRunAt)
+}
+
 /** Why a draft cannot be saved. The screen words each one. */
 enum class DraftProblem {
     NO_STEPS,

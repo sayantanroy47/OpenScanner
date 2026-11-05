@@ -9,8 +9,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -19,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,10 +30,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.component.LocalInSettingsFrame
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.component.PaperCutIcon
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.layout.LocalDockClearance
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
@@ -69,42 +74,91 @@ fun OsScreen(
     onBack: (() -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
-    Column(modifier = modifier.fillMaxWidth().then(if (padNavigationBar) Modifier.navigationBarsPadding() else Modifier)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = if (onBack != null) 6.dp else 22.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-            // Back and the actions sit on the title's line, not in the middle of a title and a two-line subtitle (critique
-            // 2026-10-26: Trash and Automations drew the arrow halfway down their explanation).
-            verticalAlignment = Alignment.Top,
-        ) {
-            if (onBack != null) {
-                OsBackButton(onClick = onBack)
-                Spacer(Modifier.width(4.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                // One line that steps down to fit: a long one-word title ("Automations" at 200 % text) never breaks mid-word.
+    val dockClearance = LocalDockClearance.current
+    // The keyboard lifts the body too (N1): the app draws edge to edge, so the window no longer shrinks for it, and a field or a Save
+    // near the foot of a form was typed into blind. The keyboard padding consumes the navigation bar it covers, so it never adds twice.
+    Column(
+        modifier = modifier.fillMaxWidth().then(if (padNavigationBar) Modifier.navigationBarsPadding().imePadding() else Modifier),
+    ) {
+        PushedHeader(
+            title = title,
+            onBack = onBack,
+            titleStyle = titleStyle,
+            titleLines = 1,
+            subtitle = subtitle,
+            subtitleStyle = MaterialTheme.typography.bodyMedium.tabular(),
+            trailing = trailing,
+        )
+        // The body stops short of the dock where one floats over the screen, so its last row is never under the bar.
+        content(Modifier.fillMaxWidth().padding(bottom = dockClearance))
+    }
+}
+
+/**
+ * The one header of every pushed screen (A13-011): the back arrow on the start side, the title, an optional line under it,
+ * and the trailing actions on the title's line. [OsScreen] and [OsWorkbenchHeader] both draw it, so they differ only in size:
+ * [titleStyle] and [titleLines] (one line that steps down to fit, or up to two lines that end in an ellipsis).
+ */
+@Composable
+internal fun PushedHeader(
+    title: String,
+    onBack: (() -> Unit)?,
+    titleStyle: TextStyle,
+    titleLines: Int,
+    subtitle: String?,
+    subtitleStyle: TextStyle,
+    trailing: (@Composable () -> Unit)?,
+    trailingRow: (@Composable RowScope.() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = if (onBack != null) 6.dp else 22.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+        // Back and the actions sit on the title's line, not in the middle of a title and a two-line subtitle (critique
+        // 2026-10-26: Trash and Automations drew the arrow halfway down their explanation).
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (onBack != null) {
+            OsBackButton(onClick = onBack)
+            Spacer(Modifier.width(4.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            if (titleLines == 1) {
+                // A line that steps down to fit, and wraps onto a second line rather than cutting a word at 200 % text ("Open-source
+                // licences" was cut to "Open-source li..."). A one-word title that is too wide for one line still steps down first.
                 BasicText(
                     text = title,
                     style = titleStyle.copy(color = OsTheme.colors.ink),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = titleStyle.fontSize, stepSize = 1.sp),
                     modifier = Modifier.semantics { heading() },
                 )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        color = OsTheme.colors.inkFaint,
-                        style = MaterialTheme.typography.bodyMedium.tabular(),
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+            } else {
+                Text(
+                    text = title,
+                    color = OsTheme.colors.ink,
+                    style = titleStyle,
+                    maxLines = titleLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
             }
-            if (trailing != null) trailing()
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = OsTheme.colors.inkFaint,
+                    style = subtitleStyle,
+                    maxLines = if (titleLines == 1) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
-        content(Modifier.fillMaxWidth())
+        if (trailing != null) trailing()
+        if (trailingRow != null) Row(verticalAlignment = Alignment.CenterVertically, content = trailingRow)
     }
 }
 
@@ -126,6 +180,13 @@ fun OsBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 /**
  * A settings group as the board draws it: a sentence-case heading in faint ink, then the rows on one card with a
  * hairline border and 20dp corners. Rows separate themselves with [app.openscanner.core.designsystem.component.OsDivider].
+ *
+ * ## The frame insets the content (A13b-040, the root fix for the D2 "text on the card border" faults)
+ *
+ * The card insets everything in it 16 dp on each side. That covers the rows, the dividers and every free child (a bare `Text`,
+ * a field, a chip row), so none of them can sit on the card's border. The rows drop their own horizontal inset inside a card
+ * ([app.openscanner.core.designsystem.component.LocalInSettingsFrame]), so the inset is applied once. A child of a card must not
+ * add its own horizontal inset: only vertical padding.
  */
 @Composable
 fun OsSettingsSectionFrame(
@@ -160,7 +221,7 @@ fun OsSettingsSectionFrame(
                 modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
             )
         }
-        val shape = RoundedCornerShape(20.dp)
+        val shape = RoundedCornerShape(OsTheme.shape.row)
         // A Column, not a Box: sections pass their rows straight in, and a Box drew them all on top of each other.
         Column(
             Modifier
@@ -168,6 +229,10 @@ fun OsSettingsSectionFrame(
                 .clip(shape)
                 .background(OsTheme.colors.card)
                 .border(1.dp, OsTheme.colors.outline, shape),
-        ) { content() }
+        ) {
+            CompositionLocalProvider(LocalInSettingsFrame provides true) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { content() }
+            }
+        }
     }
 }

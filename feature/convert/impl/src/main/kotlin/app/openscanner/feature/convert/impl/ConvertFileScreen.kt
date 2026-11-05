@@ -2,6 +2,8 @@
 package app.openscanner.feature.convert.impl
 
 import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -80,7 +82,8 @@ fun ConvertFileScreen(
     onOpen: (NavKey) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
     var pickedUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pickedName by rememberSaveable { mutableStateOf<String?>(null) }
     var pickedMime by rememberSaveable { mutableStateOf<String?>(null) }
@@ -111,10 +114,24 @@ fun ConvertFileScreen(
                     detail = stringResource(R.string.os_feature_convert_impl_file_unsupported),
                 )
 
+                kind == ConvertFileKind.OFFICE -> ConvertDeskPage(
+                    title = pickedName ?: stringResource(R.string.os_feature_convert_impl_file_title),
+                    detail = stringResource(R.string.os_feature_convert_impl_file_office_detail),
+                )
+
                 else -> ConvertDeskPage(title = pickedName ?: stringResource(R.string.os_feature_convert_impl_file_title))
             }
         },
         options = {
+            // The app does not read Office files (A5-010): an Office app opens the file, and the person prints it to PDF there.
+            if (uri != null && kind == ConvertFileKind.OFFICE) {
+                OsListRow(
+                    title = stringResource(R.string.os_feature_convert_impl_file_open_office),
+                    subtitle = stringResource(R.string.os_feature_convert_impl_file_open_office_note),
+                    leading = OsIcons.Page,
+                    onClick = { openInOfficeApp(context, Uri.parse(uri), pickedMime) },
+                )
+            }
             if (converters.isNotEmpty()) {
                 ConvertLabel(stringResource(R.string.os_feature_convert_impl_file_turn_into))
                 converters.forEach { converter ->
@@ -135,6 +152,17 @@ fun ConvertFileScreen(
         sheetState = rememberWorkbenchSheetState(),
         modifier = modifier,
     )
+}
+
+/**
+ * Opens the picked Office file in an app that can read it, through the system's chooser, with read access granted to the file. A device
+ * with no such app shows nothing: the chooser is not started, and the file stays where it was.
+ */
+private fun openInOfficeApp(context: Context, uri: Uri, mime: String?) {
+    val view = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, mime ?: "*/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { context.startActivity(Intent.createChooser(view, null)) }
 }
 
 /** The name a document provider gives [uri], or the last part of the address when it gives none. */

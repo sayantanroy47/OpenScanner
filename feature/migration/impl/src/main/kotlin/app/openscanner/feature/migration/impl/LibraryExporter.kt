@@ -18,6 +18,7 @@ import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.FolderId
 import app.openscanner.engine.ocr.OcrText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -88,34 +89,52 @@ class LibraryExporter(
         LibraryExportOutcome(documents = written, skipped = failed.size, names = failed.take(MAX_NAMES))
     }
 
-    /** Writes one document's folder and returns its record, or null when its folder could not be made. */
+    /**
+     * Writes one document's folder and returns its record. A document is in the export whole or not at all: when any part of it
+     * cannot be written, or making it throws, its folder is removed and null is returned, so the export names it and the rest carry on.
+     */
     private suspend fun writeDocument(root: Uri, document: Document, names: UniqueNames): LibraryRecord? {
         val shortId = document.id.value.take(SHORT_ID)
         val base = SafeFileNames.clean(document.title, fallback = DEFAULT_TITLE)
         val folderName = names.unique(SafeFileNames.clean("$base ($shortId)"))
         val dir = createDirectory(root, folderName) ?: return null
+        val record = try {
+            writeParts(dir, document, base)
+        } catch (cancelled: CancellationException) {
+            removeFolder(dir)
+            throw cancelled
+        } catch (failure: Exception) {
+            OsLog.w("Export", "a document was left out: ${failure::class.simpleName}")
+            null
+        }
+        if (record == null) removeFolder(dir)
+        return record
+    }
 
+    /** The parts of one document, written into [dir]; null as soon as one of them cannot be written. */
+    private suspend fun writeParts(dir: Uri, document: Document, base: String): LibraryRecord? {
         val pages = if (document.kind == DocumentKind.SCAN) repository.pages(document.id).sortedBy { it.index } else emptyList()
 
-        val pdfSource: File? = if (document.kind == DocumentKind.PDF) {
-            repository.pdfFile(document.id)
+        val pdfWritten = if (document.kind == DocumentKind.PDF) {
+            val source = repository.pdfFile(document.id) ?: return null
+            copyFile(dir, SafeFileNames.withExtension(base, "pdf"), "application/pdf", source)
         } else {
-            exports.export(document, ExportSpec(format = ExportFormat.PDF)).getOrNull()?.let { File(it.path) }
+            val made = exports.export(document, ExportSpec(format = ExportFormat.PDF)).getOrNull() ?: return null
+            copyFile(dir, SafeFileNames.withExtension(base, "pdf"), "application/pdf", File(made.path))
         }
-        pdfSource?.let { copyFile(dir, SafeFileNames.withExtension(base, "pdf"), "application/pdf", it) }
+        if (!pdfWritten) return null
 
         if (pages.isNotEmpty()) {
-            val pageDir = createDirectory(dir, "pages")
-            if (pageDir != null) {
-                pages.forEachIndexed { index, page ->
-                    copyFile(pageDir, "page-%03d.jpg".format(index + 1), "image/jpeg", File(page.originalPath))
-                }
-            }
+            val pageDir = createDirectory(dir, "pages") ?: return null
+            val allCopied = pages.mapIndexed { index, page ->
+                copyFile(pageDir, "page-%03d.jpg".format(index + 1), "image/jpeg", File(page.originalPath))
+            }.all { it }
+            if (!allCopied) return null
         }
 
         val results = pages.mapIndexedNotNull { index, page -> ocr.readRecorded(page)?.let { index to it } }
         val text = OcrText.ofDocument(results.map { it.second })
-        writeText(dir, SafeFileNames.withExtension(base, "txt"), "text/plain", text)
+        if (!writeText(dir, SafeFileNames.withExtension(base, "txt"), "text/plain", text)) return null
 
         val record = LibraryRecord(
             id = document.id.value,
@@ -132,8 +151,12 @@ class LibraryExporter(
             fields = fields.get(document.id).associate { it.field.name.lowercase() to it.value }.toSortedMap(),
             ocr = results.map { (index, result) -> OcrPageText(page = index + 1, text = OcrText.of(result)) },
         )
-        writeText(dir, "document.json", "application/json", LibraryJson.document(record))
-        return record
+        return if (writeText(dir, "document.json", "application/json", LibraryJson.document(record))) record else null
+    }
+
+    /** Removes a document's folder that could not be finished, where the provider allows it. */
+    private fun removeFolder(dir: Uri) {
+        runCatching { DocumentsContract.deleteDocument(context.contentResolver, dir) }
     }
 
     /** The folders the document sits in, from the top down, joined with `/`; null at the top level. */

@@ -12,9 +12,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -50,6 +52,7 @@ fun PeopleScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     PeopleContent(
         state = state,
+        onDismissError = { viewModel.onAction(PeopleAction.DismissError) },
         onAdd = { name, kind -> viewModel.onAction(PeopleAction.Add(name, kind)) },
         onBack = onBack,
         onOpenPerson = onOpenPerson,
@@ -65,8 +68,17 @@ internal fun PeopleContent(
     onBack: () -> Unit,
     onOpenPerson: (PersonId) -> Unit,
     modifier: Modifier = Modifier,
+    onDismissError: (() -> Unit)? = null,
 ) {
-    var name by remember { mutableStateOf("") }
+    // Saved, not remembered: a name being typed survives a rotation (library-organise #26).
+    var name by rememberSaveable { mutableStateOf("") }
+    var pendingAdd by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.added) {
+        val sent = pendingAdd ?: return@LaunchedEffect
+        if (name == sent) name = ""
+        pendingAdd = null
+    }
+
     var kind by remember { mutableStateOf(PersonKind.PERSON) }
     var choosingKind by remember { mutableStateOf(false) }
     OsWorkbenchListFrame(
@@ -75,72 +87,77 @@ internal fun PeopleContent(
         modifier = modifier,
         meta = stringResource(R.string.os_feature_shelves_impl_people_subtitle),
     ) { contentModifier ->
-        Column(contentModifier) {
-            OsBanner(visible = state.failed) {
-                Text(
-                    text = stringResource(R.string.os_feature_shelves_impl_error_generic),
-                    modifier = Modifier.padding(16.dp),
-                )
+        // One list: the form, the empty note and the people scroll together, so a large font cannot push the people off the screen.
+        LazyColumn(contentModifier) {
+            item {
+                OsBanner(visible = state.failed, onDismiss = onDismissError) {
+                    Text(
+                        text = stringResource(R.string.os_feature_shelves_impl_error_generic),
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.os_feature_shelves_impl_people_name_hint)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                OsListRow(
-                    title = stringResource(R.string.os_feature_shelves_impl_people_kind_row),
-                    subtitle = stringResource(personKindLabel(kind)),
-                    leading = personKindIcon(kind),
-                    onClick = { choosingKind = true },
-                    trailing = { OsIcon(icon = OsIcons.ChevronDown, contentDescription = null, tint = OsTheme.colors.inkMuted) },
-                )
-                if (choosingKind) {
-                    OsBottomSheet(
-                        onDismiss = { choosingKind = false },
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.os_feature_shelves_impl_people_name_hint)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OsListRow(
                         title = stringResource(R.string.os_feature_shelves_impl_people_kind_row),
-                    ) {
-                        PersonKind.entries.forEach { option ->
-                            OsListRow(
-                                title = stringResource(personKindLabel(option)),
-                                leading = personKindIcon(option),
-                                onClick = {
-                                    kind = option
-                                    choosingKind = false
-                                },
-                                trailing = if (option == kind) {
-                                    { OsIcon(icon = OsIcons.Check, contentDescription = null, tint = OsTheme.colors.accent) }
-                                } else {
-                                    null
-                                },
-                            )
+                        subtitle = stringResource(personKindLabel(kind)),
+                        leading = personKindIcon(kind),
+                        onClick = { choosingKind = true },
+                        trailing = { OsIcon(icon = OsIcons.ChevronDown, contentDescription = null, tint = OsTheme.colors.inkMuted) },
+                    )
+                    if (choosingKind) {
+                        OsBottomSheet(
+                            onDismiss = { choosingKind = false },
+                            title = stringResource(R.string.os_feature_shelves_impl_people_kind_row),
+                        ) {
+                            PersonKind.entries.forEach { option ->
+                                OsListRow(
+                                    title = stringResource(personKindLabel(option)),
+                                    leading = personKindIcon(option),
+                                    onClick = {
+                                        kind = option
+                                        choosingKind = false
+                                    },
+                                    trailing = if (option == kind) {
+                                        { OsIcon(icon = OsIcons.Check, contentDescription = null, tint = OsTheme.colors.accent) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    OsPrimaryButton(
+                        text = stringResource(R.string.os_feature_shelves_impl_people_add),
+                        enabled = name.isNotBlank(),
+                        onClick = {
+                            pendingAdd = name
+                            onAdd(name, kind)
+                        },
+                    )
                 }
-                Spacer(Modifier.height(8.dp))
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_shelves_impl_people_add),
-                    enabled = name.isNotBlank(),
-                    onClick = {
-                        onAdd(name, kind)
-                        name = ""
-                    },
-                )
             }
             if (state.loaded && state.people.isEmpty()) {
-                OsEmptyState(
-                    title = stringResource(R.string.os_feature_shelves_impl_people_empty_title),
-                    message = stringResource(R.string.os_feature_shelves_impl_people_empty_message),
-                    icon = OsIcons.Page,
-                )
-            }
-            LazyColumn {
-                items(state.people, key = { it.id.value }) { person ->
-                    PersonRow(person = person, onClick = { onOpenPerson(person.id) })
+                item {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_shelves_impl_people_empty_title),
+                        message = stringResource(R.string.os_feature_shelves_impl_people_empty_message),
+                        icon = OsIcons.Page,
+                    )
                 }
+            }
+            items(state.people, key = { it.id.value }) { person ->
+                PersonRow(person = person, onClick = { onOpenPerson(person.id) })
             }
         }
     }

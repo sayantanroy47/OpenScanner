@@ -149,7 +149,9 @@ object CropEditor {
      *
      * Convexity is enforced rather than repaired: a concave "quad" is not a page, the warp's
      * homography is undefined for it, and letting a user produce one would turn a slip into a corrupt
-     * render. A move that would do it is refused, which reads to the user as the handle sticking.
+     * render. A move that would do it is refused, which reads to the user as the handle sticking. So is a move that brings
+     * two corners within [MIN_SIDE] of each other: a corner dropped on its neighbour passed the convexity test (a side of
+     * length zero has no turn to measure) and left a triangle, which the straighten step cannot map onto a page.
      */
     fun moveCorner(quad: Quad, handle: CropHandle, to: Point): Quad {
         val point = Point(to.x.coerceIn(0f, 1f), to.y.coerceIn(0f, 1f))
@@ -160,7 +162,23 @@ object CropEditor {
             CropHandle.BOTTOM_LEFT -> quad.copy(bottomLeft = point)
             else -> return quad
         }
-        return if (moved.isConvex() && moved.keepsWindingOf(quad)) moved else quad
+        return if (moved.isWarpable(quad)) moved else quad
+    }
+
+    /**
+     * Moves one corner by ([deltaX], [deltaY]) fractions of the image, the way a keyboard arrow or a TalkBack action does. It goes
+     * through [moveCorner], so the same refusals apply: a move that would fold the quad, or that would leave it smaller than
+     * [MIN_SIDE], returns the quad unchanged, and so does a move past the edge of the picture.
+     */
+    fun nudgeCorner(quad: Quad, handle: CropHandle, deltaX: Float, deltaY: Float): Quad {
+        val corner = when (handle) {
+            CropHandle.TOP_LEFT -> quad.topLeft
+            CropHandle.TOP_RIGHT -> quad.topRight
+            CropHandle.BOTTOM_RIGHT -> quad.bottomRight
+            CropHandle.BOTTOM_LEFT -> quad.bottomLeft
+            else -> return quad
+        }
+        return moveCorner(quad, handle, Point(corner.x + deltaX, corner.y + deltaY))
     }
 
     /**
@@ -184,7 +202,7 @@ object CropEditor {
             CropHandle.LEFT -> q.copy(bottomLeft = shifted(q.bottomLeft), topLeft = shifted(q.topLeft))
             else -> return quad
         }
-        return if (moved.isConvex() && moved.keepsWindingOf(quad)) moved else quad
+        return if (moved.isWarpable(quad)) moved else quad
     }
 
     /**
@@ -252,6 +270,20 @@ object CropEditor {
             grow(quad.bottomRight),
             grow(quad.bottomLeft),
         )
+    }
+
+    /** The shortest side, or diagonal, a crop may have, as a fraction of the picture. */
+    const val MIN_SIDE = 0.02f
+
+    /** True when [this] is a quad the warp can use, reached from [before] without turning it inside out. */
+    private fun Quad.isWarpable(before: Quad): Boolean {
+        val p = points
+        for (i in p.indices) {
+            for (j in i + 1 until p.size) {
+                if (hypot(p[i].x - p[j].x, p[i].y - p[j].y) < MIN_SIDE) return false
+            }
+        }
+        return isConvex() && keepsWindingOf(before)
     }
 
     private fun midpoint(a: Point, b: Point) = Point((a.x + b.x) / 2f, (a.y + b.y) / 2f)

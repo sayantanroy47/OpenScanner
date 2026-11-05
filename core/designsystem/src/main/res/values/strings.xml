@@ -37,4 +37,5 @@
     <string name="os_core_designsystem_failure_try_again">Try again</string>
     <string name="os_core_designsystem_failure_show_details">Show details</string>
     <string name="os_core_designsystem_failure_hide_details">Hide details</string>
+    <string name="os_core_designsystem_banner_close">Close</string>
 </resources>

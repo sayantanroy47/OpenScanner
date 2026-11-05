@@ -146,7 +146,11 @@ object Outline {
     fun cleanTitle(title: String): String? {
         val trimmed = title.replace(Regex("\\s+"), " ").trim()
         if (trimmed.isEmpty()) return null
-        return trimmed.take(MAX_TITLE_CHARACTERS)
+        if (trimmed.length <= MAX_TITLE_CHARACTERS) return trimmed
+        // Never cut between the two halves of a character outside the BMP (an emoji, a CJK extension ideograph): a lone half is
+        // not text, and the writer would store it as a broken character (A4a-009).
+        val end = if (Character.isHighSurrogate(trimmed[MAX_TITLE_CHARACTERS - 1])) MAX_TITLE_CHARACTERS - 1 else MAX_TITLE_CHARACTERS
+        return trimmed.substring(0, end)
     }
 }
 

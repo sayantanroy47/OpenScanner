@@ -48,9 +48,12 @@ class ProactiveStage(
         val keptDue = existingDue.filter { it.pageIndex in unread }.mapTo(HashSet()) { it.id }
         store.applyDue(documentId, due.copy(delete = due.delete.filterNot { it in keptDue }), now())
         val existingActions = store.actionsOf(documentId)
-        val actions = ActionMerge.plan(existingActions, ActionItemFinder.find(extraction))
+        val actions = ActionMerge.plan(existingActions, ActionItemFinder.find(extraction, locale(), today()))
         val keptActions = existingActions.filter { it.pageIndex in unread }.mapTo(HashSet()) { it.id }
         store.applyActions(documentId, actions.copy(delete = actions.delete.filterNot { it in keptActions }), now())
+        // Counts only, never the text: when the chips come up empty, this says whether the pages had text to read at all, or were read and
+        // held no date or request (the open "empty chips on a letter" report).
+        OsLog.i("Proactive", "read ${extraction.size} of ${pages.size} pages: ${due.insert.size} dates, ${actions.insert.size} requests")
 
         val fingerprints = pages.mapNotNull { page ->
             val image = imageOf(page) ?: return@mapNotNull null

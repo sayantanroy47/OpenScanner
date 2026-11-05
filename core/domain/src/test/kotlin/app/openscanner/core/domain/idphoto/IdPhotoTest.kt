@@ -197,6 +197,18 @@ class IdPhotoTest {
     }
 
     @Test
+    fun the_wall_colour_is_the_median_of_the_margins_to_the_level() {
+        val image = PixelImage.filled(200, 250, 200, 210, 220)
+        for (y in 100 until 250) for (x in 60 until 140) image.set(x, y, 40, 60, 110)
+        // A wall with a darker and a lighter half: the median is the level where half the samples are reached.
+        val halves = PixelImage.filled(200, 250, 100, 100, 100)
+        for (y in 0 until 250) for (x in 100 until 200) halves.set(x, y, 120, 120, 120)
+
+        assertThat(BackgroundReplacer.wallColour(image, 8)!!.toList()).containsExactly(200, 210, 220).inOrder()
+        assertThat(BackgroundReplacer.wallColour(halves, 8)!!.toList()).containsExactly(100, 100, 100).inOrder()
+    }
+
+    @Test
     fun a_busy_background_is_refused_and_a_picture_with_no_wall_left_is_refused() {
         val noise = Random(8)
         val busy = portrait { _, _ -> intArrayOf(noise.nextInt(0, 255), noise.nextInt(0, 255), noise.nextInt(0, 255)) }

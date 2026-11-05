@@ -2,6 +2,7 @@
 package app.openscanner.core.data.document
 
 import app.openscanner.core.database.DocumentTypeCountRow
+import app.openscanner.core.database.PageOcrTextRow
 import app.openscanner.core.model.DocumentType
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -42,6 +43,58 @@ class FirstLineTest {
     fun noLineAtAllIsNull() {
         assertThat(firstLineOf(emptyList())).isNull()
         assertThat(firstLineOf(listOf("", "  \n \t "))).isNull()
+    }
+
+    @Test
+    fun anUpsideDownOrInvertedMarkLineIsNotASubtitle() {
+        // A page read upside down or from a skewed scan: the leading ¿ is the artefact, and the line has no title in it (A14-X-A9a-X01).
+        assertThat(firstLineOf(listOf("¿snonuquco pasand o ..."))).isNull()
+        assertThat(firstLineOf(listOf("¡Hola Lidl!"))).isNull()
+    }
+
+    @Test
+    fun aLineThatMixesTwoScriptsInOneWordIsNotASubtitle() {
+        assertThat(firstLineOf(listOf("Tenancy аgreement"))).isNull()
+    }
+
+    @Test
+    fun aLineThatIsMostlyMarksAndPunctuationIsNotASubtitle() {
+        assertThat(firstLineOf(listOf("~~ | // [] ** abc"))).isNull()
+    }
+
+    @Test
+    fun aJapaneseOrKoreanWordWithKanaAndKanjiIsOneScript() {
+        assertThat(firstLineOf(listOf("東京の領収書"))).isEqualTo("東京の領収書")
+    }
+
+    @Test
+    fun aJunkLineOnAPageRecognisedAsAGuessIsNotASubtitle() {
+        // The shape of these lines passes; the page's own recognition confidence is what rejects them (A14-X-A9a-X01).
+        assertThat(firstLineOfRows(listOf(PageOcrTextRow("tha Kaa Amaha fuion", 0.42f)))).isNull()
+        assertThat(firstLineOfRows(listOf(PageOcrTextRow("JOSIADE", 0.55f)))).isNull()
+        assertThat(firstLineOfRows(listOf(PageOcrTextRow("¿snonuquco pasand o ...", 0.91f)))).isNull()
+    }
+
+    @Test
+    fun aNormalEnglishLineOnAConfidentPageIsTheSubtitle() {
+        assertThat(firstLineOfRows(listOf(PageOcrTextRow("Tenancy agreement", 0.93f)))).isEqualTo("Tenancy agreement")
+    }
+
+    @Test
+    fun aGuessPageIsPassedOverForTheNextConfidentPage() {
+        val line = firstLineOfRows(
+            listOf(
+                PageOcrTextRow("tha Kaa Amaha fuion", 0.42f),
+                PageOcrTextRow("Passport", 0.97f),
+            ),
+        )
+        assertThat(line).isEqualTo("Passport")
+    }
+
+    @Test
+    fun aPageWithNoRecognitionRecordIsTrustedAsItsOwnTextLayer() {
+        // A PDF's text layer has no OCR record, so it is not a guess and is not gated by confidence.
+        assertThat(firstLineOfRows(listOf(PageOcrTextRow("Lidl, Oranienstraße 12", null)))).isEqualTo("Lidl, Oranienstraße 12")
     }
 
     @Test

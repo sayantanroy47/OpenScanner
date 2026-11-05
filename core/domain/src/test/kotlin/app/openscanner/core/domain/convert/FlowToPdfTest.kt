@@ -33,6 +33,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.assertFailsWith
 
 /**
  * Each flowed-text source becomes a PDF file (FR-CNV-011): plain text in its own encoding, Markdown, HTML, an EPUB built in the test, an FB2
@@ -131,6 +132,23 @@ class FlowToPdfTest {
         assertPdf(destination)
         assertThat(made.pageCount).isAtLeast(1)
         assertThat(made.path).isEqualTo(destination.absolutePath)
+    }
+
+    @Test
+    fun a_destination_that_cannot_be_replaced_is_a_write_failure_and_leaves_no_partial_file() = runTest {
+        val source = writeText("blocked.txt", longText(3).toByteArray())
+        // A folder with something in it cannot be replaced by a file, so the last step of the write fails.
+        val destination = File(temp.root, "blocked.pdf").apply {
+            mkdirs()
+            File(this, "keep.txt").writeText("kept")
+        }
+
+        val failure = assertFailsWith<ConversionException> {
+            converter().convert(FlowSource.PlainText(source), FlowLayout(), destination)
+        }
+
+        assertThat(failure.failure).isEqualTo(ConversionFailure.WRITE_FAILED)
+        assertThat(File(temp.root, "blocked.pdf.partial").exists()).isFalse()
     }
 
     @Test

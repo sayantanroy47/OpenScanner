@@ -25,9 +25,9 @@ class FakeFillSignLibrary(
     val recents: MutableMap<String, List<String>> = HashMap(),
     var signatureRecords: List<SignatureAssetRecord> = emptyList(),
     val pictures: Map<String, ByteArray> = emptyMap(),
-    var scanned: Map<String, String> = emptyMap(),
+    var scanned: Map<String, ScannedValue> = emptyMap(),
 ) : FillSignLibrary {
-    override suspend fun scannedValues(): Map<String, String> = scanned
+    override suspend fun scannedValues(): Map<String, ScannedValue> = scanned
 
     /** Every batch of overlays a write was asked to draw on the file. */
     val drawn = ArrayList<List<PdfOverlay>>()
@@ -36,6 +36,11 @@ class FakeFillSignLibrary(
     var replacedWith: File? = null
     var drawFails: Boolean = false
     var replaceFails: Boolean = false
+
+    /** True when the document is a scan with no PDF copy yet: the writes are then refused as the copy step's business. */
+    var scanNeedsCopy: Boolean = false
+
+    override suspend fun needsPdfCopy(id: DocumentId): Boolean = scanNeedsCopy
 
     override suspend fun profile(): Map<String, String> = profileValues
 
@@ -81,6 +86,7 @@ class FakeFormPdf(
     pages: Int = 1,
     widgets: List<PdfFormField> = emptyList(),
     private val calculation: List<String> = emptyList(),
+    private val xfa: Boolean = false,
 ) : PdfDocument, PdfFormDocument, PdfAnnotationDocument {
     private val sizes = List(pages) { PdfSize(600f, 800f) }
     private val values = ArrayList(widgets)
@@ -100,6 +106,11 @@ class FakeFormPdf(
     var saves: Int = 0
     var refuseWrites: Boolean = false
     var refuseAnnotations: Boolean = false
+    /** Lets this many annotation writes succeed, then fails the next one in a way that is not a MuPDF refusal, such as a document that has closed. */
+    var failAnnotationsUnexpectedlyAfter: Int? = null
+
+    /** True makes reading the fields of a page fail, as a damaged form does. */
+    var failReads: Boolean = false
 
     /** Annotations currently on the document. */
     val annotations: List<PdfAnnotation> get() = marks.toList()
@@ -120,9 +131,14 @@ class FakeFormPdf(
 
     override suspend fun close() = Unit
 
-    override suspend fun fields(page: Int): List<PdfFormField> = values.filter { it.page == page }
+    override suspend fun fields(page: Int): List<PdfFormField> {
+        if (failReads) throw IllegalStateException("the form cannot be read")
+        return values.filter { it.page == page }
+    }
 
     override suspend fun calculationOrder(): List<String> = calculation
+
+    override suspend fun dynamicXfa(): Boolean = xfa
 
     override suspend fun setText(page: Int, id: Int, text: String): Boolean {
         if (refuseWrites) return false
@@ -167,6 +183,11 @@ class FakeFormPdf(
 
     override suspend fun add(annotation: PdfAnnotation): PdfAnnotation {
         if (refuseAnnotations) throw PdfAnnotationException("refused")
+        val after = failAnnotationsUnexpectedlyAfter
+        if (after != null) {
+            if (after == 0) throw IllegalStateException("the document is closed")
+            failAnnotationsUnexpectedlyAfter = after - 1
+        }
         val written = annotation.withId(nextId++)
         marks += written
         dirty = true

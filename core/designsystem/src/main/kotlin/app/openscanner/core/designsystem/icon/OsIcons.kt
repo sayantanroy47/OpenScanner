@@ -413,13 +413,16 @@ object OsIcons {
         }
     }
 
-    /** All of the family, for the design gallery and the icon test. */
+    /**
+     * All of the family, for the design gallery and the icon test. Every icon declared above belongs here: a glyph left out
+     * is one the gallery and the test never see.
+     */
     val all: List<ImageVector>
         get() = listOf(
             Page, Pages, Library, Scan, Search, Camera, Crop, Rotate, Share, Delete, Flash, Text, Receipt, IdCard, Book,
             Qr, Settings, Copy, Download, Print, Edit, Shield, Language, Undo, Add, Remove, Check, Close, Back,
-            ChevronRight, ChevronUp, ChevronDown, Warning, Info, Outline, Sort, Mail, Computer, Merge, Signature, Image, Table,
-            Report,
+            ChevronRight, ChevronUp, ChevronDown, NudgeLeft, NudgeRight, More, Warning, Info, Outline, Sort, Mail, Computer,
+            Merge, Signature, Image, Table, Report, Folder, Tag, Pin, Grid, ListView, Tools, Sliders,
         )
 }
 

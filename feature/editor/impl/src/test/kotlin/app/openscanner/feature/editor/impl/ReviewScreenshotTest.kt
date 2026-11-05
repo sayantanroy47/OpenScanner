@@ -48,8 +48,9 @@ import org.robolectric.annotation.GraphicsMode
  * deterministic — a hash of the recipe plus the file prefix — so the test can compute the exact path the
  * renderer will look for and write a real PNG there. The `RenderPipeline` is therefore empty, which is
  * correct rather than a shortcut: **the pipeline never runs**, so stubbing it would be describing a code path
- * this screenshot does not exercise. What is being pinned is the *editor's* layout, and the image behind it is
- * one pixel, because the page's dimensions drive the crop surface's geometry, not the image's.
+ * this screenshot does not exercise. What is being pinned is the *editor's* layout. The image behind it is a small
+ * page-shaped picture: the crop surface draws the picture at its own size (so the drawn crop is the saved one), so a
+ * one-pixel picture would draw as a dot.
  *
  * ## What this pins
  *
@@ -79,6 +80,12 @@ class ReviewScreenshotTest(
     fun reviewCrop() {
         reviewEditor(capture = false)
         created!!.onAction(ReviewAction.EnterCrop)
+        // The crop surface decodes its picture on the IO dispatcher and draws the page and its corners once it lands; give the
+        // decode its moment and let the result reach the main thread, so the baseline is the editor and not its first frame.
+        repeat(SETTLE_ROUNDS) {
+            Thread.sleep(SETTLE_STEP_MS)
+            screenshot.compose.waitForIdle()
+        }
         screenshot.capture("review_crop")
     }
 
@@ -150,6 +157,7 @@ class ReviewScreenshotTest(
                     ),
                     trash = TrashRepository(FakeTrashItemDao(), repository, emptySet(), dispatchers),
                     folders = FolderRepository(folders = store.folders, documents = store.documents, dispatchers = dispatchers),
+                    filters = FilterRegistry.defaults().all,
                 )
                     .also { created = it }
             },
@@ -208,7 +216,7 @@ class ReviewScreenshotTest(
         val pageId = Ids.page()
         val original = temp.store.originalFile(documentId, pageId)
         original.parentFile?.mkdirs()
-        original.writeBytes(ONE_PIXEL_PNG)
+        original.writeBytes(PAGE_PNG)
 
         val page = repository.addPage(
             documentId = documentId,
@@ -221,35 +229,44 @@ class ReviewScreenshotTest(
         )
         val renderFile = temp.store.renderFile(documentId, pageId, renderer.renderKey(page, page.recipe))
         renderFile.parentFile?.mkdirs()
-        renderFile.writeBytes(ONE_PIXEL_PNG)
+        renderFile.writeBytes(PAGE_PNG)
         return page
     }
 
     companion object {
         private const val UPDATED_AT = 1_760_000_000_000L
 
+        /** How long the crop capture waits for its picture: ten rounds of 50 ms, far more than one small PNG takes to decode. */
+        private const val SETTLE_ROUNDS = 10
+        private const val SETTLE_STEP_MS = 50L
+
+        /**
+         * A page-shaped picture (the page's proportions at a tenth of its size): pale paper with a few dark lines of "text".
+         * The crop surface and the result view draw the picture at its own size, so the drawn crop is the saved one (S5); a
+         * one-pixel picture would draw as a dot and collapse the crop corners onto it.
+         */
+        private val PAGE_PNG: ByteArray by lazy {
+            val bitmap = android.graphics.Bitmap.createBitmap(
+                RENDER_WIDTH / 10,
+                RENDER_HEIGHT / 10,
+                android.graphics.Bitmap.Config.ARGB_8888,
+            )
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawColor(android.graphics.Color.rgb(0xF6, 0xF3, 0xEC))
+            val ink = android.graphics.Paint().apply { color = android.graphics.Color.rgb(0x5A, 0x55, 0x4E) }
+            for (line in 0 until 12) {
+                val top = 18f + line * 12f
+                canvas.drawRect(12f, top, if (line % 4 == 3) 70f else 112f, top + 4f, ink)
+            }
+            java.io.ByteArrayOutputStream().also { out ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                bitmap.recycle()
+            }.toByteArray()
+        }
+
         /** A4-ish proportions, so the crop surface is not a square and a rotation bug would show. */
         private const val RENDER_WIDTH = 1240
         private const val RENDER_HEIGHT = 1754
-
-        /**
-         * A 1×1 PNG.
-         *
-         * The *page's* dimensions drive the surface's geometry; the image only has to be decodable. A real
-         * scan fixture would make the baseline depend on `BitmapRegionDecoder`'s downsampling, which 1.5-02
-         * changes.
-         */
-        private val ONE_PIXEL_PNG: ByteArray = byteArrayOf(
-            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15.toByte(), 0xC4.toByte(),
-            0x89.toByte(), 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
-            0x54, 0x78, 0x9C.toByte(), 0x63, 0x00, 0x01, 0x00, 0x00,
-            0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4.toByte(), 0x00,
-            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(),
-            0x42, 0x60, 0x82.toByte(),
-        )
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

@@ -46,7 +46,7 @@ class UploadWorkTest {
     fun setUp() {
         dao = FakeUploadJobDao()
         source = FakeSendSource(temp.newFolder("exports"))
-        settings = settingsStore()
+        settings = settingsStore(FOLDER_CHOSEN)
         source.documents[docId] = document()
     }
 

@@ -7,13 +7,15 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,10 +24,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,17 +54,19 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.EmptyScene
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
@@ -69,6 +75,7 @@ import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.layout.LocalDockClearance
 import app.openscanner.core.designsystem.layout.OsWindowLayout
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -83,7 +90,6 @@ import app.openscanner.core.model.TagId
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
 
 /**
  * Searching the library (FR-SRCH-001, M6 6.4).
@@ -131,6 +137,7 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val undoHost = app.openscanner.core.ui.LocalUndoHost.current
     val trashedMessage = stringResource(R.string.os_feature_search_impl_trashed)
+    val searchLabel = stringResource(R.string.os_feature_search_impl_placeholder)
     val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
     val focusRequester = androidx.compose.runtime.remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -140,12 +147,15 @@ fun SearchScreen(
     val actionMatches = androidx.compose.runtime.remember(state.query, actionCandidates) {
         FindMatcher.match(state.query, actionCandidates)
     }
-    // The result whose long press asked to delete it, until the person answers.
 
+    // Focus on entry, once for this entry. Coming back from a result composes this screen again, and without this flag the keyboard
+    // opened over the results the person had just returned to (A9d).
+    var focusAsked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        // Focus on entry, once: re-requesting it on every recomposition would fight the user for the
-        // caret while they scroll the results.
-        focusRequester.requestFocus()
+        if (!focusAsked) {
+            focusAsked = true
+            focusRequester.requestFocus()
+        }
     }
     LaunchedEffect(openSmartFolderId, state.smartFolders) {
         val id = openSmartFolderId ?: return@LaunchedEffect
@@ -162,14 +172,17 @@ fun SearchScreen(
         viewModel.onAction(SearchAction.DismissMessage)
     }
 
-    Column(modifier.fillMaxSize().statusBarsPadding()) {
+    // The dock, where one is drawn, stands over the bottom of Find: the empty states and the results stop above it (LocalDockClearance).
+    val dockClearance = LocalDockClearance.current
+    // The keyboard is up for most of a search: the results stop above it, not under it (N1).
+    Column(modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         // Find is a tab, so it has the title and no back arrow; a search opened from elsewhere keeps its back arrow (N2).
         if (topLevel) {
             Text(
                 text = stringResource(R.string.os_feature_search_impl_title_find),
                 color = OsTheme.colors.ink,
                 style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 16.dp),
+                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 16.dp).semantics { heading() },
             )
         }
         // The board's search bar: back, and the soft field with the search icon, the query and a clear.
@@ -189,7 +202,8 @@ fun SearchScreen(
             Row(
                 Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    // At least 48 dp, so a large font is not clipped inside a fixed height (A9d).
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(OsTheme.colors.field)
                     .padding(start = 14.dp, end = 4.dp),
@@ -223,7 +237,8 @@ fun SearchScreen(
                             // covers two thirds of the screen.
                             onSearch = { keyboard?.hide() },
                         ),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                        // Named for a screen reader; the placeholder is drawn beside the field and is not part of it (A9d).
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = searchLabel },
                     )
                 }
                 if (state.query.isNotEmpty()) {
@@ -231,7 +246,7 @@ fun SearchScreen(
                         icon = OsIcons.Close,
                         contentDescription = stringResource(R.string.os_feature_search_impl_cd_clear),
                         onClick = { viewModel.onAction(SearchAction.Clear) },
-                        size = 40.dp,
+                        size = 48.dp,
                         tint = OsTheme.colors.inkFaint,
                     )
                 }
@@ -247,8 +262,11 @@ fun SearchScreen(
             onTag = { viewModel.onAction(SearchAction.SetTagFilter(it)) },
             onFolder = { viewModel.onAction(SearchAction.SetFolderFilter(it)) },
         )
-        if (state.query.isBlank()) {
-            if (topLevel) {
+        // Find's own sections, under an empty field, scroll as one column. At a large font they are taller than the screen, and the fixed
+        // column they sat in clipped the rest with no way to reach it.
+        val findSections = topLevel && state.query.isBlank()
+        if (findSections) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 FindSections(
                     recentSearches = recentSearches,
                     onRecentSearch = onRecentSearch,
@@ -257,12 +275,19 @@ fun SearchScreen(
                     onOpenTimeline = onOpenTimeline,
                     onOpenShelf = onOpenShelf,
                 )
+                SmartViewsRow(
+                    smartFolders = state.smartFolders,
+                    onOpenFolder = { viewModel.onAction(SearchAction.OpenFolder(it)) },
+                    onOpenTimeline = onOpenTimeline,
+                    // Find's month tiles already open the timeline, so the chip for it is not repeated there.
+                    showTimeline = false,
+                )
             }
+        } else if (state.query.isBlank()) {
             SmartViewsRow(
                 smartFolders = state.smartFolders,
                 onOpenFolder = { viewModel.onAction(SearchAction.OpenFolder(it)) },
                 onOpenTimeline = onOpenTimeline,
-                // Find's month tiles already open the timeline, so the chip for it is not repeated there.
                 showTimeline = !topLevel,
             )
         } else if (state.isSavedQuery || state.canSave) {
@@ -275,11 +300,20 @@ fun SearchScreen(
         }
 
         // The tools and settings the typed words name come first, above the documents they sit beside (N2).
-        if (state.query.isNotBlank() && actionMatches.isNotEmpty()) {
-            ActionMatchRows(actionMatches)
+        val shownActions = if (state.query.isNotBlank()) actionMatches else emptyList()
+        // Whether the result list is drawn below (the last branch of the `when` under it).
+        val listShown = !findSections && state.results.isNotEmpty() && !state.isEmptyResult && !state.isIndexEmpty
+        // With a result list, the actions are its first rows and scroll with it. They sat in a fixed column above it, and a short
+        // word ("a") named so many that the list kept a 200-px strip under the dock that could be neither read nor scrolled (N2 D5-002).
+        // Without one, they scroll in their own column, which takes at most half the space so the message under it keeps room.
+        if (shownActions.isNotEmpty() && !listShown) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                ActionMatchRows(shownActions, Modifier.padding(horizontal = 22.dp))
+            }
         }
 
-        Box(Modifier.weight(1f)) {
+        // The results take the rest of the screen; under Find's sections there are no results, so the sections keep the space.
+        Box(if (findSections) Modifier else Modifier.weight(1f)) {
         when {
             state.searching && state.results.isEmpty() -> {
                 SearchProgress()
@@ -293,7 +327,11 @@ fun SearchScreen(
                         R.string.os_feature_search_impl_no_results_subtitle,
                         state.query.trim(),
                     ),
-                    modifier = Modifier.padding(bottom = FIND_DOCK_CLEARANCE),
+                    modifier = Modifier.padding(bottom = dockClearance),
+                    // A misspelled word has a one-tap correction, which replaces the question on screen (A9-D05).
+                    action = state.suggestion?.let { corrected ->
+                        correctionAction(corrected) { viewModel.onAction(SearchAction.SetQuery(corrected)) }
+                    },
                 )
             }
 
@@ -302,7 +340,7 @@ fun SearchScreen(
                     title = stringResource(R.string.os_feature_search_impl_empty_index),
                     art = PaperCutArt.LIBRARY,
                     message = stringResource(R.string.os_feature_search_impl_empty_index_subtitle),
-                    modifier = Modifier.padding(bottom = FIND_DOCK_CLEARANCE),
+                    modifier = Modifier.padding(bottom = dockClearance),
                 )
             }
 
@@ -315,14 +353,16 @@ fun SearchScreen(
                     title = stringResource(R.string.os_feature_search_impl_prompt),
                     art = PaperCutArt.TEXT,
                     message = stringResource(R.string.os_feature_search_impl_prompt_subtitle),
-                    modifier = Modifier.padding(bottom = FIND_DOCK_CLEARANCE),
+                    modifier = Modifier.padding(bottom = dockClearance),
                 )
             }
 
             else -> {
                 ResultList(
                     state = state,
+                    actions = shownActions,
                     pageInfo = pageInfo,
+                    onShowMore = { viewModel.onAction(SearchAction.ShowMore) },
                     onOpen = { hit -> viewModel.onAction(SearchAction.Open(hit.documentId, hit.pageId)) },
                     onDelete = { documentId ->
                         // To Trash at once, with Undo (Y1): the long press asks nothing, and a mistake costs one tap.
@@ -338,11 +378,16 @@ fun SearchScreen(
 
 }
 
+/** The one-tap correction under an empty result: "Search for X instead", which the caller runs (A9-D05). */
+private fun correctionAction(corrected: String, onUse: () -> Unit): @Composable () -> Unit = {
+    OsTextButton(
+        text = stringResource(R.string.os_feature_search_impl_did_you_mean, corrected),
+        onClick = onUse,
+    )
+}
+
 /** What a result row shows about its page: the thumbnail and the page's number, or no number for a PDF document's title row. */
 data class PageInfo(val thumbPath: String?, val number: Int?)
-
-/** The room the dock takes at the bottom of a browsing screen: an empty state is drawn above it, as the library's list is (R.4 fix). */
-private val FIND_DOCK_CLEARANCE = 148.dp
 
 /** The words a failed question or change says, by the key the view model reports; a key with no words of its own says the generic failure. */
 private fun searchMessageRes(key: String): Int = when (key) {
@@ -366,27 +411,37 @@ private enum class ResultFilter { ALL, TITLES, TEXT }
 @Composable
 private fun ResultList(
     state: SearchUiState,
+    actions: List<FindCandidate<() -> Unit>>,
     pageInfo: suspend (String) -> PageInfo?,
+    onShowMore: () -> Unit,
     onOpen: (SearchHit) -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    var filter by remember { mutableStateOf(ResultFilter.ALL) }
+    // Kept across Back and rotation, as the list's scroll is: a person who picked "Text" and came back still sees "Text" (A9d).
+    var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ResultFilter.ALL) }
 
     val matches = when (filter) {
         ResultFilter.ALL -> state.results
         ResultFilter.TITLES -> state.results.filter { it.matchedInTitle }
         ResultFilter.TEXT -> state.results.filter { !it.matchedInTitle }
     }
-    val titleMatches = matches.filter { it.matchedInTitle }
-    val textMatches = matches.filter { !it.matchedInTitle }
+    // One group per document in each list, so a long document is one place in the list with its pages under it (A9b-D04).
+    val titleGroups = groupByDocument(matches.filter { it.matchedInTitle })
+    val textGroups = groupByDocument(matches.filter { !it.matchedInTitle })
 
     // A reading column: on a wide window the results keep to a comfortable measure and sit centred (FR-UX-008).
     val maxWidth = OsWindowLayout.contentMaxWidth(LocalOsWindowSize.current.width)
+    // The last result clears the dock where one stands over the bottom of the screen (LocalDockClearance), with air beneath it.
+    val dockClearance = LocalDockClearance.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.fillMaxSize().widthIn(max = maxWidth),
-            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = dockClearance + 32.dp),
         ) {
+            // The actions the words name lead the list and scroll with it (D5-002).
+            if (actions.isNotEmpty()) {
+                item(key = "actions") { ActionMatchRows(actions) }
+            }
             state.answer?.direct?.let { direct ->
                 item(key = "answer") { AnswerCard(direct) }
             }
@@ -422,37 +477,46 @@ private fun ResultList(
                     )
                 }
                 Text(
-                    text = pluralStringResource(
-                        R.plurals.os_feature_search_impl_result_count,
-                        matches.size,
-                        matches.size,
-                    ),
+                    // A search that stopped at its limit says "60 or more": the rows are the first 60, not every match.
+                    text = if (state.capped && filter == ResultFilter.ALL) {
+                        pluralStringResource(
+                            R.plurals.os_feature_search_impl_result_count_capped,
+                            matches.size,
+                            matches.size,
+                        )
+                    } else {
+                        pluralStringResource(
+                            R.plurals.os_feature_search_impl_result_count,
+                            matches.size,
+                            matches.size,
+                        )
+                    },
                     color = OsTheme.colors.inkFaint,
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                 )
             }
-            if (titleMatches.isNotEmpty()) {
+            if (titleGroups.isNotEmpty()) {
                 item(key = "header-titles") {
                     ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_titles))
                 }
-                items(titleMatches, key = { "t" + it.pageId + it.documentId }) { hit ->
-                    ResultRow(
-                        hit = hit,
-                        pageInfo = pageInfo,
-                        onOpen = { onOpen(hit) },
-                        onDelete = { onDelete(hit.documentId) },
-                    )
+                items(titleGroups, key = { "t" + it.documentId }) { group ->
+                    DocumentResultGroup(group = group, pageInfo = pageInfo, onOpen = onOpen, onDelete = onDelete)
                 }
             }
-            if (textMatches.isNotEmpty()) {
+            if (textGroups.isNotEmpty()) {
                 item(key = "header-text") { ResultGroupHeader(stringResource(R.string.os_feature_search_impl_in_text)) }
-                items(textMatches, key = { "x" + it.pageId + it.documentId }) { hit ->
-                    ResultRow(
-                        hit = hit,
-                        pageInfo = pageInfo,
-                        onOpen = { onOpen(hit) },
-                        onDelete = { onDelete(hit.documentId) },
+                items(textGroups, key = { "x" + it.documentId }) { group ->
+                    DocumentResultGroup(group = group, pageInfo = pageInfo, onOpen = onOpen, onDelete = onDelete)
+                }
+            }
+            // The list stopped at its limit: the next page of results is one tap away (A9-D04).
+            if (state.capped && filter == ResultFilter.ALL) {
+                item(key = "show-more") {
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_search_impl_show_more, SearchViewModel.RESULT_LIMIT),
+                        onClick = onShowMore,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
                     )
                 }
             }
@@ -467,19 +531,81 @@ private fun ResultGroupHeader(text: String) {
         text = text,
         color = OsTheme.colors.inkFaint,
         style = AppType.sectionHeader,
-        modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+        // A heading, so a screen reader can jump between the groups (A9c-DEF06).
+        modifier = Modifier.padding(top = 14.dp, bottom = 8.dp).semantics { heading() },
     )
 }
 
 /**
-  * One result as the board draws it: the page's thumbnail, the document's title, "Page 7 · Mon", and the matched text
-  * with the
-  * match highlighted. The title is highlighted too when that is where the query matched. Moving the document to the
-  * trash is
- * a long press that asks nothing and offers Undo (Y1). The library's long press selects instead, so this row is not the library's.
+ * One document in a result list (A9b-D04): a header with its first page's thumbnail, its title and how many of its pages match,
+ * then up to [PAGES_SHOWN_PER_DOCUMENT] of those pages, and "N more pages" that shows the rest in place. Opening the header opens the
+ * best page; a page opens that page. A long press on either asks nothing and moves the document to Trash, with Undo (Y1).
  */
 @Composable
-private fun ResultRow(
+private fun DocumentResultGroup(
+    group: DocumentResults,
+    pageInfo: suspend (String) -> PageInfo?,
+    onOpen: (SearchHit) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable(group.documentId) { mutableStateOf(false) }
+    val best = group.hits.first()
+    val shown = if (expanded) group.hits else group.hits.take(PAGES_SHOWN_PER_DOCUMENT)
+    val more = group.hits.size - shown.size
+    val info by androidx.compose.runtime.produceState<PageInfo?>(null, best.pageId) { value = pageInfo(best.pageId) }
+    val mark = OsTheme.colors.accent.copy(alpha = 0.3f)
+    Column(Modifier.fillMaxWidth()) {
+        androidx.compose.material3.HorizontalDivider(color = OsTheme.colors.outline)
+        ResultRowFrame(
+            thumbPath = info?.thumbPath,
+            onOpen = { onOpen(best) },
+            onDelete = { onDelete(group.documentId) },
+        ) {
+            Text(
+                text = if (best.matchedInTitle)
+                    highlighted(group.title, best.titleHighlights(), mark)
+                else
+                    AnnotatedString(group.title),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = listOfNotNull(
+                    pluralStringResource(
+                        R.plurals.os_feature_search_impl_document_matches,
+                        group.hits.size,
+                        group.hits.size,
+                    ),
+                    relativeDay(best.updatedAt),
+                ).joinToString(" · "),
+                color = OsTheme.colors.inkFaint,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        shown.forEach { hit ->
+            PageResultRow(
+                hit = hit,
+                pageInfo = pageInfo,
+                onOpen = { onOpen(hit) },
+                onDelete = { onDelete(hit.documentId) },
+            )
+        }
+        if (more > 0) {
+            OsTextButton(
+                text = pluralStringResource(R.plurals.os_feature_search_impl_more_pages, more, more),
+                onClick = { expanded = true },
+                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+            )
+        }
+    }
+}
+
+/** One page of a document's group: its number and day, and the matched text. Opening it opens that page. */
+@Composable
+private fun PageResultRow(
     hit: SearchHit,
     pageInfo: suspend (String) -> PageInfo?,
     onOpen: () -> Unit,
@@ -487,107 +613,102 @@ private fun ResultRow(
 ) {
     val info by androidx.compose.runtime.produceState<PageInfo?>(null, hit.pageId) { value = pageInfo(hit.pageId) }
     val mark = OsTheme.colors.accent.copy(alpha = 0.3f)
-    val deleteLabel = stringResource(R.string.os_feature_search_impl_cd_delete)
-    Column(Modifier.fillMaxWidth()) {
-        androidx.compose.material3.HorizontalDivider(color = OsTheme.colors.outline)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .combinedClickable(
-                    role = Role.Button,
-                    onLongClickLabel = deleteLabel,
-                    onLongClick = onDelete,
-                    onClick = onOpen,
-                )
-                .semantics {
-                    customActions = listOf(
-                        CustomAccessibilityAction(deleteLabel) {
-                            onDelete()
-                            true
-                        },
-                    )
-                }
-                .padding(vertical = 12.dp),
-        ) {
-            PaperStack(pageCount = 1, modifier = Modifier.size(width = 44.dp, height = 58.dp)) {
-                PageThumbnail(
-                    path = info?.thumbPath,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    alignment = Alignment.TopCenter,
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = if (hit.matchedInTitle)
-                        highlighted(
-                            hit.snippetFor(hit.title),
-                            mark,
-                        )
-                    else
-                        AnnotatedString(hit.title),
-                    color = OsTheme.colors.ink,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = listOfNotNull(
-                        info?.number?.let { stringResource(R.string.os_feature_search_impl_page_number, it) },
-                        relativeDay(hit.updatedAt),
-                    ).joinToString(" · "),
-                    color = OsTheme.colors.inkFaint,
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                if (!hit.matchedInTitle && hit.snippet.isNotBlank()) {
-                    Text(
-                        // The page's line breaks are the scanner's, not the reader's: one sentence reads better in
-                        // three lines.
-                        text = highlighted(hit.snippet.replace(Regex("\\s+"), " ").trim(), mark),
-                        color = OsTheme.colors.inkMuted,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-            }
+    ResultRowFrame(
+        thumbPath = info?.thumbPath,
+        onOpen = onOpen,
+        onDelete = onDelete,
+        indented = true,
+    ) {
+        Text(
+            text = listOfNotNull(
+                info?.number?.let { stringResource(R.string.os_feature_search_impl_page_number, it) },
+                relativeDay(hit.updatedAt),
+            ).joinToString(" · "),
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.bodySmall.tabular(),
+        )
+        if (!hit.matchedInTitle && hit.snippet.isNotBlank()) {
+            Text(
+                // The snippet is one line of plain text already (SearchProvider collapses the scanner's line breaks), so it
+                // reads as one sentence in three lines.
+                text = highlighted(hit.snippet, hit.highlights, mark),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }
 
 /**
-  * The title with the query's words bracketed, so a title match is marked the same way a text match is. The index
-  * brackets the
- * snippet, not the title, so the bracketed words of the snippet are found again in the title.
+ * The frame of a result row: a thumbnail, then the row's text. A tap opens it. A long press, or the screen reader's delete action,
+ * asks for nothing and moves the document to Trash (Y1). The library's long press selects instead, so this row is not the library's.
  */
-private fun SearchHit.snippetFor(title: String): String {
-    val words = Regex("\\[([^\\]]+)]").findAll(snippet).map { it.groupValues[1] }.toSet()
-    if (words.isEmpty()) return title
-    var out = title
-    words.forEach { word -> out = out.replace(Regex(Regex.escape(word), RegexOption.IGNORE_CASE)) { "[${it.value}]" } }
-    return out
+@Composable
+private fun ResultRowFrame(
+    thumbPath: String?,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+    indented: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val deleteLabel = stringResource(R.string.os_feature_search_impl_cd_delete)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = deleteLabel,
+                onLongClick = onDelete,
+                onClick = onOpen,
+            )
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(deleteLabel) {
+                        onDelete()
+                        true
+                    },
+                )
+            }
+            .padding(start = if (indented) 16.dp else 0.dp, top = 12.dp, bottom = 12.dp),
+    ) {
+        PaperStack(pageCount = 1, modifier = Modifier.size(width = 44.dp, height = 58.dp)) {
+            PageThumbnail(
+                path = thumbPath,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                alignment = Alignment.TopCenter,
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), content = content)
+    }
 }
 
 /**
-  * The snippet with the index's `[match]` brackets turned into the board's highlighter: a soft saffron mark behind the
-  * matched
- * words, and no brackets left in the text.
+ * Where a title match is in the title: each word the snippet marked is found again in the title, so a title match is
+ * highlighted the same way a text match is. The snippet is the title's own text when the title is what matched.
  */
-private fun highlighted(text: String, mark: Color): AnnotatedString = buildAnnotatedString {
-    var i = 0
-    val pattern = Regex("\\[([^\\]]*)]")
-    pattern.findAll(text).forEach { match ->
-        append(text.substring(i, match.range.first))
-        withStyle(SpanStyle(background = mark)) { append(match.groupValues[1]) }
-        i = match.range.last + 1
+private fun SearchHit.titleHighlights(): List<IntRange> {
+    val words = highlights.map { snippet.substring(it.first, it.last + 1) }.filter { it.isNotBlank() }.toSet()
+    return words.flatMap { word ->
+        Regex(Regex.escape(word), RegexOption.IGNORE_CASE).findAll(title).map { it.range }.toList()
     }
-    append(text.substring(i))
 }
 
-/** "today", a weekday this week, or "28 Sep" before that, as the board's result rows date a page. */
+/** The text with the ranges marked in the board's highlighter: a soft saffron mark behind the matched words. */
+private fun highlighted(text: String, ranges: List<IntRange>, mark: Color): AnnotatedString = buildAnnotatedString {
+    append(text)
+    ranges.forEach { range ->
+        if (range.first >= 0 && range.last < text.length) {
+            addStyle(SpanStyle(background = mark), range.first, range.last + 1)
+        }
+    }
+}
+
+/** "today", a weekday this week, or the day and month before that, as the board's result rows date a page. */
 @Composable
 private fun relativeDay(epochMillis: Long): String? {
     // Read through the configuration, so a change of the phone's language recomposes this line.
@@ -602,12 +723,11 @@ private fun relativeDay(epochMillis: Long): String? {
         }
 
         day.isAfter(today.minusDays(7)) -> {
-            java.time.format.DateTimeFormatter.ofPattern("EEE", locale).format(day)
+            OsDates.weekday(day, locale, short = true)
         }
 
-        else -> {
-            java.time.format.DateTimeFormatter.ofPattern("d MMM", locale).format(day)
-        }
+        // The library's own day and month ("Oct 26" or "26 Oct"), not a fixed "d MMM" that puts the day first in every language.
+        else -> OsDates.dayMonth(java.time.Instant.ofEpochMilli(epochMillis).atZone(zone), locale)
     }
 }
 
@@ -725,7 +845,12 @@ private fun SmartViewsRow(
         }
         items(smartFolders, key = { it.folder.id }) { row ->
             val label = row.count?.let { count ->
-                stringResource(R.string.os_feature_search_impl_folder_chip, row.folder.name, count)
+                if (row.capped) {
+                    // A folder at the count cap has at least that many documents; the chip says so rather than naming the cap as exact.
+                    stringResource(R.string.os_feature_search_impl_folder_chip_capped, row.folder.name, count)
+                } else {
+                    stringResource(R.string.os_feature_search_impl_folder_chip, row.folder.name, count)
+                }
             } ?: row.folder.name
             OsChip(text = label, onClick = { onOpenFolder(row.folder.id) })
         }
@@ -821,7 +946,7 @@ private fun RecentSearchRow(
             text = stringResource(R.string.os_feature_search_impl_recent_title),
             color = OsTheme.colors.inkFaint,
             style = AppType.sectionHeader,
-            modifier = Modifier.weight(1f).padding(top = 14.dp, bottom = 8.dp),
+            modifier = Modifier.weight(1f).padding(top = 14.dp, bottom = 8.dp).semantics { heading() },
         )
         OsTextButton(
             text = stringResource(R.string.os_feature_search_impl_recent_remove),
@@ -851,10 +976,12 @@ private fun MonthTiles(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(items = months, key = { it.month.toString() }) { entry ->
-            val pattern = if (entry.month.year == thisYear) "LLLL" else "LLLL yyyy"
+            val firstDay = entry.month.atDay(1)
             Column(
                 Modifier
-                    .size(width = 124.dp, height = 72.dp)
+                    // A minimum height, not a fixed one: at a large font the name and the count are taller than 72 dp (A9d).
+                    .width(124.dp)
+                    .heightIn(min = 72.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(OsTheme.colors.field)
                     .clickable(role = Role.Button, onClick = onOpen)
@@ -862,7 +989,11 @@ private fun MonthTiles(
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = DateTimeFormatter.ofPattern(pattern, locale).format(entry.month),
+                    text = if (entry.month.year == thisYear) {
+                        OsDates.month(firstDay, locale)
+                    } else {
+                        OsDates.monthYear(firstDay, locale)
+                    },
                     color = OsTheme.colors.ink,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
@@ -879,8 +1010,8 @@ private fun MonthTiles(
 
 /** The tools and settings the typed words name, above the documents (Milestone R, N2). Each row opens what it names. */
 @Composable
-private fun ActionMatchRows(matches: List<FindCandidate<() -> Unit>>) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+private fun ActionMatchRows(matches: List<FindCandidate<() -> Unit>>, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
         ResultGroupHeader(stringResource(R.string.os_feature_search_impl_actions_title))
         matches.forEach { match ->
             FindRow(

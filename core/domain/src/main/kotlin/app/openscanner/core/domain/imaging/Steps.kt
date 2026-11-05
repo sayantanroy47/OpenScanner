@@ -8,38 +8,42 @@ import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.PageFit
 import app.openscanner.core.model.Quad
 import app.openscanner.engine.imaging.ImageOps
+import app.openscanner.engine.imaging.RenderSize
 
 /**
  * The straighten step (FR-EDT-001, FR-EDT-002).
  *
  * It runs when the recipe's crop is not the full frame, which is the recipe's own record of whether
- * the page was cropped. A full-frame crop is a no-op rather than a re-encode, so a page the user never
- * touched is never recompressed - which matters because a re-encode costs a generation of quality for
- * no visible benefit.
+ * the page was cropped. A full-frame crop is a no-op, so a page the user never touched is never decoded or
+ * recompressed. The straightened page is handed to the next step as pixels, not as a JPEG (A2-D05).
+ *
+ * The page is drawn at the resolution it has in the photograph and never enlarged ([RenderSize.native]): a fixed 2,480-pixel
+ * width enlarged most pages and gave a sideways A4 less detail than an upright one.
  */
 class WarpStep(
     private val ops: ImageOps,
-    private val outWidthPx: Int = DEFAULT_OUT_WIDTH,
+    /** The most the page's short edge is drawn at; the page is otherwise drawn at its own resolution (A2-D04). */
+    private val maxShortEdgePx: Int = RenderSize.MAX_SHORT_EDGE,
 ) : PipelineStep {
     override val id: String = ID
 
     override suspend fun process(input: StepInput): OsResult<StepOutput> {
         val quad = input.recipe.quad ?: Quad.FULL
-        if (quad.isFullFrame()) {
-            return OsResult.success(
-                StepOutput(input.jpeg, 0, 0, mapOf(EngineVersions.WARP to ops.engineVersion)),
-            )
-        }
-        val width = if (input.preview) (outWidthPx * PREVIEW_SCALE).toInt() else outWidthPx
-        val result = ops.warp(input.jpeg, quad, width)
-        return OsResult.success(
-            StepOutput(result.jpeg, result.widthPx, result.heightPx, mapOf(EngineVersions.WARP to ops.engineVersion)),
+        val engines = mapOf(EngineVersions.WARP to ops.engineVersion)
+        if (quad.isFullFrame()) return OsResult.success(StepOutput(input.pixels, engines))
+        val result = ops.warpNative(
+            input.pixels,
+            quad,
+            maxShortEdgePx,
+            if (input.preview) PREVIEW_SCALE else 1f,
+            // The camera's focal length, recorded at the shutter, gives the page its true shape (S1-C05); null guesses it.
+            focalOfLongEdge = input.recipe.focalOfLongEdge,
         )
+        return OsResult.success(StepOutput(result, engines))
     }
 
     private companion object {
         const val ID = "warp"
-        const val DEFAULT_OUT_WIDTH = 2480
         const val PREVIEW_SCALE = 0.4f
     }
 }
@@ -59,13 +63,25 @@ class RotateStep(
     override suspend fun process(input: StepInput): OsResult<StepOutput> {
         val degrees = input.recipe.rotation
         val tilt = input.recipe.straighten
-        if (degrees % FULL_TURN == 0 && tilt == 0f) return OsResult.success(StepOutput(input.jpeg, 0, 0))
-        var current = if (degrees % FULL_TURN == 0) null else ops.rotate(input.jpeg, degrees)
-        if (tilt != 0f) current = ops.straighten(current?.jpeg ?: input.jpeg, tilt)
-        val result = current ?: return OsResult.success(StepOutput(input.jpeg, 0, 0))
-        return OsResult.success(
-            StepOutput(result.jpeg, result.widthPx, result.heightPx, mapOf(EngineVersions.ROTATE to ops.engineVersion)),
-        )
+        if (degrees % FULL_TURN == 0 && tilt == 0f) return OsResult.success(StepOutput(input.pixels))
+        val turned = if (degrees % FULL_TURN == 0) input.pixels else ops.rotate(input.pixels, degrees)
+        // The turn and the tilt are two operations but one step: the turned picture is closed as soon as the tilted one exists,
+        // and when the tilt throws, so it is not left behind. A tilt with nothing to do hands the turned picture back, and that
+        // one is the step's result, not closed.
+        val result = if (tilt == 0f) {
+            turned
+        } else {
+            val tilted = try {
+                ops.straighten(turned, tilt)
+            } catch (failure: Throwable) {
+                if (turned !== input.pixels) turned.close()
+                throw failure
+            }
+            if (tilted !== turned && turned !== input.pixels) turned.close()
+            tilted
+        }
+        if (result === input.pixels) return OsResult.success(StepOutput(input.pixels))
+        return OsResult.success(StepOutput(result, mapOf(EngineVersions.ROTATE to ops.engineVersion)))
     }
 
     private companion object {
@@ -95,12 +111,12 @@ class FilterStep(
         val adjust = input.recipe.adjust
         val engines = mapOf(EngineVersions.FILTERS to ops.engineVersion)
         if (recipeFilter.id == FilterIds.AUTO) {
-            val analysis = ops.analyse(input.jpeg)
+            val analysis = ops.analyse(input.pixels)
             val count = analysis.width * analysis.height
             if (count > 0) {
                 val stats = AutoEnhance.statsOf(analysis.width, analysis.height, analysis.luminance)
-                val chosen = AutoEnhance.enhanceFor(stats)
                 val colourful = AutoEnhance.isColourful(analysis.uChroma, analysis.vChroma, count)
+                val chosen = AutoEnhance.enhanceFor(stats, colourful, AutoEnhance.isStrip(analysis.width, analysis.height))
                 val filterId = if (colourful &&
                     chosen.filterId in MONOCHROME
                 )
@@ -110,17 +126,15 @@ class FilterStep(
                 // Every filter Auto picks already flattens the light and sets the levels, so the brightness and contrast the
                 // raw photo's histogram asks for are not added on top: stacked on a page that is already white they clipped
                 // the paper and burnt out the print. Only what the user set is applied.
-                val result = ops.applyFilter(input.jpeg, recipeFilter.copy(id = filterId), adjust)
-                return OsResult.success(
-                    StepOutput(result.jpeg, result.widthPx, result.heightPx, engines + (AUTO_KEY to filterId)),
-                )
+                val result = ops.applyFilter(input.pixels, recipeFilter.copy(id = filterId), adjust)
+                return OsResult.success(StepOutput(result, engines + (AUTO_KEY to filterId)))
             }
         }
         if (adjust.isDefault && recipeFilter.isDefault) {
-            return OsResult.success(StepOutput(input.jpeg, 0, 0, engines))
+            return OsResult.success(StepOutput(input.pixels, engines))
         }
-        val result = ops.applyFilter(input.jpeg, recipeFilter, adjust)
-        return OsResult.success(StepOutput(result.jpeg, result.widthPx, result.heightPx, engines))
+        val result = ops.applyFilter(input.pixels, recipeFilter, adjust)
+        return OsResult.success(StepOutput(result, engines))
     }
 
     companion object {
@@ -143,17 +157,10 @@ class ComposeStep(
     override suspend fun process(input: StepInput): OsResult<StepOutput> {
         val pageSize = input.recipe.pageSize
         if (pageSize.isDefault) {
-            return OsResult.success(StepOutput(input.jpeg, 0, 0))
+            return OsResult.success(StepOutput(input.pixels))
         }
-        val result = ops.compose(input.jpeg, pageSize)
-        return OsResult.success(
-            StepOutput(
-                result.jpeg,
-                result.widthPx,
-                result.heightPx,
-                mapOf(EngineVersions.COMPOSE to ops.engineVersion),
-            ),
-        )
+        val result = ops.compose(input.pixels, pageSize)
+        return OsResult.success(StepOutput(result, mapOf(EngineVersions.COMPOSE to ops.engineVersion)))
     }
 
     private companion object {

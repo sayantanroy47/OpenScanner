@@ -87,16 +87,20 @@ fun MigrationImportContent(
             reason = problemText(state.problem),
             onTryAgain = { onAction(MigrationImportAction.Reset) },
         )
+        // The stop has its own words and buttons below, so the card stays out of the way.
+        MigrationPhase.STOPPED -> WorkbenchJob.Ready
     }
     val primaryLabel = when (state.phase) {
         MigrationPhase.CHOOSE -> stringResource(R.string.os_feature_migration_impl_choose_folder)
         MigrationPhase.SUMMARY -> stringResource(R.string.os_feature_migration_impl_start)
         MigrationPhase.DONE -> stringResource(R.string.os_feature_migration_impl_done)
+        MigrationPhase.STOPPED -> stringResource(R.string.os_feature_migration_impl_resume)
         else -> null
     }
     val onPrimary: (() -> Unit)? = when (state.phase) {
         MigrationPhase.CHOOSE -> { { folderPicker.launch(null) } }
         MigrationPhase.SUMMARY -> { { onAction(MigrationImportAction.Start) } }
+        MigrationPhase.STOPPED -> { { onAction(MigrationImportAction.Resume) } }
         MigrationPhase.DONE -> onBack
         else -> null
     }
@@ -151,11 +155,27 @@ fun MigrationImportContent(
                     )
                 }
 
-                MigrationPhase.RUNNING -> Text(
-                    text = stringResource(R.string.os_feature_migration_impl_running),
-                    color = OsTheme.colors.inkMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                MigrationPhase.RUNNING -> {
+                    Text(
+                        text = stringResource(R.string.os_feature_migration_impl_running),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    // Stop keeps what is imported; the batch in progress finishes first, so the stop waits for it (A11a-011).
+                    if (state.stopping) {
+                        Text(
+                            text = stringResource(R.string.os_feature_migration_impl_stopping),
+                            color = OsTheme.colors.inkMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        OsSecondaryButton(
+                            text = stringResource(R.string.os_feature_migration_impl_stop),
+                            onClick = { onAction(MigrationImportAction.Stop) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
 
                 MigrationPhase.DONE -> outcome?.let {
                     MigrationDone(outcome = it)
@@ -165,11 +185,28 @@ fun MigrationImportContent(
                     )
                 }
 
-                MigrationPhase.FAILED -> OsSecondaryButton(
-                    text = stringResource(R.string.os_feature_migration_impl_try_again),
-                    onClick = { onAction(MigrationImportAction.Reset) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // The failure card above carries the one "Try again"; a second one here would do the same thing twice.
+                MigrationPhase.FAILED -> Unit
+
+                // Says why it stopped, in plain words, and offers Discard beside the primary Resume button.
+                MigrationPhase.STOPPED -> {
+                    Text(
+                        text = stringResource(
+                            when (state.stop) {
+                                MigrationStoppedException.Reason.ACCESS_LOST -> R.string.os_feature_migration_impl_stopped_access
+                                MigrationStoppedException.Reason.NO_SPACE -> R.string.os_feature_migration_impl_stopped_space
+                                MigrationStoppedException.Reason.STOPPED_BY_PERSON -> R.string.os_feature_migration_impl_stopped_by_you
+                                null -> R.string.os_feature_migration_impl_stopped_generic
+                            },
+                        ),
+                        color = OsTheme.colors.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_migration_impl_discard),
+                        onClick = { onAction(MigrationImportAction.Discard) },
+                    )
+                }
             }
         }
     }

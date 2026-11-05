@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.pdf
 
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.domain.export.AtomicFile
 import app.openscanner.engine.ocr.OcrOutcome
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrRequest
@@ -28,6 +29,7 @@ import app.openscanner.engine.pdf.structure.AutoBookmarks
 import app.openscanner.engine.pdf.structure.Outline
 import app.openscanner.engine.pdf.structure.OutlineEntry
 import app.openscanner.engine.pdf.structure.PageLabelRange
+import app.openscanner.engine.pdf.structure.PageLabels
 import app.openscanner.engine.pdf.structure.toLayoutPage
 import app.openscanner.engine.pdf.text.GarbledTextDetector
 import app.openscanner.engine.pdf.text.TextLayerState
@@ -42,9 +44,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.concurrent.ConcurrentHashMap
 
 /** What each page's own text looks like, and that text page by page (the TXT export reads the texts). */
 data class PageTextReport(val states: List<TextLayerState>, val texts: List<String>) {
@@ -163,7 +165,7 @@ class PdfStructureActions(
         }
         val plan = SearchablePlanner.plan(mode, report.states)
         if (plan.pages.isEmpty()) return SearchableResult.NothingToDo
-        val work = workingCopy(file)
+        val work = workingCopy(file) ?: return SearchableResult.Failed("searchable_failed")
         return try {
             val reads = when (plan.strategy) {
                 SearchableStrategy.INCREMENTAL -> addLayers(file, work, plan, recognizer, languageTags, onPage)
@@ -173,6 +175,7 @@ class PdfStructureActions(
             // left as it was, rather than being replaced and reported as failed.
             val written = writeSidecars(file, sidecars, report, reads)
             replaceFile(file, work)
+            // The file is replaced; the lock of the write is held until here, so a second write waits for the new file.
             SearchableResult.Done(
                 pagesRead = reads.filter { !it.failed }.map { it.index },
                 pagesKept = report.states.size - plan.pages.size,
@@ -247,8 +250,13 @@ class PdfStructureActions(
         lockOf(file).withLock {
             val backup = backupOf(file)
             if (!backup.exists()) return@withLock false
-            Files.move(backup.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            true
+            try {
+                Files.move(backup.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                true
+            } catch (error: IOException) {
+                // The file is as it was: a move that fails has not replaced it, and the backup is still there to try again.
+                false
+            }
         }
     }
 
@@ -335,9 +343,41 @@ class PdfStructureActions(
                 textFor = { index -> layers[index] },
             )
             if (result is PdfWriteResult.Failed) throw IllegalStateException(result.reasonKey)
+            carryStructure(file, work)
             return reads
         } finally {
             folder.deleteRecursively()
+        }
+    }
+
+    /**
+     * Puts the bookmarks and page labels of [original] into [rewritten], the file "Make searchable" drew again (A4a-007). The new file
+     * is pictures and text only, so without this a FORCE run would silently drop the document's outline and its "i, ii, 1, 2" labels.
+     * A failure here fails the whole run, and the original stays as it was, rather than replacing it with a file that lost them.
+     */
+    private suspend fun carryStructure(original: File, rewritten: File) {
+        val entries = withDocument(original) { doc ->
+            doc.outline().mapNotNull { item ->
+                (item.target as? PdfLinkTarget.Page)?.takeIf { it.index >= 0 }
+                    ?.let { target -> OutlineEntry(item.title, target.index, item.depth.coerceAtLeast(0)) }
+            }
+        }
+        val labels = editEngine.open(original).let { reader ->
+            try {
+                reader.pageLabelRanges()
+            } finally {
+                reader.close()
+            }
+        }
+        if (entries.isEmpty() && labels.isEmpty()) return
+        val editor = editEngine.open(rewritten)
+        try {
+            val kept = Outline.normalise(entries.filter { it.pageIndex < editor.pageCount })
+            if (kept.isNotEmpty()) editor.replaceOutline(kept)
+            if (labels.isNotEmpty()) editor.replacePageLabels(PageLabels.normalise(labels, editor.pageCount))
+            editor.saveIncrementally()
+        } finally {
+            editor.close()
         }
     }
 
@@ -364,7 +404,7 @@ class PdfStructureActions(
     }
 
     /** Writes the sidecars the person asked for, beside the file: TXT covers every page, hOCR and ALTO the pages that were read. */
-    private fun writeSidecars(
+    private suspend fun writeSidecars(
         file: File,
         formats: Set<SidecarFormat>,
         report: PageTextReport,
@@ -385,7 +425,10 @@ class PdfStructureActions(
                 SidecarFormat.HOCR -> HocrWriter.write(exportPages, title = file.name)
                 SidecarFormat.ALTO -> AltoWriter.write(exportPages)
             }
-            File(file.parentFile, "$base.${format.extension}").also { it.writeText(content, Charsets.UTF_8) }
+            // Each sidecar appears whole or not at all, so a write cut short is never read as a finished sidecar.
+            val target = File(file.parentFile, "$base.${format.extension}")
+            AtomicFile.write(target) { temp -> temp.writeText(content, Charsets.UTF_8) }
+            target
         }
     }
 
@@ -397,7 +440,7 @@ class PdfStructureActions(
     }
 
     private suspend fun editLocked(file: File, block: suspend (PdfEditor) -> Unit): StructureResult {
-        val work = workingCopy(file)
+        val work = workingCopy(file) ?: return StructureResult.Failed("pdf_edit_failed")
         try {
             val editor = editEngine.open(work)
             try {
@@ -417,8 +460,8 @@ class PdfStructureActions(
         }
     }
 
-    /** The lock for writes to [file], shared by every instance, keyed by its absolute path. */
-    private fun lockOf(file: File): Mutex = LOCKS.getOrPut(file.absolutePath) { Mutex() }
+    /** The lock for writes to [file], shared with every other write of a PDF file (see [PdfFileLocks]). */
+    private fun lockOf(file: File): Mutex = PdfFileLocks.of(file)
 
     private suspend fun <T> withDocument(file: File, block: suspend (PdfDocument) -> T): T {
         val document = pdfEngine.open(PdfSource.FilePath(file))
@@ -432,24 +475,37 @@ class PdfStructureActions(
     /** The backup of the file before its last edit, beside it. */
     private fun backupOf(file: File): File = File(file.parentFile, "${file.name}.before")
 
-    private fun workingCopy(file: File): File {
+    /** A copy of [file] to edit, or null when it cannot be made; a partial copy is removed, so none is left to be taken for one. */
+    private fun workingCopy(file: File): File? {
         val work = File(file.parentFile, "${file.name}.working")
-        file.copyTo(work, overwrite = true)
-        return work
+        return try {
+            file.copyTo(work, overwrite = true)
+            work
+        } catch (error: IOException) {
+            work.delete()
+            null
+        }
     }
 
-    /** Keeps the original as the backup, then moves the working copy over it. */
+    /**
+     * Keeps the original as the backup, then moves the working copy over it. The backup is copied beside its place and renamed into
+     * it, so a copy that is cut short never replaces the last good backup, which is what an undo would restore.
+     */
     private fun replaceFile(original: File, work: File) {
-        Files.copy(original.toPath(), backupOf(original).toPath(), StandardCopyOption.REPLACE_EXISTING)
+        val backup = backupOf(original)
+        val staged = File(backup.parentFile, "${backup.name}.tmp")
+        try {
+            Files.copy(original.toPath(), staged.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            Files.move(staged.toPath(), backup.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            staged.delete()
+        }
         Files.move(work.toPath(), original.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
     private fun PdfPageText.asString(): String = String(codePoints, 0, codePoints.size)
 
     private companion object {
-        /** One lock per file written, so the working file and backup beside it are used by one write at a time. */
-        val LOCKS = ConcurrentHashMap<String, Mutex>()
-
         /** The resolution a page is read at: what OCR reads well, and a bitmap a phone can hold for a letter-size page. */
         const val OCR_DPI = 300
 

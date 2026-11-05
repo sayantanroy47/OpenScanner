@@ -81,4 +81,35 @@ class PdfPasswordsTest {
         assertThat(PdfPasswords.ownerFor(userPassword = "secret", ownerPassword = "", restricted = false)).isEqualTo("secret")
         assertThat(PdfPasswords.ownerFor(userPassword = "secret", ownerPassword = "owner", restricted = true)).isEqualTo("owner")
     }
+
+    @Test
+    fun `the keyed owner is the same for the same key and password, so a retry writes the same owner password`() {
+        val key = ByteArray(32) { it.toByte() }
+
+        assertThat(PdfPasswords.keyedOwner(key, "secret")).isEqualTo(PdfPasswords.keyedOwner(key, "secret"))
+    }
+
+    @Test
+    fun `the keyed owner is never the user password and changes with the key`() {
+        val key = ByteArray(32) { it.toByte() }
+        val other = ByteArray(32) { (it + 1).toByte() }
+        val owner = PdfPasswords.keyedOwner(key, "secret")
+
+        assertThat(owner).isNotEqualTo("secret")
+        assertThat(owner).isNotEqualTo(PdfPasswords.keyedOwner(other, "secret"))
+        assertThat(owner.toByteArray(Charsets.UTF_8).size).isAtMost(PdfPasswords.MAX_BYTES)
+    }
+
+    @Test
+    fun `the keyed owner is the digest the send path wrote before the rule moved here`() {
+        // HMAC-SHA256 of "owner:" + the user password, under the key, as lowercase hex: the digest the send path computed before the
+        // rule moved here, so a retry after the move writes the same owner password as the attempt before it.
+        val key = ByteArray(32) { 7 }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply {
+            init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+        }
+        val expected = mac.doFinal("owner:secret".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+        assertThat(PdfPasswords.keyedOwner(key, "secret")).isEqualTo(expected)
+    }
 }

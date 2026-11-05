@@ -32,6 +32,36 @@ class OsDatesTest {
     }
 
     @Test
+    fun `a month on its own and a month with its year keep no day`() {
+        val day = LocalDate.of(2026, 10, 26)
+        assertThat(OsDates.month(day, Locale.UK)).isEqualTo("October")
+        assertThat(OsDates.monthYear(day, Locale.UK)).isEqualTo("October 2026")
+        assertThat(OsDates.monthYear(day, Locale.US)).isEqualTo("October 2026")
+        assertThat(OsDates.monthYear(day, Locale.GERMANY)).isEqualTo("Oktober 2026")
+    }
+
+    @Test
+    fun `a month has a short name for the chips`() {
+        assertThat(OsDates.monthShort(LocalDate.of(2026, 10, 26), Locale.US)).isEqualTo("Oct")
+    }
+
+    @Test
+    fun `a weekday is named in full or short`() {
+        val monday = LocalDate.of(2026, 10, 26)
+        assertThat(OsDates.weekday(monday, Locale.UK)).isEqualTo("Monday")
+        assertThat(OsDates.weekday(monday, Locale.UK, short = true)).isEqualTo("Mon")
+    }
+
+    @Test
+    fun `the month with its year never keeps a day, whatever the language`() {
+        listOf(Locale.US, Locale.UK, Locale.GERMANY, Locale.FRANCE, Locale.JAPAN, Locale.KOREA, Locale("hi", "IN")).forEach { locale ->
+            val text = OsDates.monthYearPattern(locale)
+            assertThat(text).doesNotContain("d")
+            assertThat(text).contains("M")
+        }
+    }
+
+    @Test
     fun `the day and month never keep a year, whatever the language`() {
         listOf(Locale.US, Locale.UK, Locale.GERMANY, Locale.FRANCE, Locale.JAPAN, Locale.KOREA, Locale("hi", "IN")).forEach { locale ->
             assertThat(OsDates.dayMonthPattern(locale)).doesNotContain("y")

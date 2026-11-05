@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +43,7 @@ import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.layout.OsWindowClass
 import app.openscanner.core.designsystem.layout.OsWindowLayout
+import app.openscanner.core.designsystem.layout.listEndClearance
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeRegistry
@@ -99,8 +103,8 @@ fun SettingsScreen(
                     modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 8.dp),
                 )
             }
-            // Room to scroll the last tile clear of the floating dock (the library's list keeps the same 148dp).
-            Spacer(Modifier.height(148.dp))
+            // Room to scroll the last tile clear of the floating dock, and of the navigation bar beneath it (LocalDockClearance).
+            Spacer(Modifier.navigationBarsPadding().height(listEndClearance()))
         }
         if (collapse > 0f) {
             OsCollapsedTitleBar(
@@ -207,7 +211,9 @@ internal fun SettingsSectionDetail(
     Column(
         modifier
             .fillMaxSize()
-            .verticalScroll(scroll),
+            .verticalScroll(scroll)
+            // A room page draws edge to edge like every screen: its heading clears the status bar (N1).
+            .statusBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(
@@ -223,7 +229,8 @@ internal fun SettingsSectionDetail(
             )
             section.Content(Modifier.fillMaxWidth(), highlightEntryId)
         }
-        Spacer(Modifier.height(32.dp))
+        // The last row scrolls clear of the navigation bar and the keyboard (N1).
+        Spacer(Modifier.navigationBarsPadding().imePadding().height(32.dp))
     }
 }
 

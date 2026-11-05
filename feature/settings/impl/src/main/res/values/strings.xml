@@ -43,6 +43,7 @@
     <string name="os_feature_settings_impl_diagnostics_share">Share</string>
     <string name="os_feature_settings_impl_diagnostics_refresh">Refresh</string>
     <string name="os_feature_settings_impl_diagnostics_failed">The diagnostics report could not be read. Refresh to try again.</string>
+    <string name="os_feature_settings_impl_share_failed">Nothing could be shared. Try again.</string>
     <string name="os_feature_settings_impl_crash_title">Crash report</string>
     <string name="os_feature_settings_impl_crash_subtitle">OpenScanner closed unexpectedly. This is everything that was saved: no documents, titles or paths. Nothing has been sent.</string>
     <string name="os_feature_settings_impl_crash_share">Share</string>
@@ -82,7 +83,6 @@
     <string name="os_feature_settings_impl_storage_kept">Originals, searchable text, versions and voice notes are kept. They are yours, so they are never cleared from here.</string>
     <string name="os_feature_settings_impl_version_title">Version</string>
     <string name="os_feature_settings_impl_source_title">Source code</string>
-    <string name="os_feature_settings_impl_source_subtitle">github.com/sayantanroy47/OpenScanner</string>
     <string name="os_feature_settings_impl_licenses_title">Open-source licences</string>
     <string name="os_feature_settings_impl_licenses_subtitle">Third-party notices for everything in this build</string>
 
@@ -91,10 +91,10 @@
       screen it opens. They arrive in the same change as the screen, because lint's `UnusedResources` fails
       a string no screen uses.
     -->
-    <string name="os_feature_settings_impl_licenses_screen_title">Open-source licences</string>
-    <string name="os_feature_settings_impl_licenses_intro">Every library in this build, with the licence it declares. OpenScanner itself is AGPL-3.0-or-later.</string>
+    <string name="os_feature_settings_impl_licenses_screen_title">Licences</string>
+    <string name="os_feature_settings_impl_licenses_intro">Every library in this build, with the licence it declares. OpenScanner itself is AGPL-3.0-or-later. The source code for this build is at %1$s.</string>
     <string name="os_feature_settings_impl_licenses_empty_title">No notices</string>
-    <string name="os_feature_settings_impl_licenses_empty_message">The licence list is generated at build time. If it is empty, this build was packaged without it.</string>
+    <string name="os_feature_settings_impl_licenses_empty_message">This copy of OpenScanner came without its list of notices. Reinstall it from where you got it to see them.</string>
     <string name="os_feature_settings_impl_licenses_unreadable_title">The licences could not be read</string>
     <string name="os_feature_settings_impl_licenses_unreadable_message">The licence list in this build is damaged or missing. Try again. If it keeps failing, reinstall OpenScanner.</string>
     <string name="os_feature_settings_impl_licenses_unreadable_retry">Try again</string>
@@ -185,6 +185,14 @@
     <string name="os_feature_settings_impl_network_downloads_heading">Language packs</string>
     <string name="os_feature_settings_impl_network_row_on">Language pack downloads are on</string>
     <string name="os_feature_settings_impl_network_row_off">Language pack downloads are off</string>
+    <!-- The privacy room's list of what can reach the network (G-006): one plain line per kind of feature, the same in every build. -->
+    <string name="os_feature_settings_impl_network_features_title">Only these can reach the network</string>
+    <string name="os_feature_settings_impl_network_line_downloads">Language packs and scanning models: only when you choose to download one.</string>
+    <string name="os_feature_settings_impl_network_line_report">A bug report: only when you choose to send one, after you see what is in it.</string>
+    <string name="os_feature_settings_impl_network_line_licensing">The Play Store build\'s licence check: only in that build.</string>
+    <string name="os_feature_settings_impl_network_line_destinations">Destinations you set up: only when you send a document to one, or sign in to it.</string>
+    <string name="os_feature_settings_impl_network_line_web">A web page you import: only the address you type, approved each time.</string>
+    <string name="os_feature_settings_impl_network_line_transfer">Wi-Fi transfer: only while a transfer runs, and only a computer on your Wi-Fi can fetch the file.</string>
     <string name="os_feature_settings_impl_advanced_intro">The usual choices are already set. Change these only if a place asks for something specific.</string>
     <string name="os_feature_settings_impl_naming_presets">Name pattern</string>
     <string name="os_feature_settings_impl_naming_tokens_hint">Tap a chip to add that part of the name. Each one is filled in when the document is saved.</string>
@@ -195,4 +203,5 @@
     <string name="os_feature_settings_impl_token_type">Type</string>
     <string name="os_feature_settings_impl_token_counter">Counter</string>
     <string name="os_feature_settings_impl_storage_in_use">%1$s in use</string>
+    <string name="os_feature_settings_impl_consent_not_saved">Could not save. Try again.</string>
 </resources>

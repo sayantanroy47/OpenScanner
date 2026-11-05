@@ -176,6 +176,19 @@ class AppLockSettingsViewModelTest {
     }
 
     @Test
+    fun `a change of PIN that runs past its authorization asks for the old PIN again`() = runBlocking {
+        setUpLock()
+        verifyWithPin(AppLockSettingsAction.ChangePin)
+        fixture.clock.advance(AppLockController.AUTHORIZATION_MILLIS + 1)
+        type(newPin)
+        vm.onAction(AppLockSettingsAction.Submit)
+        type(newPin)
+        vm.onAction(AppLockSettingsAction.Submit)
+        eventually { state().panel == SettingsPanel.Verify(SensitiveChange.ChangePin) }
+        assertEquals(SettingsPanel.Verify(SensitiveChange.ChangePin), state().panel)
+    }
+
+    @Test
     fun `screenshot blocking takes effect at once and needs no PIN`() = runBlocking {
         setUpLock()
         vm.onAction(AppLockSettingsAction.SetBlockScreenshots(true))
@@ -192,21 +205,14 @@ class AppLockSettingsViewModelTest {
     }
 
     @Test
-    fun `the biometric switch asks for proof, and a biometric success is that proof`() = runBlocking {
+    fun `the biometric switch asks for the PIN, and the PIN is the only proof`() = runBlocking {
         setUpLock()
         fixture.biometric = true
         vm.onAction(AppLockSettingsAction.SetBiometric(true))
         assertEquals(SettingsPanel.Verify(SensitiveChange.SetBiometric(true)), state().panel)
-        vm.onAction(AppLockSettingsAction.BiometricSucceeded)
+        type(pin)
+        vm.onAction(AppLockSettingsAction.Submit)
         eventually { state().biometricOn }
-    }
-
-    @Test
-    fun `a biometric success with no panel open changes nothing`() {
-        setUpLock()
-        vm.onAction(AppLockSettingsAction.BiometricSucceeded)
-        assertEquals(SettingsPanel.None, state().panel)
-        assertFalse(state().biometricOn)
     }
 
     @Test

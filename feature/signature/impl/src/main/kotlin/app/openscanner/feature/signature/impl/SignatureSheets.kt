@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.signature.impl
 
+import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +13,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,26 +49,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.data.signature.SignatureAssetRecord
 import app.openscanner.core.designsystem.R as DesignR
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsSegmentedControl
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextField
@@ -79,14 +88,14 @@ import app.openscanner.engine.signature.SignatureBitmap
 import app.openscanner.engine.signature.SignatureColours
 import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.engine.signature.StrokePoint
+import app.openscanner.engine.signature.StrokeRenderer
 import app.openscanner.engine.signature.StrokeStyle
 import app.openscanner.feature.signature.impl.R as SignatureR
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.DateFormat
-import java.util.Date
+import java.io.IOException
 
 /**
  * The panel that lists the library and places a signature on the page being read (M3 3.4, FR-SIG-002 and FR-SIG-003).
@@ -104,11 +113,45 @@ internal fun SignatureLibrarySheet(
 ) {
     val page = context.pageSize(context.currentPage)
     var renaming by remember { mutableStateOf<SignatureAssetRecord?>(null) }
+    // Removing a library entry takes its placements out of every document, so it is asked for first, with the count across all of them (A12c-033).
+    var removing by remember { mutableStateOf<SignatureAssetRecord?>(null) }
     GlassSurface(
         state = context.glass,
         modifier = modifier.fillMaxWidth().heightIn(max = SHEET_MAX_HEIGHT).padding(SHEET_INSET),
         shape = SHEET_SHAPE,
     ) {
+        removing?.let { entry ->
+            val uses = state.placementUses[entry.id] ?: 0
+            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                Text(
+                    text = stringResource(SignatureR.string.os_feature_signature_impl_remove_signature_title, entry.label),
+                    style = AppType.sectionHeader,
+                    color = OsTheme.colors.ink,
+                )
+                Text(
+                    text = if (uses == 0) {
+                        stringResource(SignatureR.string.os_feature_signature_impl_remove_signature_none)
+                    } else {
+                        pluralStringResource(SignatureR.plurals.os_feature_signature_impl_remove_signature_body, uses, uses)
+                    },
+                    style = AppType.metadata,
+                    color = OsTheme.colors.inkMuted,
+                )
+                Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OsSecondaryButton(
+                        text = stringResource(SignatureR.string.os_feature_signature_impl_cancel),
+                        onClick = { removing = null },
+                    )
+                    OsPrimaryButton(
+                        text = stringResource(SignatureR.string.os_feature_signature_impl_remove_signature_yes),
+                        onClick = {
+                            onAction(SignatureOverlayAction.RemoveFromLibrary(entry.id))
+                            removing = null
+                        },
+                    )
+                }
+            }
+        }
         Column(modifier = Modifier.fillMaxWidth().padding(SHEET_PADDING).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -123,6 +166,8 @@ internal fun SignatureLibrarySheet(
                     onClick = { onAction(SignatureOverlayAction.CloseSheet) },
                 )
             }
+            // The maker comes back here after Save, so "Saved to the library" is said here; the bar that says the rest is hidden.
+            state.notice?.let { notice -> NoticeLine(notice = notice, onAction = onAction) }
             val editing = renaming
             if (editing != null) {
                 RenameForm(
@@ -134,6 +179,13 @@ internal fun SignatureLibrarySheet(
                     onCancel = { renaming = null },
                 )
             } else {
+                // Said where a signature is placed: it is a picture on the page, not a digital signature that a PDF reader can check (A12a-012).
+                Text(
+                    text = stringResource(SignatureR.string.os_feature_signature_impl_not_digital),
+                    style = AppType.metadata,
+                    color = OsTheme.colors.inkMuted,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
                 if (state.library.isEmpty()) {
                     OsEmptyState(
                         title = stringResource(SignatureR.string.os_feature_signature_impl_empty_title),
@@ -161,7 +213,7 @@ internal fun SignatureLibrarySheet(
                                     }
                                 },
                                 onRename = { renaming = entry },
-                                onRemove = { onAction(SignatureOverlayAction.RemoveFromLibrary(entry.id)) },
+                                onRemove = { removing = entry },
                             )
                         }
                     }
@@ -193,44 +245,55 @@ private fun LibraryRow(
     onRemove: () -> Unit,
 ) {
     val kind = kindLabel(SignatureKind.fromName(entry.kind))
-    val made = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(entry.createdAt))
+    val made = OsDates.date(OsDates.at(entry.createdAt).toLocalDate())
     val name = entry.label.ifBlank { kind }
     val description = stringResource(SignatureR.string.os_feature_signature_impl_entry_description, name, made)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { contentDescription = description },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier.size(width = THUMB_WIDTH, height = THUMB_HEIGHT),
-            contentAlignment = Alignment.Center,
+    // The picture and its name on one line, the actions on the next. In one row, the thumbnail, "Place on this page" and two icon
+    // buttons took more than a 360 dp sheet has, so the name was squeezed to nothing and the last button was pushed out of reach.
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (picture != null) {
-                Image(
-                    bitmap = picture.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            Box(
+                modifier = Modifier.size(width = THUMB_WIDTH, height = THUMB_HEIGHT),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (picture != null) {
+                    Image(
+                        bitmap = picture.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                Text(text = name, style = AppType.metadata, color = OsTheme.colors.ink)
+                Text(text = made, style = AppType.metadata, color = OsTheme.colors.inkMuted)
             }
         }
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(text = name, style = AppType.metadata, color = OsTheme.colors.ink)
-            Text(text = made, style = AppType.metadata, color = OsTheme.colors.inkMuted)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OsSecondaryButton(
+                text = stringResource(SignatureR.string.os_feature_signature_impl_place_entry),
+                onClick = onPlace,
+                enabled = canPlace && picture != null,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            OsIconButton(
+                icon = OsIcons.Edit,
+                contentDescription = stringResource(SignatureR.string.os_feature_signature_impl_rename),
+                onClick = onRename,
+            )
+            OsIconButton(
+                icon = OsIcons.Delete,
+                contentDescription = stringResource(SignatureR.string.os_feature_signature_impl_remove_entry),
+                onClick = onRemove,
+            )
         }
-        OsSecondaryButton(
-            text = stringResource(SignatureR.string.os_feature_signature_impl_place_entry),
-            onClick = onPlace,
-            enabled = canPlace && picture != null,
-        )
-        OsIconButton(
-            icon = OsIcons.Edit,
-            contentDescription = stringResource(SignatureR.string.os_feature_signature_impl_rename),
-            onClick = onRename,
-        )
-        OsIconButton(
-            icon = OsIcons.Delete,
-            contentDescription = stringResource(SignatureR.string.os_feature_signature_impl_remove_entry),
-            onClick = onRemove,
-        )
     }
 }
 
@@ -302,13 +365,20 @@ private fun DateStampSection(
             style = AppType.sectionHeader,
             color = OsTheme.colors.ink,
         )
-        OsSegmentedControl(
-            options = DateStampFormat.entries,
-            selected = state.dateFormat,
-            onSelect = { onAction(SignatureOverlayAction.SetDateFormat(it)) },
-            label = { option -> option.format(now) },
+        // Wrapping chips rather than one segmented row: five formats do not fit a phone's width on one line (A12c-036).
+        FlowRow(
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        )
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (option in DateStampFormat.entries) {
+                OsChip(
+                    text = option.format(now),
+                    selected = state.dateFormat == option,
+                    onClick = { onAction(SignatureOverlayAction.SetDateFormat(option)) },
+                )
+            }
+        }
         OsSecondaryButton(
             text = stringResource(SignatureR.string.os_feature_signature_impl_date_place),
             onClick = {
@@ -370,7 +440,12 @@ private fun SwatchChoice(
     Box(
         modifier = Modifier
             .size(TOUCH_TARGET)
-            .semantics { contentDescription = label }
+            // One choice of several, so a screen reader hears which ink is picked, not only its name (a11y).
+            .semantics {
+                contentDescription = label
+                role = Role.RadioButton
+                this.selected = selected
+            }
             .clickable { onPick(rgb) },
         contentAlignment = Alignment.Center,
     ) {
@@ -446,20 +521,26 @@ internal fun SignatureMakerSheet(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             val make: (MakerInput) -> Unit = { input -> onAction(createActionOf(kind, input)) }
+            val notify: (SignatureNotice) -> Unit = { notice -> onAction(SignatureOverlayAction.Notify(notice)) }
+            // While a signature is being cleaned and kept, nothing else can be saved: one tap keeps one entry.
+            val ready = !state.making
             when (tab) {
-                MakerTab.DRAW -> DrawPad(onMake = make)
-                MakerTab.TYPE -> TypeTab(kind = kind, onMake = make)
-                MakerTab.CAMERA -> CameraTab(onMake = make)
-                MakerTab.IMPORT -> ImportTab(onMake = make)
+                MakerTab.DRAW -> DrawPad(onMake = make, enabled = ready)
+                MakerTab.TYPE -> TypeTab(kind = kind, onMake = make, enabled = ready)
+                MakerTab.CAMERA -> CameraTab(onMake = make, onProblem = notify, enabled = ready)
+                MakerTab.IMPORT -> ImportTab(onMake = make, onProblem = notify, enabled = ready)
             }
-            if (state.notice == SignatureNotice.SAVED) {
+            // What came of Save is said here, under the tab: with the maker open the bar is hidden, so "No ink was found" and "That
+            // picture could not be read" were never shown and a failed photo looked like nothing happened.
+            if (state.making) {
                 Text(
-                    text = stringResource(SignatureR.string.os_feature_signature_impl_saved),
+                    text = stringResource(SignatureR.string.os_feature_signature_impl_making),
                     style = AppType.metadata,
                     color = OsTheme.colors.inkMuted,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
+            state.notice?.let { notice -> NoticeLine(notice = notice, onAction = onAction, modifier = Modifier.padding(top = 4.dp)) }
         }
     }
 }
@@ -492,7 +573,8 @@ internal fun DrawPad(
             .height(PAD_HEIGHT)
             .background(OsTheme.colors.surfaceRaised, RoundedCornerShape(PAD_RADIUS))
             .semantics { contentDescription = padDescription }
-            .pointerInput(Unit) {
+            // Keyed on the density, so a change of screen density (a rotation to another display) does not keep the old unit (points in dp).
+            .pointerInput(unit) {
                 detectDragGestures(
                     onDragStart = { offset ->
                         strokes.add(listOf(pointAt(offset, pressure = null, unitPx = unit)))
@@ -505,24 +587,33 @@ internal fun DrawPad(
                         }
                     },
                 )
+            }
+            .pointerInput(unit) {
+                // A tap is a stroke of one point: the dot of an "i" or a full stop. A drag does not start one, so this is what draws it.
+                detectTapGestures(
+                    onTap = { offset -> strokes.add(listOf(pointAt(offset, pressure = null, unitPx = unit))) },
+                )
             },
     ) {
-        val width = with(density) { PEN_WIDTH.toPx() }
+        // Each stretch of a stroke is drawn at the width the engine gives it, so the pad shows the pressure and speed the saved mark will
+        // have (A12-007). The curve is the engine's own, so the preview and the saved picture are the same line. The pen is the saved
+        // mark's own width (SignatureCapture keeps the drawn strokes in the same style): a thinner pad line here was not what was saved.
         for (stroke in strokes) {
-            val path = Path()
-            stroke.forEachIndexed { index, point ->
-                val x = point.x * unit
-                val y = point.y * unit
-                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            val samples = StrokeRenderer.outline(InkStroke(stroke.toList()), StrokeStyle(baseWidthPx = StrokeStyle.DEFAULT_BASE_WIDTH_PX))
+            if (samples.size == 1) {
+                drawCircle(color = ink, radius = samples[0].width * unit / 2f, center = Offset(samples[0].x * unit, samples[0].y * unit))
             }
-            if (stroke.size == 1) {
-                path.lineTo(stroke[0].x * unit + 0.5f, stroke[0].y * unit)
+            for (index in 0 until samples.lastIndex) {
+                val from = samples[index]
+                val to = samples[index + 1]
+                drawLine(
+                    color = ink,
+                    start = Offset(from.x * unit, from.y * unit),
+                    end = Offset(to.x * unit, to.y * unit),
+                    strokeWidth = (from.width + to.width) / 2f * unit,
+                    cap = StrokeCap.Round,
+                )
             }
-            drawPath(
-                path = path,
-                color = ink,
-                style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
         }
     }
     Text(
@@ -540,15 +631,17 @@ internal fun DrawPad(
         OsPrimaryButton(
             text = stringResource(SignatureR.string.os_feature_signature_impl_save),
             onClick = {
-                val drawn = strokes.map { InkStroke(it.toList()) }
-                strokes.clear()
-                onMake(MakerInput.Drawn(drawn))
+                // The drawing stays until the signature is kept: a refused Save says so and leaves the pad as it was. A kept one leaves
+                // this pad (the sheet or the Fill and sign step changes), so nothing is drawn twice.
+                onMake(MakerInput.Drawn(strokes.map { InkStroke(it.toList()) }))
             },
             enabled = strokes.isNotEmpty() && enabled,
         )
     }
 }
 
+
+/** How long a single tap is drawn, in pixels: a dot of the pen's width, so an "i" or a full stop shows. */
 /** A point of the pad in dp, timed for the pen's speed. A pen with no pressure reading is taken as a medium press. */
 private fun pointAt(position: Offset, pressure: Float?, unitPx: Float): StrokePoint {
     val level = if (pressure == null || pressure <= 0f) MEDIUM_PRESSURE else pressure.coerceAtMost(1f)
@@ -570,8 +663,9 @@ internal fun TypeTab(
     enabled: Boolean = true,
 ) {
     val context = LocalContext.current
-    var text by remember { mutableStateOf("") }
-    var face by remember { mutableStateOf(TypedFace.DEFAULT) }
+    // Saved, so a rotation keeps the name and the face, as the pad keeps its drawing.
+    var text by rememberSaveable { mutableStateOf("") }
+    var face by rememberSaveable { mutableStateOf(TypedFace.DEFAULT) }
     val typeface = remember(context, face) {
         ResourcesCompat.getFont(context, fontResourceOf(face)) ?: Typeface.DEFAULT
     }
@@ -627,8 +721,8 @@ internal fun TypeTab(
     OsPrimaryButton(
         text = stringResource(SignatureR.string.os_feature_signature_impl_save),
         onClick = {
+            // The name stays in the field until it is kept, so a refused Save leaves it there to try again.
             val signature = typed ?: return@OsPrimaryButton
-            text = ""
             onMake(MakerInput.Typed(signature))
         },
         enabled = typed != null && enabled,
@@ -640,14 +734,23 @@ internal fun TypeTab(
 @Composable
 private fun CameraTab(
     onMake: (MakerInput) -> Unit,
+    onProblem: (SignatureNotice) -> Unit,
+    enabled: Boolean = true,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // The path is kept, not the File, so the photo is still known after the process is killed while the camera is open.
     var pendingPath by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val path = pendingPath
         pendingPath = null
-        if (saved && path != null) onMake(MakerInput.Picture(File(path)))
+        if (path == null) return@rememberLauncherForActivityResult
+        if (saved) {
+            onMake(MakerInput.Picture(File(path)))
+        } else {
+            // A cancelled camera can still have opened the file; an empty or half-written photo is not left in the cache.
+            scope.launch { withContext(Dispatchers.IO) { File(path).delete() } }
+        }
     }
     Text(
         text = stringResource(SignatureR.string.os_feature_signature_impl_camera_message),
@@ -660,8 +763,15 @@ private fun CameraTab(
             val file = newPictureFile(context.cacheDir)
             pendingPath = file.absolutePath
             val uri = FileProvider.getUriForFile(context, context.packageName + FILE_PROVIDER_SUFFIX, file)
-            camera.launch(uri)
+            try {
+                camera.launch(uri)
+            } catch (missing: ActivityNotFoundException) {
+                // A phone with no camera app (some work profiles remove it): said in place, not a crash.
+                pendingPath = null
+                onProblem(SignatureNotice.NO_CAMERA)
+            }
         },
+        enabled = enabled,
         modifier = Modifier.padding(top = 8.dp),
     )
 }
@@ -670,6 +780,8 @@ private fun CameraTab(
 @Composable
 private fun ImportTab(
     onMake: (MakerInput) -> Unit,
+    onProblem: (SignatureNotice) -> Unit,
+    enabled: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -677,12 +789,23 @@ private fun ImportTab(
         if (uri != null) {
             scope.launch {
                 val file = newPictureFile(context.cacheDir)
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        file.outputStream().use { output -> input.copyTo(output) }
+                // The picture is copied into the cache for the importer. A provider that refuses it, or a copy that fails half-way,
+                // is an unreadable picture: said in place rather than ending the app, and the partial copy is not left behind.
+                val copied = withContext(Dispatchers.IO) {
+                    val ok = try {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                            file.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        bytes != null
+                    } catch (failure: IOException) {
+                        false
+                    } catch (refused: SecurityException) {
+                        false
                     }
+                    if (!ok) file.delete()
+                    ok
                 }
-                onMake(MakerInput.Picture(file))
+                if (copied) onMake(MakerInput.Picture(file)) else onProblem(SignatureNotice.UNREADABLE)
             }
         }
     }
@@ -696,6 +819,7 @@ private fun ImportTab(
         onClick = {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         },
+        enabled = enabled,
         modifier = Modifier.padding(top = 8.dp),
     )
 }
@@ -783,7 +907,6 @@ private val PAD_RADIUS = 12.dp
 private val PREVIEW_HEIGHT = 96.dp
 private val THUMB_WIDTH = 96.dp
 private val THUMB_HEIGHT = 48.dp
-private val PEN_WIDTH = 2.5.dp
 private val TOUCH_TARGET = 48.dp
 private val SWATCH_SIZE = 24.dp
 private val SWATCH_RING = 2.dp

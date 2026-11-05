@@ -24,7 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -81,8 +85,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * The chips over the desk (Milestone R, R.5): the sort, then "All" and one chip per document type the library has, each with its
@@ -182,8 +184,8 @@ internal fun MonthRail(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             months.forEach { month ->
-                val short = remember(month) { DateTimeFormatter.ofPattern("MMM", Locale.getDefault()).format(month) }
-                val full = remember(month) { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.getDefault()).format(month) }
+                val short = remember(month) { OsDates.monthShort(month.atDay(1)) }
+                val full = remember(month) { OsDates.monthYear(month.atDay(1)) }
                 val description = stringResource(R.string.os_feature_library_impl_rail_jump, full)
                 val isCurrent = month == current
                 Box(
@@ -211,7 +213,8 @@ internal fun MonthRail(
  * One document on the desk (Milestone R, R.5): its pages as a leaning stack, the title, and up to two short lines under it. The lines
  * follow the desk's rules, in order:
  *
- * - the newest scan of the day, and an unfinished scan, wear a glass Continue on their stack and say when they were scanned;
+ * - the newest scan of the day, and an unfinished scan, wear a glass Continue on their stack and say when they were scanned
+ *   (Continue on the newest stack is the owner's pick, ROADMAP R.5; D5-031 is answered by that);
  * - a title that more than one listed document shares dims, and the line under it says what differs ([differenceOf]);
  * - otherwise the first line of its text shows, unless the document is sensitive, which shows its source app and date instead;
  * - the pages and the time close the card, except for the newest scan, which says only when it was scanned.
@@ -231,7 +234,7 @@ internal fun DeskCard(
     modifier: Modifier = Modifier,
     /** How many listed documents share this title, or null when it is theirs alone. */
     sharedCount: Int? = null,
-    /** True for the newest scan of the day: it wears the Continue button and says when it was scanned. */
+    /** True for the newest scan of the day: it wears the Continue button and says when it was scanned (ROADMAP R.5). */
     continueHere: Boolean = false,
     /** True for an unfinished scan: it wears Continue and can be discarded, and its title is "Unfinished scan". */
     unfinished: Boolean = false,
@@ -255,10 +258,13 @@ internal fun DeskCard(
     val sensitive = document.sensitive && !unfinished
     val shared = sharedCount != null && !unfinished
     val title = if (unfinished) stringResource(R.string.os_feature_library_impl_resume_title) else document.title
-    val justScanned = if (continueHere || unfinished) {
-        stringResource(R.string.os_feature_library_impl_just_scanned, deskTime(document.updatedAt, zone))
-    } else {
-        null
+    // "Just scanned" only for a scan made today; an older scan opened again today says when it was last changed, with its day, so the
+    // card's two times never disagree with "Just" (D3-028).
+    val justScanned = when {
+        !continueHere && !unfinished -> null
+        madeToday(document.createdAt, today, zone) ->
+            stringResource(R.string.os_feature_library_impl_just_scanned, deskTime(document.updatedAt, zone))
+        else -> stringResource(R.string.os_feature_library_impl_changed_at, deskDayAndTime(document.updatedAt, zone))
     }
     val differs: String? = when {
         !shared -> null
@@ -278,7 +284,23 @@ internal fun DeskCard(
         sensitive -> pages
         else -> stringResource(R.string.os_feature_library_impl_size_and_pages, pages, stamp)
     }
-    val description = listOfNotNull(title, justScanned ?: differs ?: firstLine ?: sourceLine ?: sensitiveDay, meta).joinToString(". ")
+    // A card that is still being read, or failed, says so to a screen reader too: the visible line is not in its description otherwise.
+    val processing: String? = if (unfinished) {
+        null
+    } else {
+        when (document.processingState) {
+            ProcessingState.QUEUED, ProcessingState.PROCESSING, ProcessingState.FAILED ->
+                stringResource(document.processingState.statusLabelRes())
+
+            else -> null
+        }
+    }
+    val description = listOfNotNull(
+        title,
+        justScanned ?: differs ?: firstLine ?: sourceLine ?: sensitiveDay,
+        meta,
+        processing,
+    ).joinToString(". ")
 
     Box(
         modifier
@@ -350,14 +372,23 @@ internal fun DeskCard(
                     )
                 }
                 if (unfinished && onDiscard != null) {
-                    OsIconButton(
-                        icon = OsIcons.Close,
-                        contentDescription = stringResource(R.string.os_feature_library_impl_cd_discard_draft),
-                        onClick = onDiscard,
-                        tint = OsTheme.colors.inkFaint,
-                        size = 44.dp,
-                        modifier = Modifier.align(Alignment.TopEnd),
-                    )
+                    // The page under it is white in both themes, so the close control is drawn for white paper in both: a white disc and
+                    // dark ink, not the theme's colours. The theme's ink is light in the dark theme and read as nothing on the page (D5-041,
+                    // D6), and a card-coloured disc was drawn under the leaning page, so it did not help.
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(DISCARD_DISC),
+                    ) {
+                        OsIconButton(
+                            icon = OsIcons.Close,
+                            contentDescription = stringResource(R.string.os_feature_library_impl_cd_discard_draft),
+                            onClick = onDiscard,
+                            tint = DISCARD_INK,
+                        )
+                    }
                 }
             }
             Column(Modifier.fillMaxWidth()) {
@@ -457,20 +488,22 @@ internal fun DeskCard(
 @Composable
 private fun ContinuePill(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val glass = rememberGlassState()
-    GlassSurface(state = glass, modifier = modifier.heightIn(min = 40.dp), shape = RoundedCornerShape(50)) {
+    GlassSurface(state = glass, modifier = modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(50)) {
         Box(
             Modifier
-                .heightIn(min = 40.dp)
+                .heightIn(min = 48.dp)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics { contentDescription = label }
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
+            // At 200 % text the word was cut to "Continu" on a phone-width card (D3-021): it steps down to fit instead.
+            val style = MaterialTheme.typography.labelLarge
+            BasicText(
                 text = label,
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.labelLarge,
+                style = style.copy(color = OsTheme.colors.ink),
                 maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = style.fontSize, stepSize = 1.sp),
             )
         }
     }
@@ -510,10 +543,14 @@ internal fun deskStamp(updatedAt: kotlin.time.Instant, today: LocalDate, zone: Z
     val day = time.toLocalDate()
     return when {
         day == today -> OsDates.clock(time)
-        day.isAfter(today.minusDays(WEEK_DAYS)) -> DateTimeFormatter.ofPattern("EEE", Locale.getDefault()).format(time)
+        day.isAfter(today.minusDays(WEEK_DAYS)) -> OsDates.weekday(day, short = true)
         else -> OsDates.dayMonth(time)
     }
 }
+
+/** Whether a document made at [createdAt] was made on [today]: only such a scan is "Just scanned" (D3-028). */
+internal fun madeToday(createdAt: kotlin.time.Instant, today: LocalDate, zone: ZoneId): Boolean =
+    Instant.ofEpochMilli(createdAt.toEpochMilliseconds()).atZone(zone).toLocalDate() == today
 
 /** A clock time, as the "Just scanned" line writes it. */
 internal fun deskTime(updatedAt: kotlin.time.Instant, zone: ZoneId): String =
@@ -524,8 +561,7 @@ internal fun deskDayAndTime(updatedAt: kotlin.time.Instant, zone: ZoneId): Strin
     OsDates.dayMonthClock(Instant.ofEpochMilli(updatedAt.toEpochMilliseconds()).atZone(zone))
 
 /** The month's heading as the bar and the rail write it: "October 2026". */
-internal fun monthTitle(month: YearMonth): String =
-    DateTimeFormatter.ofPattern("LLLL yyyy", Locale.getDefault()).format(month)
+internal fun monthTitle(month: YearMonth): String = OsDates.monthYear(month.atDay(1))
 
 /** The days back a card counts as "this week", and the weekday stamp it takes. */
 private const val WEEK_DAYS = 7L
@@ -533,3 +569,9 @@ private const val WEEK_DAYS = 7L
 /** The stack's width as a share of its grid cell, and the proportion of a page (100 : 130, as the board draws it). */
 private const val DESK_STACK_WIDTH = 0.92f
 private const val DESK_STACK_ASPECT = 100f / 130f
+
+/** The discard control's disc on an unfinished scan's white page, in either theme (D5-041). */
+private val DISCARD_DISC = Color.White.copy(alpha = 0.92f)
+
+/** The discard control's ink: the light theme's ink, which reads on white paper in either theme. */
+private val DISCARD_INK = Color(0xFF221C14)

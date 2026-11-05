@@ -6,7 +6,7 @@
     <string name="os_feature_search_impl_cd_delete">Delete document</string>
     <string name="os_feature_search_impl_trashed">Document in Trash</string>
     <!-- What a failed question or change says in the snackbar (the search view model's message keys). -->
-    <string name="os_feature_search_impl_error_delete">Couldn’t move that document to Trash</string>
+    <string name="os_feature_search_impl_error_delete">Couldn’t delete that document</string>
     <string name="os_feature_search_impl_error_restore">Couldn’t put that document back</string>
     <string name="os_feature_search_impl_error_smart_folder">This search can’t be saved as a smart folder</string>
     <string name="os_feature_search_impl_error_generic">Search didn’t finish. Try again.</string>
@@ -14,11 +14,30 @@
     <string name="os_feature_search_impl_prompt_subtitle">Find a document by any word on its pages. Text is recognised on the device and never leaves it.</string>
     <string name="os_feature_search_impl_no_results">Nothing found</string>
     <string name="os_feature_search_impl_no_results_subtitle">No page contains “%1$s”. Try fewer words, or a shorter part of a number.</string>
+    <!-- The one-tap correction under an empty result (A9-D05): the word the index knows, put in the search box. -->
+    <string name="os_feature_search_impl_did_you_mean">Search for %1$s instead</string>
+    <!-- The next page of a search that stopped at its limit (A9-D04). -->
+    <string name="os_feature_search_impl_show_more">Show %1$d more</string>
     <string name="os_feature_search_impl_empty_index">No text yet</string>
     <string name="os_feature_search_impl_empty_index_subtitle">Search covers the text recognised on your pages. Scan a document to get started.</string>
     <plurals name="os_feature_search_impl_result_count">
         <item quantity="one">%1$d result</item>
         <item quantity="other">%1$d results</item>
+    </plurals>
+    <!-- The search stopped at its limit: the count says so rather than reading as the whole of the matches. -->
+    <plurals name="os_feature_search_impl_result_count_capped">
+        <item quantity="one">%1$d or more result. Narrow the search by tag or folder to see the rest.</item>
+        <item quantity="other">%1$d or more results. Narrow the search by tag or folder to see the rest.</item>
+    </plurals>
+    <!-- A document in a result list: how many of its pages match (A9b-D04). -->
+    <plurals name="os_feature_search_impl_document_matches">
+        <item quantity="one">%1$d matching page</item>
+        <item quantity="other">%1$d matching pages</item>
+    </plurals>
+    <!-- The pages of a document past the first few, shown in place when the button is pressed (A9b-D04). -->
+    <plurals name="os_feature_search_impl_more_pages">
+        <item quantity="one">%1$d more page</item>
+        <item quantity="other">%1$d more pages</item>
     </plurals>
     <string name="os_feature_search_impl_filter_all">All</string>
     <string name="os_feature_search_impl_filter_titles">Titles</string>
@@ -49,6 +68,8 @@
     </plurals>
     <string name="os_feature_search_impl_actions_title">Actions match too</string>
     <string name="os_feature_search_impl_folder_chip">%1$s · %2$d</string>
+    <!-- A folder whose question reaches the count cap (500): "500+" means that many or more (A9d-021). -->
+    <string name="os_feature_search_impl_folder_chip_capped">%1$s · %2$d+</string>
     <string name="os_feature_search_impl_save_folder">Save as smart folder</string>
     <string name="os_feature_search_impl_remove_folder">Remove smart folder</string>
     <string name="os_feature_search_impl_pin_home">Pin to Home</string>

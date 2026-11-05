@@ -135,8 +135,8 @@ data class FieldDraft(
                 rect = rect,
                 name = name,
                 multiline = tool.multiline,
-                keystroke = if (tool.date) FormDesignerModel.DATE_SCRIPT else "",
-                format = if (tool.date) FormDesignerModel.DATE_SCRIPT else "",
+                keystroke = if (tool.date) FormDesignerModel.DATE_KEYSTROKE_SCRIPT else "",
+                format = if (tool.date) FormDesignerModel.DATE_FORMAT_SCRIPT else "",
                 onState = if (kind == FormDesignKind.CHECKBOX) FormDesignRules.DEFAULT_ON_STATE else "",
             )
         }
@@ -150,8 +150,12 @@ data class ProposalRow(val proposal: FieldProposal, val selected: Boolean)
 enum class Likelihood { LIKELY, POSSIBLE }
 
 object FormDesignerModel {
-    /** The date format and keystroke script a date field carries (the Acrobat AF functions, FR-FRM-004). */
-    const val DATE_SCRIPT: String = "AFDate_FormatEx(\"mm/dd/yyyy\");"
+    /**
+     * The keystroke and format scripts a date field carries, as Acrobat's own date field carries them: the keystroke rule checks each
+     * typed value as a date, and the format rule writes the committed date in the pattern (FR-FRM-004).
+     */
+    const val DATE_KEYSTROKE_SCRIPT: String = "AFDate_KeystrokeEx(\"mm/dd/yyyy\");"
+    const val DATE_FORMAT_SCRIPT: String = "AFDate_FormatEx(\"mm/dd/yyyy\");"
 
     /** A drag shorter than this, in points, is a tap. */
     const val MIN_DRAG_PT: Float = 6f

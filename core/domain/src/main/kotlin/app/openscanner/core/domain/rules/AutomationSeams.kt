@@ -3,10 +3,13 @@ package app.openscanner.core.domain.rules
 
 import app.openscanner.core.model.Automation
 import app.openscanner.core.model.AutomationTrigger
+import app.openscanner.core.model.Cadence
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ExpenseCategoryId
 import app.openscanner.core.model.SourceMode
 import kotlinx.coroutines.flow.Flow
+import java.time.Instant
+import java.time.ZoneId
 
 /*
  * What the automation engine reaches beyond the documents (Milestone R, R.7): the money steps, the copies a file step makes, and
@@ -24,6 +27,9 @@ sealed interface ExpenseOutcome {
 
     /** No total was read from the document, and an entry without an amount is not a ledger line. */
     data object NoTotal : ExpenseOutcome
+
+    /** The receipt shows no date. The ledger does not file it under today: the person enters the date (A12c-214). */
+    data object NoDate : ExpenseOutcome
 }
 
 /** The money steps (Read totals, Add to expenses), over the receipt reader and the ledger (M2 6.2). */
@@ -71,7 +77,30 @@ object AutomationTriggers {
         is AutomationTrigger.Scheduled, AutomationTrigger.Manual, AutomationTrigger.OtherApp -> false
     }
 
-    /** A scheduled automation is due when it has never run, or when its period has passed since it last ran. */
-    fun due(trigger: AutomationTrigger.Scheduled, lastRunAt: Long?, now: Long): Boolean =
-        lastRunAt == null || now - lastRunAt >= trigger.every.periodMillis
+    /**
+     * A scheduled automation is due when it has never run, or when its period has passed since it last ran. A clock that has
+     * been set back past the last run is due too: otherwise the automation would wait out the difference, which can be a year.
+     * Daily and weekly keep a fixed period with an hour of slack: the daily worker is periodic WorkManager work, which runs
+     * inexactly and often a few minutes early; without the slack a run 5 minutes short of the period is skipped and the
+     * automation waits a whole extra period.
+     *
+     * Monthly is the calendar month, not 30 days: it is due on the same date each month, in the phone's time zone [zone]. A
+     * run on the 31st is due on the last day of a shorter month (java.time clamps it), so February 28 or 29 counts.
+     */
+    fun due(
+        trigger: AutomationTrigger.Scheduled,
+        lastRunAt: Long?,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (lastRunAt == null || now < lastRunAt) return true
+        if (trigger.every == Cadence.MONTHLY) {
+            val lastDate = Instant.ofEpochMilli(lastRunAt).atZone(zone).toLocalDate()
+            val nowDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            return !nowDate.isBefore(lastDate.plusMonths(1))
+        }
+        return now - lastRunAt >= trigger.every.periodMillis - DUE_SLACK_MILLIS
+    }
+
+    private const val DUE_SLACK_MILLIS = 60 * 60 * 1000L
 }

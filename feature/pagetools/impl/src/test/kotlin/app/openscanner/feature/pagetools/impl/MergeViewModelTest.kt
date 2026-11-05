@@ -16,10 +16,12 @@ import org.junit.Test
 
 class MergeViewModelTest {
     private lateinit var tools: FakePdfToolApi
+    private lateinit var library: FakePdfLibrary
 
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        library = FakePdfLibrary()
         tools = FakePdfToolApi().apply {
             add(testDocument("a", "Alpha"))
             add(testDocument("b", "Beta"))
@@ -33,15 +35,72 @@ class MergeViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun model(): MergeViewModel = MergeViewModel(tools)
+    private fun model(): MergeViewModel = MergeViewModel(tools, library)
 
     private fun MergeViewModel.add(id: String) = onAction(MergeAction.Add(DocumentId(id)))
 
     @Test
-    fun `the library's PDF documents are offered`() {
+    fun `the picker offers the documents the library offers`() {
+        library.library.value = listOf(testDocument("a", "Alpha"), testDocument("b", "Beta"), testDocument("c", "Gamma"))
         val model = model()
 
-        assertThat(model.state.value.library.map { it.id.value }).containsExactly("a", "b", "c")
+        assertThat(model.state.value.library.map { it.id.value }).containsExactly("a", "b", "c").inOrder()
+    }
+
+    @Test
+    fun `a scan joins the merge as its PDF copy, which is made for it and is the entry's document`() {
+        tools.add(testScan("s", "Invoice"))
+        library.copies[DocumentId("s")] = testDocument("c", "Invoice (PDF)")
+        val model = model()
+
+        model.add("s")
+
+        assertThat(library.copyRequests).containsExactly(DocumentId("s"))
+        val entry = model.state.value.entries.single()
+        assertThat(entry.documentId).isEqualTo(DocumentId("c"))
+        assertThat(entry.scanId).isEqualTo(DocumentId("s"))
+        // The bookmark of a merged scan carries the copy's title (A6-011).
+        assertThat(entry.title).isEqualTo("Invoice (PDF)")
+        assertThat(model.state.value.copyingTitle).isNull()
+    }
+
+    @Test
+    fun `a scan whose copy cannot be made is said so, and is not added`() {
+        tools.add(testScan("s", "Invoice"))
+        library.copyFailure = OsError.Failed("pdf_copy_failed")
+        val model = model()
+
+        model.add("s")
+
+        assertThat(model.state.value.entries).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_copy_failed")
+        assertThat(model.state.value.copyingTitle).isNull()
+    }
+
+    @Test
+    fun `a scan whose copy cannot be read is said so, and is not added`() {
+        tools.add(testScan("s", "Invoice"))
+        library.copies[DocumentId("s")] = testDocument("c", "Invoice (PDF)")
+        tools.inspectAnswer = { _, _ -> PdfOpenResult.Unreadable("pdf_unreadable") }
+        val model = model()
+
+        model.add("s")
+
+        assertThat(model.state.value.entries).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_unreadable")
+        assertThat(model.state.value.copyingTitle).isNull()
+    }
+
+    @Test
+    fun `a scan already in the merge, or its copy, is not added again`() {
+        tools.add(testScan("s", "Invoice"))
+        library.copies[DocumentId("s")] = testDocument("c", "Invoice (PDF)")
+        val model = model()
+
+        model.add("s")
+        model.add("s")
+
+        assertThat(model.state.value.entries).hasSize(1)
     }
 
     @Test
@@ -53,6 +112,16 @@ class MergeViewModelTest {
 
         assertThat(model.state.value.entries.map { it.title }).containsExactly("Alpha", "Beta").inOrder()
         assertThat(model.state.value.entries.map { it.pageCount }).containsExactly(2, 2).inOrder()
+    }
+
+    @Test
+    fun `a document that has left the library is said so, not added or ignored`() {
+        val model = model()
+
+        model.add("gone")
+
+        assertThat(model.state.value.entries).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_missing")
     }
 
     @Test
@@ -73,6 +142,21 @@ class MergeViewModelTest {
 
         assertThat(model.state.value.entries.map { it.documentId.value }).containsExactly("b")
         assertThat(model.state.value.outputTitle).isEqualTo("Merged document")
+    }
+
+    @Test
+    fun `documents the library sends join the merge in the order they were chosen, and one is not a merge yet`() {
+        val model = model()
+
+        model.onAction(MergeAction.Start(null, defaultTitle = "Merged document", documentIds = listOf(DocumentId("c"), DocumentId("a"))))
+
+        assertThat(model.state.value.entries.map { it.documentId.value }).containsExactly("c", "a").inOrder()
+        assertThat(model.state.value.canMerge).isTrue()
+
+        val single = model()
+        single.onAction(MergeAction.Start(null, defaultTitle = "Merged document", documentIds = listOf(DocumentId("b"))))
+
+        assertThat(single.state.value.canMerge).isFalse()
     }
 
     @Test

@@ -119,6 +119,19 @@ class FolderUploaderTest {
     }
 
     @Test
+    fun `a provider that refuses the rename is retried, not reported as kept under its temporary name`() = runTest {
+        val store = MemoryStore().apply { refuseRename = true }
+        val result = uploader(store).upload(request("hello pdf".toByteArray()))
+        assertEquals(UploadResult.Retry(FolderUploader.REASON_WRITE_FAILED), result)
+        // The checked copy stays under its temporary name, so the retry finds it by its content and renames it.
+        assertTrue(store.files.values.all { it.first.endsWith(".partial") })
+        store.refuseRename = false
+        val retried = uploader(store).upload(request("hello pdf".toByteArray()))
+        assertTrue(retried is UploadResult.Stored)
+        assertEquals(listOf("Invoice.pdf"), store.files.values.map { it.first })
+    }
+
+    @Test
     fun `the same content already in the folder is not written again`() = runTest {
         val store = MemoryStore()
         val first = uploader(store).upload(request("same".toByteArray())) as UploadResult.Stored

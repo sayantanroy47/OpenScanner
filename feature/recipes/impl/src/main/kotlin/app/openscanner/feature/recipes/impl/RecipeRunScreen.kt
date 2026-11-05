@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -59,7 +63,8 @@ fun RecipeRunContent(
     modifier: Modifier = Modifier,
 ) {
     val run = state.run
-    Column(modifier.fillMaxSize()) {
+    // Edge to edge: the last record stops above the system's navigation bar (N1), not under its buttons.
+    Column(modifier.fillMaxSize().navigationBarsPadding()) {
         RecipeHeader(
             title = stringResource(R.string.os_feature_recipes_impl_run_title),
             onBack = onBack,
@@ -98,7 +103,9 @@ private fun ProgressSummary(run: RecipeRunView) {
             Modifier
                 .fillMaxWidth()
                 .height(8.dp)
-                .background(OsTheme.colors.surfaceRaised),
+                .background(OsTheme.colors.surfaceRaised)
+                // The bar is a progress indicator to a screen reader too; the line under it says the same in words.
+                .semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) },
         ) {
             Box(
                 Modifier

@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.ui.share.SaveToPhone
 import java.io.File
 
 /**
@@ -51,7 +52,7 @@ object ShareIntents {
             }
         } else {
             Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = if (artifact.format.isImage) "image/jpeg" else artifact.mimeType
+                type = artifact.mimeType
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
                 clipData = android.content.ClipData.newRawUri(artifact.displayName, uris.first())
                 uris.drop(1).forEach { uri ->
@@ -79,7 +80,13 @@ object ShareIntents {
             Intent(context, ShareChoiceReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         )
-        return Intent.createChooser(forArtifact(context, artifact, filePaths), null, report.intentSender)
+        val chooser = Intent.createChooser(forArtifact(context, artifact, filePaths), null, report.intentSender)
+        // One file also gets "Save to phone" in the chooser (DF1-024). Several pictures are not saved one by one from it.
+        return if (filePaths.size == 1) {
+            SaveToPhone.withAction(chooser, context, uriFor(context, File(filePaths.single())), artifact.mimeType, artifact.displayName)
+        } else {
+            chooser
+        }
     }
 
     /** The share aimed at one app the person has shared to before, as "Recent" lists it: the same file, with no chooser in between. */
@@ -130,20 +137,15 @@ object ShareIntents {
 
     /** True when at least one app can receive this format (FR-SND-001). */
     fun hasReceiver(context: Context, artifact: ExportArtifact, filePaths: List<String>): Boolean {
-        val multipleType = if (artifact.format.isImage) "image/jpeg" else artifact.mimeType
-        val probes = if (filePaths.size > 1) {
-            Intent(Intent.ACTION_SEND_MULTIPLE).setType(multipleType)
+        // Nothing to hand over is nothing a receiver can take; forArtifact needs at least one URI to build the clip from.
+        if (filePaths.isEmpty()) return false
+        // The same intent the chooser will send: several pictures go as one multiple share typed as their own picture type, anything else as its own type.
+        val share = if (filePaths.size > 1) {
+            Intent(Intent.ACTION_SEND_MULTIPLE).setType(artifact.mimeType)
         } else {
             Intent(Intent.ACTION_SEND).setType(artifact.mimeType)
         }
-        val activity = if (filePaths.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND
-        val share = if (filePaths.size > 1) {
-            Intent(activity).setType(multipleType)
-        } else {
-            Intent(activity).setType(artifact.mimeType)
-        }
-        return context.packageManager.queryIntentActivities(share, 0).isNotEmpty() &&
-            probes.type != null
+        return context.packageManager.queryIntentActivities(share, 0).isNotEmpty()
     }
 }
 

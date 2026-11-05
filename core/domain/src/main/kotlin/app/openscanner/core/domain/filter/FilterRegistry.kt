@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.filter
 
-import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.FilterRef
 
@@ -23,8 +22,6 @@ data class FilterSpec(
     val defaultStrength: Float = 1f,
     /** True when this filter is the one the mode picks when the user has not chosen (FR-CAP-014). */
     val isAutoDefault: Boolean = false,
-    /** The adjustments this filter implies, so picking it sets the sliders the user expects. */
-    val impliedAdjustments: Adjustments = Adjustments(),
     /**
      * True when the filter is meant for documents rather than photographs.
      *
@@ -151,7 +148,6 @@ class FilterRegistry(private val specs: List<FilterSpec>) {
                     id = FilterIds.LIGHTEN,
                     titleKey = "os_filter_lighten",
                     tone = Tone.LIGHTEN,
-                    impliedAdjustments = Adjustments(brightness = 0.15f),
                 ),
                 FilterSpec(
                     id = FilterIds.ECO,
@@ -163,21 +159,18 @@ class FilterRegistry(private val specs: List<FilterSpec>) {
                     id = FilterIds.WHITEBOARD,
                     titleKey = "os_filter_whiteboard",
                     tone = Tone.WHITEBOARD,
-                    impliedAdjustments = Adjustments(shadowRemoval = true, paperWhitening = true),
                 ),
                 FilterSpec(
                     id = FilterIds.RECEIPT,
                     titleKey = "os_filter_receipt",
                     tone = Tone.RECEIPT,
-                    impliedAdjustments = Adjustments(contrast = 0.25f, shadowRemoval = true),
                 ),
                 FilterSpec(
                     id = FilterIds.ID_CARD,
                     titleKey = "os_filter_id_card",
-                    tone = Tone.ID_CARD,
                     // Colour is the point of a card: a passport's guilloche and a hologram both carry
                     // meaning in their colour, so this filter must not desaturate.
-                    impliedAdjustments = Adjustments(whiteBalance = true),
+                    tone = Tone.ID_CARD,
                 ),
             ),
         )

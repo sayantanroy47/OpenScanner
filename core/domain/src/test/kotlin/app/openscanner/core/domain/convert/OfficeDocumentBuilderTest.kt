@@ -124,6 +124,49 @@ class OfficeDocumentBuilderTest {
     }
 
     @Test
+    fun a_searchable_scan_keeps_its_words_as_text_and_not_as_a_picture_of_the_page() = runTest {
+        // A scan with a recognised text layer: one picture covers the page, and every line lies on it.
+        val cropper = RecordingCropper()
+        val lines = (0 until 12).map { line("Scanned line $it of the letter.", 0.1f + it * 0.05f) }
+        val document = builder(cropper).build(
+            title = "Scan",
+            created = "2026-10-17T10:00:00Z",
+            language = "und",
+            tags = emptyList(),
+            pages = listOf(source(lines, figures = listOf(LayoutBox(0f, 0f, 1f, 1f)))),
+        )
+        val layout = document.pages.single().layout
+        assertThat(layout.blocks.none { it.kind == BlockKind.FIGURE }).isTrue()
+        assertThat(layout.blocks.joinToString(" ") { it.text }).contains("Scanned line 11 of the letter.")
+        assertThat(cropper.boxes).isEmpty()
+    }
+
+    @Test
+    fun a_large_photo_with_a_short_caption_on_it_stays_a_figure() = runTest {
+        val cropper = RecordingCropper()
+        val photo = LayoutBox(0.05f, 0.05f, 0.95f, 0.8f)
+        val document = builder(cropper).build(
+            title = "Photo",
+            created = "2026-10-17T10:00:00Z",
+            language = "und",
+            tags = emptyList(),
+            pages = listOf(
+                source(
+                    listOf(
+                        line("Caption on the photo", 0.7f),
+                        line("Body below the photo, first line", 0.85f),
+                        line("Body below the photo, second line", 0.87f),
+                        line("Body below the photo, third line", 0.89f),
+                    ),
+                    figures = listOf(photo),
+                ),
+            ),
+        )
+        assertThat(document.pages.single().layout.blocks.any { it.kind == BlockKind.FIGURE }).isTrue()
+        assertThat(cropper.boxes).containsExactly(photo)
+    }
+
+    @Test
     fun the_page_picture_is_not_read_when_the_page_has_no_figure() = runTest {
         var reads = 0
         val cropper = RecordingCropper()

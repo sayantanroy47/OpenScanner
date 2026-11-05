@@ -16,6 +16,7 @@ import app.openscanner.engine.pdf.viewer.PdfRect
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -40,6 +41,9 @@ class AnnotateSessionTest {
 
         /** The add call (counted from zero) that is refused once, and the calls made so far. */
         var refuseAddAt: Int? = null
+
+        /** The add call (counted from zero) that fails in a way that is not a MuPDF refusal, such as a document that has closed. */
+        var failAddUnexpectedlyAt: Int? = null
         private var addCalls = 0
 
         fun all(): List<PdfAnnotation> = pages.values.flatten()
@@ -51,6 +55,7 @@ class AnnotateSessionTest {
         override suspend fun add(annotation: PdfAnnotation): PdfAnnotation {
             val call = addCalls++
             if (refuseAdds || call == refuseAddAt) throw PdfAnnotationException("refused")
+            if (call == failAddUnexpectedlyAt) throw IllegalStateException("the document is closed")
             val written = annotation.withId(nextId++)
             pages.getOrPut(annotation.page) { mutableListOf() }.add(written)
             dirty = true
@@ -124,6 +129,10 @@ class AnnotateSessionTest {
         val session: AnnotateSession,
         val written: MutableList<Int>,
         val styles: MutableList<RecentStyles>,
+        /** Each keep of the unsaved annotations, with the annotations it was given. */
+        val kept: MutableList<List<PdfAnnotation>>,
+        /** Each time the kept copy was forgotten. */
+        val forgotten: MutableList<Unit>,
     )
 
     private fun TestScope.harness(
@@ -134,6 +143,8 @@ class AnnotateSessionTest {
     ): Harness {
         val written = mutableListOf<Int>()
         val styleChanges = mutableListOf<RecentStyles>()
+        val kept = mutableListOf<List<PdfAnnotation>>()
+        val forgotten = mutableListOf<Unit>()
         val session = AnnotateSession(
             document = document,
             scope = backgroundScope,
@@ -143,8 +154,10 @@ class AnnotateSessionTest {
             onPageWritten = { written += it },
             snapshot = { keepVersion },
             now = { now },
+            keepUnsaved = { kept += it },
+            forgetUnsaved = { forgotten += Unit },
         )
-        return Harness(document, session, written, styleChanges)
+        return Harness(document, session, written, styleChanges, kept, forgotten)
     }
 
     private fun AnnotateSession.stroke(page: Int, from: PdfPoint, to: PdfPoint, pressure: Float = 1f) {
@@ -605,6 +618,152 @@ class AnnotateSessionTest {
         runCurrent()
         h.session.finish()
         assertThat(h.document.saves).isEqualTo(1)
+    }
+
+    @Test
+    fun an_unsaved_change_is_kept_once_the_person_pauses_for_a_moment() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        runCurrent()
+        assertThat(h.kept).isEmpty()
+
+        advanceTimeBy(1_499)
+        runCurrent()
+        assertThat(h.kept).isEmpty()
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertThat(h.kept).hasSize(1)
+        assertThat(h.kept.single()).hasSize(1)
+        assertThat(h.kept.single().single().kind).isEqualTo(AnnotationKind.RECTANGLE)
+    }
+
+    @Test
+    fun the_copy_is_kept_once_per_pause_and_not_again_while_nothing_changes() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        runCurrent()
+        advanceTimeBy(1_500)
+        runCurrent()
+        assertThat(h.kept).hasSize(1)
+
+        // The keep changes nothing, so it must not start itself again: a minute of no changes writes no more copies.
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertThat(h.kept).hasSize(1)
+    }
+
+    @Test
+    fun changes_that_follow_each_other_keep_one_copy_after_the_last_of_them() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        runCurrent()
+        advanceTimeBy(1_000)
+        h.session.stroke(0, PdfPoint(60f, 60f), PdfPoint(90f, 90f))
+        runCurrent()
+
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertThat(h.kept).isEmpty()
+
+        advanceTimeBy(500)
+        runCurrent()
+        assertThat(h.kept).hasSize(1)
+        assertThat(h.kept.single()).hasSize(2)
+    }
+
+    @Test
+    fun a_session_that_changed_nothing_keeps_nothing() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.INK)
+        runCurrent()
+
+        advanceTimeBy(10_000)
+        runCurrent()
+
+        assertThat(h.kept).isEmpty()
+        assertThat(h.forgotten).isEmpty()
+    }
+
+    @Test
+    fun a_save_writes_the_changes_and_forgets_the_kept_copy_so_it_is_not_kept_again() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        advanceTimeBy(1_500)
+        runCurrent()
+        assertThat(h.kept).hasSize(1)
+
+        h.session.onAction(AnnotateAction.Save)
+        runCurrent()
+        assertThat(h.forgotten).hasSize(1)
+
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertThat(h.kept).hasSize(1)
+    }
+
+    @Test
+    fun a_failed_save_keeps_the_changes_and_forgets_nothing() = runTest {
+        val document = FakeAnnotations()
+        document.failSave = true
+        val h = harness(document)
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        h.session.onAction(AnnotateAction.Save)
+        runCurrent()
+        assertThat(h.forgotten).isEmpty()
+
+        advanceTimeBy(1_500)
+        runCurrent()
+        assertThat(h.kept).hasSize(1)
+    }
+
+    @Test
+    fun a_save_with_nothing_unsaved_forgets_nothing() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.Save)
+        runCurrent()
+
+        assertThat(h.forgotten).isEmpty()
+    }
+
+    @Test
+    fun closing_after_a_write_forgets_the_kept_copy() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        runCurrent()
+
+        h.session.finish()
+
+        assertThat(h.document.saves).isEqualTo(1)
+        assertThat(h.forgotten).hasSize(1)
+    }
+
+    @Test
+    fun a_close_that_fails_to_save_keeps_the_changes_and_forgets_nothing() = runTest {
+        val document = FakeAnnotations()
+        document.failSave = true
+        val h = harness(document)
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        runCurrent()
+
+        assertThat(h.session.finish()).isFalse()
+        assertThat(h.forgotten).isEmpty()
     }
 
     @Test
@@ -1092,6 +1251,19 @@ class AnnotateSessionTest {
     }
 
     @Test
+    fun a_shape_that_fails_to_write_in_any_way_gives_the_rough_ink_back_not_a_lost_stroke() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.SMART_INK)
+        // The first add is the rough ink; the second is the clean shape, which fails in a way that is not a refusal (A7b-002).
+        h.document.failAddUnexpectedlyAt = 1
+        h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
+        runCurrent()
+        assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.WRITE_REFUSED)
+    }
+
+    @Test
     fun a_note_placed_with_the_tool_is_written_with_its_text() = runTest {
         val h = harness()
         h.session.on()
@@ -1461,8 +1633,57 @@ class AnnotateSessionTest {
         h.session.on()
         h.session.onAction(AnnotateAction.FlattenAll)
         runCurrent()
-        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NOTHING_TO_REMOVE)
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NOTHING_TO_FLATTEN)
         assertThat(h.session.state.value.unsaved).isFalse()
+    }
+
+    @Test
+    fun a_markup_tool_on_a_page_with_no_text_says_why_it_marks_nothing() = runTest {
+        val h = harness(FakeAnnotations(text = mutableMapOf(0 to PdfTextQuads.EMPTY)))
+        h.session.on()
+        h.session.tool(AnnotateTool.HIGHLIGHT)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(2f, 6f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(2f, 6f)))
+        runCurrent()
+        assertThat(h.document.on(0)).isEmpty()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.NO_TEXT_TO_MARK)
+    }
+
+    @Test
+    fun leaving_the_arrow_tool_does_not_leave_its_arrow_on_the_line_tool() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.ARROW)
+        h.session.tool(AnnotateTool.LINE)
+        runCurrent()
+        assertThat(h.session.state.value.lineEnd).isEqualTo(PdfLineEnding.NONE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(90f, 60f))
+        runCurrent()
+        assertThat(h.document.on(0).single().lineEnding).isEqualTo(PdfLineEnding.NONE)
+    }
+
+    @Test
+    fun a_custom_stamp_in_a_script_the_page_cannot_draw_is_refused_with_its_reason() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.STAMP)
+        h.session.onAction(AnnotateAction.ChooseStamp(StampChoice.Text("नमस्ते")))
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(20f, 20f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(20f, 20f)))
+        runCurrent()
+        assertThat(h.document.all()).isEmpty()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.COMMENT_SCRIPT_NOT_DRAWABLE)
+    }
+
+    @Test
+    fun a_tap_with_a_box_tool_that_writes_nothing_leaves_no_ghost_on_the_page() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(11f, 11f))
+        runCurrent()
+        assertThat(h.document.all()).isEmpty()
+        assertThat(h.session.state.value.settling).isNull()
     }
 
     @Test
@@ -1485,5 +1706,43 @@ class AnnotateSessionTest {
         h.session.drawn(0, boxPoints(10f, 10f, 110f, 60f))
         runCurrent()
         assertThat(h.document.on(0).map { it.kind }).containsExactly(AnnotationKind.INK)
+    }
+
+    @Test
+    fun a_finger_draws_by_default_and_the_first_stylus_touch_turns_that_off_once() = runTest {
+        val h = harness()
+        h.session.on()
+        runCurrent()
+        assertThat(h.session.state.value.fingerDraws).isTrue()
+        h.session.onAction(AnnotateAction.StylusSeen)
+        runCurrent()
+        assertThat(h.session.state.value.fingerDraws).isFalse()
+        // The person turns it back on; a later stylus touch leaves their choice alone (D3-017).
+        h.session.onAction(AnnotateAction.ToggleFingerDraws)
+        h.session.onAction(AnnotateAction.StylusSeen)
+        runCurrent()
+        assertThat(h.session.state.value.fingerDraws).isTrue()
+    }
+
+    @Test
+    fun a_stroke_a_second_finger_joins_is_dropped_and_writes_nothing() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.INK)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(10f, 10f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Drag(0, PdfPoint(40f, 40f), 1f))
+        h.session.onAction(AnnotateAction.CancelGesture)
+        runCurrent()
+        assertThat(h.session.state.value.draft).isNull()
+        assertThat(h.document.on(0)).isEmpty()
+    }
+
+    @Test
+    fun only_a_finger_stroke_joined_by_another_finger_becomes_a_scroll() {
+        assertThat(becomesScroll(androidx.compose.ui.input.pointer.PointerType.Touch, 2)).isTrue()
+        assertThat(becomesScroll(androidx.compose.ui.input.pointer.PointerType.Touch, 1)).isFalse()
+        assertThat(becomesScroll(androidx.compose.ui.input.pointer.PointerType.Stylus, 2)).isFalse()
+        assertThat(isPen(androidx.compose.ui.input.pointer.PointerType.Stylus)).isTrue()
+        assertThat(isPen(androidx.compose.ui.input.pointer.PointerType.Mouse)).isFalse()
     }
 }

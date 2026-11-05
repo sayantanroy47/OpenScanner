@@ -48,6 +48,9 @@ interface RuleStore {
     /** Writes back a changed entry: its status, changes or undo time. */
     suspend fun updateEntry(entry: RuleLogEntry)
 
+    /** Drops the entry with [id]: a run that started and changed nothing, so it leaves no line in the log. */
+    suspend fun removeEntry(id: Long)
+
     suspend fun entry(id: Long): RuleLogEntry?
 
     /** The most recent entries, newest first. */
@@ -113,6 +116,10 @@ class RuleRepository(
 
     override suspend fun updateEntry(entry: RuleLogEntry) {
         withContext(dispatchers.io) { logDao.update(entry.toEntity()) }
+    }
+
+    override suspend fun removeEntry(id: Long) {
+        withContext(dispatchers.io) { logDao.delete(id) }
     }
 
     override suspend fun entry(id: Long): RuleLogEntry? = withContext(dispatchers.io) {

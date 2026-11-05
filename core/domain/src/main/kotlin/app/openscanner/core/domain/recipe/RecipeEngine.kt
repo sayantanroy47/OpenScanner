@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.recipe
 
+import app.openscanner.core.domain.export.RunSourcePdfs
 import app.openscanner.core.domain.naming.NamingFacts
 import app.openscanner.core.domain.rules.RuleDocuments
 import app.openscanner.core.domain.rules.RulePlanner
 import app.openscanner.core.model.DocumentId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -111,6 +114,11 @@ class RecipeEngine(
     private val files: RecipeFiles,
     /** The library the naming facts of a document are read from. Null when the engine runs without one: a Rename step then sees only the title. */
     private val library: RuleDocuments? = null,
+    /**
+     * The copies a run made of scans (X7-011). A run that ends gives them back, so they do not wait for the weekly sweep. Null when the
+     * engine runs without them, and the sweep removes them.
+     */
+    private val sources: RunSourcePdfs? = null,
 ) {
     /**
      * Records a new run of [recipe] over [documents], without running it. The batch worker runs it later through [resume], so a run
@@ -158,7 +166,35 @@ class RecipeEngine(
         run.items.count { it.state == RecipeItemState.DONE || it.state == RecipeItemState.FAILED } to run.items.size
     }
 
+    /**
+     * Ends run [runId] when the background worker has given up on it: each document not yet done or failed is failed with [reasonKey],
+     * and the run is finished. Without this a run the worker could not complete stayed in progress for ever, with its documents
+     * shown as running. Nothing is run and no file is touched here.
+     */
+    suspend fun abandon(runId: String, reasonKey: String) {
+        val lock = synchronized(runLocks) { runLocks.getOrPut(runId) { Mutex() } }
+        lock.withLock {
+            val persisted = store.load(runId) ?: return
+            if (persisted.finished) return
+            persisted.items.filter { it.state != RecipeItemState.DONE && it.state != RecipeItemState.FAILED }.forEach { item ->
+                store.markFailed(runId, item.documentId, failedStep = null, reasonKey = reasonKey)
+            }
+            finishRun(runId)
+        }
+    }
+
+    /**
+     * One run is continued by one caller at a time. The batch worker and a run started with its password both continue a run, and two of
+     * them over the same working files would copy, step and publish the same document twice.
+     */
+    private val runLocks = HashMap<String, Mutex>()
+
     private suspend fun execute(runId: String, secret: String?, onItem: suspend (RecipeItem) -> Unit): RecipeRunSummary {
+        val lock = synchronized(runLocks) { runLocks.getOrPut(runId) { Mutex() } }
+        return lock.withLock { executeLocked(runId, secret, onItem) }
+    }
+
+    private suspend fun executeLocked(runId: String, secret: String?, onItem: suspend (RecipeItem) -> Unit): RecipeRunSummary {
         val persisted = store.load(runId) ?: return RecipeRunSummary(runId, emptyList(), finished = false)
         val recipe = when (val imported = PdfRecipeCodec.decode(persisted.recipeJson, registry)) {
             is RecipeImport.Imported -> imported.recipe
@@ -168,7 +204,7 @@ class RecipeEngine(
                 persisted.items.filter { it.state != RecipeItemState.DONE && it.state != RecipeItemState.FAILED }.forEach { item ->
                     store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_RECIPE_UNREADABLE)
                 }
-                store.finish(runId)
+                finishRun(runId)
                 return summary(store.load(runId) ?: persisted)
             }
         }
@@ -177,8 +213,14 @@ class RecipeEngine(
             runItem(runId, recipe, item, secret)
             onItem(store.load(runId)?.items?.firstOrNull { it.documentId == item.documentId } ?: item)
         }
-        store.finish(runId)
+        finishRun(runId)
         return summary(store.load(runId) ?: persisted)
+    }
+
+    /** Ends run [runId] in the store and gives back the copies it made of scans. */
+    private suspend fun finishRun(runId: String) {
+        store.finish(runId)
+        sources?.release(runId)
     }
 
     /**
@@ -241,6 +283,8 @@ class RecipeEngine(
             }
             publishedId = guarded { files.publish(runId, item.documentId, title, work) }
             if (publishedId == null) {
+                // A failed item is never resumed, so its working copy would stay on disk for good: it goes with the failure.
+                guarded { files.discard(work) }
                 store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_PUBLISH_FAILED)
                 return
             }

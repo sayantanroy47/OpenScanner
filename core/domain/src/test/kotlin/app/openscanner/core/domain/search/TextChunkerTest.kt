@@ -84,12 +84,24 @@ class TextChunkerTest {
     }
 
     @Test
-    fun `a word longer than a whole chunk is kept whole rather than dropped`() {
+    fun `a word longer than a whole chunk is cut into pieces no longer than the chunk, and no letter is lost`() {
         val giant = "z".repeat(50)
 
         val chunks = TextChunker.chunk("before $giant after", target = 20, overlap = 0)
 
-        assertThat(chunks.joinToString(" ")).contains(giant)
+        assertThat(chunks.all { it.length <= 20 }).isTrue()
+        assertThat(chunks.joinToString("")).contains(giant)
+    }
+
+    @Test
+    fun `Han text with no spaces is cut at its full stops, so no chunk runs past the target`() {
+        val text = "一二三四五六七八九十。".repeat(40)
+
+        val chunks = TextChunker.chunk(text, target = 50, overlap = 0)
+
+        assertThat(chunks.size).isGreaterThan(1)
+        assertThat(chunks.all { it.length <= 50 }).isTrue()
+        assertThat(chunks.joinToString("").replace(" ", "")).isEqualTo(text)
     }
 
     @Test

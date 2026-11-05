@@ -6,6 +6,7 @@ import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
+import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.PdfSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -81,6 +82,12 @@ class PdfWorkerHost(
             val size = document.pageSize(request.page)
             PdfWorkerReply.Size(size.width, size.height)
         }
+        is PdfWorkerRequest.PageSizes -> withDocument(request.handle) { document ->
+            require(request.from >= 0 && request.count in 1..MAX_SIZE_WINDOW) { "A size window is 1 to $MAX_SIZE_WINDOW pages" }
+            val sizes = ArrayList<PdfSize>(request.count)
+            for (offset in 0 until request.count) sizes += document.pageSize(request.from + offset)
+            PdfWorkerReply.Sizes(sizes)
+        }
         is PdfWorkerRequest.PageLabel -> withDocument(request.handle) { document ->
             PdfWorkerReply.Label(document.pageLabel(request.page))
         }
@@ -105,6 +112,8 @@ class PdfWorkerHost(
     /** Opens the file the descriptor reads. The descriptor is closed here if the open fails, and kept with the document otherwise. */
     private suspend fun open(request: PdfWorkerRequest.Open): PdfWorkerReply {
         if (documents.size >= maxDocuments) {
+            // The descriptor came with the request and is refused with it, so it is closed here rather than left to the collector.
+            runCatching { request.descriptor().close() }
             return PdfWorkerReply.Failed(PdfWorkerFailure.TOO_MANY_DOCUMENTS, "The worker already holds $maxDocuments documents")
         }
         val descriptor: ParcelFileDescriptor = request.descriptor()
@@ -151,5 +160,8 @@ class PdfWorkerHost(
     companion object {
         /** How many documents one worker holds at once. The app opens one at a time, so this only bounds a misbehaving caller. */
         const val MAX_DOCUMENTS: Int = 4
+
+        /** The most page sizes one [PdfWorkerRequest.PageSizes] may ask for. A window of this size is a few kilobytes. */
+        const val MAX_SIZE_WINDOW: Int = 256
     }
 }

@@ -12,6 +12,9 @@
 
     <string name="os_feature_tools_impl_chooser_title">Choose a document</string>
     <string name="os_feature_tools_impl_chooser_empty">There are no documents in the library yet.</string>
+    <string name="os_feature_tools_impl_chooser_empty_pdf">There are no PDFs in the library yet.</string>
+    <string name="os_feature_tools_impl_chooser_failed">Could not read your documents. Try again.</string>
+    <string name="os_feature_tools_impl_chooser_retry">Retry</string>
     <plurals name="os_feature_tools_impl_chooser_pages">
         <item quantity="one">%d page</item>
         <item quantity="other">%d pages</item>
@@ -51,8 +54,6 @@
     <string name="os_feature_tools_impl_tool_import_subtitle">Bring pictures and PDFs into the library</string>
     <string name="os_feature_tools_impl_tool_barcode_history_title">Barcode history</string>
     <string name="os_feature_tools_impl_tool_barcode_history_subtitle">What the barcode mode has read</string>
-
-    <!-- Organize -->
 
     <!-- Convert -->
     <string name="os_feature_tools_impl_tool_export_title">Share</string>

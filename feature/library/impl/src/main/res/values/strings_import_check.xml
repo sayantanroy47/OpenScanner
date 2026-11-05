@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The crop check after an import of pictures (audit3 S5): the same look at the crop the camera gives after a shot. -->
+<resources>
+    <string name="os_feature_library_impl_import_check_title">Check the crop</string>
+    <string name="os_feature_library_impl_import_check_count">Picture %1$d of %2$d</string>
+    <string name="os_feature_library_impl_import_check_doubtful">Check the corners: the page edge was not clear here.</string>
+    <string name="os_feature_library_impl_import_check_none">No page edge was found. Drag the corners onto the page, or keep the whole picture.</string>
+    <string name="os_feature_library_impl_import_check_whole">Whole picture</string>
+    <string name="os_feature_library_impl_import_check_found">Found page</string>
+    <string name="os_feature_library_impl_import_check_next">Next</string>
+    <string name="os_feature_library_impl_import_check_keep">Keep</string>
+    <string name="os_feature_library_impl_import_check_keep_rest">Keep the rest</string>
+    <string name="os_feature_library_impl_import_check_failed">This crop could not be kept. Try again.</string>
+</resources>

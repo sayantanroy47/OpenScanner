@@ -3,26 +3,33 @@ package app.openscanner.feature.pagetools.impl
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -45,9 +52,16 @@ internal fun writeFraction(done: Int, total: Int): Float = if (total <= 0) 0f el
  * has not counted its pages yet: a job that cannot count is not shown as working (R.1), so the screen keeps its options instead.
  */
 @Composable
-internal fun workingJobOrNull(title: String, busy: Boolean, done: Int, total: Int): WorkbenchJob.Working? {
+internal fun workingJobOrNull(
+    title: String,
+    busy: Boolean,
+    done: Int,
+    total: Int,
+    /** What the Stop button does, or null when the write cannot be stopped (A6b-020). */
+    onStop: (() -> Unit)? = null,
+): WorkbenchJob.Working? {
     if (!busy || total <= 0) return null
-    return WorkbenchJob.Working(title = title, fraction = writeFraction(done, total), count = osPageOf(done, total))
+    return WorkbenchJob.Working(title = title, fraction = writeFraction(done, total), count = osPageOf(done, total), onStop = onStop)
 }
 
 /** Which part each of [pageCount] pages goes into, by part index, or -1 for a page no part names. Pure, so it is tested on the JVM. */
@@ -91,11 +105,19 @@ internal fun DeskBadge(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The pages of a split on the desk: one numbered page per page of the document, each shaded by the part it goes into. With [parts]
- * unknown (the size mode, which measures each page first) the pages are all the same colour.
+ * The pages of a split on the desk: one page per page of the document, drawn as the viewer draws it (DF1-006), shaded by the part it goes
+ * into and numbered. With [parts] unknown (the size mode, which measures each page first) the pages are all the same colour. A page whose
+ * picture is not drawn yet, or cannot be drawn, shows paper.
  */
 @Composable
-internal fun PartsDesk(pageCount: Int, parts: List<List<Int>>?, description: String, modifier: Modifier = Modifier) {
+internal fun PartsDesk(
+    pageCount: Int,
+    parts: List<List<Int>>?,
+    /** The picture of a page (from zero) at a width, or null when it has none. */
+    pictureOf: suspend (Int, Int) -> String?,
+    description: String,
+    modifier: Modifier = Modifier,
+) {
     val owners = partOfEachPage(pageCount, parts.orEmpty())
     val palette = listOf(OsTheme.colors.accent, OsTheme.colors.success, OsTheme.colors.warning, OsTheme.colors.accentSoft)
     LazyVerticalGrid(
@@ -107,14 +129,30 @@ internal fun PartsDesk(pageCount: Int, parts: List<List<Int>>?, description: Str
     ) {
         items(count = pageCount) { index ->
             val owner = owners.getOrElse(index) { -1 }
+            val picture by produceState<String?>(null, index) { value = pictureOf(index, STRIP_PICTURE_PX) }
             Box(
                 Modifier
                     .aspectRatio(A4_ASPECT)
                     .clip(RoundedCornerShape(4.dp))
                     .background(if (owner >= 0) palette[owner % palette.size].copy(alpha = PART_SHADE) else OsTheme.colors.field),
-                contentAlignment = Alignment.Center,
             ) {
-                Text(text = "${index + 1}", style = MaterialTheme.typography.labelSmall, color = OsTheme.colors.ink)
+                // The part's shade shows as a frame around the page, so the page itself is not covered by it.
+                TurnedPageThumbnail(
+                    path = picture,
+                    quarterTurns = 0,
+                    description = null,
+                    modifier = Modifier.fillMaxSize().padding(3.dp),
+                )
+                Text(
+                    text = "${index + 1}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OsTheme.colors.ink,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(OsTheme.colors.surfaceRaised)
+                        .padding(horizontal = 4.dp),
+                )
             }
         }
     }
@@ -132,9 +170,11 @@ internal fun StampedDesk(
     modifier: Modifier = Modifier,
     /** The image watermark, drawn decoded, or null for none. */
     watermarkPicture: ImageBitmap? = null,
+    /** The quarter turns the page shows beyond its file's own orientation (A6-010). */
+    quarterTurns: Int = 0,
 ) {
     Box(modifier.semantics { contentDescription = description }) {
-        PageThumbnail(path = thumbPath, contentDescription = null, modifier = Modifier.fillMaxSize())
+        TurnedPageThumbnail(path = thumbPath, quarterTurns = quarterTurns, description = null, modifier = Modifier.fillMaxSize())
         StampText(preview.header, Alignment.TopCenter)
         StampText(preview.exhibit, Alignment.TopEnd)
         StampText(preview.footer, Alignment.BottomCenter)
@@ -180,3 +220,78 @@ private const val PART_SHADE = 0.35f
 
 /** The share of the desk's width an image watermark takes: a picture the size of a page is far too large to read across. */
 private const val WATERMARK_PICTURE_SHARE = 0.4f
+
+/** The width a page picture is drawn at for a strip tile, and for the desk (A6-010). */
+internal const val STRIP_PICTURE_PX = 240
+internal const val DESK_PICTURE_PX = 1000
+
+/**
+ * A page's picture as the page shows it: turned by [quarterTurns] clockwise quarter turns, fitted inside its box on paper. A quarter turn
+ * swaps the picture's width and height, so the turned picture still fills the box it was given. A page with no picture yet shows paper.
+ */
+@Composable
+internal fun TurnedPageThumbnail(
+    path: String?,
+    quarterTurns: Int,
+    description: String?,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val turned = quarterTurns % 2 == 1
+        PageThumbnail(
+            path = path,
+            contentDescription = description,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(width = if (turned) maxHeight else maxWidth, height = if (turned) maxWidth else maxHeight)
+                .rotate(QUARTER_DEGREES * quarterTurns),
+        )
+    }
+}
+
+/**
+ * One page as a tile of a strip: its picture under its number, framed when [chosen]. [marked] puts a dot in the corner, for a page
+ * chosen for extraction. The gestures are the caller's, through [modifier].
+ */
+@Composable
+internal fun PageTile(
+    picture: String?,
+    quarterTurns: Int,
+    number: String,
+    chosen: Boolean,
+    marked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(if (chosen) OsTheme.colors.accentSoft else OsTheme.colors.field)
+            .then(if (chosen) Modifier.border(2.dp, OsTheme.colors.accent, shape) else Modifier)
+            .padding(4.dp),
+    ) {
+        TurnedPageThumbnail(path = picture, quarterTurns = quarterTurns, description = null, modifier = Modifier.fillMaxSize())
+        Text(
+            text = number,
+            style = MaterialTheme.typography.labelSmall,
+            color = OsTheme.colors.ink,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .clip(RoundedCornerShape(4.dp))
+                .background(OsTheme.colors.surfaceRaised)
+                .padding(horizontal = 4.dp),
+        )
+        if (marked) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(OsTheme.colors.accent),
+            )
+        }
+    }
+}
+
+private val QUARTER_DEGREES = 90f

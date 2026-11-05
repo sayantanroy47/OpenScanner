@@ -24,9 +24,14 @@ import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfTextLine
 import app.openscanner.engine.pdf.PdfWriteResult
-import kotlinx.coroutines.flow.Flow
 import app.openscanner.core.data.versions.DocumentVersions
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -75,7 +80,7 @@ class PdfToolActions(
     }
 
     override suspend fun inspect(documentId: DocumentId, password: String?): PdfOpenResult = withContext(dispatchers.io) {
-        val file = repository.pdfFile(documentId) ?: return@withContext PdfOpenResult.Unreadable(REASON_MISSING)
+        val file = repository.pdfFile(documentId) ?: return@withContext PdfOpenResult.Unreadable(missingReason(documentId))
         editor.inspect(file.absolutePath, password)
     }
 
@@ -109,7 +114,7 @@ class PdfToolActions(
         compression: PdfCompression?,
     ): OsResult<Long> = withContext(dispatchers.io) {
         val title = titleOf(documentId) ?: return@withContext missing()
-        val source = sourceOf(documentId, password, info) ?: return@withContext missing()
+        val source = sourceOf(documentId, password, info) ?: return@withContext missingFor<Long>(documentId)
         try {
             OsResult.success(predictor.predict(source, title, compression))
         } catch (error: SizePredictionException) {
@@ -122,11 +127,31 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         targetBytes: Long,
+    ): OsResult<CompressFit> = fitToTarget(documentId, password, info, targetBytes, onProgress = null)
+
+    override suspend fun fitToTarget(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        targetBytes: Long,
+        onProgress: PageProgress?,
     ): OsResult<CompressFit> = withContext(dispatchers.io) {
         val title = titleOf(documentId) ?: return@withContext missing()
-        val source = sourceOf(documentId, password, info) ?: return@withContext missing()
+        val source = sourceOf(documentId, password, info) ?: return@withContext missingFor<CompressFit>(documentId)
+        // The bisection measures a few settings; the fall-back can measure every one. The count stays one short of the end until
+        // the search is over, so a search that needs fewer settings jumps to done rather than claiming it early.
+        val most = CompressPlanner.LADDER.size
+        var measured = 0
+        onProgress?.invoke(0, most)
         try {
-            OsResult.success(CompressPlanner.fit(targetBytes) { setting -> predictor.predict(source, title, setting) })
+            val fit = CompressPlanner.fit(targetBytes) { setting ->
+                predictor.predict(source, title, setting).also {
+                    measured++
+                    onProgress?.invoke(minOf(measured, most - 1), most)
+                }
+            }
+            onProgress?.invoke(most, most)
+            OsResult.success(fit)
         } catch (error: SizePredictionException) {
             fail<CompressFit>(REASON_PREDICTION)
         }
@@ -139,6 +164,9 @@ class PdfToolActions(
         compression: PdfCompression,
         onProgress: PageProgress?,
     ): OsResult<Document> = withContext(dispatchers.io) {
+        // A compressed copy is a full rewrite, and the writer holds no owner password: written, it would come out with no password at
+        // all, so "Make smaller" would quietly remove a file's protection (A4a-002). Refused, as compressing in place is.
+        if (info.encrypted) return@withContext fail<Document>(REASON_ENCRYPTED_REWRITE)
         writeCopy(documentId, password, info, label = LABEL_COMPRESSED, protection = null, compression = compression, onProgress = onProgress)
     }
 
@@ -168,7 +196,7 @@ class PdfToolActions(
 
     override suspend fun images(documentId: DocumentId, password: String?): PdfReadResult<List<PdfImageInfo>> =
         withContext(dispatchers.io) {
-            val file = repository.pdfFile(documentId) ?: return@withContext PdfReadResult.Unreadable(REASON_MISSING)
+            val file = repository.pdfFile(documentId) ?: return@withContext PdfReadResult.Unreadable(missingReason(documentId))
             editor.images(file.absolutePath, password)
         }
 
@@ -177,7 +205,7 @@ class PdfToolActions(
         password: String?,
         pageIndex: Int,
     ): PdfReadResult<List<PdfTextLine>> = withContext(dispatchers.io) {
-        val file = repository.pdfFile(documentId) ?: return@withContext PdfReadResult.Unreadable(REASON_MISSING)
+        val file = repository.pdfFile(documentId) ?: return@withContext PdfReadResult.Unreadable(missingReason(documentId))
         editor.textLines(file.absolutePath, password, pageIndex)
     }
 
@@ -188,7 +216,9 @@ class PdfToolActions(
     ): ContentEditOutcome = withContext(dispatchers.io) { runContentEdit(documentId, password, edits) }
 
     override suspend fun restoreVersion(documentId: DocumentId, snapshotId: String): OsResult<Unit> = withContext(dispatchers.io) {
-        val restored = versions.restore(documentId.value, snapshotId) { repository.document(documentId)?.pageCount }
+        // A restore writes the file, so it waits for any other write of it (the lock is shared with the edits).
+        val restore = suspend { versions.restore(documentId.value, snapshotId) { repository.document(documentId)?.pageCount } }
+        val restored = repository.pdfFile(documentId)?.let { PdfFileLocks.of(it).withLock { restore() } } ?: restore()
         if (restored) OsResult.success(Unit) else fail(REASON_RESTORE)
     }
 
@@ -213,7 +243,20 @@ class PdfToolActions(
     ): OsResult<Unit> {
         val own = ownOnly(pages, documentId)
         if (!PagePlan.isValid(info.pageCount, own)) return fail(REASON_EDIT_INVALID)
-        val file = repository.pdfFile(documentId) ?: return missing()
+        val file = repository.pdfFile(documentId) ?: return missingFor(documentId)
+        return PdfFileLocks.of(file).withLock { editPagesLocked(documentId, file, password, info, own, pages, onProgress) }
+    }
+
+    /** The page edit itself, run under the file's lock: no other write of the file runs while it is saved. */
+    private suspend fun editPagesLocked(
+        documentId: DocumentId,
+        file: File,
+        password: String?,
+        info: PdfInfo,
+        own: List<OutputPage>,
+        pages: List<OutputPage>,
+        onProgress: PageProgress?,
+    ): OsResult<Unit> {
         val title = titleOf(documentId) ?: return missing()
         val incremental = PagePlan.isInPlaceResult(own) &&
             PagePlan.canSaveIncrementally(PagePlan.removed(info.pageCount, own), info.bookmarks)
@@ -225,7 +268,8 @@ class PdfToolActions(
         val kept = own.map { PdfSourcePage(index = it.sourceIndex, rotation = it.rotation) }
         if (incremental) {
             when (val saved = editor.editInPlace(file.absolutePath, password, kept)) {
-                is PdfInPlaceResult.Saved -> return repository.refreshPdfCounts(documentId, pages.size)
+                // The file is already saved: its counts follow even under a Stop, so the row never disagrees with it (A6b-030).
+                is PdfInPlaceResult.Saved -> return withContext(NonCancellable) { repository.refreshPdfCounts(documentId, pages.size) }
                 is PdfInPlaceResult.Failed -> return fail(saved.reasonKey)
                 // The writer could not save in place, so it would rewrite the file, and a rewrite of an encrypted file drops its
                 // protection: the edit is refused instead, as it is for an edit that was never incremental.
@@ -242,10 +286,39 @@ class PdfToolActions(
         )
         onProgress?.invoke(0, own.size)
         return when (val written = editor.assemble(assembly)) {
-            is PdfWriteResult.Written -> repository.replacePdfFile(documentId, work, pages.size)
+            is PdfWriteResult.Written -> replaceWhole(documentId, work, pages.size)
             is PdfWriteResult.Failed -> fail(written.reasonKey)
         }
     }
+
+    /**
+     * Moves a finished rewrite over the document's file and records its counts, as one step that a Stop cannot cut in two (A6b-030):
+     * the file and the row always agree. The change is saved, and its version was snapshotted before it, so it is not rolled back.
+     */
+    private suspend fun replaceWhole(documentId: DocumentId, work: File, pageCount: Int): OsResult<Unit> =
+        withContext(NonCancellable) { repository.replacePdfFile(documentId, work, pageCount) }
+
+    /**
+     * Adopts a finished write into the library as new documents (A6b-030). Once the file is whole, a Stop must not leave half of the
+     * adoption behind, so it runs to its end whatever happens to the caller. When the caller was stopped meanwhile, the documents it
+     * made are removed again and the stop goes on to the caller, so "Stopped. Nothing was changed." stays true; a caller still
+     * waiting gets the result.
+     */
+    private suspend fun <T> adopting(madeOf: (T) -> List<DocumentId>, adopt: suspend () -> OsResult<T>): OsResult<T> {
+        val caller = currentCoroutineContext()
+        val adopted = withContext(NonCancellable) {
+            val result = adopt()
+            if (!caller.isActive) {
+                result.getOrNull()?.let(madeOf)?.forEach { repository.purge(it, deleteExports = true) }
+            }
+            result
+        }
+        caller.ensureActive()
+        return adopted
+    }
+
+    private suspend fun adoptingOne(adopt: suspend () -> OsResult<Document>): OsResult<Document> =
+        adopting({ document -> listOf(document.id) }, adopt)
 
     /**
      * Snapshots the file, then applies [edits] to it (phase 5.5, FR-PDF-012). The snapshot is kept whatever the edit does, so an undo
@@ -256,13 +329,23 @@ class PdfToolActions(
         password: String?,
         edits: List<PdfContentEdit>,
     ): ContentEditOutcome {
-        val file = repository.pdfFile(documentId) ?: return ContentEditOutcome(PdfContentResult.Failed(REASON_MISSING), null)
+        val file = repository.pdfFile(documentId)
+            ?: return ContentEditOutcome(PdfContentResult.Failed(missingReason(documentId)), null)
         if (edits.isEmpty()) return ContentEditOutcome(PdfContentResult.Failed(REASON_EDIT_INVALID), null)
+        return PdfFileLocks.of(file).withLock { editContentLocked(documentId, file, password, edits) }
+    }
+
+    private suspend fun editContentLocked(
+        documentId: DocumentId,
+        file: File,
+        password: String?,
+        edits: List<PdfContentEdit>,
+    ): ContentEditOutcome {
         val snapshot = versions.snapshotPdf(documentId.value, REASON_CONTENT_EDIT)
             ?: return ContentEditOutcome(PdfContentResult.Failed(REASON_SNAPSHOT), null)
         val result = editor.editContent(file.absolutePath, password, edits)
         if (result is PdfContentResult.Saved) {
-            repository.refreshPdfCounts(documentId, repository.document(documentId)?.pageCount ?: 0)
+            withContext(NonCancellable) { repository.refreshPdfCounts(documentId, repository.document(documentId)?.pageCount ?: 0) }
         }
         return ContentEditOutcome(result, snapshot)
     }
@@ -277,7 +360,17 @@ class PdfToolActions(
         info: PdfInfo,
         compression: PdfCompression,
     ): OsResult<Unit> {
-        val file = repository.pdfFile(documentId) ?: return missing()
+        val file = repository.pdfFile(documentId) ?: return missingFor(documentId)
+        return PdfFileLocks.of(file).withLock { compressInPlaceLocked(documentId, file, password, info, compression) }
+    }
+
+    private suspend fun compressInPlaceLocked(
+        documentId: DocumentId,
+        file: File,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression,
+    ): OsResult<Unit> {
         val title = titleOf(documentId) ?: return missing()
         if (info.encrypted) return fail(REASON_ENCRYPTED_REWRITE)
         if (versions.snapshotPdf(documentId.value, REASON_COMPRESS_IN_PLACE) == null) return fail(REASON_SNAPSHOT)
@@ -290,7 +383,7 @@ class PdfToolActions(
             compression = compression,
         )
         return when (val written = editor.assemble(assembly)) {
-            is PdfWriteResult.Written -> repository.replacePdfFile(documentId, work, info.pageCount)
+            is PdfWriteResult.Written -> replaceWhole(documentId, work, info.pageCount)
             is PdfWriteResult.Failed -> fail(written.reasonKey)
         }
     }
@@ -303,9 +396,11 @@ class PdfToolActions(
     ): OsResult<Document> {
         if (requests.size < 2) return fail(REASON_MERGE_TWO)
         val inputs = ArrayList<MergeInput>(requests.size)
+        val carried = ArrayList<Carried>(requests.size)
         for (request in requests) {
+            // The bookmark takes the title of the document the request names: the PDF copy's, for a scan (A6-011).
             val name = titleOf(request.documentId) ?: return missing()
-            val file = repository.pdfFile(request.documentId) ?: return missing()
+            val file = repository.pdfFile(request.documentId) ?: return missingFor(request.documentId)
             val opened = editor.inspect(file.absolutePath, request.password)
             if (opened !is PdfOpenResult.Opened) return fail(openFailure(opened))
             inputs += MergeInput(
@@ -316,15 +411,25 @@ class PdfToolActions(
                 pages = request.pages,
                 keepBookmarks = request.keepBookmarks,
             )
+            carried += Carried(request.password, opened.info)
         }
+        val decided = protectionFor(carried)
+        if (decided.errorOrNull() != null) return fail(reasonOf(decided))
         val plan = MergePlanner.plan(inputs, bookmarkEachFile)
         if (plan.pageCount == 0) return fail(REASON_NO_PAGES)
         val target = scratchFile("merge")
         onProgress?.invoke(0, plan.pageCount)
-        val assembly = PdfAssembly(target.absolutePath, title, plan.sources, plan.bookmarks, onPage = onProgress)
+        val assembly = PdfAssembly(
+            target.absolutePath,
+            title,
+            plan.sources,
+            plan.bookmarks,
+            protection = decided.getOrNull(),
+            onPage = onProgress,
+        )
         return try {
             when (val written = editor.assemble(assembly)) {
-                is PdfWriteResult.Written -> repository.createToolDocument(title, File(written.path), plan.pageCount)
+                is PdfWriteResult.Written -> adoptingOne { repository.createToolDocument(title, File(written.path), plan.pageCount) }
                 is PdfWriteResult.Failed -> fail(written.reasonKey)
             }
         } finally {
@@ -340,8 +445,10 @@ class PdfToolActions(
         mode: SplitMode,
         onProgress: PageProgress?,
     ): OsResult<SplitOutcome> {
-        val file = repository.pdfFile(documentId) ?: return missing()
+        val file = repository.pdfFile(documentId) ?: return missingFor(documentId)
         val title = titleOf(documentId) ?: return missing()
+        val decided = protectionFor(listOf(Carried(password, info)))
+        if (decided.errorOrNull() != null) return fail(reasonOf(decided))
         var measured = 0
         val plan = try {
             SplitPlanner.plan(mode, info) { page ->
@@ -376,6 +483,7 @@ class PdfToolActions(
                     title = partTitle(title, position + 1, parts.parts.size),
                     sources = listOf(PdfSource(file.absolutePath, password, pages)),
                     bookmarks = bookmarks,
+                    protection = decided.getOrNull(),
                     onPage = partProgress,
                 )
                 pagesBefore += part.size
@@ -384,22 +492,30 @@ class PdfToolActions(
                     is PdfWriteResult.Failed -> return fail(result.reasonKey)
                 }
             }
-            val documents = ArrayList<Document>(written.size)
-            for ((position, pair) in written.withIndex()) {
-                val partName = partTitle(title, position + 1, written.size)
-                val document = repository.createToolDocument(partName, pair.first, pair.second).getOrNull()
-                if (document == null) {
-                    // A split that stops part-way leaves none of its parts behind: the ones already made go to the trash, so a
-                    // retry makes the whole split again rather than a second copy of its first parts.
-                    documents.forEach { repository.trash(it.id) }
-                    return fail(REASON_WRITE)
-                }
-                documents += document
+            // Every part is adopted, or none: a Stop in the middle of the adoption cannot leave the first parts in the library.
+            return adopting<SplitOutcome>({ outcome -> outcome.documents.map { it.id } }) {
+                adoptParts(title, written, parts.oversizedPages)
             }
-            return OsResult.success(SplitOutcome(documents, parts.oversizedPages))
         } finally {
             written.forEach { (scratch, _) -> scratch.delete() }
         }
+    }
+
+    /** The written parts of a split as library documents, all of them or none. */
+    private suspend fun adoptParts(title: String, written: List<Pair<File, Int>>, oversizedPages: List<Int>): OsResult<SplitOutcome> {
+        val documents = ArrayList<Document>(written.size)
+        for ((position, pair) in written.withIndex()) {
+            val partName = partTitle(title, position + 1, written.size)
+            val document = repository.createToolDocument(partName, pair.first, pair.second).getOrNull()
+            if (document == null) {
+                // A split that stops part-way leaves none of its parts behind. The ones already made are removed, since nobody has
+                // seen them, so a retry makes the whole split again rather than a second copy of its first parts.
+                documents.forEach { repository.purge(it.id, deleteExports = true) }
+                return fail(REASON_WRITE)
+            }
+            documents += document
+        }
+        return OsResult.success(SplitOutcome(documents, oversizedPages))
     }
 
     private suspend fun writeCopy(
@@ -411,7 +527,7 @@ class PdfToolActions(
         compression: PdfCompression?,
         onProgress: PageProgress? = null,
     ): OsResult<Document> {
-        val file = repository.pdfFile(documentId) ?: return missing()
+        val file = repository.pdfFile(documentId) ?: return missingFor(documentId)
         val title = titleOf(documentId) ?: return missing()
         val copyTitle = "$title ($label)"
         val target = scratchFile("copy")
@@ -427,7 +543,7 @@ class PdfToolActions(
         onProgress?.invoke(0, info.pageCount)
         return try {
             when (val written = editor.assemble(assembly)) {
-                is PdfWriteResult.Written -> repository.createToolDocument(copyTitle, File(written.path), info.pageCount)
+                is PdfWriteResult.Written -> adoptingOne { repository.createToolDocument(copyTitle, File(written.path), info.pageCount) }
                 is PdfWriteResult.Failed -> fail(written.reasonKey)
             }
         } finally {
@@ -440,7 +556,15 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         pages: List<OutputPage>,
-    ): OsResult<Document> = withContext(dispatchers.io) { runExtract(documentId, password, info, pages) }
+    ): OsResult<Document> = extract(documentId, password, info, pages, onProgress = null)
+
+    override suspend fun extract(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        pages: List<OutputPage>,
+        onProgress: PageProgress?,
+    ): OsResult<Document> = withContext(dispatchers.io) { runExtract(documentId, password, info, pages, onProgress) }
 
     /** Writes [pages], in their order, as a new document: the selection the person made, as it reads now (FR-PDF-001). */
     private suspend fun runExtract(
@@ -448,13 +572,16 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         pages: List<OutputPage>,
+        onProgress: PageProgress?,
     ): OsResult<Document> {
         val own = ownOnly(pages, documentId)
         if (!PagePlan.isValid(info.pageCount, own)) return fail(REASON_EDIT_INVALID)
-        val file = repository.pdfFile(documentId) ?: return missing()
+        val file = repository.pdfFile(documentId) ?: return missingFor(documentId)
         val title = titleOf(documentId) ?: return missing()
         val loaded = insertedFiles(own, documentId)
         val inserted = loaded.getOrNull() ?: return fail(loaded.errorOrNull()?.messageKey ?: REASON_UNREADABLE)
+        val decided = protectionFor(listOf(Carried(password, info)) + inserted.values.map { Carried(it.password, it.info) })
+        if (decided.errorOrNull() != null) return fail(reasonOf(decided))
         val extractedTitle = "$title ($LABEL_EXTRACTED)"
         val target = scratchFile("extract")
         val assembly = PdfAssembly(
@@ -462,10 +589,13 @@ class PdfToolActions(
             title = extractedTitle,
             sources = AssemblyRuns.runs(own, file.absolutePath, password, inserted),
             bookmarks = BookmarkRemap.remap(info.bookmarks, PagePlan.ownPositions(own)),
+            protection = decided.getOrNull(),
+            onPage = onProgress,
         )
+        onProgress?.invoke(0, own.size)
         return try {
             when (val written = editor.assemble(assembly)) {
-                is PdfWriteResult.Written -> repository.createToolDocument(extractedTitle, File(written.path), own.size)
+                is PdfWriteResult.Written -> adoptingOne { repository.createToolDocument(extractedTitle, File(written.path), own.size) }
                 is PdfWriteResult.Failed -> fail(written.reasonKey)
             }
         } finally {
@@ -485,7 +615,7 @@ class PdfToolActions(
         val ids = pages.mapNotNull { it.document }.filter { it != own }.distinct()
         val files = HashMap<DocumentId, InsertedFile>()
         for (id in ids) {
-            val file = repository.pdfFile(id) ?: return fail(REASON_MISSING)
+            val file = repository.pdfFile(id) ?: return fail(missingReason(id))
             when (val opened = editor.inspect(file.absolutePath, password = null)) {
                 is PdfOpenResult.Opened -> files[id] = InsertedFile(file.absolutePath, null, opened.info)
                 else -> return fail(openFailure(opened))
@@ -495,6 +625,16 @@ class PdfToolActions(
     }
 
     private suspend fun titleOf(documentId: DocumentId): String? = repository.document(documentId)?.title
+
+    /**
+     * Why a document has no PDF file to work on. A scan has none until its PDF copy is made, so a tool that reaches a scan directly
+     * is told so, and the screen can send the person to the copy step rather than say the file is missing (critique P0, A14-011).
+     */
+    private suspend fun missingReason(documentId: DocumentId): String =
+        if (repository.document(documentId)?.kind == DocumentKind.SCAN) REASON_NEEDS_COPY else REASON_MISSING
+
+    private suspend fun <T> missingFor(documentId: DocumentId): OsResult<T> =
+        if (repository.document(documentId)?.kind == DocumentKind.SCAN) fail(REASON_NEEDS_COPY) else missing()
 
     /** The whole document as a source, or null when the document has no file. */
     private suspend fun sourceOf(documentId: DocumentId, password: String?, info: PdfInfo): PdfSource? =
@@ -515,8 +655,53 @@ class PdfToolActions(
         is PdfOpenResult.Opened -> REASON_UNREADABLE
     }
 
+    /** Why a read of a file failed: the reason the failure carries, or the missing-file reason when it carries none. */
+    private fun reasonOf(result: OsResult<*>): String = result.errorOrNull()?.messageKey ?: REASON_MISSING
+
+    /** One source of an output, as the protection of the output is decided: the password it was opened with, and what its file allows. */
+    private class Carried(val password: String?, val info: PdfInfo)
+
+    /**
+     * The protection an output of [sources] takes (A4a-013). Security follows the document, as in Acrobat: an encrypted source's output is
+     * encrypted with the password it was opened with (none for an owner-only file), a fresh random owner password, and the permissions every
+     * such source allows. A source whose owner has denied assembling its pages is refused, since a split, extract or merge is an assembly.
+     * A source with no password and every permission keeps nothing, so its output is written unprotected, as before. Sources with different
+     * passwords cannot share one protection, so such a merge is refused, and the person removes a password first.
+     */
+    private fun protectionFor(sources: List<Carried>): OsResult<PdfProtection?> {
+        if (sources.any { !it.info.permissions.assemble }) return fail(REASON_SOURCE_DENIES_ASSEMBLY)
+        val kept = sources.filter { it.info.encrypted && (it.password != null || it.info.permissions != PdfPermissions.ALL) }
+        if (kept.isEmpty()) return OsResult.success(null)
+        val passwords = kept.map { it.password.orEmpty() }.distinct()
+        if (passwords.size > 1) return fail(REASON_MERGE_PROTECTED)
+        val userPassword = passwords.single()
+        val permissions = kept.map { it.info.permissions }.reduce { a, b -> allowedByBoth(a, b) }
+        return OsResult.success(
+            PdfProtection(
+                userPassword = userPassword,
+                ownerPassword = PdfPasswords.ownerFor(userPassword, "", restricted = true),
+                permissions = permissions,
+            ),
+        )
+    }
+
+    /** The permissions that both [a] and [b] allow: a restriction of either source holds in the output made from both. */
+    private fun allowedByBoth(a: PdfPermissions, b: PdfPermissions): PdfPermissions = PdfPermissions(
+        print = a.print && b.print,
+        modify = a.modify && b.modify,
+        copy = a.copy && b.copy,
+        annotate = a.annotate && b.annotate,
+        fillForms = a.fillForms && b.fillForms,
+        accessibility = a.accessibility && b.accessibility,
+        assemble = a.assemble && b.assemble,
+        printHighQuality = a.printHighQuality && b.printHighQuality,
+    )
+
     companion object {
         const val REASON_MISSING = "pdf_missing"
+
+        /** A scan asked to be edited as a PDF before its PDF copy exists: the copy step (PdfCopyViewModel) makes it first. */
+        const val REASON_NEEDS_COPY = "pdf_needs_copy"
         const val REASON_UNREADABLE = "pdf_unreadable"
         const val REASON_PASSWORD_REQUIRED = "pdf_password_required"
         const val REASON_WRONG_PASSWORD = "pdf_wrong_password"
@@ -530,6 +715,12 @@ class PdfToolActions(
         const val REASON_CONTENT_EDIT = "content-edit"
         const val REASON_COMPRESS_IN_PLACE = "compress-in-place"
         const val REASON_RESTORE = "pdf_restore_failed"
+
+        /** A source whose owner has denied assembling its pages (A4a-013): it cannot be split, extracted or merged. */
+        const val REASON_SOURCE_DENIES_ASSEMBLY = "pdf_source_denies_assembly"
+
+        /** A merge of files with different passwords: one protection cannot keep each of them (A4a-013). */
+        const val REASON_MERGE_PROTECTED = "pdf_merge_protected"
 
         /** A size prediction the writer could not make, for example on a full disk: the key the compress screen explains. */
         const val REASON_PREDICTION = "pdf_compress_prediction_failed"

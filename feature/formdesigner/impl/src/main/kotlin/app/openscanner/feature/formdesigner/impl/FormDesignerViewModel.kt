@@ -10,16 +10,22 @@ import app.openscanner.core.domain.pdf.FormDesignOpenResult
 import app.openscanner.core.domain.pdf.FormDesignSession
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.form.FormDesignKind
+import app.openscanner.engine.pdf.form.FormFieldSpec
+import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.FormRadioOption
 import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
+import kotlin.math.max
 import app.openscanner.engine.pdf.forms.DetectionPage
 import app.openscanner.engine.pdf.forms.FdfFormat
 import app.openscanner.engine.pdf.forms.FieldNamer
+import app.openscanner.engine.pdf.forms.FieldNavigation
 import app.openscanner.engine.pdf.forms.FormDataApplier
 import app.openscanner.engine.pdf.forms.FormDataAction
+import app.openscanner.engine.pdf.forms.FormDataException
+import app.openscanner.engine.pdf.forms.FormDataFiles
 import app.openscanner.engine.pdf.forms.FormDesignProblem
 import app.openscanner.engine.pdf.forms.FormDesignRules
 import app.openscanner.engine.pdf.forms.FormDesignWarning
@@ -33,6 +39,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -62,9 +70,10 @@ sealed interface DesignNotice {
 
     data object Deleted : DesignNotice
 
-    data class Added(val count: Int) : DesignNotice
+    data class Added(val count: Int, val skipped: Int = 0) : DesignNotice
 
-    data class Imported(val applied: Int, val unmatched: Int) : DesignNotice
+    /** [applied] values filled; [unmatched] names the file has that the form does not; [skipped] values the form does not offer. */
+    data class Imported(val applied: Int, val unmatched: Int, val skipped: Int = 0) : DesignNotice
 
     data object ImportInvalid : DesignNotice
 
@@ -83,6 +92,33 @@ sealed interface DesignNotice {
  * What the designer shows. The password is not held here: the VM keeps it for a reopen only, in memory. [draft] is the field the panel
  * edits; [pendingOptions] are the boxes of a radio group not yet made. [orderRows] are the rows of the open order sheet.
  */
+/**
+ * A change to the fields that Undo takes back (A12b-026). A field is found by its name, which the form keeps unique, so an undo still
+ * finds it after an earlier undo has made it again under a new id.
+ */
+private sealed interface DesignEdit {
+    /** A field or radio group was made: undo removes the field named [name] on [page]. */
+    data class Made(val page: Int, val name: String) : DesignEdit
+
+    /**
+     * A field was changed and is named [name] now: undo sets it back to [before]. [id] is the widget that changed, so a radio group, whose
+     * boxes share one name, gets back the box that moved and not the first box of the group (A12b-026 follow-up).
+     */
+    data class Changed(val page: Int, val id: Int, val name: String, val before: FormFieldSpec) : DesignEdit
+
+    /** A field was removed: undo makes it again from [before]. */
+    data class Removed(val page: Int, val before: FormFieldSpec) : DesignEdit
+
+    /** A radio group was removed: undo makes it again from [before] with its [options]. */
+    data class RadioRemoved(val page: Int, val before: FormFieldSpec, val options: List<FormRadioOption>) : DesignEdit
+
+    /** Changes made together, such as proposals added at once: undo takes them back as one. */
+    data class Batch(val edits: List<DesignEdit>) : DesignEdit
+}
+
+/** The smallest a field may be made by a resize, in points, so it stays a box a finger can find. */
+private const val MIN_FIELD_PT: Float = 8f
+
 data class FormDesignerUiState(
     val title: String = "",
     val status: DesignerStatus = DesignerStatus.LOADING,
@@ -100,6 +136,10 @@ data class FormDesignerUiState(
     val warnings: List<FormDesignWarning> = emptyList(),
     val dirty: Boolean = false,
     val busy: Boolean = false,
+    /** True when there is a change Undo can take back (A12b-026). */
+    val undoable: Boolean = false,
+    /** The page or tool change that waits for the person to say whether an unapplied change is dropped (A12b-028). */
+    val leaving: FormDesignerAction? = null,
     val sheet: DesignSheet = DesignSheet.NONE,
     val orderRows: List<PdfFormField> = emptyList(),
     val proposals: List<ProposalRow> = emptyList(),
@@ -134,6 +174,24 @@ sealed interface FormDesignerAction {
 
     data object FinishRadioGroup : FormDesignerAction
 
+    /** Drops the boxes of the radio group being made, so the person can start it again (A12b-029). */
+    data object ClearRadioGroup : FormDesignerAction
+
+    /** Takes back the last change to the fields (A12b-026). */
+    data object Undo : FormDesignerAction
+
+    /** Moves field [id] by [dxPt] and [dyPt] points, for a screen reader (A12b-027). */
+    data class NudgeField(val id: Int, val dxPt: Float, val dyPt: Float) : FormDesignerAction
+
+    /** Makes field [id] wider and taller by [dwPt] and [dhPt] points, for a screen reader (A12b-027). */
+    data class ResizeField(val id: Int, val dwPt: Float, val dhPt: Float) : FormDesignerAction
+
+    /** The person keeps editing: the page or tool change that asked is dropped (A12b-028). */
+    data object KeepEditing : FormDesignerAction
+
+    /** The person drops the unapplied change, and the page or tool change that asked goes ahead (A12b-028). */
+    data object LeaveAnyway : FormDesignerAction
+
     data object Save : FormDesignerAction
 
     data object Discard : FormDesignerAction
@@ -159,6 +217,12 @@ sealed interface FormDesignerAction {
 
     /** Writes the form's data to [output] as FDF or XFDF. The stream is closed by the VM. */
     data class Export(val output: OutputStream, val xfdf: Boolean) : FormDesignerAction
+
+    /** The file the person picked to fill the form from could not be opened for reading. Nothing is changed. */
+    data object ImportUnreadable : FormDesignerAction
+
+    /** The file the person chose to write the form's data to could not be opened for writing. Nothing is written. */
+    data object ExportUnwritable : FormDesignerAction
 
     data object DismissNotice : FormDesignerAction
 }
@@ -197,6 +261,11 @@ class FormDesignerViewModel(
     }
 
     fun onAction(action: FormDesignerAction) {
+        // A page or tool change would drop an edit that is not applied yet, so it waits until the person decides (A12b-028).
+        if ((action is FormDesignerAction.GoToPage || action is FormDesignerAction.SelectTool) && hasUnappliedDraft()) {
+            screen.update { it.copy(leaving = action) }
+            return
+        }
         when (action) {
             is FormDesignerAction.Unlock -> open(action.password)
             is FormDesignerAction.GoToPage -> goToPage(action.page)
@@ -217,6 +286,12 @@ class FormDesignerViewModel(
             FormDesignerAction.CancelDraft -> screen.update { it.copy(draft = null, selectedId = null, problems = emptyList()) }
             FormDesignerAction.DeleteSelected -> deleteSelected()
             FormDesignerAction.FinishRadioGroup -> finishRadioGroup()
+            FormDesignerAction.ClearRadioGroup -> screen.update { it.copy(pendingOptions = emptyList()) }
+            FormDesignerAction.Undo -> undo()
+            is FormDesignerAction.NudgeField -> nudgeField(action)
+            is FormDesignerAction.ResizeField -> resizeField(action)
+            FormDesignerAction.KeepEditing -> screen.update { it.copy(leaving = null) }
+            FormDesignerAction.LeaveAnyway -> leaveAnyway()
             FormDesignerAction.Save -> save()
             FormDesignerAction.Discard -> discard()
             is FormDesignerAction.OpenSheet -> openSheet(action.sheet)
@@ -226,7 +301,7 @@ class FormDesignerViewModel(
             }
 
             FormDesignerAction.SortOrderByPosition -> screen.update {
-                it.copy(orderRows = it.orderRows.sortedWith(compareBy<PdfFormField>({ row -> row.rect.top }, { row -> row.rect.left })))
+                it.copy(orderRows = FieldNavigation.inReadingOrder(it.orderRows))
             }
 
             FormDesignerAction.SaveOrder -> saveOrder()
@@ -242,16 +317,21 @@ class FormDesignerViewModel(
             FormDesignerAction.AddProposals -> addProposals()
             is FormDesignerAction.Import -> importData(action.input)
             is FormDesignerAction.Export -> exportData(action.output, action.xfdf)
+            FormDesignerAction.ImportUnreadable -> screen.update { it.copy(notice = DesignNotice.ImportInvalid) }
+            FormDesignerAction.ExportUnwritable -> screen.update { it.copy(notice = DesignNotice.ExportFailed) }
             FormDesignerAction.DismissNotice -> screen.update { it.copy(notice = null) }
         }
     }
 
     // ------------------------------------------------------------------ opening and pages
 
+    /** The changes made to the fields, oldest first, so Undo takes the newest back (A12b-026). */
+    private val undoStack = ArrayList<DesignEdit>()
+
     private fun open(password: String?) {
         this.password = password
         screen.update { it.copy(status = DesignerStatus.LOADING, errorKey = null) }
-        viewModelScope.launch {
+        launchGuarded(onFailure = { screen.update { it.copy(status = DesignerStatus.FAILED, errorKey = REASON_FAILED) } }) {
             when (val result = api.open(documentId, password)) {
                 is FormDesignOpenResult.Opened -> {
                     val opened = result.session
@@ -274,7 +354,7 @@ class FormDesignerViewModel(
     private fun goToPage(page: Int) {
         val current = screen.value
         if (page == current.page || page !in 0 until current.pageCount) return
-        viewModelScope.launch { loadPage(page) }
+        launchGuarded { loadPage(page) }
     }
 
     /** Shows [page]: its size, its picture, its fields, and no selection. */
@@ -359,7 +439,7 @@ class FormDesignerViewModel(
             screen.update { it.copy(pendingOptions = it.pendingOptions + rect, selectedId = null, draft = null) }
             return
         }
-        viewModelScope.launch {
+        launchGuarded {
             val taken = takenNames(originalName = "")
             val name = FieldNamer.suggest(null, requireNotNull(tool.kind), taken)
             val draft = FieldDraft.new(tool, screen.value.page, rect, name)
@@ -385,10 +465,11 @@ class FormDesignerViewModel(
 
     private fun moveField(field: PdfFormField, rect: PdfRect) {
         val opened = session ?: return
-        viewModelScope.launch {
+        launchGuarded {
             val draft = FieldDraft.of(field).copy(rect = rect)
             val ok = opened.updateField(field.page, field.id, draft.spec())
             if (ok) {
+                recordEdit(DesignEdit.Changed(field.page, field.id, field.name, FormFieldSpec.of(field)))
                 reloadFields(selectedId = field.id)
             } else {
                 screen.update { it.copy(notice = DesignNotice.Failed(REASON_EDIT)) }
@@ -403,7 +484,7 @@ class FormDesignerViewModel(
         val current = screen.value
         val draft = current.draft ?: return
         val size = current.pageSize ?: return
-        viewModelScope.launch {
+        launchGuarded {
             screen.update { it.copy(busy = true) }
             val taken = takenNames(originalName = draft.originalName)
             if (draft.kind == FormDesignKind.RADIO_GROUP && draft.id == 0) {
@@ -425,10 +506,13 @@ class FormDesignerViewModel(
         if (draft.id == 0) {
             val id = opened.createField(draft.page, spec)
             if (id == 0) return failWith(REASON_EDIT)
+            recordEdit(DesignEdit.Made(draft.page, spec.name))
             screen.update { it.copy(notice = DesignNotice.Added(1)) }
             reloadFields(selectedId = id)
         } else {
+            val before = screen.value.fields.firstOrNull { it.id == draft.id && it.page == draft.page }?.let { FormFieldSpec.of(it) }
             if (!opened.updateField(draft.page, draft.id, spec)) return failWith(REASON_EDIT)
+            before?.let { recordEdit(DesignEdit.Changed(draft.page, draft.id, spec.name, it)) }
             screen.update { it.copy(notice = null) }
             reloadFields(selectedId = draft.id)
         }
@@ -456,6 +540,7 @@ class FormDesignerViewModel(
             options,
         )
         if (group == 0) return failWith(REASON_EDIT)
+        recordEdit(DesignEdit.Made(draft.page, draft.name.trim()))
         screen.update { it.copy(pendingOptions = emptyList(), draft = null, notice = DesignNotice.Added(options.size)) }
         reloadFields(selectedId = null, selectName = draft.name.trim())
     }
@@ -464,7 +549,7 @@ class FormDesignerViewModel(
         val current = screen.value
         val first = current.pendingOptions.firstOrNull() ?: return
         if (current.pendingOptions.size < 2) return
-        viewModelScope.launch {
+        launchGuarded {
             val taken = takenNames(originalName = "")
             val name = FieldNamer.suggest(null, FormDesignKind.RADIO_GROUP, taken)
             screen.update { it.copy(draft = FieldDraft.new(DesignTool.RADIO, it.page, first, name), problems = emptyList()) }
@@ -478,12 +563,34 @@ class FormDesignerViewModel(
             screen.update { it.copy(draft = null, selectedId = null) }
             return
         }
-        viewModelScope.launch {
+        launchGuarded {
             screen.update { it.copy(busy = true) }
-            if (opened.deleteField(draft.page, draft.id)) {
+            // A radio group is one field of several boxes, and the panel names the group: deleting it takes every box of the group, not
+            // only the one that was tapped.
+            val targets = if (draft.kind == FormDesignKind.RADIO_GROUP) {
+                opened.allFields()
+                    .filter { it.type == FormFieldType.RADIO && it.name == draft.originalName }
+                    .map { it.page to it.id }
+            } else {
+                listOf(draft.page to draft.id)
+            }
+            // What the targets are before they go, so Undo can make them again (A12b-026). A deletion needs no confirmation: Undo takes it back.
+            val before: DesignEdit? = if (draft.kind == FormDesignKind.RADIO_GROUP) {
+                val boxes = opened.allFields().filter { it.type == FormFieldType.RADIO && it.name == draft.originalName }
+                boxes.firstOrNull()?.let { first ->
+                    DesignEdit.RadioRemoved(first.page, FormFieldSpec.of(first), boxes.map { FormRadioOption(it.rect, it.onState.orEmpty()) })
+                }
+            } else {
+                screen.value.fields.firstOrNull { it.id == draft.id && it.page == draft.page }?.let { DesignEdit.Removed(it.page, FormFieldSpec.of(it)) }
+            }
+            val deleted = targets.count { (page, id) -> opened.deleteField(page, id) }
+            if (before != null && targets.isNotEmpty() && deleted == targets.size) recordEdit(before)
+            if (targets.isNotEmpty() && deleted == targets.size) {
                 screen.update { it.copy(selectedId = null, draft = null, notice = DesignNotice.Deleted) }
                 reloadFields(selectedId = null)
             } else {
+                // Some boxes may already have gone: the page is read again so it shows what the file holds.
+                if (deleted > 0) reloadFields(selectedId = null)
                 failWith(REASON_EDIT)
             }
             screen.update { it.copy(busy = false) }
@@ -496,15 +603,122 @@ class FormDesignerViewModel(
         return opened.allFields().map { it.name }.filter { it != originalName }.toSet()
     }
 
+    /** Whether the panel holds a change not applied yet: a new field, or an edited field whose values differ from the document's. */
+    private fun hasUnappliedDraft(): Boolean {
+        val state = screen.value
+        // Boxes of a radio group not yet made are a change too: a page change would drop them without a word (A12b-028).
+        if (state.pendingOptions.isNotEmpty()) return true
+        val draft = state.draft ?: return false
+        if (draft.id == 0) return true
+        val field = state.fields.firstOrNull { it.id == draft.id && it.page == draft.page } ?: return false
+        return draft != FieldDraft.of(field)
+    }
+
+    /** The page or tool change the person asked for goes ahead, and the change in the panel is dropped with it (A12b-028). */
+    private fun leaveAnyway() {
+        val pending = screen.value.leaving ?: return
+        screen.update {
+            it.copy(
+                leaving = null,
+                draft = null,
+                selectedId = null,
+                pendingOptions = emptyList(),
+                problems = emptyList(),
+                warnings = emptyList(),
+            )
+        }
+        onAction(pending)
+    }
+
+    private fun recordEdit(edit: DesignEdit) {
+        undoStack += edit
+        screen.update { it.copy(undoable = true) }
+    }
+
+    /** Takes back the newest change. A change that cannot be taken back is kept on the stack, and the notice says so (A12b-026). */
+    private fun undo() {
+        val opened = session ?: return
+        val edit = undoStack.removeLastOrNull() ?: return
+        launchGuarded {
+            screen.update { it.copy(busy = true) }
+            if (!revert(opened, edit)) {
+                undoStack += edit
+                screen.update { it.copy(notice = DesignNotice.Failed(REASON_EDIT)) }
+            }
+            screen.update { it.copy(busy = false, undoable = undoStack.isNotEmpty(), selectedId = null, draft = null) }
+            reloadFields(selectedId = null)
+        }
+    }
+
+    /** Puts the document back the way [edit] found it. Fields are found by name, which the form keeps unique. */
+    private suspend fun revert(opened: FormDesignSession, edit: DesignEdit): Boolean = when (edit) {
+        is DesignEdit.Made -> {
+            val boxes = opened.allFields().filter { it.page == edit.page && it.name == edit.name }
+            boxes.isNotEmpty() && boxes.all { opened.deleteField(it.page, it.id) }
+        }
+        is DesignEdit.Changed -> {
+            // The widget that changed is found by its id; a name shared by several boxes (a radio group) is never taken alone.
+            val sameName = opened.allFields().filter { it.page == edit.page && it.name == edit.name }
+            val field = sameName.firstOrNull { it.id == edit.id } ?: sameName.singleOrNull()
+            field != null && opened.updateField(field.page, field.id, edit.before)
+        }
+        is DesignEdit.Removed -> opened.createField(edit.page, edit.before) != 0
+        is DesignEdit.RadioRemoved -> opened.createRadioGroup(
+            edit.page,
+            edit.before.name,
+            edit.before.tooltip,
+            edit.before.flags(),
+            edit.options,
+        ) != 0
+        is DesignEdit.Batch -> edit.edits.asReversed().all { revert(opened, it) }
+    }
+
+    /** A screen reader moves a field by [FormDesignerAction.NudgeField]: the same move a drag makes, kept on the page (A12b-027). */
+    private fun nudgeField(action: FormDesignerAction.NudgeField) {
+        val field = screen.value.fields.firstOrNull { it.id == action.id } ?: return
+        val size = screen.value.pageSize ?: return
+        moveField(field, FormDesignerModel.moved(field.rect, action.dxPt, action.dyPt, size))
+    }
+
+    /** A screen reader resizes a field by [FormDesignerAction.ResizeField], kept at least a few points square and on the page (A12b-027). */
+    private fun resizeField(action: FormDesignerAction.ResizeField) {
+        val field = screen.value.fields.firstOrNull { it.id == action.id } ?: return
+        val size = screen.value.pageSize ?: return
+        val rect = field.rect
+        val width = (rect.width + action.dwPt).coerceIn(MIN_FIELD_PT, max(MIN_FIELD_PT, size.width - rect.left))
+        val height = (rect.height + action.dhPt).coerceIn(MIN_FIELD_PT, max(MIN_FIELD_PT, size.height - rect.top))
+        moveField(field, PdfRect(rect.left, rect.top, rect.left + width, rect.top + height))
+    }
+
     private fun failWith(reasonKey: String) {
         screen.update { it.copy(notice = DesignNotice.Failed(reasonKey), busy = false) }
+    }
+
+    /**
+     * Runs [block] in the ViewModel's scope. A failure the form or the file raises (the engine, a stream, a page that will not render) is
+     * said as a notice, and the busy mark is let go. Nothing above this scope catches an exception, so an unguarded one ended the app, and
+     * a screen left busy refused every later action. Cancellation still goes up. [onFailure] leaves the screen where the failed step left it.
+     */
+    private fun launchGuarded(
+        onFailure: () -> Unit = { screen.update { it.copy(busy = false, notice = DesignNotice.Failed(REASON_FAILED)) } },
+        block: suspend () -> Unit,
+    ) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                onFailure()
+            }
+        }
     }
 
     // ------------------------------------------------------------------ saving and discarding
 
     private fun save() {
         val opened = session ?: return
-        viewModelScope.launch {
+        launchGuarded {
             screen.update { it.copy(busy = true) }
             val result = opened.save()
             result.onSuccess {
@@ -518,9 +732,10 @@ class FormDesignerViewModel(
 
     private fun discard() {
         val old = session ?: return
-        viewModelScope.launch {
+        launchGuarded {
             screen.update { it.copy(busy = true) }
             session = null
+            undoStack.clear()
             old.close()
             open(password)
             screen.update { it.copy(notice = DesignNotice.Discarded, busy = false) }
@@ -534,7 +749,7 @@ class FormDesignerViewModel(
         when (sheet) {
             DesignSheet.NONE -> screen.update { it.copy(sheet = DesignSheet.NONE) }
             DesignSheet.TAB_ORDER -> screen.update { it.copy(sheet = DesignSheet.TAB_ORDER, orderRows = it.fields) }
-            DesignSheet.CALCULATION -> viewModelScope.launch {
+            DesignSheet.CALCULATION -> launchGuarded {
                 val calculated = FormDesignerModel.firstOfEachName(opened.allFields().filter { it.scripts.calculate != null })
                 val order = FormDesignerModel.inCalculationOrder(calculated, opened.calculationOrder())
                 screen.update { it.copy(sheet = DesignSheet.CALCULATION, orderRows = order) }
@@ -548,7 +763,7 @@ class FormDesignerViewModel(
         val opened = session ?: return
         val current = screen.value
         val ids = current.orderRows.map { it.id }.distinct()
-        viewModelScope.launch {
+        launchGuarded {
             val ok = when (current.sheet) {
                 DesignSheet.TAB_ORDER -> opened.setTabOrder(current.page, ids)
                 DesignSheet.CALCULATION -> opened.setCalculationOrder(ids)
@@ -568,7 +783,7 @@ class FormDesignerViewModel(
         val opened = session ?: return
         val current = screen.value
         val size = current.pageSize ?: return
-        viewModelScope.launch {
+        launchGuarded {
             val text = opened.pageText(current.page)
             val drawn = opened.drawnBoxes(current.page)
             val taken = takenNames(originalName = "")
@@ -587,7 +802,7 @@ class FormDesignerViewModel(
             }
             if (proposals.isEmpty()) {
                 screen.update { it.copy(notice = DesignNotice.NothingFound) }
-                return@launch
+                return@launchGuarded
             }
             screen.update {
                 it.copy(
@@ -604,20 +819,35 @@ class FormDesignerViewModel(
         val current = screen.value
         val size = current.pageSize ?: return
         val chosen = current.proposals.filter { it.selected }.map { it.proposal }
-        viewModelScope.launch {
+        launchGuarded {
             screen.update { it.copy(busy = true) }
             val taken = takenNames(originalName = "").toMutableSet()
             var added = 0
+            var skipped = 0
+            val made = ArrayList<DesignEdit>()
             for (proposal in chosen) {
                 val spec = FormDesignerModel.specOf(proposal, taken)
-                if (!FormDesignRules.check(spec, size, taken).ok) continue
+                // A proposal the field rules refuse is counted and named in the notice, not dropped without a word (A12b-030).
+                if (!FormDesignRules.check(spec, size, taken).ok) {
+                    skipped++
+                    continue
+                }
                 if (opened.createField(proposal.page, spec) != 0) {
                     added++
+                    made += DesignEdit.Made(proposal.page, spec.name)
                     taken += spec.name
+                } else {
+                    skipped++
                 }
             }
+            if (made.isNotEmpty()) recordEdit(DesignEdit.Batch(made))
             screen.update {
-                it.copy(sheet = DesignSheet.NONE, proposals = emptyList(), busy = false, notice = DesignNotice.Added(added))
+                it.copy(
+                    sheet = DesignSheet.NONE,
+                    proposals = emptyList(),
+                    busy = false,
+                    notice = DesignNotice.Added(added, skipped),
+                )
             }
             reloadFields(selectedId = null)
         }
@@ -626,21 +856,22 @@ class FormDesignerViewModel(
     // ------------------------------------------------------------------ form data
 
     private fun importData(input: InputStream) {
-        val opened = session ?: return
-        viewModelScope.launch {
+        val opened = session ?: run {
+            input.close()
+            return
+        }
+        launchGuarded {
             screen.update { it.copy(busy = true) }
             // A file that cannot be read, or that the parsers trip over in a way they do not report as FormDataException, is an
             // invalid import too: let out of this coroutine, it left the screen busy and every later action refused.
             val entries = try {
-                val bytes = withContext(Dispatchers.IO) { input.use { it.readBytes() } }
-                // XFDF is XML, so its first character is `<`; anything else is read as FDF.
-                val xfdf = bytes.firstOrNull { !it.toInt().toChar().isWhitespace() }?.toInt()?.toChar() == '<'
-                if (xfdf) XfdfFormat.read(bytes) else FdfFormat.read(bytes)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                val bytes = withContext(Dispatchers.IO) { input.use { readCapped(it) } }
+                FormDataFiles.read(bytes ?: throw FormDataException("The file is larger than form data can be"))
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 screen.update { it.copy(busy = false, notice = DesignNotice.ImportInvalid) }
-                return@launch
+                return@launchGuarded
             }
             val plan = FormDataApplier.plan(opened.allFields(), entries)
             var applied = 0
@@ -653,15 +884,30 @@ class FormDesignerViewModel(
                 if (written) applied++
             }
             screen.update {
-                it.copy(busy = false, notice = DesignNotice.Imported(applied, plan.unmatched.size))
+                it.copy(busy = false, notice = DesignNotice.Imported(applied, plan.unmatched.size, plan.skipped.size))
             }
             reloadFields(selectedId = null)
         }
     }
 
+    /** The bytes of [input], or null when it holds more than [MAX_IMPORT_BYTES]: a form's data is kilobytes, not megabytes. */
+    private fun readCapped(input: InputStream): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(IMPORT_BUFFER_BYTES)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return out.toByteArray()
+            if (out.size() + count > MAX_IMPORT_BYTES) return null
+            out.write(buffer, 0, count)
+        }
+    }
+
     private fun exportData(output: OutputStream, xfdf: Boolean) {
-        val opened = session ?: return
-        viewModelScope.launch {
+        val opened = session ?: run {
+            output.close()
+            return
+        }
+        launchGuarded {
             screen.update { it.copy(busy = true) }
             val entries = FormDataApplier.export(opened.allFields())
             val bytes = if (xfdf) XfdfFormat.write(entries) else FdfFormat.write(entries)
@@ -688,5 +934,14 @@ class FormDesignerViewModel(
 
         /** The reason a field change was refused, shown as a sentence. */
         const val REASON_EDIT: String = "form_design_edit_failed"
+
+        /** The reason for a failure nothing else names: the screen shows its generic sentence for a key it does not know. */
+        const val REASON_FAILED: String = "form_design_failed"
+
+        /** The largest form-data file an import reads: far more than any form's values take, and short of what would strain the heap. */
+        const val MAX_IMPORT_BYTES: Int = 8 * 1024 * 1024
+
+        /** How much of an import is read at a time. */
+        const val IMPORT_BUFFER_BYTES: Int = 8 * 1024
     }
 }

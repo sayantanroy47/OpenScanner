@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -94,7 +93,7 @@ sealed interface PersonAction {
 
     data class Rename(val name: String) : PersonAction
 
-    /** Removes the entity. Its documents stay in the library. The screen asks first. */
+    /** Moves the entity to Trash, with Undo. Its documents stay in the library. */
     data object Delete : PersonAction
 
     /** Puts this entity on Home, or takes it off. */
@@ -131,7 +130,6 @@ class PersonViewModel(
     }
 
     private val failed = MutableStateFlow(false)
-    private val deleted = MutableStateFlow(false)
 
     /** The entity's row in Trash once deleted, for the Undo the screen offers as it closes. */
     private val trashed = MutableStateFlow<TrashItemId?>(null)
@@ -156,7 +154,7 @@ class PersonViewModel(
             assignable = live.filter { it.id !in assignedIds },
             pinned = pins.any { it.kind == HomeTileKind.PERSON && it.targetId == personId.value },
             now = Clock.System.now(),
-            deleted = deleted.value || flags.third != null,
+            deleted = flags.third != null,
             trashed = flags.third,
             failed = flags.first,
             suggestions = flags.second,
@@ -170,7 +168,8 @@ class PersonViewModel(
     init {
         // Each assigned document without an expiry is read again when the set of those documents changes, so a suggestion follows the
         // document. The query emits on every document write, so the OCR is read only when that set is different (library-organise #19).
-        viewModelScope.launch {
+        // A suggestion that cannot be read is simply not offered: nothing on the page waits for it, so it does not fail the screen.
+        guardedLaunch {
             people.observeDocuments(personId)
                 .map { assigned -> assigned.filter { it.expiresAt == null }.map { it.document.id } }
                 .distinctUntilChanged()
@@ -188,13 +187,13 @@ class PersonViewModel(
     }
 
     fun onAction(action: PersonAction) {
-        viewModelScope.launch {
+        guardedLaunch(onFailed = { failed.value = true }) {
             val result = when (action) {
                 is PersonAction.Assign -> people.assign(action.documents, personId)
                 is PersonAction.Unassign -> people.unassign(action.document, personId)
                 is PersonAction.SetExpiry -> people.setExpiry(action.document, personId, action.expiresAt)
                 is PersonAction.AcceptSuggestion -> {
-                    val offered = state.value.suggestions[action.document] ?: return@launch
+                    val offered = state.value.suggestions[action.document] ?: return@guardedLaunch
                     val day = offered.date.atStartOfDay(ZoneId.systemDefault()).toInstant()
                     people.setExpiry(action.document, personId, Instant.fromEpochMilliseconds(day.toEpochMilli()))
                 }
@@ -213,7 +212,7 @@ class PersonViewModel(
 
                 PersonAction.DismissError -> {
                     failed.value = false
-                    return@launch
+                    return@guardedLaunch
                 }
             }
             failed.value = !result.isSuccess

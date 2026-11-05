@@ -105,6 +105,9 @@ class MemoryDataStore<T>(initial: T) : DataStore<T> {
     }
 }
 
+/** Settings with the device folder chosen: a send to the folder with none is refused (F2), so a test of the queue chooses one. */
+val FOLDER_CHOSEN = SendToSettings(defaultFolderUri = "content://tree/exports")
+
 fun settingsStore(initial: SendToSettings = SendToSettings.Default): TypedSettingsStore<SendToSettings> =
     TypedSettingsStore(MemoryDataStore(initial), SendToSettings.Default)
 

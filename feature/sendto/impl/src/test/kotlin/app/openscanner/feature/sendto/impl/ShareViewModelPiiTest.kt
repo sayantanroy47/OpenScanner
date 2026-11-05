@@ -20,6 +20,7 @@ import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.ocr.OcrRecord
 import app.openscanner.core.domain.ocr.OcrSaver
+import app.openscanner.core.domain.pdf.PdfPasswords
 import app.openscanner.core.domain.pii.PiiKind
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -69,6 +70,7 @@ class ShareViewModelPiiTest {
         DocumentRepository(store.documents, store.pages, store.versions, temp.store, dispatchers)
     }
     private val exporter = RecordingExporter()
+    private val protector by lazy { FakeSendSource(temp.cacheDir) }
 
     @Before
     fun main() {
@@ -96,6 +98,20 @@ class ShareViewModelPiiTest {
     }
 
     @Test
+    fun a_share_waits_for_the_answer_to_the_offer_before_the_share_button_is_enabled() = runBlocking {
+        // A10a-012: with something found, Share and Save stay off until "Use masked" or "Use original" is tapped.
+        val documentId = documentWithText(listOf("Card 4111 1111 1111 1111"))
+        val viewModel = viewModelFor(documentId)
+
+        val offered = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.shareSafeOffered } }
+        assertThat(offered.canExport).isFalse()
+
+        viewModel.onAction(ShareAction.UseOriginal)
+        val answered = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { !it.shareSafeOffered && it.artifact != null } }
+        assertThat(answered.canExport).isTrue()
+    }
+
+    @Test
     fun a_document_with_no_personal_numbers_offers_nothing() = runBlocking {
         val documentId = documentWithText(listOf("Invoice 2024 0012 3456", "Total 1,250.00 EUR"))
         val viewModel = viewModelFor(documentId)
@@ -104,6 +120,28 @@ class ShareViewModelPiiTest {
 
         assertThat(viewModel.uiState.value.piiFindings).isEmpty()
         assertThat(viewModel.uiState.value.shareSafeOffered).isFalse()
+    }
+
+    @Test
+    fun a_share_is_ready_only_once_the_check_has_read_the_pages() = runBlocking {
+        val documentId = documentWithText(listOf("Invoice 2024 0012 3456", "Total 1,250.00 EUR"))
+        val viewModel = viewModelFor(documentId)
+
+        // The quick share and the share button wait for the check (A10a-001): a share is not ready until the pages have been read.
+        val ready = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.piiChecked && it.artifact != null } }
+
+        assertThat(ready.canExport).isTrue()
+        assertThat(ready.shareSafeOffered).isFalse()
+    }
+
+    @Test
+    fun a_document_that_has_gone_stops_estimating_instead_of_spinning() = runBlocking {
+        // The document was deleted while the sheet is open: there is no file to build, so the sheet says nothing is being estimated.
+        val viewModel = viewModelFor(DocumentId("document-that-is-gone"))
+
+        val settled = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { !it.loading && !it.estimating } }
+
+        assertThat(settled.artifact).isNull()
     }
 
     @Test
@@ -228,6 +266,51 @@ class ShareViewModelPiiTest {
         assertThat(viewModel.uiState.value.piiFindings).hasSize(1)
     }
 
+    @Test
+    fun a_one_off_password_holds_the_share_until_it_matches_and_then_shares_the_protected_copy() = runBlocking {
+        // A10b-103: PDF only, never saved, and never a fallback to the open file.
+        val documentId = documentWithText(listOf("Invoice 2024"))
+        val viewModel = viewModelFor(documentId)
+        val open = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null } }.artifact!!
+
+        viewModel.onAction(ShareAction.SetProtect(true))
+        assertThat(viewModel.uiState.value.canExport).isFalse()
+        assertThat(viewModel.buildNow()).isNull()
+
+        viewModel.onAction(ShareAction.SetOneOffPassword("harbour lamp 7"))
+        viewModel.onAction(ShareAction.SetOneOffConfirm("harbour lamp"))
+        assertThat(viewModel.uiState.value.passwordProblem).isEqualTo(PdfPasswords.REASON_MISMATCH)
+        assertThat(viewModel.uiState.value.canExport).isFalse()
+
+        viewModel.onAction(ShareAction.SetOneOffConfirm("harbour lamp 7"))
+        assertThat(viewModel.uiState.value.canExport).isTrue()
+        val shared = requireNotNull(viewModel.buildNow())
+
+        assertThat(shared.path).isNotEqualTo(open.path)
+        assertThat(shared.path).endsWith(".protected.pdf")
+        assertThat(protector.protections).containsExactly("harbour lamp 7")
+
+        // Turning it off forgets the password, and the open file is shared again.
+        viewModel.onAction(ShareAction.SetProtect(false))
+        assertThat(viewModel.uiState.value.oneOffPassword).isEmpty()
+        assertThat(viewModel.buildNow()?.path).isEqualTo(open.path)
+    }
+
+    @Test
+    fun a_password_that_cannot_be_applied_shares_nothing_and_says_so() = runBlocking {
+        val documentId = documentWithText(listOf("Invoice 2024"))
+        val viewModel = viewModelFor(documentId)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null } }
+        protector.protectFails = true
+
+        viewModel.onAction(ShareAction.SetProtect(true))
+        viewModel.onAction(ShareAction.SetOneOffPassword("harbour lamp 7"))
+        viewModel.onAction(ShareAction.SetOneOffConfirm("harbour lamp 7"))
+
+        assertThat(viewModel.buildNow()).isNull()
+        assertThat(viewModel.uiState.value.messageKey).isEqualTo(ShareViewModel.MESSAGE_PROTECT_FAILED)
+    }
+
     /** A document of one page whose recorded text is [lines], plus a second page with nothing recorded. */
     private suspend fun documentWithText(lines: List<String>): DocumentId {
         val document = repository.create(title = "Card and IBAN")
@@ -276,12 +359,15 @@ class ShareViewModelPiiTest {
         )
         return ShareViewModel(
             documentId = documentId,
+            moreDocumentIds = emptyList(),
+            pageId = null,
             repository = repository,
             exportDocument = exportDocument,
             defaultTemplate = "{title}",
             presetRepository = PresetRepository(store.exportPresets, dispatchers),
             sendTo = settings ?: settingsStore(SendToSettings()),
             ocr = ocr,
+            protector = protector,
         ).also { it.onAction(ShareAction.SetMaskedSuffix(" (masked)")) }
     }
 
@@ -339,7 +425,47 @@ class ShareViewModelPiiTest {
         }
     }
 
+    @Test
+    fun a_size_ceiling_still_shows_preset_estimates_scaled_from_the_spec_the_file_was_built_at() = runBlocking {
+        val documentId = documentWithText(listOf("Invoice 2024 0012 3456", "Total 1,250.00 EUR"))
+        val viewModel = viewModelFor(documentId)
+        // The presets arrive after the first build may have run, and the estimates are made from the presets present at build time.
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.presets.isNotEmpty() } }
+        viewModel.onAction(ShareAction.Rebuild)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null && !it.estimating } }
+        assertThat(viewModel.uiState.value.presetEstimates).isNotEmpty()
+
+        // Under a ceiling the export is built at the spec that fits, and the artifact carries that spec, so the estimates are still made.
+        viewModel.onAction(ShareAction.SetSizeTarget(ONE_MEGABYTE))
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null && !it.estimating } }
+        assertThat(viewModel.uiState.value.artifact?.effectiveSpec).isNotNull()
+        assertThat(viewModel.uiState.value.presetEstimates).isNotEmpty()
+
+        viewModel.onAction(ShareAction.SetSizeTarget(null))
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null && !it.estimating } }
+        assertThat(viewModel.uiState.value.presetEstimates).isNotEmpty()
+    }
+
+    @Test
+    fun a_share_marks_the_sheet_busy_until_it_is_handed_off_or_cleared() = runBlocking {
+        val documentId = documentWithText(listOf("Invoice 2024 0012 3456"))
+        val viewModel = viewModelFor(documentId)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null && !it.estimating } }
+
+        viewModel.onAction(ShareAction.MarkBusy)
+        assertThat(viewModel.uiState.value.busy).isTrue()
+        assertThat(viewModel.uiState.value.canExport).isFalse()
+
+        viewModel.onAction(ShareAction.HandedOff)
+        assertThat(viewModel.uiState.value.busy).isFalse()
+
+        viewModel.onAction(ShareAction.MarkBusy)
+        viewModel.onAction(ShareAction.ClearBusy)
+        assertThat(viewModel.uiState.value.busy).isFalse()
+    }
+
     private companion object {
+        const val ONE_MEGABYTE = 1024L * 1024L
         const val TIMEOUT_MS = 10_000L
     }
 }

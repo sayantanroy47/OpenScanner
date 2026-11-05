@@ -8,6 +8,7 @@ import app.openscanner.engine.pdf.RasterizedPage
 import app.openscanner.engine.pdf.RgbPage
 import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.RgbPageRenderer
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,6 +27,27 @@ class MuPdfRasterizer(
 ) : DocumentRasterizer, RgbPageRasterizer {
     override suspend fun pageCount(file: File): Int = withContext(dispatchers.io) {
         withReader(file) { handle -> NativePdfReader.pageCount(handle).coerceAtLeast(0) } ?: 0
+    }
+
+    /**
+     * Why [file] cannot be read as pages, or null when it can. [pageCount] answers 0 for all of these; a caller that has to say which
+     * one (a password, or a damaged file) asks here (A5-019).
+     */
+    override suspend fun openFailure(file: File): PdfOpenFailure? = withContext(dispatchers.io) {
+        val handle = runCatching { NativePdfReader.open(file.absolutePath) }.getOrDefault(0L)
+        try {
+            when {
+                handle == 0L || !NativePdfReader.isOpen(handle) -> PdfOpenFailure.UNREADABLE
+                NativePdfReader.needsPassword(handle) -> PdfOpenFailure.PASSWORD_REQUIRED
+                else -> when (NativePdfReader.pageCount(handle)) {
+                    in Int.MIN_VALUE..-1 -> PdfOpenFailure.UNREADABLE
+                    0 -> PdfOpenFailure.NO_PAGES
+                    else -> null
+                }
+            }
+        } finally {
+            if (handle != 0L) NativePdfReader.close(handle)
+        }
     }
 
     override suspend fun renderRgb(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RgbPage? =
@@ -83,11 +105,32 @@ class MuPdfRasterizer(
 
     /** One reader held open across pages; [draw] runs one native draw at a time, on the IO dispatcher. */
     private inner class OpenReader(private val handle: Long) {
-        val lock = Mutex()
+        private val lock = Mutex()
 
-        /** [drawOn] run on the reader, or null when the file could not be opened. */
+        /** Set under [lock] when the native reader is freed; guarded by it, so no draw can start on a freed handle. */
+        private var closed = false
+
+        /**
+         * [drawOn] run on the reader, or null when the file could not be opened or the reader is closed already: a renderer kept
+         * past the end of its block would otherwise draw through a handle the close below has freed (M2-018).
+         */
         suspend fun <R> draw(drawOn: (Long) -> R?): R? =
-            if (handle == 0L) null else lock.withLock { withContext(dispatchers.io) { drawOn(handle) } }
+            if (handle == 0L) {
+                null
+            } else {
+                lock.withLock { if (closed) null else withContext(dispatchers.io) { drawOn(handle) } }
+            }
+
+        /** Frees the native reader once the draw in progress, if any, has finished. */
+        suspend fun close() {
+            if (handle == 0L) return
+            lock.withLock {
+                if (!closed) {
+                    closed = true
+                    NativePdfReader.close(handle)
+                }
+            }
+        }
     }
 
     /** Opens [file] once for the whole of [block], and closes the reader when [block] ends, cancelled or not. */
@@ -108,7 +151,7 @@ class MuPdfRasterizer(
         try {
             return block(reader)
         } finally {
-            if (handle != 0L) withContext(dispatchers.io + NonCancellable) { reader.lock.withLock { NativePdfReader.close(handle) } }
+            withContext(dispatchers.io + NonCancellable) { reader.close() }
         }
     }
 

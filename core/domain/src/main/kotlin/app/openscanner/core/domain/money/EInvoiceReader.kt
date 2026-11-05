@@ -174,20 +174,24 @@ object EInvoiceReader {
         val agreement = trx.child("ApplicableHeaderTradeAgreement") ?: return null
         val settlement = trx.child("ApplicableHeaderTradeSettlement") ?: return null
         val summation = settlement.child("SpecifiedTradeSettlementHeaderMonetarySummation")
+        val currency = settlement.text("InvoiceCurrencyCode")
+        // BT-110 is the tax in the invoice's currency. An invoice that also states its tax in the accounting currency (BT-111)
+        // writes a second TaxTotalAmount with that currency's code, in either order, so the one in the invoice's currency is taken.
+        val taxTotal = summation?.childrenNamed("TaxTotalAmount")?.let { inCurrency(it, currency) }
         return toRead(
             Fields(
                 profile = root.text("ExchangedDocumentContext", "GuidelineSpecifiedDocumentContextParameter", "ID"),
                 number = root.text("ExchangedDocument", "ID"),
                 issued = root.text("ExchangedDocument", "IssueDateTime", "DateTimeString")?.let { ciiDate(it) },
                 due = settlement.text("SpecifiedTradePaymentTerms", "DueDateDateTime", "DateTimeString")?.let { ciiDate(it) },
-                currency = settlement.text("InvoiceCurrencyCode"),
+                currency = currency,
                 seller = agreement.text("SellerTradeParty", "Name"),
                 buyer = agreement.text("BuyerTradeParty", "Name"),
                 buyerReference = agreement.text("BuyerReference"),
                 payeeAccount = settlement.text("SpecifiedTradeSettlementPaymentMeans", "PayeePartyCreditorFinancialAccount", "IBANID"),
                 lineTotal = summation.text("LineTotalAmount"),
                 taxBasis = summation.text("TaxBasisTotalAmount"),
-                taxTotal = summation.text("TaxTotalAmount"),
+                taxTotal = taxTotal?.textContent?.trim()?.takeIf { it.isNotEmpty() },
                 grandTotal = summation.text("GrandTotalAmount"),
                 amountDue = summation.text("DuePayableAmount"),
                 breakdown = settlement.childrenNamed("ApplicableTradeTax").map { tax ->
@@ -209,6 +213,8 @@ object EInvoiceReader {
                         ),
                     )
                 },
+                // A CII credit note is a CrossIndustryInvoice with a credit note's type code (381 and its kin, UNTDID 1001).
+                credit = root.text("ExchangedDocument", "TypeCode")?.let { it in CREDIT_NOTE_TYPES } == true,
             ),
         )
     }
@@ -223,13 +229,20 @@ object EInvoiceReader {
     // ------------------------------------------------------------------ UBL
 
     private fun ubl(root: Element): FinancialRead {
+        val currency = root.text("DocumentCurrencyCode")
+        // BT-110 and its breakdown sit in the TaxTotal whose amount is in the document's currency. An invoice that also states
+        // its tax in the accounting currency (BT-111) has a second TaxTotal, with no breakdown, which may come first.
+        val taxTotals = root.childrenNamed("TaxTotal")
+        val taxTotal = taxTotals.firstOrNull { total -> total.child("TaxAmount")?.let { it.currencyId() == currency } == true }
+            ?: taxTotals.firstOrNull { it.child("TaxSubtotal") != null }
+            ?: taxTotals.firstOrNull()
         return toRead(
             Fields(
                 profile = root.text("CustomizationID"),
                 number = root.text("ID"),
                 issued = root.text("IssueDate"),
                 due = root.text("DueDate"),
-                currency = root.text("DocumentCurrencyCode"),
+                currency = currency,
                 seller = root.text("AccountingSupplierParty", "Party", "PartyName", "Name")
                     ?: root.text("AccountingSupplierParty", "Party", "PartyLegalEntity", "RegistrationName"),
                 buyer = root.text("AccountingCustomerParty", "Party", "PartyName", "Name")
@@ -238,10 +251,10 @@ object EInvoiceReader {
                 payeeAccount = root.text("PaymentMeans", "PayeeFinancialAccount", "ID"),
                 lineTotal = root.text("LegalMonetaryTotal", "LineExtensionAmount"),
                 taxBasis = root.text("LegalMonetaryTotal", "TaxExclusiveAmount"),
-                taxTotal = root.child("TaxTotal")?.text("TaxAmount"),
+                taxTotal = taxTotal.text("TaxAmount"),
                 grandTotal = root.text("LegalMonetaryTotal", "TaxInclusiveAmount"),
                 amountDue = root.text("LegalMonetaryTotal", "PayableAmount"),
-                breakdown = root.child("TaxTotal")?.childrenNamed("TaxSubtotal")?.map { sub ->
+                breakdown = taxTotal?.childrenNamed("TaxSubtotal")?.map { sub ->
                     Row(
                         rate = sub.text("TaxCategory", "Percent"),
                         basis = sub.text("TaxableAmount"),
@@ -285,6 +298,18 @@ object EInvoiceReader {
 
     private fun Element.child(name: String): Element? = childrenNamed(name).firstOrNull()
 
+    /** The `currencyID` an amount element is written in, or null when it names none. */
+    private fun Element.currencyId(): String? = getAttribute("currencyID").trim().takeIf { it.isNotEmpty() }
+
+    /**
+     * The amount among [amounts] written in [currency]: the one whose `currencyID` is that code, failing that one with no code,
+     * failing that the first. Null when there is none.
+     */
+    private fun inCurrency(amounts: List<Element>, currency: String?): Element? =
+        amounts.firstOrNull { currency != null && it.currencyId().equals(currency, ignoreCase = true) }
+            ?: amounts.firstOrNull { it.currencyId() == null }
+            ?: amounts.firstOrNull()
+
     /** The text of the element at the path [names], by local name, or null when there is none or it is empty. */
     private fun Element?.text(vararg names: String): String? {
         var current: Element? = this
@@ -319,6 +344,9 @@ object EInvoiceReader {
             else -> null
         }
     }
+
+    /** The UNTDID 1001 document types EN 16931 counts as credit notes. */
+    private val CREDIT_NOTE_TYPES: Set<String> = setOf("81", "83", "261", "262", "296", "308", "381", "396", "420", "458", "532")
 
     private const val XRECHNUNG: String = "XRechnung"
     private const val DEFAULT_CURRENCY: String = "EUR"

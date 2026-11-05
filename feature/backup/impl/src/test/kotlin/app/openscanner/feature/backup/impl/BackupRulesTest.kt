@@ -48,12 +48,24 @@ class BackupRulesTest {
     }
 
     @Test
-    fun `fewer than eight characters is too short, and length beats variety`() {
+    fun `fewer than twelve characters is too short, and length beats variety`() {
         assertThat(PassphraseStrength.of("")).isEqualTo(PassphraseStrength.TOO_SHORT)
         assertThat(PassphraseStrength.of("Ab1!xyz")).isEqualTo(PassphraseStrength.TOO_SHORT)
-        assertThat(PassphraseStrength.of("password")).isEqualTo(PassphraseStrength.WEAK)
+        assertThat(PassphraseStrength.of("password")).isEqualTo(PassphraseStrength.TOO_SHORT)
+        assertThat(PassphraseStrength.of("Abcdefg1")).isEqualTo(PassphraseStrength.TOO_SHORT)
+        assertThat(PassphraseStrength.of("Abcdefghijk")).isEqualTo(PassphraseStrength.TOO_SHORT)
         assertThat(PassphraseStrength.of("aaaaaaaaaaaaaaaaaaaaaaaa")).isEqualTo(PassphraseStrength.WEAK)
-        assertThat(PassphraseStrength.of("Abcdefg1")).isEqualTo(PassphraseStrength.FAIR)
+        assertThat(PassphraseStrength.of("Abcdefghijk1")).isEqualTo(PassphraseStrength.FAIR)
         assertThat(PassphraseStrength.of("correct horse battery staple")).isEqualTo(PassphraseStrength.STRONG)
+    }
+
+    @Test
+    fun `a pending upload file is sent for a day, and built again after that`() {
+        val built = 1_000_000L
+        assertThat(PendingBackup.isFresh(built, built)).isTrue()
+        assertThat(PendingBackup.isFresh(built, built + PendingBackup.MAX_AGE_MILLIS)).isTrue()
+        assertThat(PendingBackup.isFresh(built, built + PendingBackup.MAX_AGE_MILLIS + 1)).isFalse()
+        // A file dated after now means the clock was set back, so its age is not known and it is built again.
+        assertThat(PendingBackup.isFresh(built + 5, built)).isFalse()
     }
 }

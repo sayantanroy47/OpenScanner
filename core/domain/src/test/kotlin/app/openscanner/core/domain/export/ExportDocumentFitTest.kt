@@ -57,19 +57,56 @@ class ExportDocumentFitTest {
     private fun exportDocument() = ExportDocument(ExporterRegistry(listOf(exporter)), temp.store, source, dispatchers)
 
     @Test
+    fun a_masked_copy_is_never_written_as_text_which_the_masks_cannot_black_out() = runTest {
+        var asked = false
+        val text = object : Exporter {
+            override val format = ExportFormat.TXT
+
+            override suspend fun export(document: Document, pages: List<ExportPage>, spec: ExportSpec, destination: String): ExportArtifact {
+                asked = true
+                error("a masked copy must not reach a text writer")
+            }
+        }
+        val pipeline = ExportDocument(ExporterRegistry(listOf(exporter, text)), temp.store, source, dispatchers)
+        val masked = ExportSpec(
+            ExportFormat.TXT,
+            masks = listOf(PageMask(0, listOf(app.openscanner.engine.imaging.RedactRegion(0.1f, 0.1f, 0.5f, 0.2f)))),
+        )
+
+        val result = pipeline.export(document, masked)
+
+        assertThat(result.errorOrNull()?.messageKey).isEqualTo("export_masked_format")
+        assertThat(asked).isFalse()
+    }
+
+    @Test
     fun a_spec_without_a_cap_is_built_once_as_it_is() = runTest {
         val result = exportDocument().export(document, ExportSpec(ExportFormat.PDF)).getOrNull()!!
 
         assertThat(exporter.specs).hasSize(1)
         assertThat(result.capBytes).isNull()
         assertThat(result.missedCap).isFalse()
+        assertThat(result.effectiveSpec).isEqualTo(ExportSpec(ExportFormat.PDF))
+    }
+
+    @Test
+    fun the_artifact_records_the_spec_it_was_built_at_when_a_cap_changed_it() = runTest {
+        // Under a 5,000-byte cap the search lowers the resolution, so the file is not at the setting the person asked for (A10b-201).
+        // The base is quality 90, not the default 85 (A4a-012): at 85 quality alone meets the cap, and the resolution axis is not reached.
+        val result = exportDocument().export(document, ExportSpec(ExportFormat.PDF, quality = 90, maxBytes = 5_000)).getOrNull()!!
+
+        val built = result.effectiveSpec!!
+        assertThat(built.maxLongEdgePx).isLessThan(ExportSpec.DEFAULT_MAX_LONG_EDGE)
+        assertThat(built.maxLongEdgePx).isEqualTo(exporter.specs.last().maxLongEdgePx)
+        assertThat(built.maxBytes).isNull()
     }
 
     @Test
     fun the_first_setting_that_fits_under_the_cap_is_the_one_exported() = runTest {
+        // The base is quality 90, not the default 85 (A4a-012): at 85 quality alone fits the cap, so the resolution axis is not reached.
         // Quality 90 is 9,000 bytes; quality alone gets as low as 5,000, which is not under 4,800 (the cap less its margin),
         // so the search spends the resolution axis next and finds it there.
-        val result = exportDocument().export(document, ExportSpec(ExportFormat.PDF, maxBytes = 5_000)).getOrNull()!!
+        val result = exportDocument().export(document, ExportSpec(ExportFormat.PDF, quality = 90, maxBytes = 5_000)).getOrNull()!!
 
         assertThat(result.sizeBytes).isAtMost(5_000)
         assertThat(result.capBytes).isEqualTo(5_000)
@@ -131,11 +168,58 @@ class ExportDocumentFitTest {
     }
 
     @Test
+    fun a_split_search_that_cannot_fit_is_bounded_and_leaves_no_part_files() = runTest {
+        // Ten pages, each over the cap on its own even at one bit: no part count can fit. The search used to try every count from 2
+        // to 10 at up to eight builds a part (A4c-011); now it tries the estimated count and the next, within one budget.
+        val tenPages = document.copy(pageCount = 10)
+        var builds = 0
+        val perPage = object : Exporter {
+            override val format = ExportFormat.PDF
+
+            override suspend fun export(
+                document: Document,
+                pages: List<ExportPage>,
+                spec: ExportSpec,
+                destination: String,
+            ): ExportArtifact {
+                builds++
+                val count = spec.pageRange.indices(10).size
+                val size = count * if (spec.oneBit) 300 else spec.quality * 100
+                File(destination).apply { parentFile?.mkdirs() }.writeBytes(ByteArray(size))
+                return ExportArtifact(destination, format, format.mimeType, size.toLong(), "c.pdf")
+            }
+        }
+        val pipeline = ExportDocument(ExporterRegistry(listOf(perPage)), temp.store, source, dispatchers)
+
+        val result = pipeline.export(tenPages, ExportSpec(ExportFormat.PDF, maxBytes = 100)).getOrNull()!!
+
+        assertThat(result.parts).isEqualTo(1)
+        assertThat(result.missedCap).isTrue()
+        // Eight builds for the whole document, at most eight for the one part tried before the count was given up.
+        assertThat(builds).isAtMost(16)
+        // The part files of the count that did not fit were removed; the whole-document attempts stay cached.
+        val exports = File(result.path).parentFile!!.listFiles()!!.filter { it.isFile && it.length() < 3_000 }
+        assertThat(exports).isEmpty()
+    }
+
+    @Test
     fun a_cap_the_first_try_already_meets_exports_the_users_own_setting() = runTest {
         val result = exportDocument().export(document, ExportSpec(ExportFormat.PDF, maxBytes = 50_000)).getOrNull()!!
 
         assertThat(exporter.specs).hasSize(1)
         assertThat(exporter.specs.single().quality).isEqualTo(ExportSpec.DEFAULT_QUALITY)
         assertThat(result.missedCap).isFalse()
+    }
+
+    @Test
+    fun a_cached_export_is_named_by_its_template_not_by_the_template_text() = runTest {
+        // The first export writes the file; the second is answered from the cache, and its name must be the one the template gives.
+        val spec = ExportSpec(ExportFormat.PDF, filename = "{title} {pages}p")
+        val onePageDocument = document.copy(pageCount = 1)
+        exportDocument().export(onePageDocument, spec).getOrNull()!!
+
+        val cached = exportDocument().export(onePageDocument, spec).getOrNull()!!
+
+        assertThat(cached.displayName).isEqualTo("Contract 1p.pdf")
     }
 }

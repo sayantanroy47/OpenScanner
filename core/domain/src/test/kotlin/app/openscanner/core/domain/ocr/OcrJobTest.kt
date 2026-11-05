@@ -6,6 +6,8 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.Point
+import app.openscanner.core.model.Quad
+import app.openscanner.core.model.Recipe
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
@@ -162,14 +164,60 @@ class OcrJobTest {
         assertThat(recogniser.calls).isEqualTo(1)
     }
 
-    @Test
-    fun a_correction_older_than_the_render_keeps_its_words_but_not_their_boxes() = runTest {
+    /** A correction saved on the whole frame, then the render changed to [recipe], which is how the page looks after an edit. */
+    private suspend fun correctedThenEdited(recipe: Recipe): OcrPageResult {
         val page = page()
         val first = job.recognize(page).getOrNull()!!
         job.markEdited(page, OcrEdit.apply(first, "Hello there"))
         File(page.originalPath).setLastModified(System.currentTimeMillis() + 10_000)
+        return job.readRecorded(page.copy(recipe = recipe))!!
+    }
 
-        val recorded = job.readRecorded(page)!!
+    @Test
+    fun a_correction_older_than_a_straightening_keeps_its_words_but_not_their_boxes() = runTest {
+        // A straightening moves pixels in a way the boxes cannot be carried through, so the words keep their text and lose their places.
+        val recorded = correctedThenEdited(Recipe(straighten = 2f))
+
+        assertThat(recorded.text).isEqualTo("Hello there")
+        assertThat(recorded.words.none { it.hasUsableBox }).isTrue()
+    }
+
+    @Test
+    fun a_correction_carried_across_a_crop_keeps_its_boxes_on_the_cropped_picture() = runTest {
+        // The original box runs from x 0.1 to 0.5 and y 0.1 to 0.15. The new picture is the top-left 60 by 50 per cent.
+        val crop = Quad(Point(0f, 0f), Point(0.6f, 0f), Point(0.6f, 0.5f), Point(0f, 0.5f))
+        val recorded = correctedThenEdited(Recipe(quad = crop))
+
+        assertThat(recorded.words.all { it.hasUsableBox }).isTrue()
+        recorded.words.forEach { word ->
+            val box = word.bounds
+            assertThat(box[0]).isAtLeast(0.1f / 0.6f - 1e-4f)
+            assertThat(box[2]).isAtMost(0.5f / 0.6f + 1e-4f)
+            assertThat(box[1]).isWithin(1e-4f).of(0.1f / 0.5f)
+            assertThat(box[3]).isWithin(1e-4f).of(0.15f / 0.5f)
+        }
+    }
+
+    @Test
+    fun a_correction_carried_across_a_turn_keeps_its_boxes_on_the_turned_picture() = runTest {
+        // A quarter turn clockwise maps (x, y) to (1 - y, x): the box's left edge becomes its top edge, so it sits on the right.
+        val recorded = correctedThenEdited(Recipe(rotation = 90))
+
+        assertThat(recorded.words.all { it.hasUsableBox }).isTrue()
+        recorded.words.forEach { word ->
+            val box = word.bounds
+            assertThat(box[0]).isAtLeast(0.85f - 1e-4f)
+            assertThat(box[2]).isAtMost(0.9f + 1e-4f)
+            assertThat(box[1]).isAtLeast(0.1f - 1e-4f)
+            assertThat(box[3]).isAtMost(0.5f + 1e-4f)
+        }
+    }
+
+    @Test
+    fun a_crop_that_leaves_a_box_off_the_picture_takes_its_words_place_and_keeps_the_text() = runTest {
+        // A crop from 0.2 down: the box's centre (y 0.125) is above the picture, so the word has no place there.
+        val crop = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+        val recorded = correctedThenEdited(Recipe(quad = crop))
 
         assertThat(recorded.text).isEqualTo("Hello there")
         assertThat(recorded.words.none { it.hasUsableBox }).isTrue()

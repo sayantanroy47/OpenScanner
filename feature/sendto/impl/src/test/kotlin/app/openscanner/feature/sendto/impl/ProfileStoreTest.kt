@@ -80,6 +80,18 @@ class ProfileStoreTest {
     }
 
     @Test
+    fun `a profile with the flag but no secret, as a restore leaves it, is reported as having lost its password`() = runBlocking {
+        val saved = store.save(profile(), PasswordChange.Set("s3cret"))
+        assertFalse(store.passwordLost(saved))
+
+        vault.values.clear()
+
+        assertTrue(store.passwordLost(saved))
+        // A profile that never had one has nothing to lose.
+        assertFalse(store.passwordLost(store.save(profile("Plain"), PasswordChange.Keep)))
+    }
+
+    @Test
     fun `a profile is usable only on a destination the policy allows`() = runBlocking {
         val onFolder = store.save(profile("Folder", DestinationIds.FOLDER), PasswordChange.Keep)
         val onDrive = store.save(profile("Drive", DestinationIds.DRIVE), PasswordChange.Keep)

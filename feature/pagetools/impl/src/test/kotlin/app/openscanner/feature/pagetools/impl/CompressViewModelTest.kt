@@ -156,6 +156,19 @@ class CompressViewModelTest {
     }
 
     @Test
+    fun `compressing reports the pages it has written, so the screen can show how far it has got`() {
+        tools.compressProgress = 2 to 5
+        val model = CompressViewModel(id, tools)
+        model.onAction(CompressAction.ChooseQuality(CompressQuality.BEST))
+
+        model.onAction(CompressAction.Compress)
+
+        assertThat(model.state.value.progressDone).isEqualTo(2)
+        assertThat(model.state.value.progressTotal).isEqualTo(5)
+        assertThat(model.state.value.busy).isFalse()
+    }
+
+    @Test
     fun `compressing in the target mode, before a size is found, writes nothing`() {
         val model = CompressViewModel(id, tools)
         model.onAction(CompressAction.ChooseTarget)

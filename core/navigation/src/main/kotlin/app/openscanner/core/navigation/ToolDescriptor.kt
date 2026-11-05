@@ -3,6 +3,7 @@ package app.openscanner.core.navigation
 
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.model.Document
 
 /**
  * The groups the Tools screens file tools under (R.6, the T1 groups): the order is the order they show in. A group with no
@@ -71,9 +72,24 @@ interface ToolDescriptor {
 
     /**
      * True for a document tool that means nothing on a scan (removing a password, adding a text layer a scan already has): the hub
-     * offers only PDF documents for it. Only read when [needsDocument] is true.
+     * offers only PDF documents for it. Read when [needsDocument] is true, and for a [takesOptionalDocument] tool too, which is then
+     * opened on the document only when it is a PDF (PDF to pictures, Merge).
      */
     val pdfOnly: Boolean get() = false
+
+    /**
+     * True for a tool that opens on a document when one is given but also works without one (PDF to pictures, Merge). Such a tool
+     * is opened with the document the person is looking at when it is started from that document's All tools sheet, so it does not
+     * open an empty picker (A12c-404). A tool that is not started from a document ignores this.
+     */
+    val takesOptionalDocument: Boolean get() = false
+
+    /**
+     * Whether this document tool applies to [document] as it is now, for the tools that need more than the kind of file (A12c-405:
+     * the check-evidence tool applies only to a document that has a record). The hub hides a tool that does not apply. Default true,
+     * so a tool that needs only [needsPdf] or [pdfOnly] is unchanged. Only read when [needsDocument] is true.
+     */
+    fun appliesTo(document: Document): Boolean = true
 
     /**
      * The screen this tool opens.

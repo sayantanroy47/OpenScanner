@@ -17,7 +17,7 @@
     <string name="os_feature_transfer_impl_wifi_none">Connect to Wi-Fi. The computer must be on the same Wi-Fi network as this phone. A phone\'s own hotspot is not supported.</string>
     <string name="os_feature_transfer_impl_wifi_on">On Wi-Fi as %1$s</string>
     <string name="os_feature_transfer_impl_wifi_no_private_address">This phone is on Wi-Fi, but that network gives it no private address a computer can reach. Use a network that does; a phone\'s own hotspot is not supported.</string>
-    <string name="os_feature_transfer_impl_trust_note">Use a Wi-Fi you trust: on the local network the files travel unencrypted. For another phone, Quick Share is encrypted.</string>
+    <string name="os_feature_transfer_impl_trust_note">Use a Wi-Fi you trust. The connection is encrypted, but your browser will warn once that it does not know this phone. For another phone, use Quick Share.</string>
     <string name="os_feature_transfer_impl_start">Start</string>
     <string name="os_feature_transfer_impl_share">Share with Quick Share or nearby</string>
     <string name="os_feature_transfer_impl_share_title">Share the documents</string>
@@ -26,7 +26,10 @@
     <string name="os_feature_transfer_impl_dismiss">OK</string>
 
     <!-- While serving -->
-    <string name="os_feature_transfer_impl_open_hint">On a computer on the same Wi-Fi, open this address in a browser, or scan the code.</string>
+    <string name="os_feature_transfer_impl_open_hint">On a computer on the same Wi-Fi, open this address in a browser, starting with https://, or scan the code.</string>
+    <string name="os_feature_transfer_impl_fingerprint_label">Certificate fingerprint</string>
+    <string name="os_feature_transfer_impl_fingerprint_note">The browser will say the connection is not private, because no authority can vouch for a phone. Open the certificate details there: when its SHA-256 fingerprint starts with these characters, the page is this phone\'s, so continue (in Chrome: Advanced, then Proceed). If they differ, stop and do not type the PIN.</string>
+    <string name="os_feature_transfer_impl_fingerprint_description">Certificate fingerprint starts with %1$s</string>
     <string name="os_feature_transfer_impl_pin_label">PIN</string>
     <string name="os_feature_transfer_impl_pin_description">PIN %1$s</string>
     <string name="os_feature_transfer_impl_qr_description">QR and barcode for the address %1$s</string>

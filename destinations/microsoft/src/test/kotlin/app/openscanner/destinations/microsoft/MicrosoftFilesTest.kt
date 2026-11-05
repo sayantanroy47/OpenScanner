@@ -89,14 +89,15 @@ class MicrosoftFilesTest {
     // ------------------------------------------------------------------------------------------------------------
 
     @Test
-    fun `a small file is put to its path in the app folder, renamed on a clash`() = runTest {
+    fun `a small file is put to its path in the app folder under the name the app chose, written with fail`() = runTest {
         val file = source(1_000)
 
         val result = files().upload(request(file), location)
 
         val put = server.requests.single(::isPut)
         assertThat(put.path).isEqualTo("/v1.0/me/drive/special/approot:/Receipts/Receipt 12.pdf:/content")
-        assertThat(put.query["@microsoft.graph.conflictBehavior"]).isEqualTo("rename")
+        // KEEP_BOTH picks a free name itself and writes it with "fail" (MicrosoftFiles.chooseTarget, round 3), not Graph's "rename".
+        assertThat(put.query["@microsoft.graph.conflictBehavior"]).isEqualTo("fail")
         assertThat(put.headers["authorization"]).isEqualTo("Bearer access-1")
         assertThat(put.body).isEqualTo(file.readBytes())
         val stored = server.items.single()
@@ -164,10 +165,28 @@ class MicrosoftFilesTest {
 
         assertThat(server.items).hasSize(2)
         val behavior = server.requests.filter(::isPut).last().query["@microsoft.graph.conflictBehavior"]
-        assertThat(behavior).isEqualTo("rename")
+        assertThat(behavior).isEqualTo("fail")
         val renamed = result as UploadResult.Stored
         assertThat(renamed.remoteId).isNotEqualTo(earlier.remoteId)
         assertThat(server.items.single { it.id == renamed.remoteId }.name).isEqualTo("Receipt 12 (1).pdf")
+    }
+
+    @Test
+    fun `a retry of a keep-both copy whose reply was lost finds that copy by its content and writes no second copy`() = runTest {
+        files().upload(request(source(300, seed = 1), conflict = ConflictPolicy.KEEP_BOTH), location)
+        val second = source(300, seed = 2)
+        server.fault(matches = ::isPut) { request ->
+            server.normal(request)
+            Response.Drop
+        }
+
+        val lost = files().upload(request(second, conflict = ConflictPolicy.KEEP_BOTH), location)
+        val retried = files().upload(request(second, conflict = ConflictPolicy.KEEP_BOTH), location)
+
+        assertThat(lost).isEqualTo(UploadResult.Retry(MicrosoftReasons.NETWORK))
+        assertThat(retried).isInstanceOf(UploadResult.Stored::class.java)
+        assertThat(server.items).hasSize(2)
+        assertThat(server.requests.count(::isPut)).isEqualTo(2)
     }
 
     @Test
@@ -454,6 +473,17 @@ class MicrosoftFilesTest {
         assertThat(MicrosoftFiles.isMicrosoftSessionUrl("https://example.sharepoint.com/_api/upload")).isTrue()
         assertThat(MicrosoftFiles.isMicrosoftSessionUrl("https://evil-1drv.com.example.net/up")).isFalse()
         assertThat(MicrosoftFiles.isMicrosoftSessionUrl("http://sn3302.up.1drv.com/up/abc")).isFalse()
+    }
+
+    @Test
+    fun `a session address whose host is hidden behind a fragment or a user part is not trusted`() {
+        // A text cut at / ? and : read these as a Microsoft host; the URI's host is evil.example, so the bytes must not go there.
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("https://evil.example#.sharepoint.com/up")).isFalse()
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("https://evil.example?.sharepoint.com/up")).isFalse()
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("https://sharepoint.com@evil.example/up")).isFalse()
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("https://x.sharepoint.com.evil.example/up")).isFalse()
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("not a url")).isFalse()
+        assertThat(MicrosoftFiles.isMicrosoftSessionUrl("/up/abc")).isFalse()
     }
 
     private companion object {

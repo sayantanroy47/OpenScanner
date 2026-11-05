@@ -6,6 +6,7 @@ import androidx.room3.Entity
 import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
+import app.openscanner.core.model.NameSortKey
 
 /**
  * A note on a document (FR-LIB-014, schema 12). A row goes with its document.
@@ -80,7 +81,11 @@ data class PersonEntity(
     @ColumnInfo(name = "name") val name: String,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
-)
+) {
+    /** The name's sort key ([NameSortKey], schema 29, A14b-006), kept with the name the same way as `document.sortTitle`. */
+    @ColumnInfo(name = "sortKey", defaultValue = "''")
+    var sortKey: String = NameSortKey.of(name)
+}
 
 /**
  * A document assigned to a person (FR-LIB-015, schema 12), with the date it expires when the person gave one. A row goes with
@@ -124,7 +129,11 @@ data class KitEntity(
     @ColumnInfo(name = "sizeCapBytes") val sizeCapBytes: Long?,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
-)
+) {
+    /** The name's sort key ([NameSortKey], schema 29, A14b-006), kept with the name the same way as `document.sortTitle`. */
+    @ColumnInfo(name = "sortKey", defaultValue = "''")
+    var sortKey: String = NameSortKey.of(name)
+}
 
 /**
  * One checklist line of a kit (FR-LIB-017, schema 12). A row goes with its kit. [documentId] is set null, not the row removed,

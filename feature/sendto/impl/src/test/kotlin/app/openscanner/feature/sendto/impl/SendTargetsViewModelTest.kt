@@ -51,7 +51,7 @@ class SendTargetsViewModelTest {
         uploads: Set<UploadDestination>,
         intents: Set<IntentDestination>,
     ): SendTargetsViewModel {
-        val settings = settingsStore()
+        val settings = settingsStore(FOLDER_CHOSEN)
         val queue = sendQueueOf(
             queue = UploadQueueRepository(FakeUploadJobDao(), TestDispatchers(eager = true)),
             destinations = uploads,
@@ -120,7 +120,7 @@ class SendTargetsViewModelTest {
     /** A send view model over one folder destination (or [destination]), with the document in place and the queue's parts kept. */
     private inner class Sending(
         destination: UploadDestination,
-        initial: SendToSettings = SendToSettings.Default,
+        initial: SendToSettings = FOLDER_CHOSEN,
     ) {
         val settings = settingsStore(initial)
         val scheduler = RecordingScheduler()

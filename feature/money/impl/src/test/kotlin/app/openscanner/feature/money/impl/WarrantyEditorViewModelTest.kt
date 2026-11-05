@@ -16,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
 import kotlin.time.Instant
+import java.util.Locale
 
 /** M2 6.2-05, FR-AI-013: the warranty form — its fields and their problems, the expiry once saved, the links to documents, and the claim pack. */
 class WarrantyEditorViewModelTest {
@@ -37,6 +38,7 @@ class WarrantyEditorViewModelTest {
         purchased = "Purchased", months = "Months", expires = "Expires", status = "Status", statusActive = "Active",
         statusSoon = "Soon", statusExpired = "Expired", item = "Item", detail = "Detail", receipt = "Receipt", photo = "Photo",
         linked = "Linked", notLinked = "Not linked", generated = "Made on", receipts = "Receipts",
+        tax = "Tax", currency = "Currency", note = "Note",
     )
 
     private fun editor(id: String? = null) = WarrantyEditorViewModel(
@@ -45,6 +47,7 @@ class WarrantyEditorViewModelTest {
         documentList = flowOf(emptyList()),
         actions = fake,
         today = { fixture.today },
+        locale = Locale.US,
     )
 
     private fun fill(vm: WarrantyEditorViewModel, purchased: String = "2025-01-15", months: String = "24") {
@@ -58,7 +61,7 @@ class WarrantyEditorViewModelTest {
         val state = editor().state.first { it.loaded }
 
         assertThat(state.isNew).isTrue()
-        assertThat(state.purchasedOn).isEqualTo("2026-10-17")
+        assertThat(MoneyFormat.parseDate(state.purchasedOn, Locale.US)).isEqualTo(LocalDate.of(2026, 10, 17))
     }
 
     @Test
@@ -72,6 +75,29 @@ class WarrantyEditorViewModelTest {
 
         assertThat(state.saved!!.expiresOn).isEqualTo(LocalDate.of(2027, 1, 14))
         assertThat(warranties.warranty(state.saved!!.id)).isEqualTo(state.saved)
+    }
+
+    @Test
+    fun a_save_is_counted_so_the_screen_can_say_saved_and_stay_open() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        fill(vm)
+
+        vm.save()
+        val state = vm.state.first { it.saveCount == 1 }
+
+        assertThat(state.saved).isNotNull()
+        assertThat(state.changed).isFalse()
+    }
+
+    @Test
+    fun a_change_to_the_form_is_marked_changed_until_it_is_saved() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        assertThat(vm.state.value.changed).isFalse()
+
+        vm.onField(WarrantyField.PRODUCT, "Kettle")
+        assertThat(vm.state.value.changed).isTrue()
     }
 
     @Test
@@ -207,5 +233,19 @@ class WarrantyEditorViewModelTest {
 
         assertThat(state.receiptDocumentId).isNull()
         assertThat(state.product).isEmpty()
+    }
+
+    @Test
+    fun a_warranty_already_gone_is_named_as_no_longer_there_and_the_form_keeps_it() = runTest {
+        val saved = warranties.save(WarrantyDraft("Heater", "H-1", "SN-2", LocalDate.of(2025, 3, 1), 12)).getOrNull()!!
+        val vm = editor(id = saved.id.value)
+        vm.state.first { it.loaded && it.product.isNotEmpty() }
+        warranties.delete(saved.id)
+
+        vm.delete()
+        val state = vm.state.first { it.problem == WarrantyProblem.NOT_FOUND }
+
+        assertThat(state.deleted).isNull()
+        assertThat(state.saving).isFalse()
     }
 }

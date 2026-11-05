@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -37,12 +39,23 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -84,8 +97,6 @@ import kotlin.math.roundToInt
 @Composable
 fun CropEditorSurface(
     imagePath: String,
-    imageWidth: Int,
-    imageHeight: Int,
     quad: Quad,
     onQuadChange: (Quad) -> Unit,
     modifier: Modifier = Modifier,
@@ -126,10 +137,102 @@ fun CropEditorSurface(
     // The detector's corners arrive after the gesture may have started (its search runs when the crop opens), so they are read
     // through the same state as the quad: keying the gesture on them would restart it mid-drag and drop the finger.
     val currentDetected by rememberUpdatedState(detectedQuad)
-    val viewport = remember(boxSize, imageWidth, imageHeight) {
-        CropViewport.fit(boxSize, imageWidth, imageHeight)
+    // Decoding happens off the main thread and only when the path or the box changes.
+    val longEdge = maxOf(boxSize.width, boxSize.height).roundToInt()
+    val bitmap by produceState<Bitmap?>(initialValue = null, imagePath, longEdge) {
+        if (longEdge <= 0) return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching { UprightBitmap.decodeFile(imagePath, maxEdge = longEdge) }.getOrNull()
+        }
+    }
+    // The outline is laid over the picture as it is drawn, so the drawn picture sizes it. A page's stored size is its render's, the
+    // shape of the crop and not of the photograph: fitted to that, the outline sat somewhere else on the picture than the crop kept.
+    val viewport = remember(boxSize, bitmap) {
+        CropViewport.fit(boxSize, bitmap?.width ?: 0, bitmap?.height ?: 0)
     }
     val contentDescription = stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_hint)
+
+    // Corners without a pointer (A2-C04). TalkBack gets a custom action per corner and direction; a keyboard moves the chosen
+    // corner with the arrow keys (Shift for a bigger step) and picks one with the numbers 1 to 4. Each move is announced
+    // through a live region, the way the camera announces its guidance.
+    val cornerNames = listOf(
+        stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_corner_top_left),
+        stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_corner_top_right),
+        stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_corner_bottom_right),
+        stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_corner_bottom_left),
+    )
+    val directionWords = listOf(
+        stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_up),
+        stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_down),
+        stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_left),
+        stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_right),
+    )
+    val moveActionFormat = stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_move_action)
+    val movedFormat = stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_moved)
+    val stuckFormat = stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_stuck)
+    val selectedFormat = stringResource(app.openscanner.core.ui.R.string.os_core_ui_crop_selected)
+    var keyCorner by remember { mutableStateOf(CropHandle.TOP_LEFT) }
+    var focused by remember { mutableStateOf(false) }
+    var announcement by remember { mutableStateOf<String?>(null) }
+
+    // Moves [corner] by ([dx], [dy]) fractions of the picture, through the same rules a drag uses: a move the rules refuse
+    // (a corner past its neighbour, a side too short, the edge of the picture) leaves the quad as it was, and says so.
+    fun nudge(corner: CropHandle, dx: Float, dy: Float) {
+        val before = currentQuad
+        val after = CropEditor.nudgeCorner(before, corner, dx, dy)
+        val name = cornerNames[CORNER_ORDER.indexOf(corner)]
+        if (after == before) {
+            val word = when {
+                dy < 0f -> directionWords[0]
+                dy > 0f -> directionWords[1]
+                dx < 0f -> directionWords[2]
+                else -> directionWords[3]
+            }
+            announcement = stuckFormat.format(name, word)
+            return
+        }
+        currentOnQuadChange(after)
+        val moved = focusOf(after, corner)
+        announcement = movedFormat.format(
+            name,
+            (moved.x * 100f).roundToInt(),
+            (moved.y * 100f).roundToInt(),
+        )
+    }
+    // The actions read the quad and call the callback through the same state holders as a drag, so they stay valid after a
+    // recomposition and need not be rebuilt on each drag event.
+    val cornerActions = remember(cornerNames, directionWords, moveActionFormat) {
+        CORNER_ORDER.flatMap { corner ->
+            val name = cornerNames[CORNER_ORDER.indexOf(corner)]
+            listOf(
+                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[0])) { nudge(corner, 0f, -NUDGE_STEP); true },
+                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[1])) { nudge(corner, 0f, NUDGE_STEP); true },
+                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[2])) { nudge(corner, -NUDGE_STEP, 0f); true },
+                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[3])) { nudge(corner, NUDGE_STEP, 0f); true },
+            )
+        }
+    }
+    val keyMoves: (KeyEvent) -> Boolean = { event ->
+        if (event.type != KeyEventType.KeyDown) {
+            false
+        } else {
+            val step = if (event.isShiftPressed) NUDGE_BIG_STEP else NUDGE_STEP
+            val pick = CORNER_KEYS.indexOf(event.key)
+            when {
+                event.key == Key.DirectionUp -> { nudge(keyCorner, 0f, -step); true }
+                event.key == Key.DirectionDown -> { nudge(keyCorner, 0f, step); true }
+                event.key == Key.DirectionLeft -> { nudge(keyCorner, -step, 0f); true }
+                event.key == Key.DirectionRight -> { nudge(keyCorner, step, 0f); true }
+                pick >= 0 -> {
+                    keyCorner = CORNER_ORDER[pick]
+                    announcement = selectedFormat.format(cornerNames[pick])
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
     // Read in composition: a Canvas draw lambda is not a composable scope.
     val scrimColor = OsTheme.colors.scrim
     val accentColor = OsTheme.colors.accent
@@ -154,7 +257,13 @@ fun CropEditorSurface(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { boxSize = Size(it.width.toFloat(), it.height.toFloat()) }
-            .semantics { this.contentDescription = contentDescription }
+            .focusable()
+            .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent(keyMoves)
+            .semantics {
+                this.contentDescription = contentDescription
+                customActions = cornerActions
+            }
             .pointerInput(viewport, handleTouchPx) {
                 val snapFraction = snapRadiusPx / maxOf(1f, minOf(viewport.width, viewport.height))
                 detectDragGestures(
@@ -211,14 +320,6 @@ fun CropEditorSurface(
                 )
             },
     ) {
-        // Decoding happens off the main thread and only when the path or the box changes.
-        val longEdge = maxOf(boxSize.width, boxSize.height).roundToInt()
-        val bitmap by produceState<Bitmap?>(initialValue = null, imagePath, longEdge) {
-            if (longEdge <= 0) return@produceState
-            value = withContext(Dispatchers.IO) {
-                runCatching { UprightBitmap.decodeFile(imagePath, maxEdge = longEdge) }.getOrNull()
-            }
-        }
         bitmap?.let { decoded ->
             // Wrapped once per decoded picture, not on every recomposition, which a drag causes on every event.
             val imageBitmap = remember(decoded) { decoded.asImageBitmap() }
@@ -231,7 +332,8 @@ fun CropEditorSurface(
         }
 
         Canvas(Modifier.fillMaxSize()) {
-            if (viewport.width <= 1f || viewport.height <= 1f) return@Canvas
+            // Nothing is drawn before the picture: there is no telling yet where its corners are.
+            if (bitmap == null || viewport.width <= 1f || viewport.height <= 1f) return@Canvas
             val corners = quad.points.map { viewport.toScreen(it) }
 
             // Everything outside the quad is dimmed, so what will be kept is obvious.
@@ -277,6 +379,15 @@ fun CropEditorSurface(
                 drawCircle(if (index == held) accentColor else Color.White, radius = handleRadius, center = corner)
                 drawCircle(accentColor, radius = handleRadius, center = corner, style = Stroke(width = borderWidthPx))
             }
+            // With the keyboard on the surface, the corner the arrow keys move gets a ring outside its handle.
+            if (focused) {
+                drawCircle(
+                    accentColor,
+                    radius = handleRadius * FOCUS_RING_SCALE,
+                    center = corners[CORNER_ORDER.indexOf(keyCorner)],
+                    style = Stroke(width = borderWidthPx),
+                )
+            }
             val pulse = snapPulse.value
             snappedTo?.let { point ->
                 if (pulse > 0f) {
@@ -301,6 +412,16 @@ fun CropEditorSurface(
                 snapped = snappedTo != null,
             )
         }
+
+        // The result of the last move, read out by TalkBack: a live region with no size and no look, so a move is spoken.
+        Box(
+            Modifier
+                .size(1.dp)
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    announcement?.let { this.contentDescription = it }
+                },
+        ) {}
     }
 }
 
@@ -383,7 +504,9 @@ private fun CropLoupe(
                 top = (focus.y - halfHeight).coerceIn(0f, 1f - 2 * halfHeight),
                 right = (focus.x + halfWidth).coerceIn(2 * halfWidth, 1f),
                 bottom = (focus.y + halfHeight).coerceIn(2 * halfHeight, 1f),
-                targetPx = sizePx.roundToInt() / 2,
+                // The lens's own size: at half of it the decoder sampled the region down by two and the lens enlarged it again,
+                // so the corner it exists to show was soft.
+                targetPx = sizePx.roundToInt(),
             )
         }
     }
@@ -466,7 +589,8 @@ private fun CropLoupe(
 /** One thread for the loupe's region decodes: a decode that has begun runs to its end, so the next one waits behind it. */
 private val loupeDecodes = Dispatchers.IO.limitedParallelism(1)
 
-private val HANDLE_TOUCH_TARGET = 44.dp
+// The grab area is the app's 48 dp touch floor (FR-UX-009), not the 44 dp it was: a corner is picked up from a finger's width away.
+private val HANDLE_TOUCH_TARGET = 48.dp
 private val HANDLE_RADIUS = 9.dp
 private val LOUPE_SIZE = 112.dp
 private val SNAP_RADIUS = 12.dp
@@ -479,3 +603,14 @@ private const val HINT_SCALE = 0.5f
 private const val HINT_ALPHA = 0.55f
 private const val SCRIM_ALPHA = 0.55f
 private const val GUIDE_ALPHA = 0.35f
+private const val FOCUS_RING_SCALE = 1.9f
+
+/** A corner's place in the quad: top left, top right, bottom right, bottom left (the order [Quad.points] uses). */
+private val CORNER_ORDER = listOf(CropHandle.TOP_LEFT, CropHandle.TOP_RIGHT, CropHandle.BOTTOM_RIGHT, CropHandle.BOTTOM_LEFT)
+
+/** The number keys that pick a corner, in [CORNER_ORDER]. */
+private val CORNER_KEYS = listOf(Key.One, Key.Two, Key.Three, Key.Four)
+
+/** One arrow-key press moves a corner by 1 % of the picture, and with Shift by 5 %. */
+private const val NUDGE_STEP = 0.01f
+private const val NUDGE_BIG_STEP = 0.05f

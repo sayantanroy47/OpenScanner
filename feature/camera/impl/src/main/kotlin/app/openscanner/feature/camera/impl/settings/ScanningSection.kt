@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.camera.impl.settings
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,9 +25,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.datastore.scanning.ScanningSettings
+import app.openscanner.core.model.FilterIds
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.OsMenu
+import app.openscanner.core.designsystem.component.OsMenuItem
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -48,17 +52,16 @@ import app.openscanner.feature.camera.impl.R
  * capture pipeline reads `ScanningSettings`, so the section and its reader live together and neither `app` nor
  * `core:ui` names either.
  *
- * ## Two rows the board draws that this does not
+ * ## Every row has a reader
  *
- * The board shows **Torch memory** and the **default filter**, and both exist in [ScanningSettings] — the rows
- * are simply not drawn yet. That is deliberate rather than an oversight: neither has a reader. The torch is
- * re-read on every camera start and nothing consults `rememberTorch`, and the default filter is applied by
- * `DocumentCaptureMode`, which carries its own `defaultFilterId` from the registry. **A settings row that
- * writes a value nothing reads is a worse lie than a missing row**, because it looks like it worked. They
- * arrive with their readers: torch memory in 1.4-12, the filter in 1.4-17.
+ * A settings row that writes a value nothing reads is a worse lie than a missing row, because it looks like it worked.
+ * So every row drawn here is read: **Torch memory** by the camera, which lights the torch on start when `rememberTorch` and
+ * `lastTorchOn` are set (A1c-016); the **default filter** by the camera, for the pages Document mode takes (A1c-017); and
+ * **Notice codes** by Document mode's frame analysis (G-003). The continuation window and the default capture mode had no
+ * reader and are gone (A1c-015, A1c-017).
  *
- * The board's **Page size** row ("Match the paper") is also absent for the same reason, and it belongs to the
- * export presets rather than to capture — Phase 11.
+ * The board's **Page size** row ("Match the paper") is absent, and it belongs to the export presets rather than to
+ * capture — Phase 11.
  *
  * ## Two pages (R.13b)
  *
@@ -78,7 +81,7 @@ class ScanningSection(
     override val group: SettingsGroup = SettingsGroup.SCANNING
 
     override val searchKeywords: List<String> = listOf(
-        "scanning", "capture", "auto", "shutter", "sound", "torch", "camera", "mode", "filter",
+        "scanning", "capture", "auto", "shutter", "sound", "torch", "camera", "filter", "codes",
     )
 
     @Composable
@@ -105,18 +108,27 @@ class ScanningSection(
             advanced = true,
         ),
         SettingEntry(
-            id = "scanning.continuation",
-            title = stringResource(R.string.os_feature_camera_impl_continuation_window_title),
-            kind = SettingKind.CHOICE,
-            keywords = listOf("keep", "session", "open", "timer"),
-            advanced = true,
-        ),
-        SettingEntry(
             id = "scanning.hands_free",
             title = stringResource(R.string.os_feature_camera_impl_hands_free_interval_title),
             kind = SettingKind.CHOICE,
             keywords = listOf("book", "wait", "timer", "pages"),
             advanced = true,
+        ),
+        SettingEntry(
+            id = "scanning.torch_memory",
+            title = stringResource(R.string.os_feature_camera_impl_torch_memory_title),
+            keywords = listOf("torch", "flash", "light", "remember"),
+        ),
+        SettingEntry(
+            id = "scanning.default_filter",
+            title = stringResource(R.string.os_feature_camera_impl_default_filter_title),
+            kind = SettingKind.CHOICE,
+            keywords = listOf("filter", "colour", "black and white", "gray", "document"),
+        ),
+        SettingEntry(
+            id = "scanning.notice_codes",
+            title = stringResource(R.string.os_feature_camera_impl_notice_codes_title),
+            keywords = listOf("qr", "barcode", "link", "wi-fi", "codes"),
         ),
         SettingEntry(
             id = "scanning.crop_check",
@@ -208,6 +220,28 @@ class ScanningSection(
                 )
                 OsDivider()
                 OsSwitchRow(
+                    title = stringResource(R.string.os_feature_camera_impl_torch_memory_title),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_torch_memory_subtitle),
+                    checked = state.rememberTorch,
+                    onCheckedChange = { viewModel.onAction(ScanningAction.SetRememberTorch(it)) },
+                    modifier = Modifier.settingsRowHighlight("scanning.torch_memory", highlightEntryId),
+                )
+                OsDivider()
+                DefaultFilterRow(
+                    filterId = state.defaultFilterId,
+                    onChoose = { viewModel.onAction(ScanningAction.SetDefaultFilter(it)) },
+                    modifier = Modifier.settingsRowHighlight("scanning.default_filter", highlightEntryId),
+                )
+                OsDivider()
+                OsSwitchRow(
+                    title = stringResource(R.string.os_feature_camera_impl_notice_codes_title),
+                    subtitle = stringResource(R.string.os_feature_camera_impl_notice_codes_subtitle),
+                    checked = state.noticeCodes,
+                    onCheckedChange = { viewModel.onAction(ScanningAction.SetNoticeCodes(it)) },
+                    modifier = Modifier.settingsRowHighlight("scanning.notice_codes", highlightEntryId),
+                )
+                OsDivider()
+                OsSwitchRow(
                     title = stringResource(R.string.os_feature_camera_impl_crop_check),
                     subtitle = stringResource(R.string.os_feature_camera_impl_crop_check_subtitle),
                     checked = state.checkCropAfterShot,
@@ -266,29 +300,16 @@ class ScanningSection(
                 title = stringResource(R.string.os_feature_camera_impl_scanning_title),
                 art = PaperCutArt.CAMERA,
             ) {
-                // The board's "Default filter" and "Page size" slots are not drawn, for the reason in this
-                // class's KDoc: both write values nothing reads yet, and a row that looks like it worked is
-                // worse than a row that is missing. The auto-capture window and the hands-free interval have readers: the
-                // countdown ring and the hands-free timer consume them. The continuation window has no reader yet, so its
-                // row is a known gap until the session behaviour it describes is decided.
+                // Both windows have readers: the countdown ring and auto-capture read the first, the hands-free timer the second.
+                // Half-second steps, so the 1.5 s default (A1-011) is one of the values the row can come back to.
                 SecondsRow(
                     entryId = "scanning.auto_capture_window",
                     highlightEntryId = highlightEntryId,
                     title = stringResource(R.string.os_feature_camera_impl_auto_capture_window_title),
                     millis = state.autoCaptureMillis,
                     range = ScanningSettings.AUTO_CAPTURE_RANGE,
-                    stepMillis = 400,
+                    stepMillis = 500,
                     onChange = { viewModel.onAction(ScanningAction.SetAutoCaptureMillis(it)) },
-                )
-                OsDivider()
-                SecondsRow(
-                    entryId = "scanning.continuation",
-                    highlightEntryId = highlightEntryId,
-                    title = stringResource(R.string.os_feature_camera_impl_continuation_window_title),
-                    millis = state.continuationMillis,
-                    range = ScanningSettings.CONTINUATION_RANGE,
-                    stepMillis = 1000,
-                    onChange = { viewModel.onAction(ScanningAction.SetContinuationMillis(it)) },
                 )
                 OsDivider()
                 SecondsRow(
@@ -333,6 +354,56 @@ class ScanningSection(
                         modifier = Modifier.settingsRowHighlight("scanning.scan_icon", highlightEntryId),
                     )
                 }
+            }
+        }
+    }
+}
+
+/** The filters a Document-mode page can start on, in the order the menu lists them (A1c-017). */
+private val DEFAULT_FILTERS = listOf(
+    FilterIds.AUTO,
+    FilterIds.ORIGINAL,
+    FilterIds.MAGIC_COLOR,
+    FilterIds.GRAYSCALE,
+    FilterIds.BLACK_AND_WHITE,
+    FilterIds.LIGHTEN,
+    FilterIds.ECO,
+)
+
+/** The name a filter is shown by; an id this build does not list reads as Auto, which is what the camera then uses. */
+@Composable
+private fun filterName(filterId: String): String = stringResource(
+    when (filterId) {
+        FilterIds.ORIGINAL -> R.string.os_feature_camera_impl_filter_original
+        FilterIds.MAGIC_COLOR -> R.string.os_feature_camera_impl_filter_magic_color
+        FilterIds.GRAYSCALE -> R.string.os_feature_camera_impl_filter_grayscale
+        FilterIds.BLACK_AND_WHITE -> R.string.os_feature_camera_impl_filter_bw
+        FilterIds.LIGHTEN -> R.string.os_feature_camera_impl_filter_lighten
+        FilterIds.ECO -> R.string.os_feature_camera_impl_filter_eco
+        else -> R.string.os_feature_camera_impl_filter_auto
+    },
+)
+
+/** The default filter (A1c-017): the row says the filter in use, and a tap lists the others. */
+@Composable
+private fun DefaultFilterRow(filterId: String, onChoose: (String) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val current = filterName(filterId)
+    Box(modifier) {
+        OsListRow(
+            title = stringResource(R.string.os_feature_camera_impl_default_filter_title),
+            subtitle = stringResource(R.string.os_feature_camera_impl_default_filter_subtitle, current),
+            trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = { open = true },
+            modifier = Modifier.semantics(mergeDescendants = true) { stateDescription = current },
+        )
+        OsMenu(expanded = open, onDismiss = { open = false }) {
+            DEFAULT_FILTERS.forEach { id ->
+                OsMenuItem(
+                    label = filterName(id),
+                    onClick = { onChoose(id) },
+                    icon = if (id == filterId || (id == FilterIds.AUTO && filterId !in DEFAULT_FILTERS)) OsIcons.Check else null,
+                )
             }
         }
     }

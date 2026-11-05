@@ -187,7 +187,8 @@ internal fun DocumentGrid(
                 isSelected = page.id in selected,
                 retake = page.id in retake,
                 isDragged = isDragged,
-                dragOffset = if (isDragged) dragOffset else shift,
+                // A lambda, read in the draw phase: each drag frame moves the held page without recomposing every visible cell.
+                dragOffset = { if (isDragged) dragOffset else shift },
                 selectionMode = selectionMode,
                 // The first page is the cover the library card grows into (idea board 25).
                 coverKey = if (index == 0) documentId else null,
@@ -273,7 +274,8 @@ private fun PageCell(
     isCurrent: Boolean,
     isSelected: Boolean,
     isDragged: Boolean,
-    dragOffset: Offset,
+    /** Read in the draw phase (a layer lambda), so a drag frame does not recompose the cell. */
+    dragOffset: () -> Offset,
     modifier: Modifier = Modifier,
     /** The page reads badly: a small warning mark on its corner, and said to a screen reader (1.21-01). */
     retake: Boolean = false,
@@ -319,8 +321,9 @@ private fun PageCell(
             // Dealing out: from the cover's place, small and turned, to its own.
             val d = deal()
             val from = if (d < 1f) dealFrom() else Offset.Zero
-            translationX = dragOffset.x + from.x * (1f - d)
-            translationY = dragOffset.y + from.y * (1f - d)
+            val drag = dragOffset()
+            translationX = drag.x + from.x * (1f - d)
+            translationY = drag.y + from.y * (1f - d)
             val dealScale = 0.7f + 0.3f * d
             // Held: lifted toward the finger, a touch larger and turned, with a deeper shadow (see the tile below).
             scaleX = dealScale * (1f + 0.08f * lift)

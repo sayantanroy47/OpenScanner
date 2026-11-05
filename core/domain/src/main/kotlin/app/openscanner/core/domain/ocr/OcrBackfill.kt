@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.importing.PdfTextIndex
 import app.openscanner.core.domain.work.WorkKind
 import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
@@ -40,12 +41,17 @@ class OcrBackfill(
     private val repository: DocumentRepository,
     private val ocr: OcrJob,
     private val dispatchers: AppDispatchers,
+    /**
+     * The imported PDFs with pages that have no text of their own (A9-D02, "OCR on charge"): read after the scans' pages, under the same
+     * switch and the same charging rule, so a scanned PDF becomes searchable the way an old scan does. Null reads scans only.
+     */
+    private val pdfs: PdfTextIndex? = null,
 ) {
     /** How many pages are waiting to be read, or 0 when this build has no recogniser or text recognition is switched off. */
     suspend fun pending(): Int {
         if (!ocr.isEnabled()) return 0
         val engine = ocr.engineVersion ?: return 0
-        return repository.countPagesNeedingText(engine, ocr.languages())
+        return repository.countPagesNeedingText(engine, ocr.languages()) + (pdfs?.pendingOcrPages() ?: 0)
     }
 
     /**
@@ -64,7 +70,7 @@ class OcrBackfill(
         if (!ocr.isEnabled()) return@withContext 0
         val engine = ocr.engineVersion ?: return@withContext 0
         val languages = ocr.languages()
-        val total = repository.countPagesNeedingText(engine, languages)
+        val total = repository.countPagesNeedingText(engine, languages) + (pdfs?.pendingOcrPages() ?: 0)
         var done = 0
         var cursor = ""
         while (shouldContinue()) {
@@ -81,6 +87,32 @@ class OcrBackfill(
                     onProgress(done, total)
                 }
             }
+        }
+        // Then the PDFs' pages without text: each is indexed as it is read, and taken off its document's list (A9-D02).
+        if (shouldContinue()) {
+            pdfs?.readPending(shouldContinue) {
+                done++
+                onProgress(done, total)
+            }
+        }
+        done
+    }
+
+    /**
+     * Reads only the pages of imported PDFs that came in without text (D3-015): a file the person just brought in is read now, as a
+     * new scan is, and does not wait for the charger the way the catching up on old pages does. Returns how many pages were read.
+     */
+    suspend fun runFresh(
+        shouldContinue: () -> Boolean = { true },
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Int = withContext(dispatchers.io) {
+        if (!ocr.isEnabled()) return@withContext 0
+        val index = pdfs ?: return@withContext 0
+        val total = index.pendingOcrPages()
+        var done = 0
+        index.readPending(shouldContinue) {
+            done++
+            onProgress(done, total)
         }
         done
     }
@@ -106,12 +138,13 @@ class OcrBackfillWorker(
     private val enabled: suspend () -> Boolean,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!enabled()) return Result.success()
+        val fresh = inputData.getBoolean(KEY_FRESH, false)
+        // The switch is for the catching up; a file just imported is read whenever text recognition is on, as a new scan is.
+        if (!fresh && !enabled()) return Result.success()
         return try {
-            backfill.run(
-                shouldContinue = { !isStopped },
-                onProgress = { done, total -> setProgressAsync(progress(done, total)) },
-            )
+            val shouldContinue = { !isStopped }
+            val onProgress: (Int, Int) -> Unit = { done, total -> setProgressAsync(progress(done, total)) }
+            if (fresh) backfill.runFresh(shouldContinue, onProgress) else backfill.run(shouldContinue, onProgress)
             Result.success()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -122,6 +155,12 @@ class OcrBackfillWorker(
 
     companion object {
         const val UNIQUE_NAME = "openscanner-ocr-backfill"
+
+        /** The prompt reading of a just-imported PDF's pages without text (D3-015), apart from the catching up so neither replaces the other. */
+        const val FRESH_NAME = "openscanner-ocr-fresh"
+
+        /** Input: true for the prompt reading of imported pages ([OcrBackfill.runFresh]), absent for the catching up. */
+        const val KEY_FRESH = "fresh"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         private const val MAX_ATTEMPTS = 3
@@ -166,6 +205,22 @@ class OcrBackfillScheduler(private val context: Context) {
         // installed while a run is going until the next app start. The run is resumable (its pages are a query), so one replaced
         // part-way starts again where it stopped.
         manager.enqueueUniqueWork(OcrBackfillWorker.UNIQUE_NAME, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    /**
+     * Queues the prompt reading of imported PDF pages that have no text (D3-015). No charging rule: only re-reading old pages waits
+     * for the charger. It still waits while the battery is low. KEEP would miss a file imported while a run is going, so a new ask
+     * replaces the run; the run is resumable, and the replacement carries on where it stopped.
+     */
+    fun enqueueFresh() {
+        val manager = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
+        val request = OneTimeWorkRequestBuilder<OcrBackfillWorker>()
+            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+            .setInputData(Data.Builder().putBoolean(OcrBackfillWorker.KEY_FRESH, true).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_MINUTES, TimeUnit.MINUTES)
+            .addTag(WorkTags.kindTag(WorkKind.READING_TEXT))
+            .build()
+        manager.enqueueUniqueWork(OcrBackfillWorker.FRESH_NAME, ExistingWorkPolicy.REPLACE, request)
     }
 
     /**

@@ -4,14 +4,19 @@ package app.openscanner.feature.editor.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.data.trash.addPages
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.document.UndoToken
+import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
+import app.openscanner.core.domain.imaging.StraightenedCache
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.imaging.detect
 import app.openscanner.core.domain.ops.BlurMode
@@ -40,6 +45,8 @@ import app.openscanner.core.model.Quad
 import app.openscanner.core.ui.crop.CropEditor
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RecipeOpIds
+import app.openscanner.core.model.RotationSource
+import app.openscanner.core.model.SourceMode
 import app.openscanner.engine.ocr.PageQualityReport
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -62,10 +69,10 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.sqrt
 
 /** What the review screen is showing: the finished page, or the original with the crop over it. */
 enum class ReviewMode {
@@ -103,8 +110,6 @@ data class ReviewUiState(
     val detectedQuad: Quad? = null,
     /** The picture the crop editor draws: always the original. */
     val originalPath: String? = null,
-    val originalWidth: Int = 0,
-    val originalHeight: Int = 0,
     /** The page as rendered, or null until the first render lands. */
     val resultPath: String? = null,
     /** The look the full render on screen was made with, so a late live preview does not cover it. */
@@ -151,6 +156,20 @@ data class ReviewUiState(
     val summaryOpen: Boolean = false,
     /** True once the crop editor has looked for the page's edges, so "No edges found" is said only when it is true. */
     val edgesSearched: Boolean = false,
+    /** True while the "Check the crops" screen covers the pages: every page with its edges, from one screen (G-004). */
+    val cropCheckOpen: Boolean = false,
+    /** How many pages the last "Auto-crop all again" set the edges of; null until it has run. */
+    val cropCheckFound: Int? = null,
+    /**
+     * True when the document was imported (a picture or file brought in, not shot in the camera). An imported page cannot be
+     * retaken in the camera, so its grade suggests checking the crop instead (S5-005).
+     */
+    val imported: Boolean = false,
+    /**
+     * The filter swatches of the current page's crop (S6-D02): what each look makes of this page, so a chip can show it. Null until they
+     * are made, and after the crop or the page changes until the new ones are.
+     */
+    val swatches: LookSwatches? = null,
 ) {
     /** The ids of the clean-up operations the current page has on. */
     val opIds: Set<String> get() = currentPage?.recipe?.ops?.map { it.op }?.toSet().orEmpty()
@@ -172,11 +191,20 @@ data class ReviewUiState(
      */
     val retakeSuggested: Boolean get() = quality?.retakeSuggested == true && currentPage?.qualityDismissed == false
 
+    /**
+     * True when the page's text reads like another alphabet put through the recogniser of the person's languages (A3-010): the
+     * page is not graded, and the notice offers adding its language instead of a retake. Dismissed like the retake notice.
+     */
+    val otherScriptSuggested: Boolean get() = quality?.otherScript == true && currentPage?.qualityDismissed == false
+
     val currentPage: Page? get() = pages.getOrNull(currentIndex)
     val pageCount: Int get() = pages.size
     val hasPages: Boolean get() = pages.isNotEmpty()
     val isCropping: Boolean get() = mode == ReviewMode.CROP
 }
+
+/** The swatch files of one page's crop: each look's id to the picture of [pageId] as that look makes it (S6-D02). */
+data class LookSwatches(val pageId: PageId, val files: Map<String, String>)
 
 sealed interface ReviewAction {
     data class SelectPage(val index: Int) : ReviewAction
@@ -275,6 +303,12 @@ sealed interface ReviewAction {
 
     /** Puts the page back to as captured: its crop, turn, straightening, look and clean-up, behind one undo (FR-EDT-007). */
     data object ResetPage : ReviewAction
+
+    /** Opens or closes the "Check the crops" screen (G-004). */
+    data class ShowCropCheck(val open: Boolean) : ReviewAction
+
+    /** Finds the edges again for every page whose crop was never set by hand (G-004). */
+    data object AutoCropUntouched : ReviewAction
     /** Reverses the operation [token] came from; the screen passes it back because it showed the snackbar. */
     data class Undo(val token: UndoToken) : ReviewAction
     data object DismissUndo : ReviewAction
@@ -306,6 +340,7 @@ class ReviewViewModel(
     private val qualities: PageQualities,
     private val trash: TrashRepository,
     private val folders: FolderRepository,
+    private val filters: List<FilterSpec>,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(ReviewViewModel::class)
@@ -340,6 +375,9 @@ class ReviewViewModel(
 
         /** How long the document's page list must stay still before a change made elsewhere (a retake) is shown. */
         private const val PAGES_SETTLE_MS = 400L
+
+        /** How long a settled render waits before its filter swatches are made, so a quick run of looks does not start them. */
+        private const val SWATCH_DELAY_MS = 300L
     }
 
     private val state = MutableStateFlow(ReviewUiState())
@@ -363,9 +401,21 @@ class ReviewViewModel(
     /** The look for the page's grade (see [watchQuality]); declared here for the same reason. */
     private var qualityJob: Job? = null
 
+    /**
+     * The straightened pages of the last two renders, so a look change does not warp the page again (S5-008). Held only while the
+     * screen is open: [onCleared] gives its memory back.
+     */
+    private val straightened = StraightenedCache()
+
+    /** The page and crop the swatches were last asked for: a look change leaves it as it is, so it asks for none (S6-D02). */
+    private var swatchesFor: Pair<PageId, String>? = null
+
+    /** The swatches being made, if one is running; a change of crop or page cancels it. */
+    private var swatchJob: Job? = null
+
     init {
-        viewModelScope.launch { load() }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ReviewViewModel.init") { load() }
+        viewModelScope.launchSafely("ReviewViewModel.init") {
             // Pages changed from outside this screen are picked up: a retake opens the camera over the Review, and the camera
             // swaps the new page in for the old one and comes back here. Without this the Review went on showing the page
             // that had been replaced, as if the retake had done nothing. The camera adds, reorders and deletes in quick succession,
@@ -377,7 +427,27 @@ class ReviewViewModel(
                 reloadPages()
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ReviewViewModel.init") {
+            // The pipeline judges a page's turn after a crop or turn has changed the page, and writes it into the stored recipe while
+            // the screen is open. The screen picks that up here: the page is drawn with its new turn, and the sliders and the crop the
+            // person is working on are kept, because the look is drawn from the screen's own values.
+            repository.observePages(documentId)
+                .map { pages -> pages.map { StoredTurn(it.id, it.recipe.rotation, it.recipe.straighten) } }
+                .distinctUntilChanged()
+                .collectLatest { turns ->
+                    val shown = state.value
+                    if (shown.loading) return@collectLatest
+                    val current = shown.currentPage ?: return@collectLatest
+                    val stored = turns.firstOrNull { it.id == current.id } ?: return@collectLatest
+                    if (stored.rotation == current.recipe.rotation && stored.straighten == current.recipe.straighten) return@collectLatest
+                    val fresh = repository.page(current.id) ?: return@collectLatest
+                    state.update { s -> s.copy(pages = s.pages.map { if (it.id == fresh.id) fresh else it }) }
+                    if (state.value.isCropping || state.value.isBrushing) return@collectLatest
+                    val look = fresh.copy(recipe = fresh.recipe.copy(filter = state.value.filter, adjust = state.value.adjustments))
+                    renderCurrent(look)
+                }
+        }
+        viewModelScope.launchSafely("ReviewViewModel.init") {
             // While a slider moves the page is filtered at a small size a few times a second (M1 1.6-08); when it settles,
             // the screen asks for the full render, which replaces the preview. A preview that lands after that is dropped.
             liveRequests.filterNotNull().conflate().collect { (filter, adjust) ->
@@ -413,6 +483,7 @@ class ReviewViewModel(
                 title = document?.title.orEmpty(),
                 folder = folder,
                 folders = all,
+                imported = document?.sourceMode == SourceMode.IMPORT,
             )
         }
         applyPage(pages.getOrNull(index), render = true)
@@ -423,7 +494,7 @@ class ReviewViewModel(
         // consistency is worth having.
         when (action) {
             is ReviewAction.SelectPage -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
                     // An error on the bar is about the page being left; it does not follow the person to the next one. A
                     // failed commit below is said again on the new page's bar.
                     state.update { it.copy(messageKey = null) }
@@ -443,11 +514,11 @@ class ReviewViewModel(
 
             ReviewAction.EnterCrop -> {
                 state.update { it.copy(mode = ReviewMode.CROP, edgesSearched = false) }
-                viewModelScope.launch { detectOnOriginal() }
+                viewModelScope.launchSafely("ReviewViewModel.onAction") { detectOnOriginal() }
             }
 
             ReviewAction.ShowSummary -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
                     commitCrop()
                     commitAppearance()
                     state.update { it.copy(summaryOpen = true, mode = ReviewMode.RESULT) }
@@ -463,12 +534,17 @@ class ReviewViewModel(
             }
 
             is ReviewAction.SetFolder -> {
-                viewModelScope.launch { setFolder(action.folder) }
+                viewModelScope.launchSafely("ReviewViewModel.onAction") { setFolder(action.folder) }
             }
 
             ReviewAction.CommitCrop -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
                     commitCrop()
+                    // A look at the outline was what the notice asked for, whether or not it moved.
+                    state.value.currentPage?.takeIf { it.cropDoubtful }?.let { page ->
+                        repository.dismissQuality(page.id)
+                        refreshPage(page.id)
+                    }
                     state.update { it.copy(mode = ReviewMode.RESULT) }
                     applyPage(state.value.currentPage, render = true)
                 }
@@ -496,7 +572,10 @@ class ReviewViewModel(
             }
 
             is ReviewAction.SetFilter -> {
-                state.update { it.copy(filter = it.filter.copy(id = action.filterId)) }
+                // A look is its id alone (S6-D03): its own steps, and the sliders stay where the person has them.
+                state.update { it.copy(filter = FilterRef(id = action.filterId)) }
+                // A tap on a look shows a quick preview at once, as a slider does; the full render follows when the choice settles.
+                liveRequests.value = state.value.filter to state.value.adjustments
             }
 
             is ReviewAction.SetAdjustments -> {
@@ -505,10 +584,14 @@ class ReviewViewModel(
             }
 
             is ReviewAction.SetOp -> {
-                viewModelScope.launch {
-                    val page = state.value.currentPage ?: return@launch
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
+                    val page = state.value.currentPage ?: return@launchSafely
                     val op = if (action.enabled) cleanUpOp(action.opId) else null
-                    val token = operations.setOp(page.id, action.opId, op).getOrNull() ?: return@launch
+                    val token = operations.setOp(page.id, action.opId, op).getOrNull()
+                    if (token == null) {
+                        showSaveError()
+                        return@launchSafely
+                    }
                     refreshPage(page.id)
                     state.update { it.copy(undo = token) }
                     applyPage(state.value.currentPage, render = true)
@@ -516,10 +599,14 @@ class ReviewViewModel(
             }
 
             is ReviewAction.SetOpParameters -> {
-                viewModelScope.launch {
-                    val page = state.value.currentPage ?: return@launch
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
+                    val page = state.value.currentPage ?: return@launchSafely
                     val op = action.parameters?.let { cleanUpSchema(action.opId)?.op(it) }
-                    val token = operations.setOp(page.id, action.opId, op).getOrNull() ?: return@launch
+                    val token = operations.setOp(page.id, action.opId, op).getOrNull()
+                    if (token == null) {
+                        showSaveError()
+                        return@launchSafely
+                    }
                     refreshPage(page.id)
                     state.update { it.copy(undo = token) }
                     applyPage(state.value.currentPage, render = true)
@@ -527,8 +614,8 @@ class ReviewViewModel(
             }
 
             ReviewAction.DismissRetake -> {
-                viewModelScope.launch {
-                    val page = state.value.currentPage ?: return@launch
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
+                    val page = state.value.currentPage ?: return@launchSafely
                     repository.dismissQuality(page.id)
                     refreshPage(page.id)
                 }
@@ -550,7 +637,7 @@ class ReviewViewModel(
 
             is ReviewAction.Wand -> {
                 val path = state.value.resultPath ?: return
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
                     when (val outcome = withContext(Dispatchers.Default) { wandOutcome(path, action.x, action.y) }) {
                         is MagicWand.Outcome.Selected -> state.update {
                             it.copy(
@@ -590,7 +677,7 @@ class ReviewViewModel(
             }
 
             ReviewAction.ApplyErase -> {
-                viewModelScope.launch { applyErase() }
+                viewModelScope.launchSafely("ReviewViewModel.onAction") { applyErase() }
             }
 
             ReviewAction.EnterBlur -> {
@@ -630,7 +717,7 @@ class ReviewViewModel(
             }
 
             ReviewAction.ApplyBlur -> {
-                viewModelScope.launch { applyBlur() }
+                viewModelScope.launchSafely("ReviewViewModel.onAction") { applyBlur() }
             }
 
             ReviewAction.CancelBlur -> {
@@ -638,16 +725,20 @@ class ReviewViewModel(
             }
 
             ReviewAction.Render -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
                     commitAppearance()
                     applyPage(state.value.currentPage, render = true)
                 }
             }
 
             ReviewAction.RotateClockwise -> {
-                viewModelScope.launch {
-                    val page = state.value.currentPage ?: return@launch
-                    val token = operations.rotate(page.id, ROTATE_STEP).getOrNull() ?: return@launch
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
+                    val page = state.value.currentPage ?: return@launchSafely
+                    val token = operations.rotate(page.id, ROTATE_STEP).getOrNull()
+                    if (token == null) {
+                        showSaveError()
+                        return@launchSafely
+                    }
                     refreshPage(page.id)
                     state.update { it.copy(undo = token) }
                     applyPage(state.value.currentPage, render = true)
@@ -655,19 +746,20 @@ class ReviewViewModel(
             }
 
             is ReviewAction.DeleteCurrent -> {
-                viewModelScope.launch { deleteCurrent(action.titleFormat) }
+                viewModelScope.launchSafely("ReviewViewModel.onAction") { deleteCurrent(action.titleFormat) }
             }
 
             is ReviewAction.MoveCurrent -> {
-                viewModelScope.launch { moveCurrent(action.direction) }
+                viewModelScope.launchSafely("ReviewViewModel.onAction") { moveCurrent(action.direction) }
             }
 
             is ReviewAction.SetPaper -> {
-                viewModelScope.launch {
-                    val page = state.value.currentPage ?: return@launch
-                    val token = operations.updateRecipe(page.id, UndoToken.Operation.CROP) {
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
+                    val page = state.value.currentPage ?: return@launchSafely
+                    val token = operations.updateRecipe(page.id, UndoToken.Operation.PAPER) {
                         it.copy(pageSize = action.pageSize)
                     }.getOrNull()
+                    if (token == null) showSaveError()
                     refreshPage(page.id)
                     state.update { it.copy(undo = token ?: it.undo, paperSheetOpen = false) }
                     applyPage(state.value.currentPage, render = true)
@@ -675,25 +767,33 @@ class ReviewViewModel(
             }
 
             ReviewAction.ApplyLookToAll -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
                     commitAppearance()
+                    // Only the look is carried: every page keeps its own crop, strokes and clean-up (A8-017).
                     val token = operations.applyLook(
                         state.value.pages.map { it.id },
                         state.value.filter,
                         state.value.adjustments,
-                        ops = state.value.currentPage?.recipe?.ops,
-                    ).getOrNull() ?: return@launch
+                    ).getOrNull()
+                    if (token == null) {
+                        showSaveError()
+                        return@launchSafely
+                    }
                     state.update { it.copy(undo = token) }
                     reloadPages()
                 }
             }
 
             ReviewAction.ResetPage -> {
-                viewModelScope.launch {
-                    val page = state.value.currentPage ?: return@launch
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
+                    val page = state.value.currentPage ?: return@launchSafely
                     // Reset as stored: the crop, turn, look and clean-up on screen are replaced by the page's own,
                     // which applyPage reads back below.
-                    val token = operations.resetEdits(page.id).getOrNull() ?: return@launch
+                    val token = operations.resetEdits(page.id).getOrNull()
+                    if (token == null) {
+                        showSaveError()
+                        return@launchSafely
+                    }
                     refreshPage(page.id)
                     state.update { it.copy(undo = token) }
                     applyPage(state.value.currentPage, render = true)
@@ -704,10 +804,20 @@ class ReviewViewModel(
                 state.update { it.copy(paperSheetOpen = action.open) }
             }
 
+            is ReviewAction.ShowCropCheck -> {
+                state.update { it.copy(cropCheckOpen = action.open, cropCheckFound = if (action.open) null else it.cropCheckFound) }
+            }
+
+            ReviewAction.AutoCropUntouched -> {
+                viewModelScope.launchSafely("ReviewViewModel.onAction") { autoCropUntouched() }
+            }
+
             is ReviewAction.Undo -> {
-                viewModelScope.launch {
-                    action.token.undo()
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
+                    val undone = action.token.undo()
                     reloadPages()
+                    // A failed undo left the page as it was, so the person is told that, not that the change was taken back (A8b-019).
+                    if (!undone.isSuccess) state.update { it.copy(messageKey = ERROR_UNDO_FAILED) }
                 }
             }
 
@@ -792,8 +902,17 @@ class ReviewViewModel(
     /** Runs the detector on the original so Auto and corner snapping have something to offer. */
     private suspend fun detectOnOriginal() {
         val path = state.value.originalPath ?: return
+        val pageId = state.value.currentPage?.id ?: return
         val detection = stillDetector.detect(path)
-        state.update { it.copy(detectedQuad = detection?.quad, edgesSearched = true) }
+        // The person may have turned the page while the detector ran: its answer is for the page it looked at, and for no other.
+        state.update { current ->
+            if (current.currentPage?.id != pageId) current else current.copy(detectedQuad = detection?.quad, edgesSearched = true)
+        }
+    }
+
+    /** Says that a change could not be saved, on the page's bar: the message a failed crop or filter write gives. */
+    private fun showSaveError() {
+        state.update { it.copy(messageKey = "error_recipe_write") }
     }
 
     /** Moves the document into [folder] (or to the top of the library); the summary's folder row shows the new place. */
@@ -809,37 +928,76 @@ class ReviewViewModel(
      * Separate from [commitCrop] because the two are committed at different moments: the crop when the user lets go
      * of a handle and moves on, and the appearance when they ask for a render - a slider drag emits a value per frame.
      */
-    private suspend fun commitAppearance() {
-        val page = state.value.currentPage ?: return
+    /** Writes the look into the page's recipe if it changed. Returns false when the write failed. */
+    private suspend fun commitAppearance(): Boolean {
+        val page = state.value.currentPage ?: return true
         val filter = state.value.filter
         val adjust = state.value.adjustments
-        if (page.recipe.filter == filter && page.recipe.adjust == adjust) return
+        if (page.recipe.filter == filter && page.recipe.adjust == adjust) return true
         // Onto the stored recipe, not this screen's copy of it: a turn still being written would otherwise be written back out.
         val token = operations.updateRecipe(page.id, UndoToken.Operation.FILTER) { it.copy(filter = filter, adjust = adjust) }
             .getOrNull()
         if (token == null) {
             state.update { it.copy(messageKey = "error_recipe_write") }
-            return
+            return false
         }
         refreshPage(page.id)
         // Replaces the crop's undo: that token holds the whole recipe from before the crop, so keeping it would let "Undo crop"
         // also put back the look the person has just changed. This token holds the recipe from before this write instead.
         state.update { it.copy(undo = token) }
+        return true
     }
 
-    /** Writes the crop into the page's recipe if it actually changed, and offers the undo. */
-    private suspend fun commitCrop() {
-        val page = state.value.currentPage ?: return
+    /** Writes the crop into the page's recipe if it actually changed, and offers the undo. Returns false when the write failed. */
+    private suspend fun commitCrop(): Boolean {
+        val page = state.value.currentPage ?: return true
         val quad = state.value.quad
         // A page with no detected edges shows the whole picture, and its recipe holds no quad: that is no change to record.
-        if ((page.recipe.quad ?: Quad.FULL) == quad) return
-        val token = operations.updateRecipe(page.id, UndoToken.Operation.CROP) { it.copy(quad = quad) }.getOrNull()
+        if ((page.recipe.quad ?: Quad.FULL) == quad) return true
+        val token = operations.updateRecipe(page.id, UndoToken.Operation.CROP) { recipe ->
+            val next = recipe.copy(quad = quad)
+            // A crop that moved a corner a long way is another outline, and the turn the model gave the old one belongs to that object.
+            // Its turn is judged again; a turn the person made is theirs and stays (S5-007).
+            if (recipe.rotationSource == RotationSource.AUTO && movedEnoughToJudgeAgain(recipe.quad ?: Quad.FULL, quad)) {
+                next.copy(rotation = 0, straighten = 0f, orientationChecked = false, textTurnChecked = false)
+            } else {
+                next
+            }
+        }.getOrNull()
         if (token == null) {
             state.update { it.copy(messageKey = "error_recipe_write") }
-            return
+            return false
         }
         refreshPage(page.id)
         state.update { it.copy(undo = token) }
+        return true
+    }
+
+    /**
+     * Finds the edges of every page the person has not cropped by hand, and writes them as that page's crop and as its captured
+     * edges, so Reset goes to the new ones. A page is "by hand" once its crop differs from the edges the camera found, so a page
+     * already set by hand keeps its crop. The writes are one undo: taking it back restores each page's crop.
+     */
+    private suspend fun autoCropUntouched() {
+        val tokens = mutableListOf<UndoToken>()
+        for (page in state.value.pages) {
+            if (page.recipe.quad != page.recipe.capturedQuad) continue
+            // The same call the crop editor makes on its own picture: the detector moves the work off the main thread itself.
+            val found = stillDetector.detect(page.originalPath)?.quad ?: continue
+            val token = operations.updateRecipe(page.id, UndoToken.Operation.CROP) {
+                it.copy(quad = found, capturedQuad = found)
+            }.getOrNull() ?: continue
+            tokens += token
+        }
+        reloadPages()
+        state.update {
+            it.copy(
+                cropCheckFound = tokens.size,
+                undo = if (tokens.isEmpty()) it.undo else UndoToken(UndoToken.Operation.CROP) {
+                    tokens.asReversed().map { token -> token.undo() }.firstOrNull { result -> !result.isSuccess } ?: OsResult.success(Unit)
+                },
+            )
+        }
     }
 
     /** Re-reads one page from the repository, so the next action sees the recipe that was written. */
@@ -878,8 +1036,6 @@ class ReviewViewModel(
                 filter = page.recipe.filter,
                 adjustments = page.recipe.adjust,
                 originalPath = page.originalPath,
-                originalWidth = page.width,
-                originalHeight = page.height,
                 detectedQuad = null,
             )
         }
@@ -899,10 +1055,10 @@ class ReviewViewModel(
     private suspend fun renderCurrent(page: Page) {
         renderJob?.cancel()
         val request = ++renderSerial
-        val job = viewModelScope.launch {
+        val job = viewModelScope.launchSafely("ReviewViewModel.renderCurrent") {
             renderLock.withLock {
                 state.update { it.copy(rendering = true) }
-                val rendered = renderer.render(page)
+                val rendered = renderer.render(page, straightened = straightened)
                 // A cancel cannot stop a native pass already running; a superseded render is caught here and draws nothing.
                 if (request != renderSerial) return@withLock
                 state.update {
@@ -926,10 +1082,31 @@ class ReviewViewModel(
                     }
                 }
                 watchQuality(page)
+                requestSwatches(page)
             }
         }
         renderJob = job
         job.join()
+    }
+
+    /**
+     * Asks for the filter swatches of [page] once its render has settled (S6-D02). One set is made per crop, so a look change asks for
+     * none. A set for another page or an earlier crop goes at once, so a chip never shows the wrong page. The set is made under the
+     * render lock a moment after the render, so a look change is not kept waiting behind it for long.
+     */
+    private fun requestSwatches(page: Page) {
+        val request = page.id to swatchMaker.swatchKey(page)
+        if (request == swatchesFor) return
+        swatchesFor = request
+        swatchJob?.cancel()
+        state.update { if (it.swatches == null) it else it.copy(swatches = null) }
+        swatchJob = viewModelScope.launchSafely("ReviewViewModel.swatches") {
+            delay(SWATCH_DELAY_MS)
+            val made = renderLock.withLock { swatchMaker.make(page, filters, straightened) }
+            // A crop or a page that changed while these were made has its own set on the way.
+            if (swatchesFor != request) return@launchSafely
+            state.update { if (it.currentPage?.id == page.id) it.copy(swatches = LookSwatches(page.id, made)) else it }
+        }
     }
 
     /**
@@ -940,13 +1117,13 @@ class ReviewViewModel(
     private fun watchQuality(page: Page) {
         qualityJob?.cancel()
         state.update { it.copy(quality = null) }
-        qualityJob = viewModelScope.launch {
+        qualityJob = viewModelScope.launchSafely("ReviewViewModel.watchQuality") {
             repeat(QUALITY_LOOKS) {
-                val fresh = repository.page(page.id) ?: return@launch
+                val fresh = repository.page(page.id) ?: return@launchSafely
                 val report = qualities.of(fresh)
                 if (report != null) {
                     state.update { if (it.currentPage?.id == page.id) it.copy(quality = report) else it }
-                    return@launch
+                    return@launchSafely
                 }
                 delay(QUALITY_LOOK_MS)
             }
@@ -959,6 +1136,8 @@ class ReviewViewModel(
      * Trash, never half-deleted.
      */
     private suspend fun deleteCurrent(titleFormat: String) {
+        // A look changed a moment ago (the settle time has not passed) is written first, so the page in Trash has it.
+        commitAppearance()
         val page = state.value.currentPage ?: return
         val documentTitle = state.value.title
         val item = trash.addPages(listOf(page)) { String.format(titleFormat, documentTitle, it.index + 1) }.firstOrNull()
@@ -975,8 +1154,9 @@ class ReviewViewModel(
         val remaining = state.value.pages.filterNot { it.id == page.id }
         val index = state.value.currentIndex.coerceAtMost((remaining.size - 1).coerceAtLeast(0))
         val token = UndoToken(UndoToken.Operation.DELETE) {
-            trash.putBack(item.id)
+            val back = trash.putBack(item.id)
             reloadPages(focus = page.id)
+            if (back) OsResult.success(Unit) else OsResult.failure(OsError.Failed(ERROR_UNDO_FAILED))
         }
         state.update {
             it.copy(
@@ -992,36 +1172,68 @@ class ReviewViewModel(
     }
 
     private suspend fun moveCurrent(direction: Int) {
+        // A look changed a moment ago is written before the reload, which would otherwise show the stored look and drop it.
+        commitAppearance()
         val page = state.value.currentPage ?: return
         val token = operations.move(documentId, page.id, direction).getOrNull() ?: return
         state.update { it.copy(undo = token) }
         reloadPages()
     }
 
-    /** Commits on the way out, so a crop is never lost to a back press, and the name the summary shows is kept. */
+    /**
+     * Commits on the way out, so a crop is never lost to a back press, and the name the summary shows is kept.
+     *
+     * [onDone] runs only when every write landed. A write that failed keeps the person here, with the failure on the bar, so the
+     * change is not left behind by a screen that has already gone (A8b-020). Every write is still tried, so one failure does not
+     * stop the others from being kept.
+     */
+    override fun onCleared() {
+        // Gives back the straightened pages the look changes were using; the render job is cancelled with the scope first.
+        straightened.clear()
+        super.onCleared()
+    }
+
     fun commitAndExit(onDone: () -> Unit) {
-        viewModelScope.launch {
-            commitCrop()
-            commitAppearance()
-            commitTitle()
-            onDone()
+        viewModelScope.launchSafely("ReviewViewModel.commitAndExit") {
+            val saved = listOf(commitCrop(), commitAppearance(), commitTitle()).all { it }
+            if (saved) onDone()
         }
     }
 
-    /** Writes the name the summary page shows, when the person has changed it. An empty name keeps the one the document had. */
-    private suspend fun commitTitle() {
+    /**
+     * Writes the name the summary page shows, when the person has changed it. An empty name keeps the one the document had.
+     * Returns false when the rename failed; the name then stays typed and the summary says it is not saved.
+     */
+    private suspend fun commitTitle(): Boolean {
         val typed = state.value.title.trim()
-        val saved = repository.document(documentId)?.title ?: return
-        if (typed.isEmpty() || typed == saved) return
-        repository.rename(documentId, typed)
+        val saved = repository.document(documentId)?.title ?: return true
+        if (typed.isEmpty() || typed == saved) return true
+        if (repository.rename(documentId, typed).isSuccess) return true
+        state.update { it.copy(messageKey = ERROR_RENAME_FAILED) }
+        return false
     }
 }
 
 private const val ROTATE_STEP = 90
 
-/** The state with one more gesture's strokes, which an undo takes back together. */
-private fun ReviewUiState.withStrokes(strokes: List<BrushStroke>) =
-    copy(eraserStrokes = eraserStrokes + strokes, eraserGroups = eraserGroups + strokes.size)
+/** A corner moved by more than this share of the picture's diagonal is a different outline (S5-007). */
+private const val RECROP_SHARE = 0.10f
+
+/** The diagonal of the whole picture in its own fractions, the unit a quad is written in. */
+private val PICTURE_DIAGONAL = sqrt(2f)
+
+/** True when some corner of [to] moved from its place in [from] by more than [RECROP_SHARE] of the picture's diagonal (S5-007). */
+internal fun movedEnoughToJudgeAgain(from: Quad, to: Quad): Boolean {
+    val limit = RECROP_SHARE * PICTURE_DIAGONAL
+    return from.points.zip(to.points).any { (before, after) ->
+        val dx = after.x - before.x
+        val dy = after.y - before.y
+        sqrt(dx * dx + dy * dy) > limit
+    }
+}
+
+/** A page's turn as the stored recipe holds it, which the screen watches for a turn the pipeline writes later. */
+private data class StoredTurn(val id: PageId, val rotation: Int, val straighten: Float)
 
 private fun ReviewUiState.withoutStrokes() = copy(eraserStrokes = emptyList(), eraserGroups = emptyList())
 
@@ -1035,6 +1247,12 @@ internal const val ERROR_WAND_TOO_MUCH = "error_wand_too_much"
 
 /** The message key for a picture too large to draw: the page renderer names it when a pass runs out of memory. */
 internal const val ERROR_PAGE_TOO_LARGE = "error_page_too_large"
+
+/** The message key for an undo that could not put the page back; the page is left as it is. */
+internal const val ERROR_UNDO_FAILED = "error_undo_failed"
+
+/** The message key for a name the summary could not save; the name stays typed and the summary says so. */
+internal const val ERROR_RENAME_FAILED = "error_rename_failed"
 
 /**
  * What the magic wand selects at ([x], [y]) in thousandths of the rendered page at [path] (M1 1.19-02). The page is read a

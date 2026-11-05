@@ -3,6 +3,7 @@ package app.openscanner.feature.history.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.versions.VersionSettings
 import dev.zacsweers.metro.AppScope
@@ -14,10 +15,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
-/** What the "Keep versions" row shows: the choice the person has stored. */
-data class VersionRetentionUiState(val settings: VersionSettings = VersionSettings.Default)
+/**
+ * What the "Keep versions" row shows: the choice the person has stored, and whether the last change could not be saved (the disk
+ * refused it, so the row still shows the previous choice and says so).
+ */
+data class VersionRetentionUiState(
+    val settings: VersionSettings = VersionSettings.Default,
+    val saveFailed: Boolean = false,
+)
 
 /** What the person can change in the row. */
 sealed interface VersionRetentionAction {
@@ -26,6 +32,9 @@ sealed interface VersionRetentionAction {
 
     /** Turns the "older than 30 days are removed" toggle on or off. */
     data class SetRemoveOlder(val enabled: Boolean) : VersionRetentionAction
+
+    /** The person has read the note that a change could not be saved. */
+    data object DismissSaveFailure : VersionRetentionAction
 }
 
 /**
@@ -44,7 +53,7 @@ class VersionRetentionViewModel(
     val state: StateFlow<VersionRetentionUiState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("history.retentionLoad") {
             store.flow.collect { stored -> _state.update { it.copy(settings = stored) } }
         }
     }
@@ -53,12 +62,22 @@ class VersionRetentionViewModel(
         when (action) {
             is VersionRetentionAction.SetKeep -> {
                 if (VersionSettings.isOffered(action.keep)) {
-                    viewModelScope.launch { store.update { it.copy(keep = action.keep) } }
+                    save { it.copy(keep = action.keep) }
                 }
             }
-            is VersionRetentionAction.SetRemoveOlder -> {
-                viewModelScope.launch { store.update { it.copy(removeOlderThanAgeLimit = action.enabled) } }
-            }
+            is VersionRetentionAction.SetRemoveOlder -> save { it.copy(removeOlderThanAgeLimit = action.enabled) }
+            VersionRetentionAction.DismissSaveFailure -> _state.update { it.copy(saveFailed = false) }
+        }
+    }
+
+    /**
+     * Writes one change and says so when the disk refused it (A9c-X01): the store reports the refusal rather than throwing, so the
+     * row keeps the previous choice on screen and shows the note, instead of the person thinking the new one stuck.
+     */
+    private fun save(change: (VersionSettings) -> VersionSettings) {
+        viewModelScope.launchSafely("history.retention") {
+            val saved = store.tryUpdate(change)
+            _state.update { it.copy(saveFailed = !saved) }
         }
     }
 }

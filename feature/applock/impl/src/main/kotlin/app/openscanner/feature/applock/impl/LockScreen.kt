@@ -36,6 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.PaperCutArt
@@ -167,6 +168,26 @@ internal fun LockScreenContent(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            // Only when the PIN cannot be read: the way out that keeps the documents (A11b-007). The confirmation says what it does.
+            if (state.resetOffered) {
+                Spacer(Modifier.height(8.dp))
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_applock_impl_reset_action),
+                    onClick = { onAction(LockAction.AskReset) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        if (state.confirmingReset) {
+            ConfirmSheet(
+                title = stringResource(R.string.os_feature_applock_impl_reset_title),
+                consequence = stringResource(R.string.os_feature_applock_impl_reset_body),
+                confirmLabel = stringResource(R.string.os_feature_applock_impl_reset_confirm),
+                keepLabel = stringResource(R.string.os_feature_applock_impl_cancel),
+                onConfirm = { onAction(LockAction.ConfirmReset) },
+                onDismiss = { onAction(LockAction.CancelReset) },
+                danger = false,
+            )
         }
     }
 }

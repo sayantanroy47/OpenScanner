@@ -37,6 +37,22 @@ object QuadRefiner {
     /** The half-width of the band searched either side of the detector's line, as a share of the picture's diagonal. */
     const val BAND = 0.06f
 
+    /**
+     * The band once the corner model ([DocumentDetector.refineCorners]) has put the corners right (S1): they are then within
+     * a pixel or two, and the full band let a text block or a printed frame parallel to the
+     * edge win the side, cutting into the page (SmartDoc corner error 0.7 % of the page with this band, 2.0 % with [BAND]).
+     */
+    const val NARROW_BAND = 0.03f
+
+    /**
+     * The narrow band's limit as a share of the outline's own diagonal (S3). A page that fills a third of the picture sits inside
+     * a band tied to the picture's size: the fit could reach the printed text block and took a side off the page. Tied to the
+     * outline as well, SmartDoc's outlines more than 8 % of the page off went from 4.6 % to 1.4 % (paired CI -6.0...-0.9 points, no
+     * page worse), corner error p90 from 7.4 % to 2.9 %; Mendeley, whose pages fill the picture, is unchanged. 0.02 tightens tilt
+     * on SmartDoc further but costs Mendeley 2 points over 2 degrees; 0.08 keeps most of the old fault.
+     */
+    const val OUTLINE_BAND = 0.05f
+
     /** The share of [STATIONS] that must lie on the fitted line for a side to be moved. */
     private const val MIN_SUPPORT = 0.5f
 
@@ -57,16 +73,25 @@ object QuadRefiner {
     private const val LAST_STATION = 0.92f
     private const val MAX_CORNER_MOVE = 2f
 
+    /** The band for fitting [quad], whose corners the corner model has placed, in a picture [width] x [height]. */
+    fun narrowBandFor(quad: Quad, width: Int, height: Int): Float {
+        val p = quad.points
+        val first = hypot((p[2].x - p[0].x) * width, (p[2].y - p[0].y) * height)
+        val second = hypot((p[3].x - p[1].x) * width, (p[3].y - p[1].y) * height)
+        val outline = (first + second) / 2f
+        return minOf(NARROW_BAND, OUTLINE_BAND * outline / hypot(width.toFloat(), height.toFloat()))
+    }
+
     /**
      * The outline [quad] (fractions of [image]) moved onto the page's edges in [image], or [quad] itself when the edges cannot
      * be found with confidence. [image] should be the still at around 1,000 to 1,600 pixels on its long side: the band and the
-     * tolerances are in that picture's pixels.
+     * tolerances are in that picture's pixels. [band] is the search half-width as a share of the picture's diagonal.
      */
-    fun refine(image: LumaImage, quad: Quad): Quad {
+    fun refine(image: LumaImage, quad: Quad, band: Float = BAND): Quad {
         val w = image.width
         val h = image.height
         if (w < MIN_SIDE_PX || h < MIN_SIDE_PX) return quad
-        val blurred = gaussianBlur(image, BLUR_SIGMA)
+        val blurred = blurredOnce(image, BLUR_SIGMA)
         val px = FloatArray(8)
         quad.points.forEachIndexed { i, p ->
             px[i * 2] = p.x * w
@@ -74,13 +99,13 @@ object QuadRefiner {
         }
         val cx = (px[0] + px[2] + px[4] + px[6]) / 4f
         val cy = (px[1] + px[3] + px[5] + px[7]) / 4f
-        val band = BAND * hypot(w.toFloat(), h.toFloat())
+        val bandPx = band * hypot(w.toFloat(), h.toFloat())
         val random = java.util.Random(1)
         // Each side as a point and a direction: the fitted line, or the detector's when nothing better was found.
         val lines = Array(4) { side ->
             val a = side * 2
             val b = ((side + 1) % 4) * 2
-            fitSide(blurred, w, h, px[a], px[a + 1], px[b], px[b + 1], cx, cy, band, random)
+            fitSide(blurred, w, h, px[a], px[a + 1], px[b], px[b + 1], cx, cy, bandPx, random)
                 ?: floatArrayOf(px[a], px[a + 1], px[b], px[b + 1])
         }
         val out = FloatArray(8)
@@ -88,7 +113,7 @@ object QuadRefiner {
             val before = lines[(corner + 3) % 4]
             val after = lines[corner]
             val meet = intersect(before, after) ?: return quad
-            if (hypot(meet[0] - px[corner * 2], meet[1] - px[corner * 2 + 1]) > MAX_CORNER_MOVE * band) return quad
+            if (hypot(meet[0] - px[corner * 2], meet[1] - px[corner * 2 + 1]) > MAX_CORNER_MOVE * bandPx) return quad
             out[corner * 2] = meet[0].coerceIn(0f, w.toFloat())
             out[corner * 2 + 1] = meet[1].coerceIn(0f, h.toFloat())
         }
@@ -183,7 +208,7 @@ object QuadRefiner {
         }
         val floorStep = maxOf(MIN_STEP, median(positives))
 
-        // The candidates: up to three strongest local peaks a station, each placed to a fraction of a pixel.
+        // The candidates: up to [CANDIDATES_PER_STATION] strongest local peaks a station, each placed to a fraction of a pixel.
         val candStation = ArrayList<Int>()
         val candT = ArrayList<Float>()
         val candS = ArrayList<Float>()
@@ -314,7 +339,7 @@ object QuadRefiner {
     }
 
     /** Bilinear brightness at (x, y), reading the nearest edge pixel beyond the picture. */
-    private fun sample(img: FloatArray, w: Int, h: Int, x: Float, y: Float): Float {
+    internal fun sample(img: FloatArray, w: Int, h: Int, x: Float, y: Float): Float {
         val cx = x.coerceIn(0f, w - 1f)
         val cy = y.coerceIn(0f, h - 1f)
         val x0 = cx.toInt().coerceAtMost(w - 2)
@@ -327,8 +352,31 @@ object QuadRefiner {
         return top + (bottom - top) * fy
     }
 
+    /**
+     * The last still blurred, and its blur. One still is blurred by the fit, the outline check and every rescue offer's fit in
+     * turn, the same 1,280-pixel picture with the same sigma: about 20 million multiply-adds each time on the capture path. The
+     * entry is weak on the picture, so a still that is gone takes its blur with it, and only one is ever kept.
+     */
+    private val blurs = java.util.WeakHashMap<LumaImage, Pair<Double, FloatArray>>()
+
+    /**
+     * [gaussianBlur] of [image], from the cache when [image] (the same object) was blurred with [sigma] last. The array is shared:
+     * callers only read it.
+     */
+    internal fun blurredOnce(image: LumaImage, sigma: Double): FloatArray {
+        synchronized(blurs) {
+            blurs[image]?.let { (s, data) -> if (s == sigma) return data }
+        }
+        val data = gaussianBlur(image, sigma)
+        synchronized(blurs) {
+            blurs.clear()
+            blurs[image] = sigma to data
+        }
+        return data
+    }
+
     /** The picture blurred by a Gaussian of [sigma] pixels, separably, as floats. */
-    private fun gaussianBlur(image: LumaImage, sigma: Double): FloatArray {
+    internal fun gaussianBlur(image: LumaImage, sigma: Double): FloatArray {
         val w = image.width
         val h = image.height
         val radius = kotlin.math.ceil(3 * sigma).toInt()

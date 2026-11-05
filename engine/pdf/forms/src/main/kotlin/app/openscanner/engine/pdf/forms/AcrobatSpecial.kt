@@ -42,7 +42,9 @@ object AcrobatSpecial {
      * The empty field is allowed.
      */
     fun acceptsKeystroke(candidate: String, format: Int): Boolean {
-        val mask = MASKS[format] ?: return false
+        // An index with no mask cannot be checked, so it is allowed, as an unknown date index is: refusing every key would leave the
+        // field unable to take a value.
+        val mask = MASKS[format] ?: return true
         val digitLimit = mask.count { it == '#' }
         var digits = 0
         for (c in candidate) {
@@ -58,7 +60,7 @@ object AcrobatSpecial {
     /** Whether [text] is empty or holds a complete value of [format]. */
     fun isComplete(text: String, format: Int): Boolean {
         if (text.isEmpty()) return true
-        val needed = digitsOf(format) ?: return false
+        val needed = digitsOf(format) ?: return true
         val digits = text.count { it.isDigit() }
         return digits == needed || (format == ZIP_PLUS_FOUR && digits == ZIP_DIGITS)
     }

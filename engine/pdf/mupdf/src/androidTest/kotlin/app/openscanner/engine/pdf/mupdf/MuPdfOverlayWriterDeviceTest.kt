@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.engine.pdf.PdfImageOverlay
+import app.openscanner.engine.pdf.PdfPathOverlay
 import app.openscanner.engine.pdf.PdfTextOverlay
 import app.openscanner.engine.pdf.PdfWriteException
 import app.openscanner.engine.pdf.viewer.PdfPageText
@@ -144,6 +145,33 @@ class MuPdfOverlayWriterDeviceTest {
         } finally {
             document.close()
         }
+    }
+
+    @Test
+    fun a_drawn_signature_written_as_shapes_is_path_operators_and_the_earlier_bytes_are_kept() = runBlocking {
+        val file = copyFixture("two-pages.pdf")
+        val original = file.readBytes()
+        // A triangle and a square in the unit square of the box, in the placement colour (A12a-011).
+        val overlay = PdfPathOverlay(
+            pageIndex = 0,
+            polygons = listOf(
+                floatArrayOf(0f, 0f, 1f, 0f, 0.5f, 1f),
+                floatArrayOf(0.2f, 0.2f, 0.8f, 0.2f, 0.8f, 0.8f, 0.2f, 0.8f),
+            ),
+            rect = PdfRect(left = 10f, top = 10f, right = 110f, bottom = 40f),
+            rotationDegrees = 15f,
+            rgb = 0x1B2A4A,
+        )
+        MuPdfOverlayWriter(dispatchers).apply(file, listOf(overlay))
+
+        val written = file.readBytes()
+        assertTrue("the file grew", written.size > original.size)
+        assertArrayEquals(original, written.copyOfRange(0, original.size))
+        // The shapes are paths in the page's content, not a picture: the fill operator and the colour are written as text.
+        val text = String(written, Charsets.ISO_8859_1)
+        assertTrue("the shapes are filled", text.contains("h f"))
+        assertTrue("the colour is set", text.contains(" rg"))
+        assertEquals(2, MuPdfEngine(dispatchers).open(file).also { it.close() }.pageCount)
     }
 
     @Test

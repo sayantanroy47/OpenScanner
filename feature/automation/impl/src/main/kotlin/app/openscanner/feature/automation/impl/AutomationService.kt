@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsLog
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.datastore.TypedSettingsStore
@@ -31,6 +32,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -41,7 +44,8 @@ import java.io.File
  *
  * The receivers and the scan activity hand every request to [submit]. A request that the guard refuses gets no answer at all. A
  * request that passes gets one reply to the package it named, and the events go to the packages the person ticked in Settings.
- * Data commands (export, upload, search) wait behind the app lock: while it is up, they are answered `locked`.
+ * Data commands (export, upload, search) wait behind the app lock: while it is up, they are answered `locked`. Events carry no
+ * title and no text while it is up, only the identifier and the counts (A11-011).
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -61,6 +65,9 @@ class AutomationService(
     private val trash: Lazy<TrashRepository>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
+
+    /** Serialises the writes to the automation key (copy, replace, put back, delete forever). */
+    private val keyLock = Mutex()
     private val delivery = AutomationDelivery(context)
     private val keyTrash = AutomationKeyTrash(
         vault = vault,
@@ -83,23 +90,26 @@ class AutomationService(
     /** Sets the output folder to the tree URI [uri], or clears it with null. */
     suspend fun setOutputFolder(uri: String?) = settings.update { it.copy(outputFolder = uri) }
 
-    /** The key to copy: the stored one, or a new one when none has been made yet. */
-    suspend fun keyForCopy(): String = withContext(dispatchers.io) { storedKey() ?: makeKey() }
+    /**
+     * The key to copy: the stored one, or a new one when none has been made yet. Serialised with the other key writes, so two taps
+     * on a first copy cannot each make a key, which would leave the one that was copied not working.
+     */
+    suspend fun keyForCopy(): String = withContext(dispatchers.io) { keyLock.withLock { storedKey() ?: makeKey() } }
 
     /**
      * Replaces the key (Y2): the old one stops working at once and goes to Trash, where Put back makes it the key again.
      * Returns its Trash item for the snackbar's Undo, or null when there was no key yet.
      */
-    suspend fun regenerateKey(): TrashItemId? = withContext(dispatchers.io) { keyTrash.replace() }
+    suspend fun regenerateKey(): TrashItemId? = withContext(dispatchers.io) { keyLock.withLock { keyTrash.replace() } }
 
     /** The Undo after [regenerateKey]: the old key is the key again, and the one just made goes to Trash. */
     suspend fun undoRegenerate(item: TrashItemId): Boolean = trash.value.putBack(item)
 
     /** Put back from Trash: the trashed key becomes the key, and the current one takes its place in Trash. */
-    suspend fun putBackKey(item: TrashItem): Boolean = withContext(dispatchers.io) { keyTrash.putBack(item) }
+    suspend fun putBackKey(item: TrashItem): Boolean = withContext(dispatchers.io) { keyLock.withLock { keyTrash.putBack(item) } }
 
     /** Delete forever: the trashed key leaves the vault. */
-    suspend fun deleteKeyForever(item: TrashItem) = withContext(dispatchers.io) { keyTrash.deleteForever(item) }
+    suspend fun deleteKeyForever(item: TrashItem) = withContext(dispatchers.io) { keyLock.withLock { keyTrash.deleteForever(item) } }
 
     /** The known automation apps that are installed, in the order the Settings list shows them. */
     suspend fun installedKnownApps(): List<String> = withContext(dispatchers.io) {
@@ -129,16 +139,19 @@ class AutomationService(
 
     /** A scan has finished and its document is in the library. Tells the packages the person ticked, while automation is on. */
     fun scanFinished(documentId: DocumentId, created: Boolean) {
-        scope.launch {
+        // A read that fails (the database, the settings file) is reported as a notice, not left to end the process (A14).
+        scope.launchSafely("automation.scanEvent") {
             val current = settings.get()
-            if (!current.enabled) return@launch
-            val document = visibleDocument(documentId) ?: return@launch
+            if (!current.enabled) return@launchSafely
+            val document = visibleDocument(documentId) ?: return@launchSafely
+            // While the app lock is up, the event carries the identifier and the count, never the title (A11-011).
+            val locked = isLocked()
             val outcome = AutomationOutcome(
                 command = EVENT_SCAN_FINISHED,
                 requestId = null,
                 ok = true,
                 documentId = documentId.value,
-                title = document.title,
+                title = if (locked) null else document.title,
                 pageCount = document.pageCount,
                 created = created,
             )
@@ -148,17 +161,19 @@ class AutomationService(
 
     /** A document's text has been read and it is whole (the pipeline has finished it). Tells the packages the person ticked. */
     fun ocrDone(documentId: DocumentId) {
-        scope.launch {
+        scope.launchSafely("automation.ocrEvent") {
             val current = settings.get()
-            if (!current.enabled) return@launch
-            val document = visibleDocument(documentId) ?: return@launch
-            val text = if (current.includeText) readText(documentId) else null
+            if (!current.enabled) return@launchSafely
+            val document = visibleDocument(documentId) ?: return@launchSafely
+            // While the app lock is up, neither the title nor the recognised text leaves the app. The text is not read at all (A11-011).
+            val locked = isLocked()
+            val text = if (current.includeText && !locked) readText(documentId) else null
             val outcome = AutomationOutcome(
                 command = EVENT_OCR_DONE,
                 requestId = null,
                 ok = true,
                 documentId = documentId.value,
-                title = document.title,
+                title = if (locked) null else document.title,
                 pageCount = document.pageCount,
                 text = text,
             )
@@ -179,7 +194,9 @@ class AutomationService(
         )
         // A refused request is not answered: the caller learns nothing about the switch or the key.
         if (decision !is GuardDecision.Allowed) return
-        when (val parsed = AutomationCommandParser.parse(action, extras)) {
+        // A reply goes only to a known automation app or to a package the person ticked for events (A11c-020).
+        val replyAllowed = KnownAutomationApps.packages.toSet() + current.eventPackages
+        when (val parsed = AutomationCommandParser.parse(action, extras, replyAllowed)) {
             is ParseResult.Invalid -> answer(
                 replyPackage = parsed.replyPackage,
                 outcome = AutomationOutcome(

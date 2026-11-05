@@ -50,6 +50,8 @@ fun CompressScreen(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onExpert: (() -> Unit)? = null,
+    /** Opens the compressed copy, which the finished card offers first (A6b-022). */
+    onOpenDocument: (String) -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<CompressViewModel>(
         key = "pdf-compress-${documentId.value}",
@@ -61,6 +63,7 @@ fun CompressScreen(
         onAction = viewModel::onAction,
         onBack = onBack,
         onDone = onDone,
+        onOpenDocument = onOpenDocument,
         onExpert = onExpert,
         modifier = modifier,
     )
@@ -72,6 +75,7 @@ private fun CompressContent(
     onAction: (CompressAction) -> Unit,
     onBack: () -> Unit,
     onDone: () -> Unit,
+    onOpenDocument: (String) -> Unit,
     onExpert: (() -> Unit)?,
     modifier: Modifier,
 ) {
@@ -83,6 +87,14 @@ private fun CompressContent(
     val picture = rememberComparePicture(state.thumbPath, state.chosen)
     val split = rememberSplit()
 
+    // The write counts its pages as it goes, so a long compress shows how far it has got, as Merge does (A6-021).
+    val working = workingJobOrNull(
+        title = stringResource(R.string.os_feature_pagetools_impl_compress_working),
+        busy = state.busy,
+        done = state.progressDone,
+        total = state.progressTotal,
+        onStop = { onAction(CompressAction.Stop) },
+    )
     val job: WorkbenchJob = when {
         finished -> WorkbenchJob.Done(
             title = stringResource(R.string.os_feature_pagetools_impl_compress_made),
@@ -90,7 +102,11 @@ private fun CompressContent(
                 R.string.os_feature_pagetools_impl_compress_saved,
                 byteText(state.resultBytes ?: predicted ?: 0L),
             ),
+            nextStep = stringResource(R.string.os_feature_pagetools_impl_done),
+            onNextStep = onDone,
         )
+
+        working != null -> working
 
         ready && failedKey != null -> WorkbenchJob.Failed(
             reason = stringResource(errorTextRes(failedKey)),
@@ -102,7 +118,7 @@ private fun CompressContent(
     }
 
     val primaryLabel = when {
-        finished -> stringResource(R.string.os_feature_pagetools_impl_done)
+        finished -> stringResource(R.string.os_feature_pagetools_impl_workbench_open_result)
         state.busy -> stringResource(R.string.os_feature_pagetools_impl_compress_working)
         predicted != null -> stringResource(R.string.os_feature_pagetools_impl_compress_run_to, byteText(predicted))
         else -> title
@@ -111,7 +127,12 @@ private fun CompressContent(
     OsWorkbench(
         title = title,
         onBack = onBack,
-        onPrimary = { if (finished) onDone() else onAction(CompressAction.Compress) },
+        onPrimary = {
+            when {
+                finished -> state.resultDocumentId?.let(onOpenDocument) ?: onDone()
+                else -> onAction(CompressAction.Compress)
+            }
+        },
         primaryLabel = primaryLabel,
         primaryEnabled = finished || (ready && state.chosen != null && !state.busy),
         page = { ComparePage(state = state, picture = picture, split = split, onBack = onBack) },

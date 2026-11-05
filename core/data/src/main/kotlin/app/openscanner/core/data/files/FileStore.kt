@@ -22,7 +22,7 @@ import java.security.MessageDigest
  * files/
  *   docs/{docId}/
  *     pages/{pageId}/original.jpg       # immutable capture
- *     pages/{pageId}/render_{hash}.webp # cache, keyed by recipe hash + engine version
+ *     pages/{pageId}/render_{hash}.jpg  # cache, keyed by recipe hash + engine version (a JPEG, as the renderer writes it)
  *     pages/{pageId}/thumb_{rev}.webp   # cache
  *     pages/{pageId}/ocr.json
  *     versions/{versionId}.json
@@ -69,7 +69,7 @@ class FileStore(
         documentId: DocumentId,
         pageId: PageId,
         revision: String,
-        extension: String = "webp",
+        extension: String = "jpg",
     ): File = File(pageDir(documentId, pageId), "render_${revision.sanitised()}.$extension")
 
     /**
@@ -92,7 +92,7 @@ class FileStore(
         File(File(documentDir(documentId), "versions"), "${versionId.value}.json")
 
     /** Where a PDF tool writes its result before the result replaces [pdfOriginal]. It sits beside that file, so the rename stays on one volume. */
-    fun pdfWorkFile(documentId: DocumentId): File = File(documentDir(documentId), "original.pdf.work")
+    fun pdfWorkFile(documentId: DocumentId): File = File(documentDir(documentId), PDF_WORK_NAME)
 
     /** A version snapshot of a PDF document: a copy of its file as it was before a change (FR-PDF-008). */
     fun pdfVersionFile(documentId: DocumentId, versionId: VersionId): File =
@@ -106,16 +106,15 @@ class FileStore(
     suspend fun adoptPdf(source: File, target: File, keepSource: Boolean): OsResult<Long> =
         withContext(dispatchers.io) {
             runCatching {
-                target.parentFile?.mkdirs()
-                val temp = temporaryFor(target)
-                source.inputStream().use { input ->
-                    FileOutputStream(temp).use { output ->
-                        input.copyTo(output)
-                        output.flush()
-                        output.fd.sync()
+                writeThrough(target) { temp ->
+                    source.inputStream().use { input ->
+                        FileOutputStream(temp).use { output ->
+                            input.copyTo(output)
+                            output.flush()
+                            output.fd.sync()
+                        }
                     }
                 }
-                commit(temp, target)
                 if (!keepSource) source.delete()
                 target.length()
             }.fold(
@@ -163,17 +162,16 @@ class FileStore(
     suspend fun writeAtomically(target: File, bytes: ByteArray): OsResult<String> =
         withContext(dispatchers.io) {
             runCatching {
-                target.parentFile?.mkdirs()
-                val temp = temporaryFor(target)
-                val digest = MessageDigest.getInstance("SHA-256")
-                FileOutputStream(temp).use { stream ->
-                    digest.update(bytes)
-                    stream.write(bytes)
-                    stream.flush()
-                    stream.fd.sync()
+                writeThrough(target) { temp ->
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    FileOutputStream(temp).use { stream ->
+                        digest.update(bytes)
+                        stream.write(bytes)
+                        stream.flush()
+                        stream.fd.sync()
+                    }
+                    digest.digest().toHex()
                 }
-                commit(temp, target)
-                digest.digest().toHex()
             }.fold(
                 onSuccess = { OsResult.success(it) },
                 onFailure = { throwable -> throwable.toOsErrorResult() },
@@ -184,32 +182,53 @@ class FileStore(
      * Streams [source] into [target] atomically and returns the file's SHA-256.
      *
      * Captures are streamed rather than held in memory: a 12 MP JPEG is several megabytes and a
-     * 50-page batch would otherwise exhaust the heap (ARD §8 "memory").
+     * 50-page batch would otherwise exhaust the heap (ARD §8 "memory"). [source] is closed when the write ends, whether it
+     * succeeds or not, so no caller can leave a stream open: a camera frame or a picked file is released here (A14-013).
      */
     suspend fun writeAtomically(target: File, source: InputStream): OsResult<String> =
         withContext(dispatchers.io) {
             runCatching {
-                target.parentFile?.mkdirs()
-                val temp = temporaryFor(target)
-                val digest = MessageDigest.getInstance("SHA-256")
-                FileOutputStream(temp).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = source.read(buffer)
-                        if (read <= 0) break
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
+                source.use { input ->
+                    writeThrough(target) { temp ->
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        FileOutputStream(temp).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                digest.update(buffer, 0, read)
+                                output.write(buffer, 0, read)
+                            }
+                            output.flush()
+                            output.fd.sync()
+                        }
+                        digest.digest().toHex()
                     }
-                    output.flush()
-                    output.fd.sync()
                 }
-                commit(temp, target)
-                digest.digest().toHex()
             }.fold(
                 onSuccess = { OsResult.success(it) },
                 onFailure = { throwable -> throwable.toOsErrorResult() },
             )
         }
+
+    /**
+     * Runs [write] into a scratch file beside [target] and commits that file over [target]. A write that fails part-way (a full disk,
+     * a stream that breaks) takes its scratch file with it: a partial copy is otherwise kept until the start-up sweep, and while it
+     * is there it fills the space the next write needs.
+     */
+    private fun <T> writeThrough(target: File, write: (temp: File) -> T): T {
+        target.parentFile?.mkdirs()
+        val temp = temporaryFor(target)
+        var committed = false
+        try {
+            val result = write(temp)
+            commit(temp, target)
+            committed = true
+            return result
+        } finally {
+            if (!committed) temp.delete()
+        }
+    }
 
     /**
      * A scratch file beside [target] that no other write is using.
@@ -294,25 +313,40 @@ class FileStore(
     }
 
     /**
-     * Removes `*.tmp` leftovers from a previous crash; returns how many were removed. A scratch file written in the last
+     * Removes `*.tmp` leftovers from a previous crash, in the library, the share folder and the export cache, and the PDF work copy a
+     * killed PDF tool left beside a document's file; returns how many were removed. A scratch file written in the last
      * [TEMP_GRACE_MILLIS] is left alone: the sweep runs at startup, beside workers that may already be writing, and taking a live
      * write's scratch file out from under it fails that write.
      */
     suspend fun sweepTempFiles(): Int = withContext(dispatchers.io) {
-        if (!docsRoot.exists()) return@withContext 0
         val cutoff = System.currentTimeMillis() - TEMP_GRACE_MILLIS
-        val stale = docsRoot.walkTopDown()
-            .filter { it.isFile && it.name.endsWith(".tmp") && it.lastModified() < cutoff }
-            .toList()
-        stale.count { it.delete() }
+        listOf(docsRoot, sharedRoot, exportRoot).filter { it.exists() }.sumOf { root ->
+            root.walkTopDown()
+                .filter { it.isFile && (it.name.endsWith(".tmp") || it.name == PDF_WORK_NAME) && it.lastModified() < cutoff }
+                .toList()
+                .count { it.delete() }
+        }
     }
 
     /**
-     * Clears the disposable export cache, folders included: a JPG export is a folder of pages, and share copies and transfer
-     * sessions are folders too. A plain delete leaves every non-empty folder in place while Storage still counts it.
+     * Clears the disposable export cache, folders included, and returns the bytes it freed. A JPG export is a folder of pages, and share
+     * copies are folders too; a plain delete leaves a non-empty folder in place while Storage still counts it.
+     *
+     * Not cleared: live work. A LAN transfer keeps its session in `transfer` and serves the files it shares from `transfer-share`, and a
+     * signature capture waits in `signatures` until it is kept. An entry with a file written in the last [TEMP_GRACE_MILLIS] is left too,
+     * since a share made a moment ago may still be read by the app it was handed to.
      */
-    suspend fun clearExportCache(): Unit = withContext(dispatchers.io) {
-        exportRoot.listFiles()?.forEach { it.deleteRecursively() }
+    suspend fun clearExportCache(): Long = withContext(dispatchers.io) {
+        val cutoff = System.currentTimeMillis() - TEMP_GRACE_MILLIS
+        exportRoot.listFiles().orEmpty()
+            .filterNot { it.name in LIVE_EXPORT_FOLDERS }
+            .filterNot { entry -> entry.walkTopDown().any { it.isFile && it.lastModified() >= cutoff } }
+            .sumOf { entry ->
+                val before = if (entry.isFile) entry.length() else StorageClassifier.bytesIn(entry)
+                entry.deleteRecursively()
+                val after = if (entry.isFile) entry.length() else StorageClassifier.bytesIn(entry)
+                (before - after).coerceAtLeast(0L)
+            }
     }
 
     /**
@@ -407,16 +441,19 @@ class FileStore(
         // A move that replaces what is there in one step, which is what a rename does on Android and what `renameTo` does
         // not do everywhere: two writers committing to one target must each leave a whole file, never a gap between a
         // delete and a rename for the other to fall into.
-        repeat(COMMIT_ATTEMPTS) { attempt ->
+        for (attempt in 0 until COMMIT_ATTEMPTS) {
             try {
                 java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
                 return
             } catch (_: UnsupportedOperationException) {
-                // The filesystem has no atomic move: the plain rename below is all there is.
-                return@repeat
+                // The filesystem has no atomic move: the plain rename below is all there is, and asking again changes nothing.
+                break
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                // The same answer for a move between two stores: no retry can make it atomic.
+                break
             } catch (_: java.nio.file.NoSuchFileException) {
                 // The scratch file is gone; no retry can bring it back. The check below fails the write without touching the target.
-                return@repeat
+                break
             } catch (_: IOException) {
                 // Another writer is replacing the same file at this instant (Windows refuses a second replace while the
                 // first is in flight). Android's rename does not, so this is a pause that is almost never taken.
@@ -427,12 +464,17 @@ class FileStore(
         // The scratch file is gone (the startup sweep took it, or it was never written): there is nothing to put in place, and
         // deleting the target below would destroy the good file it already holds.
         if (!temp.exists()) throw IOException("The scratch file for ${target.name} is gone")
-        // Some filesystems refuse a rename over an existing file; replace explicitly.
-        target.delete()
-        if (!temp.renameTo(target)) {
-            temp.delete()
-            throw IOException("Could not commit ${target.name}")
+        // Some filesystems refuse a rename over an existing file. The old file is moved aside first, not deleted, so a rename that
+        // still fails puts it back: the target is never left empty by a failed commit.
+        val aside = File(target.parentFile, "${target.name}.${java.util.UUID.randomUUID().toString().take(UNIQUE_CHARS)}.old")
+        val movedAside = target.exists() && target.renameTo(aside)
+        if (temp.renameTo(target)) {
+            aside.delete()
+            return
         }
+        if (movedAside) aside.renameTo(target)
+        temp.delete()
+        throw IOException("Could not commit ${target.name}")
     }
 
     private fun String.sanitised(): String = replace(Regex("[^A-Za-z0-9._-]"), "_").take(96)
@@ -458,11 +500,20 @@ private fun Throwable.toOsErrorResult(): OsResult<Nothing> = when (this) {
 /** Characters of a random id that make a scratch file's name its own. */
 private const val UNIQUE_CHARS = 8
 
+/** The name of a PDF document's work copy (see [FileStore.pdfWorkFile]). */
+private const val PDF_WORK_NAME = "original.pdf.work"
+
 private const val COMMIT_ATTEMPTS = 12
 private const val COMMIT_PAUSE_MILLIS = 3L
 
 /** How old a scratch file must be before the startup sweep removes it: a write in flight is far younger. */
 private const val TEMP_GRACE_MILLIS = 2L * 60 * 1000
+
+/**
+ * Folders in the export cache that are live work, not copies: `transfer` (TransferViewModel.SESSION_FOLDER), `transfer-share`
+ * (TransferViewModel.SHARE_FOLDER) and `signatures` (SignatureSheets CAPTURE_FOLDER, `export/signatures`).
+ */
+private val LIVE_EXPORT_FOLDERS = setOf("transfer", "transfer-share", "signatures")
 
 /** A document id as `Ids.document()` makes it, the first part of an export's name (`<documentId>_<key>`). */
 private val DOCUMENT_ID = Regex("d[0-9A-Z]{16}")

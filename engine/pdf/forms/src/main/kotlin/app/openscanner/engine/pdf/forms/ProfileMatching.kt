@@ -56,6 +56,8 @@ object ProfileMatching {
     fun matchesOf(text: String): Set<ProfileField> {
         val words = words(text)
         if (words.isEmpty()) return emptySet()
+        // A field about someone else (an employer, an emergency contact, a witness) is not the person's own name, address or number.
+        if (words.any { it in SOMEONE_ELSE }) return emptySet()
         val joined = words.joinToString("")
         val found = LinkedHashSet<ProfileField>()
         if (isFullName(words, joined)) found += ProfileField.FULL_NAME
@@ -106,6 +108,17 @@ object ProfileMatching {
         "nick", "domain", "account", "bank", "father", "mother", "spouse", "guardian", "employer", "pet", "project",
         "document", "form", "sign", "signature", "organisation", "organization", "org", "previous", "other", "parent",
         "child", "street", "town", "city", "country", "beneficiary", "agent", "witness",
+    )
+
+    /**
+     * The words of a field about another person, a business or a place the person does not live: a suggestion from the profile for it
+     * would be the wrong value. Bank is not here, since a bank account number is the person's own (IBAN).
+     */
+    private val SOMEONE_ELSE = setOf(
+        "emergency", "reference", "referee", "nominee", "guarantor", "employer", "company", "business", "organisation", "organization",
+        "school", "witness", "spouse", "partner", "parent", "father", "mother", "child", "guardian", "dependant", "dependent",
+        "beneficiary", "agent", "landlord", "tenant", "doctor", "physician", "previous", "former", "next", "kin", "work", "office",
+        "trustee", "executor", "attorney", "proxy", "lawyer",
     )
 
     private fun isFullName(words: List<String>, joined: String): Boolean {

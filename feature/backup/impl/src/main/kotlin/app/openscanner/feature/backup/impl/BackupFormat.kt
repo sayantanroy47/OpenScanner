@@ -25,7 +25,10 @@ enum class BackupError {
     /** A segment does not authenticate: a byte was changed, or segments were moved or swapped. */
     CORRUPT,
 
-    /** The file ends early: the last segment is missing, as an interrupted copy leaves it. */
+    /**
+     * The file ends early: its last segment is missing or cut short, as an interrupted copy leaves it. A short last segment that
+     * does not open is reported here too, because a cut and a changed byte cannot be told apart in it.
+     */
     TRUNCATED,
 
     /** The library in the backup has a newer database schema than this app can open. */

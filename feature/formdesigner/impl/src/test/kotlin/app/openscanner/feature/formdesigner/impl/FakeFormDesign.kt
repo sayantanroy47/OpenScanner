@@ -47,6 +47,9 @@ internal class FakeFormDesignSession(
     var boxes: List<PdfDrawnBox> = emptyList()
     var saveResult: OsResult<Unit> = OsResult.success(Unit)
     var failCreates = false
+
+    /** When set, a field update throws, as a form engine that trips over a file does. */
+    var throwOnUpdate = false
     var closed = false
     private var dirty = false
     private var nextId = 100
@@ -89,6 +92,7 @@ internal class FakeFormDesignSession(
     }
 
     override suspend fun updateField(page: Int, id: Int, spec: FormFieldSpec): Boolean {
+        if (throwOnUpdate) throw IllegalStateException("the form refused the change")
         val list = pageFields(page)
         val index = list.indexOfFirst { it.id == id }
         if (index < 0) return false

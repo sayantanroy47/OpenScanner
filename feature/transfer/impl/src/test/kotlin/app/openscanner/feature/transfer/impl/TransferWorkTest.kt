@@ -31,8 +31,9 @@ class TransferWorkTest {
     @Test
     fun serving_counts_the_downloads_out_of_the_documents_offered() {
         val serving = TransferPhase.Serving(
-            url = "http://192.168.1.2:8080",
-            pin = "1234",
+            url = "https://192.168.1.2:8080",
+            pin = "123456",
+            fingerprint = "3F:9A",
             offered = listOf("Invoice.pdf", "Letter.pdf", "Form.pdf"),
             downloads = 1,
         )
@@ -45,7 +46,7 @@ class TransferWorkTest {
 
     @Test
     fun a_session_with_nothing_offered_has_no_number_to_show() {
-        val serving = TransferPhase.Serving(url = "http://x", pin = "0000", offered = emptyList(), downloads = 0)
+        val serving = TransferPhase.Serving(url = "https://x", pin = "000000", fingerprint = "", offered = emptyList(), downloads = 0)
 
         assertThat(transferWorkItems(serving).single().progress).isNull()
     }

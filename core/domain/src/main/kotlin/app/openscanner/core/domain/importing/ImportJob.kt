@@ -8,10 +8,10 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.document.recipeWrites
 import app.openscanner.core.domain.imaging.StillPageDetector
-import app.openscanner.core.domain.imaging.detect
 import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.QualityFlag
 import app.openscanner.core.model.SourceMode
 import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.pdf.DocumentRasterizer
@@ -55,6 +55,11 @@ class ImportJob(
      * default is English, for tests and for a caller that does not.
      */
     private val pictureTitlePrefix: String = "Imported",
+    /**
+     * Reads a kept PDF's own text into the search index and names it from it (A9-D02), page by page as part of the import; null keeps
+     * a PDF findable by its title only, as in a test that is not about search.
+     */
+    private val pdfText: PdfTextIndex? = null,
 ) {
     /** Imports [request]; [onProgress] is told `(pages done, pages expected)` as it goes. */
     suspend fun run(request: ImportRequest, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): ImportOutcome =
@@ -87,7 +92,8 @@ class ImportJob(
         val counts = classified.associate { (staged, format) ->
             staged to when {
                 format.isPicture -> 1
-                keptAsPdf(format, request) -> if (pagesOf.getValue(staged) > 0) 1 else 0
+                // Keeping the file is one step; reading its text is one more for each page, so a long PDF's progress moves.
+                keptAsPdf(format, request) -> if (pagesOf.getValue(staged) > 0) 1 + (if (pdfText != null) pagesOf.getValue(staged) else 0) else 0
                 else -> pagesOf.getValue(staged)
             }
         }
@@ -99,6 +105,9 @@ class ImportJob(
         val pdfDocuments = HashSet<DocumentId>()
         var imported = 0
         var gallery: DocumentId? = request.target
+        // The pages made from pictures, in the order they were made: the ones the person is asked to check the crop of, as a shot
+        // is checked after the camera takes it. A PDF page drawn into a scan is a page edge to edge and has no outline to check.
+        val pictured = ArrayList<PageId>()
 
         suspend fun add(
             documentId: DocumentId,
@@ -112,7 +121,10 @@ class ImportJob(
             if (page != null) {
                 imported++
                 touched += documentId
-                if (detect) cropToPage(page.id, page.originalPath)
+                if (detect) {
+                    cropToPage(page.id, page.originalPath)
+                    pictured += page.id
+                }
             }
             return page != null
         }
@@ -129,7 +141,11 @@ class ImportJob(
                 failed += staged.displayName
             } else {
                 // "Imported" and the time is the app's stand-in, not a name anyone chose, so automatic naming may replace it.
-                val document = gallery ?: newDocument(pictureTitle, request.sourceApp, lockTitle = namedTitle != null).also { gallery = it }
+                // A document made from one picture alone carries that picture's hash, so importing it again warns (A9-D01).
+                val hash = staged.sha256.takeIf { pictures.size == 1 }
+                val document = gallery
+                    ?: newDocument(pictureTitle, request.sourceApp, lockTitle = namedTitle != null, contentSha256 = hash)
+                        .also { gallery = it }
                 if (!add(document, picture.jpeg, picture.widthPx, picture.heightPx, detect = true)) {
                     failed += staged.displayName
                 }
@@ -145,15 +161,32 @@ class ImportJob(
             if (pages > 0) {
                 val cover = documents.render(staged.file, 0, COVER_DPI, COVER_LONG_EDGE_PX)?.jpeg
                 val title = request.title ?: stemOf(staged.displayName)
-                val created = repository.createPdfDocument(title, staged.file, pages, cover, sourceApp = request.sourceApp)
+                val created = repository.createPdfDocument(
+                    title,
+                    staged.file,
+                    pages,
+                    cover,
+                    sourceApp = request.sourceApp,
+                    contentSha256 = staged.sha256,
+                    // A name the person chose (or typed for the import) is kept; `scan_0012` may be replaced by one read from the text.
+                    lockTitle = request.title != null || !GeneratedNames.looksGenerated(title),
+                )
                 if (created == null) {
                     failed += staged.displayName
+                    // The pages of a file that was not kept are not read: the count moves on past them.
+                    if (pdfText != null) done += pages
                 } else {
                     imported += pages
                     touched += created.id
                     pdfDocuments += created.id
                 }
                 onProgress(++done, total)
+                if (created != null && pdfText != null) {
+                    val before = done
+                    readText(pdfText, created.id, pages) { read -> onProgress(before + read, total) }
+                    done += pages
+                    onProgress(done, total)
+                }
             }
         }
 
@@ -161,19 +194,24 @@ class ImportJob(
             if (!format.isDocument) continue
             if (keptAsPdf(format, request)) continue
             val pages = counts.getValue(staged)
+            if (pages == 0) continue
             var document: DocumentId? = request.target
-            for (index in 0 until pages) {
-                val page = documents.render(staged.file, index, limits.dpi, limits.pageLongEdgePx)
-                if (page == null) {
-                    failed += "${staged.displayName} (${index + 1})"
-                } else {
-                    val into =
-                        document ?: newDocument(request.title ?: stemOf(staged.displayName), request.sourceApp).also { document = it }
-                    if (!add(into, page.jpeg, page.widthPx, page.heightPx))
-                        failed +=
-                            "${staged.displayName} (${index + 1})"
+            // One reader for the file's whole loop: a rasterizer that reopens the file for every page would parse a 200-page PDF 200 times.
+            documents.withPages(staged.file) { renderer ->
+                for (index in 0 until pages) {
+                    val page = renderer.render(index, limits.dpi, limits.pageLongEdgePx)
+                    if (page == null) {
+                        failed += "${staged.displayName} (${index + 1})"
+                    } else {
+                        val into = document
+                            ?: newDocument(request.title ?: stemOf(staged.displayName), request.sourceApp, contentSha256 = staged.sha256)
+                                .also { document = it }
+                        if (!add(into, page.jpeg, page.widthPx, page.heightPx)) {
+                            failed += "${staged.displayName} (${index + 1})"
+                        }
+                    }
+                    onProgress(++done, total)
                 }
-                onProgress(++done, total)
             }
         }
 
@@ -187,25 +225,44 @@ class ImportJob(
             pagesImported = imported,
             failed = failed,
             noSpace = request.noSpace,
+            checkPages = pictured.toList(),
         )
+    }
+
+    /**
+     * Reads a kept PDF's text into the index and names it from it (A9-D02), telling [onRead] each page read. A PDF whose text cannot be
+     * read stays a PDF that is found by its title; that never fails the import. A cancellation stops the import here, and the text is
+     * read again at the next start ([PdfTextIndex.catchUp]).
+     */
+    private suspend fun readText(index: PdfTextIndex, id: DocumentId, pages: Int, onRead: (Int) -> Unit) {
+        try {
+            index.index(id) { read, _ -> onRead(read.coerceAtMost(pages)) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            OsLog.w("Import", "a PDF's text was not indexed: ${failure.javaClass.simpleName}")
+        }
     }
 
     /**
      * Sets a picture's crop to the page found in it, when one is found with confidence.
      *
      * A page the detector cannot find keeps no crop, which is the whole picture; the person can still draw one in the
-     * review screen. A failure here never fails the import: a page without a crop is a page.
+     * review screen. A failure here never fails the import: a page without a crop is a page. An outline that is probably not the
+     * page is marked, so the review asks for a look at it rather than the page being kept on the wrong object (S1-D03).
      */
     private suspend fun cropToPage(pageId: PageId, path: String) {
         // A scan or a screenshot is already the page: a detected outline inside it would only cut into it or skew it.
         if (orNull { detector?.fillsFrame(path) } == true) return
-        val found = orNull { detector?.detect(path) } ?: return
+        val found = orNull { detector?.detectChecked(path) } ?: return
+        val quad = found.detection.quad
         // Read and written under the shared recipe lock, as every other change to a page's recipe is: a turn the pipeline settles
         // meanwhile must not be written back over with the recipe read here.
         recipeWrites.withLock {
             val page = repository.page(pageId) ?: return@withLock
-            repository.updateRecipe(pageId, page.recipe.copy(quad = found.quad, capturedQuad = found.quad))
+            repository.updateRecipe(pageId, page.recipe.copy(quad = quad, capturedQuad = quad))
         }
+        if (found.doubtful) repository.setQuality(pageId, QualityFlag.CROP_DOUBTFUL)
     }
 
     /** [block]'s result, or null when it fails; a cancellation is not a failure and still stops the import. */
@@ -217,9 +274,22 @@ class ImportJob(
         null
     }
 
-    private suspend fun newDocument(title: String, sourceApp: String?, lockTitle: Boolean = true): DocumentId =
+    private suspend fun newDocument(
+        title: String,
+        sourceApp: String?,
+        lockTitle: Boolean = true,
+        /** The hash of the one file the document is made from (A9-D01), or null when it is made from several or appended to. */
+        contentSha256: String? = null,
+    ): DocumentId =
         // A title that is the file's own name was chosen by the person when they saved it: automatic naming leaves it alone.
-        repository.create(title = title, sourceMode = SourceMode.IMPORT, isDraft = false, lockTitle = lockTitle, sourceApp = sourceApp).id
+        repository.create(
+            title = title,
+            sourceMode = SourceMode.IMPORT,
+            isDraft = false,
+            lockTitle = lockTitle,
+            sourceApp = sourceApp,
+            contentSha256 = contentSha256,
+        ).id
 
     private fun sniff(file: File): ImportFormat = runCatching {
         file.inputStream().use { input ->
@@ -265,8 +335,11 @@ data class ImportRequest(
     val noSpace: Boolean = false,
 )
 
-/** A file copied into the app's own storage, so the import does not depend on a grant that may be revoked. */
-data class StagedFile(val file: File, val displayName: String)
+/**
+ * A file copied into the app's own storage, so the import does not depend on a grant that may be revoked. [sha256] is the hash of its
+ * bytes, taken while it was copied (A9-D01), or null when it is not known; it is recorded on the document made from this file alone.
+ */
+data class StagedFile(val file: File, val displayName: String, val sha256: String? = null)
 
 /** How an import went. */
 data class ImportOutcome(
@@ -277,6 +350,12 @@ data class ImportOutcome(
     val failed: List<String>,
     /** True when files were left out because the phone ran out of storage, so the screen says the phone is full. */
     val noSpace: Boolean = false,
+    /**
+     * The pages made from pictures, in order: the import screen opens the crop check on them, as the camera does after a shot
+     * (the owner's demand after the 2026-10-31 device pass, where an import went straight to "Imported" with no look at the crop).
+     * Pages drawn from a PDF are not here: they are pages edge to edge.
+     */
+    val checkPages: List<PageId> = emptyList(),
 ) {
     val isTotalFailure: Boolean get() = pagesImported == 0
 }

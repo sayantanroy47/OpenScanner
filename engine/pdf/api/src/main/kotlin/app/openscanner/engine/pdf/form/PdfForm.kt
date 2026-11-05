@@ -115,6 +115,12 @@ interface PdfFormDocument {
     suspend fun calculationOrder(): List<String>
 
     /**
+     * True when the form is a dynamic XFA form (A12a-017): one laid out by Adobe's XFA engine, which this app does not run, so its
+     * fields cannot be filled here. A static XFA form that also carries an ordinary AcroForm is not one. False by default.
+     */
+    suspend fun dynamicXfa(): Boolean = false
+
+    /**
      * Sets a text field's value and redraws its appearance. The value is stored as given: the caller has already checked it against
      * the field's format and keystroke rules. False when the widget is gone or MuPDF refuses the write.
      */

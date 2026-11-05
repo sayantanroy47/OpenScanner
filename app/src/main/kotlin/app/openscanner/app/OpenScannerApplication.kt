@@ -149,7 +149,12 @@ class OpenScannerApplication : Application(), Configuration.Provider, Automation
         // The graph is the largest cost of the first frame, and the shell would otherwise build it on the main thread while composing.
         // Building it here on a worker starts that work a frame earlier; the lazy property is synchronised, so a shell that asks while
         // the build is still running waits for the same instance rather than making a second one.
-        container.applicationScope.launch(Dispatchers.Default) { runCatching { graph } }
+        // The time-zone rules are loaded first: the first ZoneId.systemDefault() in a process reads ICU's zone data, and the 2026-10-31
+        // cold-start ANR caught the main thread doing exactly that inside a graph constructor (D3-001). Warm here, it is a cache hit there.
+        container.applicationScope.launch(Dispatchers.Default) {
+            runCatching { java.time.ZoneId.systemDefault() }
+            runCatching { graph }
+        }
         // A consent page hands the person back here when it is done, and the connection is finished the next time the app comes
         // to the front (FR-SND-006, FR-SND-009). Off the main thread, because the graph may have to be built first; a destination
         // that fails stays unconnected rather than failing the start.
@@ -204,9 +209,11 @@ class OpenScannerApplication : Application(), Configuration.Provider, Automation
         )
         reporter.install()
         // Native crashes and ANRs never reach the handler; Android says afterwards how the last process ended. Off the main
-        // thread, because an ANR's trace is a file to read.
-        val consent = app.openscanner.core.common.CrashConsent.isOn(this)
-        Thread({ app.openscanner.core.common.ExitReports.collect(this, reporter, consent) }, "exit-reports").start()
+        // thread, because an ANR's trace is a file to read, and the consent is a preferences read that the first start pays for.
+        Thread({
+            val consent = app.openscanner.core.common.CrashConsent.isOn(this)
+            app.openscanner.core.common.ExitReports.collect(this, reporter, consent)
+        }, "exit-reports").start()
     }
 
     /**

@@ -28,7 +28,7 @@ object OcrEdit {
             val source = if (sameShape) index else matched?.get(index)
             val box = source?.let { original.lines.getOrNull(it)?.bounds }
             val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-            OcrLine(layOut(words, box, index, block, original.lines.getOrNull(index)?.words?.firstOrNull()), block)
+            OcrLine(layOut(words, box, index, block), block)
         }
         return original.copy(lines = lines, userEdited = true)
     }
@@ -47,7 +47,7 @@ object OcrEdit {
         val fixed = if (pieces.size == 1) {
             listOf(word.copy(text = pieces.single(), confidence = 1f, alternatives = emptyList()))
         } else {
-            layOut(pieces, word.bounds.takeIf { word.hasUsableBox }, word.lineIndex, word.blockIndex, word)
+            layOut(pieces, word.bounds.takeIf { word.hasUsableBox }, word.lineIndex, word.blockIndex)
         }
         return withLine(original, ref.line) { words ->
             words.subList(0, ref.word) + fixed + words.subList(ref.word + 1, words.size)
@@ -144,7 +144,7 @@ object OcrEdit {
     private const val MIN_LINE_MATCH = 0.5
 
     /** Lays [words] along [box] (left, top, right, bottom) in proportion to their lengths; no box, no usable corners. */
-    private fun layOut(words: List<String>, box: FloatArray?, line: Int, block: Int, like: OcrWord?): List<OcrWord> {
+    private fun layOut(words: List<String>, box: FloatArray?, line: Int, block: Int): List<OcrWord> {
         // The line's width is the words and the spaces between them, so the last word ends where the line ends.
         val total = (words.sumOf { it.length } + (words.size - 1)).coerceAtLeast(1)
         var used = 0
@@ -159,7 +159,7 @@ object OcrEdit {
             }
             used += word.length + 1
             // A corrected word is one a person is sure of.
-            OcrWord(word, corners, confidence = like?.let { 1f } ?: 1f, lineIndex = line, blockIndex = block)
+            OcrWord(word, corners, confidence = 1f, lineIndex = line, blockIndex = block)
         }
     }
 }

@@ -60,10 +60,7 @@ class LinkRepository(
 
     /** Removes the link between two documents, in both directions. */
     suspend fun unlink(first: DocumentId, second: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            links.unlink(first.value, second.value)
-            links.unlink(second.value, first.value)
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_link_remove", it)) })
+        runCatching { links.unlinkBoth(first.value, second.value) }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_link_remove", it)) })
     }
 }
 

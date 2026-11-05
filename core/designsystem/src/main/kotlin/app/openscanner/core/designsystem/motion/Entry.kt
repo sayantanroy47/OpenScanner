@@ -126,7 +126,7 @@ fun Modifier.settle(
 
     LaunchedEffect(visible) {
         if (!motion.animationsEnabled) {
-            progress.snapTo(1f)
+            progress.snapTo(if (visible) 1f else 0f)
         } else if (visible) {
             progress.animateTo(targetValue = 1f, animationSpec = motion.settle)
         } else {
@@ -135,7 +135,8 @@ fun Modifier.settle(
         onSettled?.invoke()
     }
 
-    if (!motion.animationsEnabled) return this
+    // Under reduce motion there is no travel, but a hidden piece must still be hidden: this matches fadeIn.
+    if (!motion.animationsEnabled) return if (visible) this else this.alpha(0f)
 
     return this.graphicsLayer {
         // Interpolated from the two ends rather than animated separately, so the scale and the fade can never

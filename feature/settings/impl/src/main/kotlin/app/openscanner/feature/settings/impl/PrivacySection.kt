@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.OsDates
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
@@ -35,6 +37,7 @@ import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.EgressConsentWriter
 import app.openscanner.core.security.EgressEntry
 import app.openscanner.core.security.EgressOutcome
 import app.openscanner.core.security.EgressPermissions
@@ -49,13 +52,11 @@ import app.openscanner.core.ui.settingsRowHighlight
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
  * The privacy section (NFR-PRIV-001, ARD 14).
@@ -184,7 +185,7 @@ private fun privacyStatusLine(state: PrivacyUiState): String {
 
         state.allowedCount == 0 -> stringResource(
             R.string.os_feature_settings_impl_privacy_status_since,
-            java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date(since ?: 0L)),
+            OsDates.date(OsDates.at(since ?: 0L).toLocalDate()),
         )
 
         else -> pluralStringResource(
@@ -197,6 +198,8 @@ private fun privacyStatusLine(state: PrivacyUiState): String {
 
 /** The section's state. */
 data class PrivacyUiState(
+    /** True when the last change to the consent could not be saved (X7-010); the switch shows the choice that was kept. */
+    val consentNotSaved: Boolean = false,
     val entries: List<EgressEntry> = emptyList(),
     val blockedCount: Int = 0,
     val allowedCount: Int = 0,
@@ -221,7 +224,8 @@ sealed interface PrivacyAction {
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
 class PrivacyViewModel(
     private val auditLog: EgressAuditLog,
-    @Named("egressConsentSink") private val onConsentChange: (EgressConsent) -> Unit,
+    /** Writes the consent; false when the write was refused, and the switch then stays where it was (X7-010). */
+    private val consentWriter: EgressConsentWriter,
     /** The stored consent. The switches show this, so a restart shows what was chosen rather than the refusing default. */
     private val privacySettings: TypedSettingsStore<PrivacySettings>,
 ) : ViewModel() {
@@ -229,8 +233,8 @@ class PrivacyViewModel(
     val state: StateFlow<PrivacyUiState> = mutableState.asStateFlow()
 
     init {
-        viewModelScope.launch { refresh() }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("PrivacySection.init") { refresh() }
+        viewModelScope.launchSafely("PrivacySection.init") {
             privacySettings.flow.collect { stored ->
                 val consent = EgressConsent.entries.firstOrNull { it.name == stored.consent } ?: EgressConsent.None
                 mutableState.value = mutableState.value.copy(consent = consent)
@@ -243,19 +247,25 @@ class PrivacyViewModel(
         // why the consistency is worth having.
         when (action) {
             PrivacyAction.Refresh -> {
-                viewModelScope.launch { refresh() }
+                viewModelScope.launchSafely("PrivacySection.onAction") { refresh() }
             }
 
             PrivacyAction.ClearLog -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("PrivacySection.onAction") {
                     auditLog.clear()
                     refresh()
                 }
             }
 
             is PrivacyAction.SetConsent -> {
-                onConsentChange(action.consent)
-                mutableState.value = mutableState.value.copy(consent = action.consent)
+                viewModelScope.launchSafely("PrivacySection.onAction") {
+                    // The switch moves only once the choice is kept. A refused write says so, and the switch stays where it was.
+                    if (consentWriter.write(action.consent)) {
+                        mutableState.value = mutableState.value.copy(consent = action.consent, consentNotSaved = false)
+                    } else {
+                        mutableState.value = mutableState.value.copy(consentNotSaved = true)
+                    }
+                }
             }
 
         }
@@ -311,6 +321,8 @@ private fun PrivacyContent(
             modifier = Modifier.fillMaxWidth().settingsRowHighlight("privacy.network", highlightEntryId),
         )
         OsDivider()
+        NetworkFeatureLines()
+        OsDivider()
         // The crash report: the switch that keeps one, and the way into the saved report (Read, Share and Delete live there).
         CrashReportsSwitch(highlightEntryId = highlightEntryId)
         OsListRow(
@@ -326,7 +338,7 @@ private fun PrivacyContent(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 4.dp, top = 6.dp)
+                .padding(top = 6.dp)
                 .settingsRowHighlight("privacy.activity", highlightEntryId),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -353,7 +365,7 @@ private fun PrivacyContent(
                 text = stringResource(R.string.os_feature_settings_impl_privacy_ledger_empty),
                 color = OsTheme.colors.inkFaint,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                modifier = Modifier.padding(bottom = 14.dp),
             )
         } else {
             state.entries.take(LEDGER_PREVIEW).forEach { entry ->
@@ -378,6 +390,29 @@ private fun PrivacyContent(
             },
             onDismiss = { confirmingDeleteLog = false },
         )
+    }
+}
+
+/**
+ * Which features can reach the network, one plain line each, so the person can check the claim on this screen (G-006). The lines come
+ * from [LedgerLabels.networkLineRes], which covers every [EgressPurpose].
+ */
+@Composable
+private fun NetworkFeatureLines() {
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        Text(
+            text = stringResource(R.string.os_feature_settings_impl_network_features_title),
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        EgressPurpose.entries.map { LedgerLabels.networkLineRes(it) }.distinct().forEach { line ->
+            Text(
+                text = stringResource(line),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
     }
 }
 
@@ -447,7 +482,7 @@ private fun LedgerRow(entry: EgressEntry) {
                 ),
                 color = OsTheme.colors.inkFaint,
                 style = MaterialTheme.typography.bodySmall.tabular(),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                modifier = Modifier.padding(bottom = 12.dp),
             )
         }
     }

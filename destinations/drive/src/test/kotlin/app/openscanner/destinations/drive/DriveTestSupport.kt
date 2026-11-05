@@ -290,6 +290,7 @@ class FakeDriveServer : AutoCloseable {
         val hash = HASH_QUERY.find(query)
         val folder = FOLDER_QUERY.find(query)
         val named = NAME_QUERY.find(query)
+        val containing = NAME_CONTAINS_QUERY.find(query)
         val matches = when {
             hash != null -> files.filter {
                 it.appProperties["os_hash"] == unquote(hash.groupValues[1]) &&
@@ -304,6 +305,13 @@ class FakeDriveServer : AutoCloseable {
             named != null -> files.filter {
                 it.mimeType != DriveClient.FOLDER_MIME && it.name == unquote(named.groupValues[1]) &&
                     unquote(named.groupValues[2]) in it.parents
+            }
+
+            // The copies of one name, listed once when a KEEP_BOTH upload looks for a free number (Drive's `contains` is a word match;
+            // a substring match is enough for these fixtures).
+            containing != null -> files.filter {
+                it.mimeType != DriveClient.FOLDER_MIME && unquote(containing.groupValues[1]) in it.name &&
+                    unquote(containing.groupValues[2]) in it.parents
             }
 
             else -> return json(400, """{"error":{"code":400,"message":"Invalid query"}}""")
@@ -404,6 +412,10 @@ class FakeDriveServer : AutoCloseable {
         /** A file (not a folder) called a name, in a folder: the duplicate check of a KEEP_BOTH, REPLACE or SKIP upload. */
         private val NAME_QUERY =
             Regex("""name=$QUOTED and $QUOTED in parents and mimeType!='application/vnd\.google-apps\.folder'""")
+
+        /** The files in a folder whose name contains a text: the copies of a name, listed once for a KEEP_BOTH upload. */
+        private val NAME_CONTAINS_QUERY =
+            Regex("""name contains $QUOTED and $QUOTED in parents and mimeType!='application/vnd\.google-apps\.folder'""")
     }
 }
 

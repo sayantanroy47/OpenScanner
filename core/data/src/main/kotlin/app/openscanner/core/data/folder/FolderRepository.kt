@@ -14,7 +14,6 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Ids
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -59,11 +58,9 @@ class FolderRemoval internal constructor(
 /**
  * The folder tree (FR-LIB-002).
  *
- * Only this class writes the `folder` table, and it writes `document.folderId` only through the document DAO, so the two stay
- * consistent: a removal clears the folder from every document that pointed at it in the same call. Storage is written in
- * steps rather than in one transaction, because the app's database does not expose a transaction seam to a repository. The
- * order is chosen so that a crash between steps leaves documents **unfiled** (still in the library), never lost: documents move
- * before their folder row goes.
+ * Only this class writes the `folder` table, so the two stay consistent: a removal clears the folder from every document that
+ * pointed at it in the same call. A removal is one `@Transaction` in the folder DAO (A14b-011), so it lands whole or not at all:
+ * the documents, the subfolders and the folder row change together, and a failure part-way rolls every write back.
  *
  * Names are unique among the folders in one parent, compared without regard to case. The tree never contains a cycle: a folder
  * cannot be moved into itself or into anything below it.
@@ -218,10 +215,9 @@ class FolderRepository(
             name = root.name,
             contents = FolderContents.KEEP,
         )
-        undoingOnFailure(removal) {
+        // One transaction in the folder DAO: the documents, the subfolders and the folder itself move or go together (A14b-011).
+        folders.removeKeeping(root.id, parent, children.map { it.id }) {
             if (inside.isNotEmpty()) documents.setFolder(inside, parent)
-            children.forEach { folders.setParent(it.id, parent) }
-            folders.delete(root.id)
         }
         return removal
     }
@@ -241,30 +237,12 @@ class FolderRepository(
             name = root.name,
             contents = FolderContents.TRASH,
         )
-        undoingOnFailure(removal) {
+        // One transaction in the folder DAO, leaves first, so no row is removed while a child still names it (A14b-011).
+        folders.removeTrashing(subtree.asReversed().map { it.id }) {
             live.forEach { documents.setTrashed(it, stamp, stamp) }
             if (inside.isNotEmpty()) documents.setFolder(inside, null)
-            // Leaves first, so no row is removed while a child still names it.
-            subtree.asReversed().forEach { folders.delete(it.id) }
         }
         return removal
-    }
-
-    /**
-     * Runs the writes of a removal and, when one of them fails, puts back what the earlier ones did before the failure is passed
-     * on. The writes are separate statements (no transaction seam reaches this repository), so without this a failure part-way
-     * left documents in Trash or out of their folder while the caller, told the delete failed, offered no Undo.
-     */
-    private suspend fun undoingOnFailure(removal: FolderRemoval, writes: suspend () -> Unit) {
-        try {
-            writes()
-        } catch (failed: Exception) {
-            withContext(NonCancellable) {
-                runCatching { restoreRows(removal) }
-                    .onFailure { failed.addSuppressed(it) }
-            }
-            throw failed
-        }
     }
 
     /** The folder and every folder below it, parents before children (breadth first). */

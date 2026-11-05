@@ -57,6 +57,13 @@ object FtsQuery {
     fun substringTerms(input: String): List<String> =
         termsOf(input).filter { it.codePointCount(0, it.length) >= TRIGRAM_LENGTH }
 
+    /**
+     * The query as the terms it is read as, joined by single spaces: the punctuation [termsOf] takes off the edges is gone, so
+     * "CV." is "CV". The short-query scan matches its text literally, so it must be given this and not the raw input, or a
+     * query typed with a full stop or a comma finds nothing.
+     */
+    fun normalised(input: String): String = termsOf(input).joinToString(" ")
+
     /** True when a query has only terms too short for the trigram index. */
     fun isShort(input: String): Boolean =
         termsOf(input).let { terms ->

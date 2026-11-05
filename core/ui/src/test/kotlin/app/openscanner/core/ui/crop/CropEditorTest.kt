@@ -121,9 +121,10 @@ class CropEditorTest {
 
     @Test
     fun `a corner is clamped to the image`() {
-        val moved = CropEditor.moveCorner(identity, CropHandle.TOP_LEFT, Point(-3f, 5f))
+        // Clamped to the left edge; clamping onto the bottom-left corner as well would leave a triangle, which is refused.
+        val moved = CropEditor.moveCorner(identity, CropHandle.TOP_LEFT, Point(-3f, 0.5f))
 
-        assertThat(moved.topLeft).isEqualTo(Point(0f, 1f))
+        assertThat(moved.topLeft).isEqualTo(Point(0f, 0.5f))
     }
 
     @Test
@@ -252,5 +253,59 @@ class CropEditorTest {
         assertThat(CropEditor.snapped(Point(0.105f, 0.098f), detected, radius = 0.03f)).isEqualTo(Point(0.1f, 0.1f))
         assertThat(CropEditor.snapped(Point(0.3f, 0.3f), detected, radius = 0.03f)).isEqualTo(Point(0.3f, 0.3f))
         assertThat(CropEditor.snapped(Point(0.3f, 0.3f), emptyList(), radius = 0.03f)).isEqualTo(Point(0.3f, 0.3f))
+    }
+
+    @Test
+    fun `a corner dropped on its neighbour is refused rather than leaving a triangle`() {
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+        assertThat(CropEditor.moveCorner(quad, CropHandle.TOP_LEFT, Point(0.8f, 0.2f))).isEqualTo(quad)
+        assertThat(CropEditor.moveCorner(quad, CropHandle.TOP_LEFT, Point(0.79f, 0.21f))).isEqualTo(quad)
+        // Close, but still a page: allowed.
+        val moved = CropEditor.moveCorner(quad, CropHandle.TOP_LEFT, Point(0.7f, 0.2f))
+        assertThat(moved.topLeft).isEqualTo(Point(0.7f, 0.2f))
+    }
+
+    @Test
+    fun `an edge pushed onto the opposite edge is refused`() {
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+        assertThat(CropEditor.moveEdge(quad, CropHandle.TOP, 0f, 0.595f)).isEqualTo(quad)
+    }
+
+    @Test
+    fun `a keyboard or TalkBack nudge moves one corner by its step and leaves the others alone`() {
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+        val moved = CropEditor.nudgeCorner(quad, CropHandle.BOTTOM_RIGHT, -0.01f, 0.05f)
+        assertThat(moved.bottomRight.x).isWithin(1e-6f).of(0.79f)
+        assertThat(moved.bottomRight.y).isWithin(1e-6f).of(0.85f)
+        assertThat(moved.topLeft).isEqualTo(quad.topLeft)
+        assertThat(moved.topRight).isEqualTo(quad.topRight)
+        assertThat(moved.bottomLeft).isEqualTo(quad.bottomLeft)
+    }
+
+    @Test
+    fun `a nudge past the edge of the picture stops there and reports no change`() {
+        val quad = Quad(Point(0f, 0f), Point(1f, 0f), Point(1f, 1f), Point(0f, 1f))
+        // The top left corner is already at the top left of the picture, so a step up or left is refused.
+        assertThat(CropEditor.nudgeCorner(quad, CropHandle.TOP_LEFT, -0.01f, 0f)).isEqualTo(quad)
+        assertThat(CropEditor.nudgeCorner(quad, CropHandle.TOP_LEFT, 0f, -0.01f)).isEqualTo(quad)
+        // A step inwards is taken.
+        assertThat(CropEditor.nudgeCorner(quad, CropHandle.TOP_LEFT, 0.01f, 0f).topLeft).isEqualTo(Point(0.01f, 0f))
+    }
+
+    @Test
+    fun `a nudge that would fold the quad or squeeze a side is refused`() {
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+        // Walking the top right corner left, a step at a time, stops at the top left corner's side rather than crossing it.
+        var current = quad
+        repeat(100) { current = CropEditor.nudgeCorner(current, CropHandle.TOP_RIGHT, -0.01f, 0f) }
+        assertThat(current.topRight.x).isGreaterThan(current.topLeft.x)
+        assertThat(current.topRight.x - current.topLeft.x).isAtLeast(CropEditor.MIN_SIDE - 1e-4f)
+    }
+
+    @Test
+    fun `a nudge of an edge handle is ignored, because edges move through moveEdge`() {
+        val quad = Quad(Point(0.2f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.8f), Point(0.2f, 0.8f))
+        assertThat(CropEditor.nudgeCorner(quad, CropHandle.TOP, 0.1f, 0.1f)).isEqualTo(quad)
+        assertThat(CropEditor.nudgeCorner(quad, CropHandle.BODY, 0.1f, 0.1f)).isEqualTo(quad)
     }
 }

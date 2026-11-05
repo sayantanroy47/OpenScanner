@@ -106,5 +106,35 @@ data class ManagedConfig(
             val text = (value as? String)?.trim() ?: return null
             return text.takeIf { ADDRESS.matches(it) }
         }
+
+        /**
+         * Reads a configuration kept by [toStored]. Unlike [parse], a stored value is already typed, so a missing or mistyped value
+         * takes the unrestricted default. An allowlist kept as an empty set stays empty: it allows nothing.
+         */
+        internal fun fromStored(read: (String) -> Any?): ManagedConfig = ManagedConfig(
+            allowedDestinations = (read(Keys.ALLOWED_DESTINATIONS) as? Set<*>)?.filterIsInstance<String>()?.toSet(),
+            disableCloud = parseFlag(read(Keys.DISABLE_CLOUD)),
+            disableAi = parseFlag(read(Keys.DISABLE_AI)),
+            forceAppLock = parseFlag(read(Keys.FORCE_APP_LOCK)),
+            forceSecureScreen = parseFlag(read(Keys.FORCE_SECURE_SCREEN)),
+            disableWifiTransfer = parseFlag(read(Keys.DISABLE_WIFI_TRANSFER)),
+            defaultEmailRecipient = read(Keys.DEFAULT_EMAIL_RECIPIENT) as? String,
+            allowAuditExport = parseFlag(read(Keys.ALLOW_AUDIT_EXPORT)),
+        )
+    }
+
+    /**
+     * The configuration as typed values, for the copy [ManagedConfigSource] keeps on the device (A11c-023). The values are a Boolean,
+     * a String or a Set of ids, which is what [fromStored] reads back. An absent property stays absent, so null is kept as null.
+     */
+    internal fun toStored(): Map<String, Any> = buildMap {
+        allowedDestinations?.let { put(Keys.ALLOWED_DESTINATIONS, it) }
+        put(Keys.DISABLE_CLOUD, disableCloud)
+        put(Keys.DISABLE_AI, disableAi)
+        put(Keys.FORCE_APP_LOCK, forceAppLock)
+        put(Keys.FORCE_SECURE_SCREEN, forceSecureScreen)
+        put(Keys.DISABLE_WIFI_TRANSFER, disableWifiTransfer)
+        defaultEmailRecipient?.let { put(Keys.DEFAULT_EMAIL_RECIPIENT, it) }
+        put(Keys.ALLOW_AUDIT_EXPORT, allowAuditExport)
     }
 }

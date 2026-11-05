@@ -40,14 +40,24 @@ class OrtRuntime(
     private val tier: DeviceTier,
     private val environment: OrtEnvironment = OrtEnvironment.getEnvironment("openscanner"),
 ) : EngineMemory.Releasable {
-    /** Open sessions by model id, each with the hash of the file it was opened from. */
+    /** Open sessions by model id, each with the hash of the file it was opened from. Guarded by [state]. */
     private val sessions = HashMap<String, Cached>()
 
-    /** Sessions replaced by a newer file under the same id, closed once no run can be using them. */
+    /** Sessions replaced by a newer file under the same id, closed once no run can be using them. Guarded by [state]. */
     private val retired = ArrayList<OrtSession>()
 
-    /** Set by a trim that could not close at once because a run was in flight. */
+    /** Set by a trim that could not close at once because a run was in flight. Guarded by [state]. */
     private var closeAllPending = false
+
+    /**
+     * Guards [sessions], [retired] and [closeAllPending]. Every section under it is short, and no model is read or opened while it is
+     * held: a trim is delivered on the main thread and takes this lock, so a load that held it would stall the main thread for as long
+     * as the model took to read and create (A14-002).
+     */
+    private val state = Any()
+
+    /** Serialises loads, so one model is opened once and two loads never race. Only [session] takes it; the trim path never does. */
+    private val opening = Any()
 
     /** Held for reading by [withSession] while a session runs and for writing while sessions are closed. */
     @PublishedApi
@@ -79,40 +89,43 @@ class OrtRuntime(
      *
      * @throws ModelIntegrityException when the file does not hash to [ModelSpec.sha256]
      */
-    @Synchronized
     fun session(spec: ModelSpec, readBytes: () -> ByteArray, variableShapes: Boolean = false): OrtSession {
         val hash = spec.sha256.lowercase()
-        sessions[spec.id]?.let { cached ->
-            if (cached.sha256 == hash) return cached.session
-            // Another thread may be running the old file right now, so it is closed later, not here.
-            sessions.remove(spec.id)
-            retired += cached.session
+        synchronized(opening) {
+            val cached = synchronized(state) { sessions[spec.id] }
+            if (cached != null && cached.sha256 == hash) return cached.session
+            if (cached != null) {
+                // Another thread may be running the old file right now, so it is closed later, not here.
+                synchronized(state) {
+                    sessions.remove(spec.id)
+                    retired += cached.session
+                }
+            }
+            val bytes = spec.verified(readBytes())
+            val session = OrtSession.SessionOptions().use { options ->
+                options.setIntraOpNumThreads(intraOpThreads)
+                options.setInterOpNumThreads(1)
+                options.setOptimizationLevel(
+                    if (keepsArena) {
+                        OrtSession.SessionOptions.OptLevel.ALL_OPT
+                    } else {
+                        OrtSession.SessionOptions.OptLevel.BASIC_OPT
+                    },
+                )
+                // The camera model runs at 10-15 Hz on a fixed shape: the memory pattern is worth planning once. A model that is
+                // fed a different shape for every page (the text detector, the recogniser) would have a pattern planned and kept
+                // for each of them, which is memory that grows with the pages and is never used twice (M1 1.24).
+                options.setMemoryPatternOptimization(!variableShapes)
+                if (variableShapes && !keepsArena) options.setCPUArenaAllocator(false)
+                environment.createSession(bytes, options)
+            }
+            synchronized(state) { sessions[spec.id] = Cached(hash, session) }
+            return session
         }
-        val bytes = spec.verified(readBytes())
-        val session = OrtSession.SessionOptions().use { options ->
-            options.setIntraOpNumThreads(intraOpThreads)
-            options.setInterOpNumThreads(1)
-            options.setOptimizationLevel(
-                if (keepsArena) {
-                    OrtSession.SessionOptions.OptLevel.ALL_OPT
-                } else {
-                    OrtSession.SessionOptions.OptLevel.BASIC_OPT
-                },
-            )
-            // The camera model runs at 10-15 Hz on a fixed shape: the memory pattern is worth planning once. A model that is
-            // fed a different shape for every page (the text detector, the recogniser) would have a pattern planned and kept
-            // for each of them, which is memory that grows with the pages and is never used twice (M1 1.24).
-            options.setMemoryPatternOptimization(!variableShapes)
-            if (variableShapes && !keepsArena) options.setCPUArenaAllocator(false)
-            environment.createSession(bytes, options)
-        }
-        sessions[spec.id] = Cached(hash, session)
-        return session
     }
 
     /** How many sessions are open; for tests and the diagnostics screen. */
-    @get:Synchronized
-    val openSessions: Int get() = sessions.size
+    val openSessions: Int get() = synchronized(state) { sessions.size }
 
     /**
      * Runs [block] on the session for [spec], opened from [readBytes] on first use. A session is closed only while no run
@@ -142,7 +155,7 @@ class OrtRuntime(
      */
     override fun release(level: Int) {
         if (!closesSessionsAt(level)) return
-        synchronized(this) { closeAllPending = true }
+        synchronized(state) { closeAllPending = true }
         closePendingIfIdle()
     }
 
@@ -151,7 +164,7 @@ class OrtRuntime(
      * as a language pack the person removed: without this its native session stayed open until the next memory trim.
      */
     fun evict(modelId: String) {
-        synchronized(this) { sessions.remove(modelId)?.let { retired += it.session } }
+        synchronized(state) { sessions.remove(modelId)?.let { retired += it.session } }
         closePendingIfIdle()
     }
 
@@ -173,18 +186,25 @@ class OrtRuntime(
         }
     }
 
-    @Synchronized
-    private fun hasPending(): Boolean = closeAllPending || retired.isNotEmpty()
+    private fun hasPending(): Boolean = synchronized(state) { closeAllPending || retired.isNotEmpty() }
 
-    @Synchronized
+    /**
+     * Takes what is due out of the registry under [state], then closes it outside the lock: a native close is not held under a lock
+     * that a trim on the main thread also takes. Called only while no run holds a session (the caller holds the write lock).
+     */
     private fun closePending() {
-        if (closeAllPending) {
-            sessions.values.forEach { runCatching { it.session.close() } }
-            sessions.clear()
-            closeAllPending = false
+        val due = synchronized(state) {
+            val taken = ArrayList<OrtSession>()
+            if (closeAllPending) {
+                sessions.values.mapTo(taken) { it.session }
+                sessions.clear()
+                closeAllPending = false
+            }
+            taken += retired
+            retired.clear()
+            taken
         }
-        retired.forEach { runCatching { it.close() } }
-        retired.clear()
+        due.forEach { runCatching { it.close() } }
     }
 
     /** Closes everything and leaves the registry; waits for runs in flight, so it is not for the main thread. */
@@ -192,7 +212,7 @@ class OrtRuntime(
         val writing = running.writeLock()
         writing.lock()
         try {
-            synchronized(this) { closeAllPending = true }
+            synchronized(state) { closeAllPending = true }
             closePending()
         } finally {
             writing.unlock()

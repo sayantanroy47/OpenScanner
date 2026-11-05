@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.designsystem.layout.LocalDockClearance
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
@@ -23,6 +23,7 @@ import app.openscanner.core.navigation.InboxRoute
 import app.openscanner.core.navigation.KitRoute
 import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
+import app.openscanner.core.navigation.PdfMergeRoute
 import app.openscanner.core.navigation.PersonRoute
 import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.ShareRoute
@@ -101,7 +102,12 @@ class LibraryEntries
                             LibraryScreen(
                                 onOpenDocument = { documentId -> navigator.openDetail(DocumentRoute(documentId.value)) },
                                 onRunRecipe = { documentIds -> navigator.goTo(RecipesRoute(documentIds = documentIds.map { it.value })) },
-                                onShareDocument = { documentId -> navigator.goTo(ShareRoute(documentId = documentId.value)) },
+                                onMergePdfs = { ids -> navigator.goTo(PdfMergeRoute(documentIds = ids.map { it.value })) },
+                                onShareDocuments = { ids ->
+                                    ids.firstOrNull()?.let { first ->
+                                        navigator.goTo(ShareRoute(documentId = first.value, moreDocumentIds = ids.drop(1).map { it.value }))
+                                    }
+                                },
                                 onOpenTrash = { navigator.goTo(TrashRoute) },
                                 onScan = { navigator.goTo(CameraRoute()) },
                                 onResumeDraft = { documentId ->
@@ -119,11 +125,12 @@ class LibraryEntries
                             )
                         }
                         // Once, after five files have gone out of the app: one question and a link (M1 1.25-04).
+                        // The card sits above the dock where one stands over the library (LocalDockClearance), and the navigation bar.
                         ReviewPromptHost(
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(bottom = REVIEW_ABOVE_DOCK),
+                                .padding(bottom = LocalDockClearance.current),
                         )
                     }
                 }
@@ -133,6 +140,7 @@ class LibraryEntries
                     target = route.target?.let(::DocumentId),
                     workId = route.workId,
                     dropped = route.dropped,
+                    held = route.held,
                     onBack = { navigator.back() },
                     onOpenDocument = { documentId ->
                         navigator.replaceAll(LibraryRoute, DocumentRoute(documentId.value))
@@ -141,6 +149,3 @@ class LibraryEntries
             }
         }
     }
-
-/** The library's dock stands over the bottom of the screen; the card sits above it. */
-private val REVIEW_ABOVE_DOCK = 96.dp

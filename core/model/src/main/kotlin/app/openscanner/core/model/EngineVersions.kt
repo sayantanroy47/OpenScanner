@@ -13,14 +13,31 @@ object EngineVersions {
     /** Classic quad detector: Hough lines plus perimeter scoring. */
     const val DETECTOR_CLASSIC = "det-classic-1"
 
-    /** Learned corner-heatmap detector; absent until its model ships (Phase 6). */
-    const val DETECTOR_ML = "det-ml-0"
+    /**
+     * The learned still detector's outline. det-ml-1 (2026-11-05, audit3 S7): a still's outline is read again in the page's
+     * straightened frame and put on the paper's edge (EdgeSnap), and an outline with no page's shape is not offered (OutlineShape).
+     * Outlines are found once, at capture or import, so nothing already kept changes.
+     */
+    const val DETECTOR_ML = "det-ml-1"
 
-    /** Perspective warp and orientation normalisation. */
-    const val WARP = "warp-2"
+    /**
+     * Perspective warp and orientation normalisation. warp-3: a page renders at its native size, with the new aspect bound, so
+     * renders made under warp-2 at the old fixed 2,480 px width are made again (S1-C03). warp-4 (2026-11-05, audit3 S7): a page
+     * with no recorded focal length whose corners give none a phone can have is shaped with a typical phone's, so its height can
+     * change and renders made under warp-3 are made again.
+     */
+    const val WARP = "warp-4"
 
-    /** The filter pipeline (Phase 7). */
-    const val FILTERS = "filters-2"
+    /**
+     * The filter pipeline (Phase 7). filters-4 (2026-11-05, audit3 S6): the whiten black point is capped at half the paper,
+     * B&W no longer blackens a hand's shadow, and Auto chooses its look from the page's own lighting, so renders are made again.
+     * filters-5 (2026-11-05, audit3 SH1): Magic Color and Lighten divide out the shadow model's lighting first, so hand and
+     * book-gutter shadows leave colour scans. filters-6 (same day, SH1 round 2): the shadow model's lift no longer tints the
+     * paper, multiplies colour noise or leaves a bright rim beside dark blocks, so renders made under filters-5 are made again.
+     * filters-7 (same day, audit3 SH2): the colour looks keep a coloured page's colours (a red cover no longer turns pink),
+     * so renders made under filters-6 are made again.
+     */
+    const val FILTERS = "filters-7"
     const val COMPOSE = "compose-1"
     const val ROTATE = "rotate-2"
 

@@ -6,6 +6,7 @@ import app.openscanner.core.model.DocumentId
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -68,6 +69,18 @@ class TimelineViewModelTest {
         library.value = library.value + doc("b", LocalDate.of(2026, 8, 20))
 
         assertThat(viewModel.uiState.value.months.single().count).isEqualTo(2)
+    }
+
+    @Test
+    fun `a library read that fails keeps the list on screen and does not end the screen`() {
+        val failing = flow {
+            emit(listOf(doc("a", LocalDate.of(2026, 8, 2))))
+            error("the library could not be read")
+        }
+
+        val viewModel = TimelineViewModel(failing, ZoneOffset.UTC, Dispatchers.Unconfined)
+
+        assertThat(viewModel.uiState.value.months.single().count).isEqualTo(1)
     }
 
     @Test

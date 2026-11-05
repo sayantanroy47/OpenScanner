@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
@@ -87,7 +89,7 @@ internal fun SelectionTopRow(count: Int, onClear: () -> Unit, onSelectAll: () ->
 
 /**
  * The floating bar while pages are selected: Rotate, Move, Duplicate, More (Stitch, ID photo and Remove glare, as each fits the count)
- * and Delete last. Delete goes to Trash with an Undo, which the screen words through [onDeleted].
+ * and Delete last. Delete goes to Trash, and the view model offers the Undo once the pages are out of the document.
  */
 @Composable
 internal fun SelectionBar(
@@ -95,7 +97,6 @@ internal fun SelectionBar(
     glass: GlassState,
     onAction: (DocumentAction) -> Unit,
     onMakeIdPhoto: (String) -> Unit,
-    onDeleted: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (!state.selectionMode) return
@@ -110,7 +111,7 @@ internal fun SelectionBar(
             DockTool(
                 icon = OsIcons.Rotate,
                 label = stringResource(R.string.os_feature_document_impl_rotate_pages),
-                onClick = { selectedIds.forEach { onAction(DocumentAction.RotatePage(it, 90)) } },
+                onClick = { onAction(DocumentAction.RotateSelected(90)) },
                 modifier = Modifier.weight(1f),
             )
             DockTool(
@@ -145,6 +146,10 @@ internal fun SelectionBar(
                         onClick = { onMakeIdPhoto(selectedIds.single().value) },
                     )
                 }
+                OsMenuItem(
+                    label = stringResource(R.string.os_feature_document_impl_reset_pages),
+                    onClick = { onAction(DocumentAction.ResetPages(selectedIds)) },
+                )
                 if (actions.glare) {
                     OsMenuItem(
                         label = stringResource(
@@ -162,10 +167,7 @@ internal fun SelectionBar(
             DockTool(
                 icon = OsIcons.Delete,
                 label = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_delete),
-                onClick = {
-                    onDeleted(selectedIds.size)
-                    onAction(DocumentAction.DeleteSelected(pageTitleFormat))
-                },
+                onClick = { onAction(DocumentAction.DeleteSelected(pageTitleFormat)) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -227,13 +229,22 @@ internal fun DockTool(
 ) {
     Column(
         modifier
-            .height(52.dp)
+            // At least 52 dp, and taller when a large font needs it: a fixed height cut the label off at large text sizes.
+            .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
         Icon(icon, contentDescription = null, tint = OsTheme.colors.inkMuted, modifier = Modifier.size(21.dp))
-        Text(text = label, color = OsTheme.colors.inkMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        // Two lines at most, then cut with an ellipsis: a label that does not fit one line (a large font) wraps instead of losing its end.
+        Text(
+            text = label,
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }

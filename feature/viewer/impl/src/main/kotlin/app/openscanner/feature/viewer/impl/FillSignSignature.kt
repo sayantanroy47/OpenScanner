@@ -39,10 +39,16 @@ internal val LocalSignatureMaker = staticCompositionLocalOf<SignatureMaker?> { n
  *
  * Draw and Type are the signature feature's own maker, reached through its contract; what is made is kept in the library first, then
  * chosen here (`FillSignAction.SignatureMade`), and the step turns to the saved ones with the new one marked. Reuse saved lists the
- * library's entries of the tool's kind, as the step always did.
+ * library's entries of the tool's kind, as the step always did. [onChoose] is what a saved entry does when it is tapped: the tool's own
+ * step chooses it for the next tap, a signature field places it at once (G-001).
  */
 @Composable
-internal fun SignatureStepPanel(ui: FillSignUi, kind: SignatureKind, send: (FillSignAction) -> Unit) {
+internal fun SignatureStepPanel(
+    ui: FillSignUi,
+    kind: SignatureKind,
+    send: (FillSignAction) -> Unit,
+    onChoose: (String) -> Unit = { assetId -> send(FillSignAction.ChoosePicture(assetId)) },
+) {
     val maker = LocalSignatureMaker.current
     val steps = SignatureStep.offered(makerAvailable = maker != null)
     var step by remember(kind, maker != null) {
@@ -68,14 +74,14 @@ internal fun SignatureStepPanel(ui: FillSignUi, kind: SignatureKind, send: (Fill
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
-            SignatureStep.SAVED -> SavedSignatures(ui = ui, kind = kind, canMake = maker != null, send = send)
+            SignatureStep.SAVED -> SavedSignatures(ui = ui, kind = kind, canMake = maker != null, onChoose = onChoose)
         }
     }
 }
 
 /** The library's entries of [kind], one to choose before the tap that places it. */
 @Composable
-private fun SavedSignatures(ui: FillSignUi, kind: SignatureKind, canMake: Boolean, send: (FillSignAction) -> Unit) {
+private fun SavedSignatures(ui: FillSignUi, kind: SignatureKind, canMake: Boolean, onChoose: (String) -> Unit) {
     val choices = ui.pictures.filter { it.kind == kind }
     if (choices.isEmpty()) {
         Text(
@@ -100,7 +106,7 @@ private fun SavedSignatures(ui: FillSignUi, kind: SignatureKind, canMake: Boolea
             OsChip(
                 text = choice.label.ifBlank { stringResource(ViewerR.string.os_feature_viewer_impl_fill_untitled) },
                 selected = ui.chosenPictureId == choice.assetId,
-                onClick = { send(FillSignAction.ChoosePicture(choice.assetId)) },
+                onClick = { onChoose(choice.assetId) },
                 modifier = Modifier.padding(end = 6.dp),
             )
         }

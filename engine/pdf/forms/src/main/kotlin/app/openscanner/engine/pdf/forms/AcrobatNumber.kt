@@ -8,8 +8,8 @@ import java.math.RoundingMode
  * How a number is written, as Acrobat's `AFNumber_Format` describes it (M4 4.1, FR-FRM-004).
  *
  * [separators] picks the grouping and the decimal mark: 0 is `1,234.56`, 1 is `1234.56`, 2 is `1.234,56` and 3 is `1234,56`.
- * [negative] picks how a negative number is shown: 0 is `-1234`, 1 is `1234` (red in Acrobat; the colour is not kept here), 2 is `(1234)`
- * and 3 is `(1234)` (red). [currency] 1 shows [currencySymbol], before the number when [prependCurrency] and after it otherwise.
+ * [negative] picks how a negative number is shown: 0 and 1 are `-1234` (1 is red in Acrobat; the colour is not kept here, but the sign is,
+ * so a negative amount never reads as positive, A12b-022), 2 and 3 are `(1234)` (3 is red). [currency] 1 shows [currencySymbol], before the number when [prependCurrency] and after it otherwise.
  */
 data class NumberStyle(
     val decimals: Int = 2,
@@ -67,7 +67,6 @@ object AcrobatNumber {
         }
         if (!negative) return priced
         return when (style.negative) {
-            1 -> priced
             2, 3 -> "($priced)"
             else -> "-$priced"
         }
@@ -142,20 +141,25 @@ object AcrobatNumber {
     }
 
     /**
-     * Percent: [value] written with [decimals] and the grouping of [separators], then a percent sign. The number is shown as the form
-     * holds it (`15` is `15%`), not multiplied by one hundred: a percent field is typed as a percent. This is the reading the app
-     * takes of `AFPercent_Format`, and the tests pin it.
+     * Percent, as `AFPercent_Format` writes it (A12b-021): [value] is shown multiplied by one hundred, with [decimals] and the grouping of
+     * [separators], then a percent sign. So 0.15 is `15%` and 15 is `1500%`. That is Acrobat's reading and PDFium's, so another reader
+     * shows the same text for the same stored value.
      */
     fun formatPercent(value: BigDecimal, decimals: Int, separators: Int): String {
         val style = NumberStyle.of(decimals, separators, negative = 0, currency = 0, symbol = "", prepend = true)
-        return format(value, style) + "%"
+        return format(value.movePointRight(2), style) + "%"
     }
 
-    /** The text of a percent field after `AFPercent_Format`. A value that is not a number is returned unchanged. */
+    /**
+     * The text of a percent field after `AFPercent_Format`. A value typed with a percent sign is the percent the person meant, so it is
+     * stored divided by one hundred: `15%` is 0.15 and is shown as `15%` (A12b-021). A value typed without one is stored as it is, and so
+     * is shown multiplied by one hundred, as Acrobat shows it. A value that is not a number is returned unchanged.
+     */
     fun formatPercentText(text: String, decimals: Int, separators: Int): String {
         val style = NumberStyle.of(decimals, separators, negative = 0, currency = 0, symbol = "", prepend = true)
         val value = parse(text, style) ?: return text
-        return formatPercent(value, style.decimals, style.separators)
+        val stored = if (text.trim().endsWith("%")) value.movePointLeft(2) else value
+        return formatPercent(stored, style.decimals, style.separators)
     }
 
     /** Whether [candidate] is a percent being typed: a number in [decimals] and [separators], with an optional percent sign at the end. */

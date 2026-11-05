@@ -22,8 +22,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.Locale
 
 /** The warranty list: every product, and the one a delete just removed until its undo is taken or dismissed. */
 data class WarrantiesUiState(
@@ -33,6 +33,8 @@ data class WarrantiesUiState(
     val loaded: Boolean = false,
     /** True when an undo could not put its warranty back; the screen says so once, then the view model clears it. */
     val restoreFailed: Boolean = false,
+    /** True when a delete could not be written, so the warranty is still there; the screen says so once, then the view model clears it. */
+    val deleteFailed: Boolean = false,
 )
 
 /**
@@ -45,14 +47,17 @@ class WarrantiesViewModel(
 ) : ViewModel() {
     private val pendingUndo = MutableStateFlow<List<Warranty>>(emptyList())
     private val restoreFailed = MutableStateFlow(false)
+    private val deleteFailed = MutableStateFlow(false)
+    private val deleting = HashSet<WarrantyId>()
 
-    val state: StateFlow<WarrantiesUiState> = combine(warranties.observeAll(), pendingUndo, restoreFailed) { all, deleted, failed ->
+    val state: StateFlow<WarrantiesUiState> = combine(warranties.observeAll(), pendingUndo, restoreFailed, deleteFailed) { all, deleted, restore, deletion ->
         WarrantiesUiState(
             warranties = all,
             today = today(),
             lastDeleted = deleted.firstOrNull(),
             loaded = true,
-            restoreFailed = failed,
+            restoreFailed = restore,
+            deleteFailed = deletion,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -61,9 +66,22 @@ class WarrantiesViewModel(
     )
 
     fun delete(warranty: Warranty) {
-        viewModelScope.launch {
-            warranties.delete(warranty.id).onSuccess { row -> pendingUndo.update { it + row } }
+        // A row whose delete is being written is not asked again: a second tap would find it gone and report a failure.
+        if (!deleting.add(warranty.id)) return
+        launchGuarded("deleting the warranty failed", onFailure = { deleteFailed.value = true }) {
+            try {
+                warranties.delete(warranty.id)
+                    .onSuccess { row -> pendingUndo.update { it + row } }
+                    .onFailure { deleteFailed.value = true }
+            } finally {
+                deleting.remove(warranty.id)
+            }
         }
+    }
+
+    /** The screen has shown that a delete failed, so the notice is not shown again. */
+    fun acknowledgeDeleteFailure() {
+        deleteFailed.value = false
     }
 
     /**
@@ -72,9 +90,12 @@ class WarrantiesViewModel(
      */
     fun undoDelete() {
         val row = pendingUndo.value.firstOrNull() ?: return
-        viewModelScope.launch {
-            warranties.restore(row).onFailure { restoreFailed.value = true }
-            pendingUndo.update { list -> list.filterNot { it.id == row.id } }
+        launchGuarded("restoring the warranty failed", onFailure = { restoreFailed.value = true }) {
+            try {
+                warranties.restore(row).onFailure { restoreFailed.value = true }
+            } finally {
+                pendingUndo.update { list -> list.filterNot { it.id == row.id } }
+            }
         }
     }
 
@@ -97,7 +118,7 @@ class WarrantiesViewModel(
 enum class WarrantyField { PRODUCT, MODEL, SERIAL, PURCHASED_ON, MONTHS }
 
 /** Why a warranty cannot be saved, or why the claim pack could not be made. */
-enum class WarrantyProblem { PRODUCT, PURCHASED_ON, FUTURE_DATE, MONTHS, NOT_FOUND, STORAGE, PACK, RESTORE }
+enum class WarrantyProblem { PRODUCT, PURCHASED_ON, FUTURE_DATE, MONTHS, NOT_FOUND, STORAGE, PACK, RESTORE, DELETE }
 
 /** The warranty form: what the fields hold, the documents linked to it, the saved warranty, and what is wrong. */
 data class WarrantyFormState(
@@ -112,7 +133,7 @@ data class WarrantyFormState(
     /** The warranty as stored, once it is; its expiry is worked out from it. */
     val saved: Warranty? = null,
     val deleted: Warranty? = null,
-    /** True while a save is being written, so a second tap on Save does not write a second warranty. */
+    /** True while a save or a delete is being written, so a second tap does not write a second warranty or remove it twice. */
     val saving: Boolean = false,
     val problem: WarrantyProblem? = null,
     /** The claim pack written to the share folder, ready to share. */
@@ -122,6 +143,12 @@ data class WarrantyFormState(
     val picking: DocumentSlot? = null,
     val documents: List<Document> = emptyList(),
     val loaded: Boolean = false,
+    /** True once a field or a linked document has changed, so leaving the form asks before it discards the change (A12c-216). */
+    val changed: Boolean = false,
+    /** How many saves have succeeded; the screen says Saved when it moves on (A12c-215). */
+    val saveCount: Int = 0,
+    /** The day the expiry is judged on, read from the ViewModel's clock so the screen and the list agree. */
+    val today: LocalDate = LocalDate.now(),
 ) {
     val isNew: Boolean get() = warrantyId == null
 }
@@ -145,13 +172,17 @@ class WarrantyEditorViewModel(
      */
     private val prefillDocumentId: String? = null,
     private val today: () -> LocalDate = { LocalDate.now() },
+    /** The locale the purchase date is shown and typed in (A12c-212). */
+    private val locale: Locale = Locale.getDefault(),
 ) : ViewModel() {
     private val form = MutableStateFlow(WarrantyFormState())
     val state: StateFlow<WarrantyFormState> = form.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            launch {
+        // A store that throws while the form opens shows the storage message with the form open (A12d-005).
+        launchGuarded("the warranty form failed to open", onFailure = { form.update { it.copy(loaded = true, problem = WarrantyProblem.STORAGE) } }) {
+            form.update { it.copy(today = today()) }
+            launchGuarded("the document list failed", onFailure = {}) {
                 documentList.collect { list -> form.update { it.copy(documents = list) } }
             }
             val id = warrantyId?.let { WarrantyId(it) }
@@ -161,7 +192,7 @@ class WarrantyEditorViewModel(
                 form.update {
                     it.copy(
                         loaded = true,
-                        purchasedOn = today().toString(),
+                        purchasedOn = MoneyFormat.dateText(today(), locale),
                         receiptDocumentId = document?.id,
                         product = document?.title.orEmpty(),
                     )
@@ -187,7 +218,7 @@ class WarrantyEditorViewModel(
                 WarrantyField.SERIAL -> current.copy(serial = value)
                 WarrantyField.PURCHASED_ON -> current.copy(purchasedOn = value)
                 WarrantyField.MONTHS -> current.copy(months = value)
-            }.copy(problem = null)
+            }.copy(problem = null, changed = true)
         }
     }
 
@@ -199,8 +230,8 @@ class WarrantyEditorViewModel(
     fun linkDocument(slot: DocumentSlot, id: DocumentId) {
         form.update { current ->
             when (slot) {
-                DocumentSlot.RECEIPT -> current.copy(receiptDocumentId = id, picking = null)
-                DocumentSlot.PHOTO -> current.copy(photoDocumentId = id, picking = null)
+                DocumentSlot.RECEIPT -> current.copy(receiptDocumentId = id, picking = null, changed = true)
+                DocumentSlot.PHOTO -> current.copy(photoDocumentId = id, picking = null, changed = true)
             }
         }
     }
@@ -208,24 +239,28 @@ class WarrantyEditorViewModel(
     fun unlinkDocument(slot: DocumentSlot) {
         form.update { current ->
             when (slot) {
-                DocumentSlot.RECEIPT -> current.copy(receiptDocumentId = null)
-                DocumentSlot.PHOTO -> current.copy(photoDocumentId = null)
+                DocumentSlot.RECEIPT -> current.copy(receiptDocumentId = null, changed = true)
+                DocumentSlot.PHOTO -> current.copy(photoDocumentId = null, changed = true)
             }
         }
     }
 
     fun save() {
         val current = form.value
-        val purchased = MoneyFormat.parseDate(current.purchasedOn) ?: return fail(WarrantyProblem.PURCHASED_ON)
+        val purchased = MoneyFormat.parseDate(current.purchasedOn, locale) ?: return fail(WarrantyProblem.PURCHASED_ON)
         val months = current.months.trim().toIntOrNull() ?: return fail(WarrantyProblem.MONTHS)
         // A new warranty has no id until its write returns, so a second tap in that gap would write a second one.
         if (current.saving) return
         val draft = draftOf(current, purchased, months)
         form.update { it.copy(saving = true) }
-        viewModelScope.launch {
+        launchGuarded("saving the warranty failed", onFailure = { form.update { it.copy(saving = false, problem = WarrantyProblem.STORAGE) } }) {
             val result: OsResult<Warranty> = warranties.save(draft, current.warrantyId)
             result.fold(
-                onSuccess = { row -> form.update { it.withWarranty(row).copy(problem = null, saving = false) } },
+                onSuccess = { row ->
+                    form.update {
+                        it.withWarranty(row).copy(problem = null, saving = false, changed = false, saveCount = it.saveCount + 1)
+                    }
+                },
                 onFailure = { error ->
                     form.update { it.copy(saving = false) }
                     fail(problemOf(error))
@@ -235,9 +270,19 @@ class WarrantyEditorViewModel(
     }
 
     fun delete() {
-        val id = form.value.warrantyId ?: return
-        viewModelScope.launch {
-            warranties.delete(id).onSuccess { row -> form.update { it.copy(deleted = row, saved = null) } }
+        val current = form.value
+        val id = current.warrantyId ?: return
+        // A save or a delete already in flight owns the form, so a second tap does not ask the store for the warranty again.
+        if (current.saving || current.deleted != null) return
+        form.update { it.copy(saving = true) }
+        launchGuarded("deleting the warranty failed", onFailure = { form.update { it.copy(saving = false, problem = WarrantyProblem.DELETE) } }) {
+            warranties.delete(id).fold(
+                onSuccess = { row -> form.update { it.copy(deleted = row, saved = null, saving = false) } },
+                onFailure = { error ->
+                    form.update { it.copy(saving = false) }
+                    fail(if (error == OsError.NotFound) WarrantyProblem.NOT_FOUND else WarrantyProblem.DELETE)
+                },
+            )
         }
     }
 
@@ -247,7 +292,10 @@ class WarrantyEditorViewModel(
      */
     fun undoDelete() {
         val row = form.value.deleted ?: return
-        viewModelScope.launch {
+        launchGuarded(
+            "restoring the warranty failed",
+            onFailure = { form.update { it.copy(deleted = null, warrantyId = null, saved = null, problem = WarrantyProblem.RESTORE) } },
+        ) {
             warranties.restore(row).fold(
                 onSuccess = { form.update { it.withWarranty(row).copy(deleted = null) } },
                 onFailure = {
@@ -260,16 +308,18 @@ class WarrantyEditorViewModel(
     /** Writes the claim pack of the warranty as it is on the screen. The row is saved first, so a link chosen but not yet saved is in the pack. */
     fun claimPack(labels: ReportLabels) {
         val current = form.value
-        val purchased = MoneyFormat.parseDate(current.purchasedOn) ?: return fail(WarrantyProblem.PURCHASED_ON)
+        // A pack already being written owns the form: a second tap would write a second pack and a second copy of the warranty's row.
+        if (current.packing) return
+        val purchased = MoneyFormat.parseDate(current.purchasedOn, locale) ?: return fail(WarrantyProblem.PURCHASED_ON)
         val months = current.months.trim().toIntOrNull() ?: return fail(WarrantyProblem.MONTHS)
         form.update { it.copy(packing = true, claimPackPath = null, problem = null) }
-        viewModelScope.launch {
+        launchGuarded("the claim pack failed", onFailure = { form.update { it.copy(packing = false, problem = WarrantyProblem.PACK) } }) {
             val result: OsResult<Warranty> = warranties.save(draftOf(current, purchased, months), current.warrantyId)
             val row = result.getOrNull()
             if (row == null) {
                 val problem = result.errorOrNull()?.let { problemOf(it) } ?: WarrantyProblem.PACK
                 form.update { it.copy(packing = false, problem = problem) }
-                return@launch
+                return@launchGuarded
             }
             form.update { it.withWarranty(row) }
             val packed = actions.claimPack(row, labels)
@@ -314,7 +364,7 @@ class WarrantyEditorViewModel(
         product = row.product,
         model = row.model,
         serial = row.serial,
-        purchasedOn = row.purchasedOn.toString(),
+        purchasedOn = MoneyFormat.dateText(row.purchasedOn, locale),
         months = row.months.toString(),
         receiptDocumentId = row.receiptDocumentId,
         photoDocumentId = row.photoDocumentId,

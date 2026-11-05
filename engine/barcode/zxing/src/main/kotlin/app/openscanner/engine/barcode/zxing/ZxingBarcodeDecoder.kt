@@ -11,9 +11,10 @@ import kotlinx.coroutines.withContext
  * The barcode reader, on zxing-cpp (M1 plan 1.7-07).
  *
  * [tryHarder] is the difference between the two ways this is used. A **live** reader runs it on every analysis frame, so it
- * must be cheap and may miss a code that a better look would find - the next frame is a few milliseconds away. A **still**
- * reader reads one photograph the person took on purpose and can afford to look hard: inverted codes, small codes, codes
- * seen at an angle.
+ * must be cheap and may miss a small code that a better look would find - the next frame is a few milliseconds away. A
+ * **still** reader reads one photograph the person took on purpose and can afford to look hard at every line. Both try
+ * inverted (white-on-black) codes, codes turned a quarter, and a smaller copy of a large frame (A1c-018): the costs are in
+ * `zxing_jni.cpp`.
  */
 class ZxingBarcodeDecoder(
     private val dispatchers: AppDispatchers,

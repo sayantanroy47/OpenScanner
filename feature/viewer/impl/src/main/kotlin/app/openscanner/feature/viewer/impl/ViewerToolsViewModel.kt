@@ -4,6 +4,7 @@ package app.openscanner.feature.viewer.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
@@ -39,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,7 +60,8 @@ data class RegexUi(
     val ignoreDiacritics: Boolean = false,
     val hits: List<SearchHit> = emptyList(),
     val running: Boolean = false,
-    val error: String? = null,
+    /** True when the pattern does not compile. The screen says so in words; the compiler's own text is not shown (A7b-019). */
+    val invalid: Boolean = false,
     /** True when the search ended early: a page could not be read, or the pattern ran past its time. The hits so far are kept. */
     val stopped: Boolean = false,
 )
@@ -104,6 +108,7 @@ class ViewerToolsViewModel(
     @Assisted private val documentId: DocumentId,
     private val library: ViewerLibrary,
     private val engine: PdfEngine,
+    private val dispatchers: AppDispatchers,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(ViewerToolsViewModel::class)
@@ -147,10 +152,17 @@ class ViewerToolsViewModel(
     val state: StateFlow<ViewerToolsUi> = mutable.asStateFlow()
 
     private var document: PdfDocument? = null
+
+    /**
+     * The password the viewer opened the file with, handed over by the screen (see [useOpenPassword]). A protected file the viewer could
+     * open must open for the tools too; without it every tool of that file read "loading" for ever (A7a-001).
+     */
+    private var openPassword: String? = null
     private var searchJob: Job? = null
     private var tableJob: Job? = null
     private var reflowJob: Job? = null
     private var pageUsageJob: Job? = null
+    private var factsJob: Job? = null
 
     /** Set when the reflow or the page usage is asked for: they are read only for a tool that shows them, and not for every open. */
     private var reflowWanted = false
@@ -177,14 +189,31 @@ class ViewerToolsViewModel(
         super.onCleared()
     }
 
+    /**
+     * Gives the tools the password the viewer opened the file with. A file that opened without one needs nothing; a protected file is
+     * opened again here with it, once, when the tools have not opened it yet.
+     */
+    fun useOpenPassword(password: String?) {
+        if (password == null || password == openPassword) return
+        openPassword = password
+        if (document == null) viewModelScope.launch { opening.withLock { reopenWhileLocked() } }
+    }
+
+    /** Ends a failed open: the tools say so, and a search that was waiting for the document is not left running. */
+    private fun openFailed(failure: ViewerFailure) {
+        mutable.update {
+            it.copy(loading = false, failure = failure, regex = it.regex.copy(running = false))
+        }
+    }
+
     private suspend fun open() {
         val file = library.pdfFile(documentId)
         if (file == null) {
-            mutable.update { it.copy(loading = false, failure = ViewerFailure.NOT_FOUND) }
+            openFailed(ViewerFailure.NOT_FOUND)
             return
         }
         val opened = try {
-            engine.open(PdfSource.FilePath(file))
+            engine.open(PdfSource.FilePath(file), openPassword)
         } catch (refused: PdfOpenException) {
             val failure = when (refused.reason) {
                 PdfOpenFailure.PASSWORD_REQUIRED -> ViewerFailure.PASSWORD
@@ -193,11 +222,16 @@ class ViewerToolsViewModel(
                 PdfOpenFailure.WRONG_PASSWORD -> ViewerFailure.PASSWORD
                 PdfOpenFailure.UNSAFE -> ViewerFailure.UNSAFE
             }
-            mutable.update { it.copy(loading = false, failure = failure) }
+            openFailed(failure)
+            return
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            openFailed(ViewerFailure.UNREADABLE)
             return
         }
         document = opened
-        mutable.update { it.copy(loading = false) }
+        mutable.update { it.copy(loading = false, failure = null) }
         // A pattern typed before the document opened was not searched; it is searched now, with the options it was typed with.
         mutable.value.regex.takeIf { it.running }?.let { search(it.pattern, it.caseSensitive, it.ignoreDiacritics) }
         readFileFacts(opened)
@@ -207,13 +241,25 @@ class ViewerToolsViewModel(
     /** The inspector and the embedded files, from the file as it is now. */
     private fun readFileFacts(opened: PdfDocument) {
         val advanced = opened as? PdfAdvancedDocument ?: return
-        viewModelScope.launch {
-            val inspection = runCatching { advanced.inspection() }.getOrNull()
-            mutable.update { it.copy(inspection = inspection) }
-        }
-        viewModelScope.launch {
-            val files = runCatching { advanced.attachments() }.getOrDefault(emptyList())
-            mutable.update { it.copy(attachments = files) }
+        // One job for both reads, so a reopen cancels them together: a read of the old file must not land on the new one.
+        factsJob?.cancel()
+        factsJob = viewModelScope.launch {
+            val inspection = try {
+                advanced.inspection()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                null
+            }
+            val files = try {
+                advanced.attachments()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                emptyList()
+            }
+            ensureActive()
+            mutable.update { it.copy(inspection = inspection, attachments = files) }
         }
     }
 
@@ -241,7 +287,20 @@ class ViewerToolsViewModel(
     /** Reads each page's images and fonts, in document order, as the inspector lists them. */
     private suspend fun readPageUsage(opened: PdfDocument) {
         val advanced = opened as? PdfAdvancedDocument ?: return
-        val usage = (0 until opened.pageCount).mapNotNull { page -> runCatching { advanced.pageUsage(page) }.getOrNull() }
+        val usage = ArrayList<PdfPageUsage>()
+        for (page in 0 until opened.pageCount) {
+            // A read that a reopen cancelled stops here, rather than publishing what the closed document left behind.
+            currentCoroutineContext().ensureActive()
+            val one = try {
+                advanced.pageUsage(page)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                null
+            }
+            if (one != null) usage += one
+        }
+        currentCoroutineContext().ensureActive()
         mutable.update { it.copy(pageUsage = usage) }
     }
 
@@ -249,7 +308,15 @@ class ViewerToolsViewModel(
     private suspend fun readReflow(opened: PdfDocument) {
         val blocks = ArrayList<ReflowBlock>()
         for (page in 0 until opened.pageCount) {
-            val text = runCatching { opened.pageText(page) }.getOrDefault(PdfPageText.EMPTY)
+            currentCoroutineContext().ensureActive()
+            // A page whose text cannot be read is empty here; a cancelled read stops the loop (runCatching would have carried on).
+            val text = try {
+                opened.pageText(page)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                PdfPageText.EMPTY
+            }
             // Building the blocks is work over the whole page's text, so it runs off the main thread; the screen keeps drawing.
             blocks += withContext(Dispatchers.Default) { PdfReflow.build(page, text) }
             val last = page == opened.pageCount - 1
@@ -277,20 +344,21 @@ class ViewerToolsViewModel(
     fun search(pattern: String, caseSensitive: Boolean, ignoreDiacritics: Boolean) {
         searchJob?.cancel()
         val query = RegexQuery(pattern, caseSensitive, ignoreDiacritics)
-        val error = if (pattern.isBlank()) null else query.compile().exceptionOrNull()?.message
+        val invalid = pattern.isNotBlank() && query.compile().isFailure
         mutable.update {
             it.copy(
                 regex = RegexUi(
                     pattern = pattern,
                     caseSensitive = caseSensitive,
                     ignoreDiacritics = ignoreDiacritics,
-                    running = pattern.isNotBlank() && error == null,
-                    error = error,
+                    // A file the tools could not open is not searched, so the search does not wait on a document that will not come (A7a-001).
+                    running = pattern.isNotBlank() && !invalid && it.failure == null,
+                    invalid = invalid,
                 ),
             )
         }
         val doc = document ?: return
-        if (pattern.isBlank() || error != null) return
+        if (pattern.isBlank() || invalid) return
         searchJob = viewModelScope.launch {
             // The hits are published in batches, as the plain search publishes them, and the matching runs off the main thread.
             val batch = ArrayList<SearchHit>()
@@ -333,10 +401,29 @@ class ViewerToolsViewModel(
         tableJob?.cancel()
         mutable.update { it.copy(tableReading = true, tablePage = page, tableRect = selection) }
         tableJob = viewModelScope.launch {
-            val text = runCatching { doc.pageText(page) }.getOrDefault(PdfPageText.EMPTY)
-            val table = PdfTables.detect(text, selection)
+            val text = try {
+                doc.pageText(page)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                PdfPageText.EMPTY
+            }
+            // Finding the table is work over every character of the page, so it runs off the main thread.
+            val table = withContext(dispatchers.default) { PdfTables.detect(text, selection) }
             mutable.update { it.copy(table = table, tableReading = false) }
         }
+    }
+
+    private val noticeClosed = MutableStateFlow(false)
+
+    /**
+     * Whether the person closed the active-content notice for this document. Kept here, not in the screen, so it stays closed while the
+     * viewer's layers leave and come back (annotate mode, search); the screen's own memory brought it back over a search hit (D3-010).
+     */
+    val activeContentNoticeClosed: StateFlow<Boolean> = noticeClosed.asStateFlow()
+
+    fun closeActiveContentNotice() {
+        noticeClosed.value = true
     }
 
     fun clearTable() {
@@ -369,7 +456,7 @@ class ViewerToolsViewModel(
         if (!library.snapshotPdf(documentId, SNAPSHOT_REASON_ATTACHMENTS)) return false
         val copy = library.editCopy(documentId) ?: return false
         val replaced = try {
-            val opened = engine.open(PdfSource.FilePath(copy))
+            val opened = engine.open(PdfSource.FilePath(copy), openPassword)
             try {
                 val editor = opened as? PdfAdvancedDocument
                 editor != null && applyEdits(editor, additions, removedNames) && editor.saveEditsInPlace()
@@ -411,6 +498,10 @@ class ViewerToolsViewModel(
         pageUsageJob = null
         reflowJob?.cancel()
         reflowJob = null
+        factsJob?.cancel()
+        factsJob = null
+        tableJob?.cancel()
+        tableJob = null
         searchJob?.cancel()
         searchJob = null
         // What those reads found is of the old file, so it goes; the search that was running is not running any more.
@@ -422,16 +513,31 @@ class ViewerToolsViewModel(
         if (old != null) old.close()
         val file = library.pdfFile(documentId) ?: return
         val opened = try {
-            engine.open(PdfSource.FilePath(file))
+            engine.open(PdfSource.FilePath(file), openPassword)
         } catch (refused: PdfOpenException) {
-            mutable.update { it.copy(failure = ViewerFailure.UNREADABLE) }
+            openFailed(refused.failureFor())
+            return
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            openFailed(ViewerFailure.UNREADABLE)
             return
         }
         document = opened
+        // A file the tools could not open before (a protected one, opened now with the viewer's password) is open now.
+        mutable.update { it.copy(failure = null) }
         readFileFacts(opened)
         startWantedReads(opened)
         // A pattern searched over the old file is searched again over this one, with the options it was typed with.
         val regex = mutable.value.regex
         if (regex.pattern.isNotBlank()) search(regex.pattern, regex.caseSensitive, regex.ignoreDiacritics)
     }
+}
+
+/** The viewer's failure for a refused open, as the tools show it. */
+private fun PdfOpenException.failureFor(): ViewerFailure = when (reason) {
+    PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> ViewerFailure.PASSWORD
+    PdfOpenFailure.UNREADABLE -> ViewerFailure.UNREADABLE
+    PdfOpenFailure.NO_PAGES -> ViewerFailure.NO_PAGES
+    PdfOpenFailure.UNSAFE -> ViewerFailure.UNSAFE
 }

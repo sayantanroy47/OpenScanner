@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.convert.impl
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +21,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -68,9 +71,19 @@ fun PdfToOfficeContent(
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onAction(PdfToOfficeAction.Picked(uri))
     }
+    // A save that fails removes the empty file the save dialog made under the chosen name.
+    val destination = remember(resolver) { SaveDestination(resolver) }
+    LaunchedEffect(state.phase) { destination.onPhase(state.phase) }
     // The file is created with the format's own type, so the launcher is made again when the format changes.
+    // The file the save made, as the system named it, for the Done card: the system may have changed the name (DF1-023).
+    val savedFile = remember { mutableStateOf<SavedFile?>(null) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(state.format.mimeType)) { uri ->
-        if (uri != null) resolver.openOutputStream(uri)?.let { onAction(PdfToOfficeAction.Save(it)) }
+        if (uri != null) {
+            destination.open(uri)?.let { stream ->
+                savedFile.value = SavedFile.of(resolver, uri)
+                onAction(PdfToOfficeAction.Save(stream))
+            }
+        }
     }
     val working = state.phase == ConvertPhase.Working
     val hasSource = state.source != null
@@ -85,6 +98,8 @@ fun PdfToOfficeContent(
         stringResource(R.string.os_feature_convert_impl_office_format_markdown) to OfficeFormat.MARKDOWN,
         stringResource(R.string.os_feature_convert_impl_office_format_json) to OfficeFormat.JSON,
         stringResource(R.string.os_feature_convert_impl_office_format_epub) to OfficeFormat.EPUB,
+        stringResource(R.string.os_feature_convert_impl_office_format_xlsx) to OfficeFormat.XLSX,
+        stringResource(R.string.os_feature_convert_impl_office_format_txt) to OfficeFormat.TXT,
     )
     val formatLabel = formatChoices.firstOrNull { it.second == state.format }?.first.orEmpty()
 
@@ -125,17 +140,33 @@ fun PdfToOfficeContent(
         job = convertJob(
             phase = state.phase,
             workingTitle = stringResource(R.string.os_feature_convert_impl_office_saving),
-            doneTitle = stringResource(R.string.os_feature_convert_impl_office_done_title),
-            doneWhere = stringResource(R.string.os_feature_convert_impl_office_saved),
-            fraction = 0f,
-            count = null,
+            // The Done card names the file as saved and its folder, and says "saved" only once (DF1-023).
+            doneTitle = savedFile.value?.name ?: stringResource(R.string.os_feature_convert_impl_office_done_title),
+            doneWhere = savedFile.value?.folder?.let { folder ->
+                stringResource(R.string.os_feature_convert_impl_office_saved_in, folder)
+            } ?: stringResource(R.string.os_feature_convert_impl_office_saved_elsewhere),
+            fraction = progressFraction(state.progressDone, state.progressTotal),
+            count = progressCount(state.progressDone, state.progressTotal),
             nextLabel = stringResource(R.string.os_feature_convert_impl_done_back),
             onNext = onBack,
             onTryAgain = startSave,
+            onStop = { onAction(PdfToOfficeAction.Stop) },
         ),
         sheetState = rememberWorkbenchSheetState(),
-        advancedInside = listOf(stringResource(R.string.os_feature_convert_impl_advanced_pages)),
+        advancedInside = listOf(
+            stringResource(R.string.os_feature_convert_impl_advanced_pages),
+            stringResource(R.string.os_feature_convert_impl_advanced_review),
+        ),
         advanced = {
+            // The check of scanned text, remembered across sessions (C4): "Do not check again" in the check turns it off, and this
+            // is where it is turned back on.
+            OsSwitchRow(
+                title = stringResource(R.string.os_feature_convert_impl_review_wanted),
+                subtitle = stringResource(R.string.os_feature_convert_impl_review_wanted_detail),
+                checked = state.reviewWanted,
+                onCheckedChange = { onAction(PdfToOfficeAction.SetReviewWanted(it)) },
+                enabled = !working,
+            )
             ConvertLabel(stringResource(R.string.os_feature_convert_impl_pdf_pages_label))
             OutlinedTextField(
                 value = state.pagesText,
@@ -174,6 +205,15 @@ fun PdfToOfficeContent(
         },
         modifier = modifier,
     )
+    // A scanned PDF's text is checked before the document is written, when the person has not turned the check off (G-005).
+    state.review?.let { reading ->
+        RecognisedTextReview(
+            reading = reading,
+            onEdit = { index, text -> onAction(PdfToOfficeAction.ReviewEdit(index, text)) },
+            onWrite = { skipChecks -> onAction(PdfToOfficeAction.ReviewWrite(skipChecks)) },
+            onCancel = { onAction(PdfToOfficeAction.ReviewCancel) },
+        )
+    }
 }
 
 /** The chosen file's name without its extension, for the saved file's name; [fallback] when nothing is chosen. */

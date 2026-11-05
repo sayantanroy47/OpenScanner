@@ -124,12 +124,14 @@ class PdfToImagesViewModelTest {
     }
 
     @Test
-    fun `a PDF with no pages is a NO_PAGES failure`() {
+    fun `a PDF that will not open, which reports no pages, is an UNREADABLE_FILE failure`() {
         val vm = viewModel(pages = 0)
 
         choose(vm)
 
-        assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Failed(ConversionFailure.NO_PAGES))
+        assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Failed(ConversionFailure.UNREADABLE_FILE))
+        // The file is not kept as the chosen one, so no save is offered for it.
+        assertThat(vm.uiState.value.source).isNull()
     }
 
     @Test

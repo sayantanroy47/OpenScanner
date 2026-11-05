@@ -34,6 +34,18 @@ internal object AnnotateGeometry {
     /** How far a new callout's pointer sits from its knee, in points. */
     const val CALLOUT_REACH: Float = 36f
 
+    /**
+     * The page point the drawn part of a page starts at: the crop's corner for a trimmed page, which is laid out from its content box, and
+     * the page's own corner (zero) otherwise. A page point is drawn this far back from the frame's edge, and [pageHit] adds it back.
+     */
+    fun drawnOrigin(crop: PdfRect?): PdfPoint = PdfPoint(crop?.left ?: 0f, crop?.top ?: 0f)
+
+    /** The middle of a page's drawn area, in the page's own points: where a tap at the middle of the page lands (A7b-003). */
+    fun centreOf(width: Float, height: Float, crop: PdfRect?): PdfPoint {
+        val origin = drawnOrigin(crop)
+        return PdfPoint(origin.x + width / 2f, origin.y + height / 2f)
+    }
+
     /** The rectangle with the two points at its corners, whichever way round they are. */
     fun normalized(a: PdfPoint, b: PdfPoint): PdfRect = PdfRect(
         left = min(a.x, b.x),
@@ -78,11 +90,15 @@ internal object AnnotateGeometry {
 
     /**
      * The leader line a new callout gets: from the knee at the box's lower-left corner to a pointer [CALLOUT_REACH] points below and
-     * to the left of it, kept on the page. The person can move the box; the leader follows the knee when the box is written again.
+     * to the left of it. The pointer's left end is kept at the page's edge. When [pageHeight] is known and the foot would fall below
+     * the page, the pointer rises above the knee instead, so the foot stays on the page. The person can move the box; the leader
+     * follows the knee when the box is written again.
      */
-    fun defaultCallout(rect: PdfRect): List<PdfPoint> {
+    fun defaultCallout(rect: PdfRect, pageHeight: Float? = null): List<PdfPoint> {
         val knee = PdfPoint(rect.left, rect.bottom)
-        val pointer = PdfPoint(max(0f, rect.left - CALLOUT_REACH), rect.bottom + CALLOUT_REACH)
+        val below = rect.bottom + CALLOUT_REACH
+        val footY = if (pageHeight != null && below > pageHeight) max(0f, rect.bottom - CALLOUT_REACH) else below
+        val pointer = PdfPoint(max(0f, rect.left - CALLOUT_REACH), footY)
         return listOf(knee, pointer)
     }
 

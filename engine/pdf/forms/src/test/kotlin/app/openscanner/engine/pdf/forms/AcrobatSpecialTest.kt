@@ -48,7 +48,8 @@ class AcrobatSpecialTest {
         assertThat(AcrobatSpecial.acceptsKeystroke("(555) 1", AcrobatSpecial.PHONE)).isTrue()
         assertThat(AcrobatSpecial.acceptsKeystroke("555-", AcrobatSpecial.SSN)).isTrue()
         assertThat(AcrobatSpecial.acceptsKeystroke("55.", AcrobatSpecial.SSN)).isFalse()
-        assertThat(AcrobatSpecial.acceptsKeystroke("1", 7)).isFalse()
+        assertThat(AcrobatSpecial.acceptsKeystroke("1", 7)).isTrue()
+        assertThat(AcrobatSpecial.acceptsKeystroke("1a", 7)).isTrue()
     }
 
     @Test
@@ -59,7 +60,13 @@ class AcrobatSpecialTest {
         assertThat(AcrobatSpecial.isComplete("12345", AcrobatSpecial.ZIP_PLUS_FOUR)).isTrue()
         assertThat(AcrobatSpecial.isComplete("123456789", AcrobatSpecial.ZIP_PLUS_FOUR)).isTrue()
         assertThat(AcrobatSpecial.isComplete("12", AcrobatSpecial.SSN)).isFalse()
-        assertThat(AcrobatSpecial.isComplete("x", 7)).isFalse()
+        assertThat(AcrobatSpecial.isComplete("x", 7)).isTrue()
+    }
+
+    @Test
+    fun `an unknown special index is allowed while typing and committed, as the date keystrokes allow theirs`() {
+        assertThat(AcrobatRunner.keystroke("AFSpecial_Keystroke(9);", "anything")).isEqualTo(ScriptOutcome.Ran(true))
+        assertThat(AcrobatRunner.commit("AFSpecial_Keystroke(9);", "anything")).isEqualTo(ScriptOutcome.Ran(true))
     }
 
     @Test

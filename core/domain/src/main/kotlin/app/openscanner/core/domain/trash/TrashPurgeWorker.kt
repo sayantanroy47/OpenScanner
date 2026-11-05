@@ -65,10 +65,9 @@ class TrashPurgeWorker(
          * How this worker joins the registry.
          *
          * Kept beside the worker rather than in the app's wiring so that adding a worker is one file. The
-         * resolver returns null while [DocumentActions] is unavailable, and null means "cannot build yet"
-         * — WorkManager will not run the work, which is the correct answer for a purge that has nothing to
-         * read yet. The alternative, throwing, would crash a background schedule on a device nobody is
-         * looking at.
+         * resolver returns null while [DocumentActions] is unavailable. The registry turns that into a retry
+         * (WorkerRegistry), not a failure, so the purge runs once its dependency is ready, and nothing throws
+         * in the meantime: a background schedule must not crash on a device nobody is looking at (A9c-023).
          */
         fun resolver(
             actions: () -> DocumentActions?,
@@ -85,8 +84,11 @@ class TrashPurgeWorker(
          * @return how many things went, documents and items together.
          */
         suspend fun purge(actions: DocumentActions, trash: TrashRepository?, now: Instant = Clock.System.now()): Int {
+            // A cancellation stops the purge at once, rather than being filed as a failure and the other store run past it.
             val documents = runCatching { actions.purgeExpired(now) }
+                .onFailure { if (it is CancellationException) throw it }
             val items = runCatching { trash?.purgeExpiredItems(now) ?: 0 }
+                .onFailure { if (it is CancellationException) throw it }
             documents.exceptionOrNull()?.let { throw it }
             items.exceptionOrNull()?.let { throw it }
             return documents.getOrDefault(0) + items.getOrDefault(0)

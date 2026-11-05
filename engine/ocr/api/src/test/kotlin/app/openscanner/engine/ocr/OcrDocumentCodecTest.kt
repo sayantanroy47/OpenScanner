@@ -244,4 +244,37 @@ class OcrDocumentCodecTest {
         // And what is written from it is version 2.
         assertThat(OcrDocumentCodec.isCurrentVersion(OcrDocumentCodec.encode(decoded))).isTrue()
     }
+
+    @Test
+    fun a_correction_keeps_the_picture_its_boxes_were_placed_on() {
+        val crop = OcrFrame(
+            corners = listOf(Point(0.1f, 0.2f), Point(0.8f, 0.2f), Point(0.8f, 0.9f), Point(0.1f, 0.9f)),
+            rotation = 270,
+        )
+        val original = result(userEdited = true).copy(frame = crop)
+
+        val decoded = OcrDocumentCodec.decode(OcrDocumentCodec.encode(original))!!
+
+        assertThat(decoded.frame).isEqualTo(crop)
+    }
+
+    @Test
+    fun a_whole_frame_is_kept_as_a_frame_with_no_crop_and_a_result_with_none_stays_without_one() {
+        val whole = result(userEdited = true).copy(frame = OcrFrame(corners = null, rotation = 0))
+
+        assertThat(OcrDocumentCodec.decode(OcrDocumentCodec.encode(whole))!!.frame)
+            .isEqualTo(OcrFrame(corners = null, rotation = 0))
+        assertThat(OcrDocumentCodec.decode(OcrDocumentCodec.encode(result()))!!.frame).isNull()
+    }
+
+    @Test
+    fun a_stored_frame_this_build_cannot_place_is_read_as_no_frame_and_the_text_is_kept() {
+        val text = OcrDocumentCodec.encode(result(userEdited = true).copy(frame = OcrFrame(corners = null, rotation = 90)))
+            .replace("\"rotation\":90", "\"rotation\":45")
+
+        val decoded = OcrDocumentCodec.decode(text)!!
+
+        assertThat(decoded.frame).isNull()
+        assertThat(decoded.text).isEqualTo("Invoice total")
+    }
 }

@@ -55,6 +55,9 @@ class AnnotateLinksTest {
     fun a_word_with_no_dot_is_not_a_domain() {
         assertThat(LinkAddress.normalise("localhost")).isNull()
         assertThat(LinkAddress.normalise("maya")).isNull()
+        // A7c-022: a bare name must end in a public suffix, so a version number is not a web address.
+        assertThat(LinkAddress.normalise("1.2")).isNull()
+        assertThat(LinkAddress.normalise("release.2/notes")).isNull()
     }
 
     @Test
@@ -79,5 +82,16 @@ class AnnotateLinksTest {
     @Test
     fun a_text_with_no_web_address_has_no_urls() {
         assertThat(LinkAddress.findUrls("Call maya at the office")).isEmpty()
+    }
+
+    @Test
+    fun a_closing_bracket_the_address_opened_is_part_of_it() {
+        assertThat(LinkAddress.findUrls("See https://en.wikipedia.org/wiki/Scanner_(device)."))
+            .containsExactly("https://en.wikipedia.org/wiki/Scanner_(device)")
+    }
+
+    @Test
+    fun a_closing_bracket_round_the_address_is_not_part_of_it() {
+        assertThat(LinkAddress.findUrls("(see https://a.example.com/x)")).containsExactly("https://a.example.com/x")
     }
 }

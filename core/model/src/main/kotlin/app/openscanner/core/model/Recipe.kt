@@ -40,6 +40,13 @@ data class Recipe(
     val rotationSource: RotationSource = RotationSource.AUTO,
     /** True once the orientation model has looked at this page, so it is not asked again (FR-EDT-003). */
     val orientationChecked: Boolean = false,
+    /**
+     * True once the text recogniser has turned this page upright, or once a reset ruled that out (A3-003, round 3). The recogniser
+     * reads a page in whichever direction its text runs, and when the page reads clearly better turned it turns the page once,
+     * while [rotationSource] is still [RotationSource.AUTO]; this flag stops a second reading from turning it again. It never
+     * affects a render, so it is not part of [contentHash]; an older build ignores it.
+     */
+    val textTurnChecked: Boolean = false,
     val pageSize: PageSize = PageSize(),
     val filter: FilterRef = FilterRef(),
     val adjust: Adjustments = Adjustments(),
@@ -47,6 +54,15 @@ data class Recipe(
     val ops: List<RecipeOp> = emptyList(),
     /** Ops written by a newer app version, preserved verbatim (§3.8). */
     val unknownOps: List<JsonObject> = emptyList(),
+    /**
+     * The camera's focal length when the page was photographed, as a share of the original's long edge (S1-C05, the
+     * imaging side's `CameraFocal`), or null when it is not known: an imported picture, a page taken before this was kept,
+     * or a camera that does not report it. The straighten step gives the page its true shape from it instead of guessing
+     * the focal length from the page's own corners (median aspect error 1.7 % -> 0.4 % on SmartDoc's A4 pages). A share of
+     * the long edge does not change when the original is decoded smaller or turned upright, so it is recorded once, at the
+     * shutter. It is not an edit, so it is not part of [isPristine]; it changes the render, so it is part of [contentHash].
+     */
+    val focalOfLongEdge: Float? = null,
 ) {
     companion object {
         const val RECIPE_VERSION: Int = 1
@@ -72,6 +88,8 @@ data class Recipe(
         sb.append("v").append(recipeVersion)
         sb.append("|r").append(rotation).append('/').append(straighten)
         quad?.let { sb.append("|q").append(it.contentHash()) }
+        // Only when known, so every recipe without it keeps the hash (and the cached render) it had before the field existed.
+        focalOfLongEdge?.let { sb.append("|k").append(it.rounded()) }
         sb.append("|p").append(pageSize.key())
         sb.append("|f").append(filter.id).append(':').append(filter.strength.rounded())
         sb.append("|a").append(adjust.key())

@@ -2,6 +2,7 @@
 package app.openscanner.core.datastore
 
 import android.content.Context
+import app.openscanner.core.common.OsLog
 import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
@@ -64,13 +65,18 @@ class SettingsStoreFactory(
     fun <T> create(name: String, serializer: KSerializer<T>, default: T): TypedSettingsStore<T> {
         val existing = stores[name]
         if (existing != null) return TypedSettingsStore(existing as DataStore<T>, default)
+        val file = context.dataStoreFile("settings/$name.json")
         val created = DataStoreFactory.create(
             serializer = JsonSerializer(serializer, default, json),
             // A damaged file is replaced with the defaults on the next read, so the setting is writable again. Without this the
-            // corruption is thrown on every write, and the file is never repaired.
-            corruptionHandler = ReplaceFileCorruptionHandler { default },
+            // corruption is thrown on every write, and the file is never repaired. The unreadable file is copied aside first
+            // (A14b-008): a file a newer build wrote, read after a downgrade, can then still be recovered.
+            corruptionHandler = ReplaceFileCorruptionHandler {
+                keepCorruptCopy(file)
+                default
+            },
             scope = scope,
-            produceFile = { context.dataStoreFile("settings/$name.json") },
+            produceFile = { file },
         ) as DataStore<Any?>
         // putIfAbsent, so two threads racing on one name agree on a single instance rather than each
         // building one and one of them being discarded after DataStore has already registered it.
@@ -78,6 +84,22 @@ class SettingsStoreFactory(
         return TypedSettingsStore(winner as DataStore<T>, default)
     }
 }
+
+/**
+ * Copies a settings file that could not be read to `<name>.json.corrupt` beside it, before the defaults replace it (A14b-008). Only
+ * the latest unreadable copy is kept. A copy that cannot be made is logged and does not stop the repair: a store that stays broken is
+ * worse than one that starts again from the defaults.
+ */
+internal fun keepCorruptCopy(file: java.io.File) {
+    try {
+        if (file.isFile) file.copyTo(java.io.File(file.parentFile, file.name + CORRUPT_SUFFIX), overwrite = true)
+    } catch (failed: IOException) {
+        OsLog.e(SETTINGS_TAG, "An unreadable settings file could not be kept", failed)
+    }
+}
+
+/** The suffix of the copy [keepCorruptCopy] keeps of an unreadable settings file. */
+internal const val CORRUPT_SUFFIX: String = ".corrupt"
 
 /** A settings file with one value; guarded reads never throw on a corrupt or missing file. */
 class TypedSettingsStore<T>(
@@ -134,14 +156,40 @@ class TypedSettingsStore<T>(
         null
     }
 
+    /**
+     * Saves [value]. A write the disk refuses is logged and dropped, not thrown: the callers are background scopes with no handler, and
+     * an IOException that escapes one ends the app. The value stays the previous one, which [flow] keeps showing.
+     */
     suspend fun set(value: T) {
-        dataStore.updateData { value }
+        guardedWrite { dataStore.updateData { value } }
     }
 
+    /** [set] with the new value computed from the stored one; the same rule for a refused write. */
     suspend fun update(transform: (T) -> T) {
-        dataStore.updateData { current -> transform(current) }
+        guardedWrite { dataStore.updateData { current -> transform(current) } }
+    }
+
+    /**
+     * [set], returning whether the value was saved (A14b-007). For a write whose loss the person must hear about: the wrong-PIN counter
+     * and its lock-out, and the consent to send. False means the disk refused it and the previous value stands.
+     */
+    suspend fun trySet(value: T): Boolean = guardedWrite { dataStore.updateData { value } }
+
+    /** [update], returning whether the new value was saved; see [trySet]. */
+    suspend fun tryUpdate(transform: (T) -> T): Boolean = guardedWrite { dataStore.updateData { current -> transform(current) } }
+
+    private suspend fun guardedWrite(write: suspend () -> Unit): Boolean = try {
+        write()
+        true
+    } catch (failed: IOException) {
+        // The exception's class is logged, never its message or the value: a setting can hold a person's words.
+        OsLog.e(SETTINGS_TAG, "A setting could not be saved", failed)
+        false
     }
 }
+
+/** The log tag of the settings store. */
+private const val SETTINGS_TAG = "Settings"
 
 /** How many times [TypedSettingsStore.flow] reads again after a read error before it settles on the default. */
 private const val READ_RETRIES = 3L

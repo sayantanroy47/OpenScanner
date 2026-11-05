@@ -2,6 +2,7 @@
 package app.openscanner.engine.pdf.isolated
 
 import android.os.ParcelFileDescriptor
+import android.os.RemoteException
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfOpenException
@@ -67,6 +68,12 @@ class IsolatedPdfEngine internal constructor(
             throw PdfOpenException(PdfOpenFailure.UNSAFE, "The PDF worker stopped while opening the file")
         } catch (timeout: PdfWorkerTimeoutException) {
             throw PdfOpenException(PdfOpenFailure.UNSAFE, "The PDF worker did not open the file in time")
+        } catch (gone: RemoteException) {
+            // A call to the worker's binder that fails is the worker going away, as a death is (A7b-021).
+            throw PdfOpenException(PdfOpenFailure.UNSAFE, "The PDF worker stopped while opening the file")
+        } catch (unreadable: IOException) {
+            // A file or descriptor the app could not read is an unreadable file to the caller, not a raw I/O error (A7b-021).
+            throw PdfOpenException(PdfOpenFailure.UNREADABLE, "The file cannot be read")
         }
         return when (val reply = opened.reply) {
             is PdfWorkerReply.Opened -> IsolatedPdfDocument(connection, opened.epoch, reply.handle, reply.pageCount)

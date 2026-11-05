@@ -35,6 +35,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsListRow
@@ -61,8 +62,6 @@ import app.openscanner.feature.document.impl.ShareFiles
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 
 /** The most entities of the text listed at once; a long letter has hundreds of dates, and the first ones are the ones wanted. */
@@ -188,6 +187,7 @@ internal fun ProactiveSection(
         PageWarningsBlock(state = state)
         DuplicatesBlock(state = state, onOpenDocument = onOpenDocument)
         RelatedBlock(state = state, onOpenDocument = onOpenDocument)
+        TextReasonLine(state = state)
         LinksBlock(state = state, onAction = onAction, onOpenDocument = onOpenDocument)
     }
 }
@@ -247,7 +247,7 @@ private fun DueRow(
     onShareCalendar: (DueRecord, String) -> Unit,
 ) {
     val kind = stringResource(due.kind.labelRes())
-    val date = due.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    val date = OsDates.date(due.date, locale)
     val eventTitle = stringResource(R.string.os_feature_document_impl_proactive_event_title, kind, due.literal)
     val taskChooser = stringResource(R.string.os_feature_document_impl_proactive_task_chooser)
     OsListRow(
@@ -486,6 +486,28 @@ private fun PageWarningsBlock(state: ProactiveUiState) {
     }
 }
 
+/**
+ * Why the section has nothing to show, when the text is the reason (A3-021): the pages were never read, or their text is out of date.
+ * Drawn only when nothing was found, so a section with dates or links never says it.
+ */
+@Composable
+private fun TextReasonLine(state: ProactiveUiState) {
+    val nothingFound = state.dueDates.isEmpty() && state.actions.isEmpty() && state.entities.isEmpty() &&
+        state.duplicates.isEmpty() && state.related.isEmpty()
+    if (!nothingFound) return
+    val reason = when {
+        state.unreadPages > 0 -> stringResource(R.string.os_feature_document_impl_proactive_text_unread)
+        state.stalePages > 0 -> stringResource(R.string.os_feature_document_impl_proactive_text_stale)
+        else -> return
+    }
+    Text(
+        text = reason,
+        color = OsTheme.colors.inkFaint,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+    )
+}
+
 @Composable
 private fun WarningLine(text: String) {
     Text(
@@ -559,10 +581,14 @@ private fun LinksBlock(
     }
 }
 
-/** The documents this one may be linked to, with the kind of link chosen first. Picking a document is the link. */
+/**
+ * The documents this one may be linked to, with the kind of link chosen first. Picking a document is the link. The first
+ * [MAX_LINK_CHOICES] are listed; the rest are one tap away, so a document beyond the first twenty can still be linked.
+ */
 @Composable
 private fun LinkPicker(state: ProactiveUiState, onAction: (ProactiveAction) -> Unit) {
     var kind by remember { mutableStateOf(LinkKind.RELATED) }
+    var showAll by remember { mutableStateOf(false) }
     WarningLine(stringResource(R.string.os_feature_document_impl_proactive_link_as))
     Row(
         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
@@ -576,11 +602,19 @@ private fun LinkPicker(state: ProactiveUiState, onAction: (ProactiveAction) -> U
             )
         }
     }
-    state.linkChoices.take(MAX_LINK_CHOICES).forEach { document ->
+    val choices = if (showAll) state.linkChoices else state.linkChoices.take(MAX_LINK_CHOICES)
+    choices.forEach { document ->
         OsListRow(
             title = document.title,
             modifier = Modifier.fillMaxWidth(),
             onClick = { onAction(ProactiveAction.Link(document.id, kind)) },
+        )
+    }
+    if (!showAll && state.linkChoices.size > MAX_LINK_CHOICES) {
+        OsTextButton(
+            text = stringResource(R.string.os_feature_document_impl_proactive_show_all, state.linkChoices.size),
+            onClick = { showAll = true },
+            modifier = Modifier.padding(horizontal = 20.dp),
         )
     }
     OsTextButton(
@@ -643,11 +677,11 @@ private fun LinkKind.labelRes(): Int = when (this) {
     LinkKind.AMENDS -> R.string.os_feature_document_impl_proactive_link_kind_amends
 }
 
-/** A time on the phone's clock, in its own format, for example `17 Oct 2026, 09:00`. */
-private fun formatInstant(epochMillis: Long, zone: ZoneId, locale: Locale): String =
-    Instant.ofEpochMilli(epochMillis)
-        .atZone(zone)
-        .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale))
+/** A time on the phone's clock, in the app's own words for a day and a clock time, for example `17 Oct 2026, 09:00`. */
+private fun formatInstant(epochMillis: Long, zone: ZoneId, locale: Locale): String {
+    val time = OsDates.at(epochMillis, zone)
+    return "${OsDates.date(time.toLocalDate(), locale)}, ${OsDates.clock(time, locale)}"
+}
 
 /** The extras that carry the document id to the proactive ViewModel, in the slot the document ViewModel reads too. */
 private fun DocumentId.asProactiveExtras(): CreationExtras =

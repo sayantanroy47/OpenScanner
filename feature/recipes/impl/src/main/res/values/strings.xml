@@ -23,7 +23,7 @@
     </plurals>
     <string name="os_feature_recipes_impl_setup_choose">Choose the documents</string>
     <string name="os_feature_recipes_impl_setup_no_recent">There are no documents yet.</string>
-    <string name="os_feature_recipes_impl_setup_not_pdf">A scan, not a PDF: this automation makes copies of PDFs</string>
+    <string name="os_feature_recipes_impl_setup_not_pdf">Its PDF file is missing, so a copy cannot be made</string>
     <string name="os_feature_recipes_impl_setup_no_documents">Choose at least one PDF to run it on.</string>
     <string name="os_feature_recipes_impl_setup_no_any">Choose at least one document to run it on.</string>
     <string name="os_feature_recipes_impl_setup_start_failed">The run could not be started. Try again.</string>
@@ -57,5 +57,6 @@
     <string name="os_feature_recipes_impl_reason_work_missing">The working copy was lost. The original document is unchanged.</string>
     <string name="os_feature_recipes_impl_reason_folder">The folder it files into is gone. The copy is in the Library.</string>
     <string name="os_feature_recipes_impl_reason_no_total">No total was found, so nothing was added to Expenses.</string>
+    <string name="os_feature_recipes_impl_reason_no_date">The receipt has no date, so nothing was added to Expenses.</string>
     <string name="os_feature_recipes_impl_reason_other">The document could not be processed.</string>
 </resources>

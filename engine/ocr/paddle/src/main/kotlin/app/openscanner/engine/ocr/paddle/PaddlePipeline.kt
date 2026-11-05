@@ -38,26 +38,29 @@ internal class PaddlePipeline(
         // [checkCancelled] throws once the caller has been cancelled; it is asked between the stages, where the work can stop.
         checkCancelled: () -> Unit = {},
     ): OcrPageResult {
-        val rects = detector.detect(image)
+        val found = detector.detect(image)
         checkCancelled()
-        if (rects.isEmpty()) return OcrPageResult.empty(pageId, languageTag, engine, engineVersion)
+        if (found.isEmpty()) return OcrPageResult.empty(pageId, languageTag, engine, engineVersion)
 
-        val read = recogniser.recognise(image, rects, checkCancelled)
-        val kept = rects.indices.filter { i ->
-            val line = read[i]
-            line.text.isNotBlank() && line.confidence >= minLineConfidence
+        // Every line of the page is made to run the same way first; whether that way or its opposite is the right one is then
+        // the recogniser's call (A3-001, round 3).
+        var direction = LineDirection.dominant(found)
+        var rects = LineDirection.aligned(found, direction)
+        var read = recogniser.recognise(image, rects, checkCancelled)
+        turnedRound(image, rects, read, checkCancelled)?.let { (turnedRects, turnedRead) ->
+            direction = Pt(-direction.x, -direction.y)
+            rects = turnedRects
+            read = turnedRead
         }
+        val kept = rects.indices.filter { i -> isText(read[i]) }
         if (kept.isEmpty()) return OcrPageResult.empty(pageId, languageTag, engine, engineVersion)
 
-        val boxes = kept.map { i ->
-            val corners = rects[i].corners()
-            ReadingOrder.Box(
-                left = corners.minOf { it.x } / image.width,
-                top = corners.minOf { it.y } / image.height,
-                right = corners.maxOf { it.x } / image.width,
-                bottom = corners.maxOf { it.y } / image.height,
-            )
-        }
+        // Reading order is decided in one unit on both axes (the page height), so a gutter and a line height are comparable
+        // (A3b-001). Page fractions would divide x by the width and y by the height, which cut a gutter at about 1.06 line
+        // heights on an A4 portrait and at about 2.1 on a landscape page. The boxes are taken in the text's own frame, so a page
+        // upside down or on its side is read from the top of its text. The words' own boxes below stay in page fractions.
+        val unit = image.height.toFloat()
+        val boxes = kept.map { i -> LineDirection.readingBox(rects[i], direction, unit) }
         val lines = ArrayList<OcrLine>()
         var lineIndex = 0
         ReadingOrder.blocks(boxes).forEachIndexed { blockIndex, block ->
@@ -77,8 +80,52 @@ internal class PaddlePipeline(
             engine = engine,
             engineVersion = engineVersion,
             sharpness = pageSharpness(kept.map { read[it] }),
+            textTurn = LineDirection.quarterTurn(direction),
         )
     }
+
+    /**
+     * The page's lines turned round and read again, when the page's text runs the other way (A3-001, round 3), or null when it
+     * runs the way it was read.
+     *
+     * The detector cannot tell a line from the same line upside down, so a page that reached the recogniser upside down (or on
+     * its side, read from the wrong end) was read as nonsense: "¿snonuquco pasand o" for "SIMPLE PRESENT OR PRESENT CONTINUOUS?"
+     * on the 2026-10-31 device pass. The recogniser itself is the judge: its [TURN_SAMPLE] longest lines are read the other way
+     * too, and when that reading is surer by [TURN_MARGIN] on average (each line weighed by its length, so a long line counts for
+     * more than a stray mark read as one letter), every line is turned. A page read with confidence above [TURN_CHECK_BELOW] is the
+     * right way up and is not checked, so an ordinary page costs nothing extra.
+     */
+    private fun turnedRound(
+        image: PixelImage,
+        rects: List<OrientedRect>,
+        read: List<RecognisedLine>,
+        checkCancelled: () -> Unit,
+    ): Pair<List<OrientedRect>, List<RecognisedLine>>? {
+        val sample = rects.indices.sortedByDescending { rects[it].length }.take(TURN_SAMPLE)
+        val forward = sample.map { read[it].confidence }
+        val weights = sample.map { rects[it].length }
+        if (weighted(forward, weights) >= TURN_CHECK_BELOW) return null
+        checkCancelled()
+        val back = recogniser.recognise(image, sample.map { rects[it].reversed() }, checkCancelled)
+        if (!readsBetterTurned(forward, back.map { it.confidence }, weights)) return null
+        val turned = rects.map { it.reversed() }
+        val byIndex = HashMap<Int, RecognisedLine>()
+        sample.forEachIndexed { slot, index -> byIndex[index] = back[slot] }
+        val rest = turned.indices.filter { it !in byIndex }
+        if (rest.isNotEmpty()) {
+            val restRead = recogniser.recognise(image, rest.map { turned[it] }, checkCancelled)
+            rest.forEachIndexed { slot, index -> byIndex[index] = restRead[slot] }
+        }
+        return turned to turned.indices.map { byIndex.getValue(it) }
+    }
+
+    /**
+     * True when a line is text: read with at least [minLineConfidence], and with at least one letter or digit. A script the model
+     * does not have (Cyrillic or Persian on the Latin model) comes out as spaces, commas and full stops read with high confidence,
+     * which is not text and must not become a document's first line or a search hit.
+     */
+    private fun isText(line: RecognisedLine): Boolean =
+        line.confidence >= minLineConfidence && line.text.any { it.isLetterOrDigit() }
 
     /**
      * Reads only [region] of [image] (M1 1.21-02): the part is cut out, read like a page of its own, and the words are put
@@ -226,8 +273,44 @@ internal class PaddlePipeline(
         return (beam + swaps).distinct().take(MAX_ALTERNATIVES)
     }
 
-    private companion object {
-        const val MIN_LINE_CONFIDENCE = 0.4f
+    internal companion object {
+        /**
+         * True when the lines read turned round ([back]) are surer than the same lines read as found ([forward]), by more than
+         * [TURN_MARGIN] on average, and read turned with at least [TURN_MIN_CONFIDENCE]: a page in a script the model does not
+         * have is nonsense both ways, and one way being a little less nonsensical is no reason to say the page is turned. The three
+         * lists are the same lines, in the same order; the averages are weighed by [weights] (the lines' lengths), so on a blurred
+         * page whose one readable line is its heading, a dash and a speck read as single letters do not outvote the heading.
+         */
+        fun readsBetterTurned(forward: List<Float>, back: List<Float>, weights: List<Float> = forward.map { 1f }): Boolean {
+            if (forward.isEmpty() || back.size != forward.size || weights.size != forward.size) return false
+            val turned = weighted(back, weights)
+            return turned >= TURN_MIN_CONFIDENCE && turned > weighted(forward, weights) + TURN_MARGIN
+        }
+
+        /** The mean of [values] weighed by [weights]; the plain mean when the weights add up to nothing. */
+        fun weighted(values: List<Float>, weights: List<Float>): Float {
+            val total = weights.sum()
+            if (total <= 0f) return values.average().toFloat()
+            return values.indices.sumOf { values[it].toDouble() * weights[it] }.toFloat() / total
+        }
+
+        /** How many of a page's longest lines are read both ways to decide which way up its text is. */
+        const val TURN_SAMPLE = 6
+
+        /** A page whose sampled lines are read at least this surely is the right way up, and is not read the other way. */
+        const val TURN_CHECK_BELOW = 0.9f
+
+        /** How much surer, on average, the other way must be read before the page's lines are turned. */
+        const val TURN_MARGIN = 0.1f
+
+        /** The least mean confidence of the turned reading for the page to be turned. */
+        const val TURN_MIN_CONFIDENCE = 0.6f
+
+        /**
+         * PaddleOCR's own `drop_score` (A3-008, round 3). Measured on 30 CORD receipts (bag of words): 0.4 kept recall 0.773 at
+         * precision 0.780, 0.5 the same recall at 0.798; 0.6 starts to lose blurred words.
+         */
+        private const val MIN_LINE_CONFIDENCE = 0.5f
         const val SURE = 0.93f
         const val MIN_RATIO = 0.04f
         const val MIN_PROBABILITY = 0.001f

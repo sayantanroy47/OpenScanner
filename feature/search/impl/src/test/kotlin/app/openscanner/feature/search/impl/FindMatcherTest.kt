@@ -33,6 +33,14 @@ class FindMatcherTest {
     }
 
     @Test
+    fun an_accent_is_ignored_and_a_vowel_sign_stays_inside_its_word() {
+        val summary = FindCandidate(title = "Résumé cards", subtitle = null, words = emptyList<String>(), value = "x")
+
+        assertThat(FindMatcher.match("resume", listOf(summary))).containsExactly(summary)
+        assertThat(FindMatcher.tokens("काल")).containsExactly("काल")
+    }
+
+    @Test
     fun a_word_that_answers_to_a_tool_finds_it_even_when_its_name_does_not_say_it() {
         assertThat(FindMatcher.match("compress", all)).containsExactly(compress)
         assertThat(FindMatcher.match("smaller", all)).containsExactly(compress)
@@ -118,5 +126,13 @@ class FindMatcherTest {
 
         assertThat(list).hasSize(RecentSearches.LIMIT)
         assertThat(list.first()).isEqualTo("query 10")
+    }
+
+    @Test
+    fun an_accent_does_not_stop_a_plain_word_finding_its_tool() {
+        val candidates = listOf(FindCandidate("Résumé", null, emptyList(), "resume"))
+
+        assertThat(FindMatcher.match("resume", candidates).map { it.value }).containsExactly("resume")
+        assertThat(FindMatcher.match("RÉSUMÉ", candidates).map { it.value }).containsExactly("resume")
     }
 }

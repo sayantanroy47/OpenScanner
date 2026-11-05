@@ -133,6 +133,46 @@ class FormDataCodecTest {
     }
 
     @Test
+    fun `an XFDF document with a DOCTYPE is refused even when it is UTF-16LE with no byte-order mark`() {
+        val xml = "<!DOCTYPE xfdf [<!ENTITY x \"boom\">]><xfdf><fields><field name=\"a\"><value>&x;</value></field></fields></xfdf>"
+        val failure = runCatching { XfdfFormat.read(xml.toByteArray(Charsets.UTF_16LE)) }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(FormDataException::class.java)
+    }
+
+    @Test
+    fun `an XFDF document with fields nested deeper than the reader follows is refused, not left to overflow the stack`() {
+        val nested = "<field name=\"f\">".repeat(200) + "<value>x</value>" + "</field>".repeat(200)
+        val xml = "<?xml version=\"1.0\"?><xfdf><fields>$nested</fields></xfdf>"
+        val failure = runCatching { FormDataFiles.read(xml.toByteArray()) }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(FormDataException::class.java)
+    }
+
+    @Test
+    fun `a control character XML cannot hold is left out of an XFDF value, and a carriage return survives`() {
+        val entries = listOf(FormDataEntry("note", listOf("a\r\nb\u0001c\td")))
+        val read = XfdfFormat.read(XfdfFormat.write(entries))
+        assertThat(read).isEqualTo(listOf(FormDataEntry("note", listOf("a\r\nbc\td"))))
+    }
+
+    @Test
+    fun `an FDF file nested deeper than the reader follows is refused, not left to overflow the stack`() {
+        val text = "%FDF-1.2\n<< /FDF << /Fields " + "[".repeat(100_000)
+        val failure = runCatching { FdfFormat.read(fdf(text)) }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(FormDataException::class.java)
+    }
+
+    @Test
+    fun `a file of either format is read by its content, past a byte-order mark and white space`() {
+        val xfdf = "<?xml version=\"1.0\"?><xfdf><fields><field name=\"Name\"><value>Grace</value></field></fields></xfdf>"
+        val withMark = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + xfdf.toByteArray(Charsets.UTF_8)
+        assertThat(FormDataFiles.read(withMark)).isEqualTo(listOf(FormDataEntry("Name", listOf("Grace"))))
+        val fdfText = "\n  %FDF-1.2\n<< /FDF << /Fields [ << /T (Name) /V (Ada) >> ] >> >>"
+        assertThat(FormDataFiles.read(fdf(fdfText))).isEqualTo(listOf(FormDataEntry("Name", listOf("Ada"))))
+        val failure = runCatching { FormDataFiles.read(ByteArray(3) { 0x20 }) }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(FormDataException::class.java)
+    }
+
+    @Test
     fun `a PDF string reads as UTF-8, or as Latin-1 when it is not UTF-8`() {
         assertThat(pdfText("é".toByteArray(Charsets.UTF_8))).isEqualTo("é")
         assertThat(pdfText(byteArrayOf(0xE9.toByte()))).isEqualTo("é")

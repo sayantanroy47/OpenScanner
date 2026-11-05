@@ -46,11 +46,15 @@ data class GlassPolicy(
     /**
      * Picks the tier. The user's setting can lower the tier but never raise it above [ceiling],
      * which is what "the app also picks Reduced or Frosted on its own" means in FR-UX-018.
+     *
+     * The tiers are ordered best first (FULL, REDUCED, FROSTED), so the lower-quality of the two is the one with the
+     * larger ordinal. This was `minOf`, which let a FULL request through on a device whose ceiling is FROSTED: an
+     * API 30 phone asking for "Full" got the blur it cannot render.
      */
     fun resolve(): GlassTier {
         val ceiling = ceiling()
         val requested = userPreference.requestedTier ?: return ceiling
-        return minOf(requested.ordinal, ceiling.ordinal).let { GlassTier.entries[it] }
+        return maxOf(requested.ordinal, ceiling.ordinal).let { GlassTier.entries[it] }
     }
 }
 
@@ -126,7 +130,7 @@ val LocalOsTheme = staticCompositionLocalOf<OsThemeSpec> {
 }
 
 /** The resolved glass tier, so a screen can see which tier it actually got. */
-val LocalGlassTier = compositionLocalOf { GlassTier.FULL }
+val LocalGlassTier = compositionLocalOf { deviceGlassCeiling() }
 
 /** `OsTheme.colors.accent` — the only way a component reads a colour (§3.4). */
 object OsTheme {

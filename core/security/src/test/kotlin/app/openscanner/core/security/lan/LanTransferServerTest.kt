@@ -16,15 +16,23 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
 import java.util.Collections
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 /**
  * The transfer server on real sockets (FR-SND-016, M7 D9).
  *
  * Production refuses loopback; these tests build the server through its internal constructor with `loopbackForTests`, bound to
  * 127.0.0.1 with the subnet 127.0.0.0/8 (or /32 where a test needs a peer outside it). Every request is written by hand, so what
- * the server reads is exactly what a test sends.
+ * the server reads is exactly what a test sends, inside a TLS connection that trusts exactly the certificate whose fingerprint the
+ * server reported, as a person comparing the phone's fingerprint with the browser's would.
  */
 class LanTransferServerTest {
     @get:Rule
@@ -35,6 +43,9 @@ class LanTransferServerTest {
     private val stops = Collections.synchronizedList(mutableListOf<LanStopReason>())
     private val downloaded = Collections.synchronizedList(mutableListOf<String>())
     private val servers = mutableListOf<LanTransferServer>()
+
+    /** The fingerprint the last started server reported; the test client trusts that certificate and no other. */
+    private var fingerprint = ""
 
     private val events = object : LanServerEvents {
         override fun onDownloaded(offer: LanOffer, downloads: Int) {
@@ -69,7 +80,9 @@ class LanTransferServerTest {
             loopbackForTests = true,
         )
         servers += server
-        return server to server.start()
+        val endpoint = server.start()
+        fingerprint = endpoint.fingerprint
+        return server to endpoint
     }
 
     private fun offer(title: String, name: String, bytes: ByteArray): LanOffer {
@@ -95,15 +108,50 @@ class LanTransferServerTest {
             socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), CONNECT_TIMEOUT)
             socket.soTimeout = READ_TIMEOUT
             val bytes = try {
-                socket.getOutputStream().write(raw)
-                socket.getOutputStream().flush()
-                socket.shutdownOutput()
-                socket.getInputStream().readBytes()
+                val secure = pinnedClient().socketFactory.createSocket(socket, "127.0.0.1", port, true) as SSLSocket
+                secure.startHandshake()
+                secure.outputStream.write(raw)
+                secure.outputStream.flush()
+                // TLS 1.3 half-close, so the server's drain of an oversized request ends at once rather than at its timeout.
+                runCatching { secure.shutdownOutput() }
+                secure.inputStream.readBytes()
             } catch (reset: IOException) {
                 ByteArray(0)
             }
             return parse(bytes)
         }
+    }
+
+    /** Plain TCP, as a browser that was given `http://` would send it. */
+    private fun sendPlain(port: Int, raw: String): ByteArray {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), CONNECT_TIMEOUT)
+            socket.soTimeout = READ_TIMEOUT
+            return try {
+                socket.getOutputStream().write(raw.toByteArray(Charsets.US_ASCII))
+                socket.getOutputStream().flush()
+                socket.getInputStream().readBytes()
+            } catch (reset: IOException) {
+                ByteArray(0)
+            }
+        }
+    }
+
+    /** A TLS client that trusts the one certificate whose SHA-256 is [fingerprint], and nothing else. */
+    private fun pinnedClient(): SSLContext {
+        val expected = fingerprint
+        val pin = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String) =
+                throw CertificateException("Not a client")
+
+            override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) {
+                val actual = MessageDigest.getInstance("SHA-256").digest(chain.first().encoded)
+                if (LanCertificate.hexPairs(actual) != expected) throw CertificateException("Not the phone's certificate")
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        return SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(pin), SecureRandom()) }
     }
 
     private fun parse(bytes: ByteArray): Reply? {
@@ -192,7 +240,44 @@ class LanTransferServerTest {
 
         assertThat(endpoint.pin).matches("[0-9]{6}")
         assertThat(server.pin).isEqualTo(endpoint.pin)
-        assertThat(endpoint.url).isEqualTo("http://127.0.0.1:${endpoint.port}/")
+        assertThat(endpoint.url).isEqualTo("https://127.0.0.1:${endpoint.port}/")
+    }
+
+    // ---------------------------------------------------------------- TLS (A10-101)
+
+    @Test
+    fun `the server speaks TLS with the certificate whose fingerprint it reports`() {
+        val (_, endpoint) = server()
+
+        assertThat(endpoint.fingerprint).matches("([0-9A-F]{2}:){31}[0-9A-F]{2}")
+        assertThat(get(endpoint, "/").status).isEqualTo(200)
+    }
+
+    @Test
+    fun `a client that does not trust that certificate gets nothing`() {
+        val (_, endpoint) = server()
+        fingerprint = LanCertificate.hexPairs(ByteArray(32))
+
+        assertThat(send(endpoint.port, "GET / HTTP/1.1\r\nHost: 127.0.0.1:${endpoint.port}\r\n\r\n")).isNull()
+    }
+
+    @Test
+    fun `plain HTTP gets no page, and the server keeps running`() {
+        val (server, endpoint) = server()
+
+        val reply = sendPlain(endpoint.port, "GET / HTTP/1.1\r\nHost: 127.0.0.1:${endpoint.port}\r\n\r\n")
+
+        assertThat(reply.toString(Charsets.ISO_8859_1)).doesNotContain("HTTP/1.1")
+        assertThat(server.isRunning).isTrue()
+        assertThat(get(endpoint, "/").status).isEqualTo(200)
+    }
+
+    @Test
+    fun `each session has its own certificate`() {
+        val (_, first) = server()
+        val (_, second) = server()
+
+        assertThat(second.fingerprint).isNotEqualTo(first.fingerprint)
     }
 
     @Test
@@ -212,6 +297,7 @@ class LanTransferServerTest {
         assertThat(cookie).containsMatch("^os_session=[0-9a-f]{32}; ")
         assertThat(cookie).contains("HttpOnly")
         assertThat(cookie).contains("SameSite=Strict")
+        assertThat(cookie).contains("Secure")
 
         val list = get(endpoint, "/", cookie = cookie.substringBefore(';'))
         assertThat(list.text).contains("/files/")
@@ -224,6 +310,9 @@ class LanTransferServerTest {
 
         assertThat(get(endpoint, "/", cookie = "os_session=" + "a".repeat(32)).text).doesNotContain("/files/")
         assertThat(login(endpoint, endpoint.pin, origin = "http://evil.example").status).isEqualTo(403)
+        // The page's own origin is https: the same address over http is another origin.
+        assertThat(login(endpoint, endpoint.pin, origin = "http://127.0.0.1:${endpoint.port}").status).isEqualTo(403)
+        assertThat(login(endpoint, endpoint.pin, origin = "https://127.0.0.1:${endpoint.port}").status).isEqualTo(303)
     }
 
     @Test

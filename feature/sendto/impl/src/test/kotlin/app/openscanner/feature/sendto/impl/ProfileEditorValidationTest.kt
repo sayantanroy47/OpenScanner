@@ -28,6 +28,22 @@ class ProfileEditorValidationTest {
     )
 
     @Test
+    fun `a profile switched away from PDF keeps its saved password, and only Remove deletes it`() {
+        // A10b-101: the password stays unused for a ZIP, so switching back to PDF protects the files again.
+        val saved = draft(format = ExportFormat.ZIP).copy(hasPassword = true)
+        assertTrue(ProfileEditorViewModel.passwordChangeOf(saved, ExportFormat.ZIP) == PasswordChange.Keep)
+        assertTrue(ProfileEditorViewModel.passwordChangeOf(saved.copy(clearPassword = true), ExportFormat.ZIP) == PasswordChange.Clear)
+        // A password is taken only where its field is shown and checked: a PDF.
+        assertTrue(ProfileEditorViewModel.passwordChangeOf(draft(password = "s3cret"), ExportFormat.PDF) == PasswordChange.Set("s3cret"))
+        assertTrue(
+            ProfileEditorViewModel.passwordChangeOf(draft(format = ExportFormat.ZIP, password = "s3cret"), ExportFormat.ZIP) ==
+                PasswordChange.Keep,
+        )
+        // Remove on a profile with nothing saved changes nothing.
+        assertTrue(ProfileEditorViewModel.passwordChangeOf(draft().copy(clearPassword = true), ExportFormat.PDF) == PasswordChange.Keep)
+    }
+
+    @Test
     fun `a complete profile on an offered destination has no problems`() {
         assertTrue(ProfileEditorViewModel.problemsOf(draft(), listOf(folder)).isEmpty())
     }

@@ -66,6 +66,20 @@ class SharePlacesTest {
     }
 
     @Test
+    fun `a picture place keeps Fits email and Smallest as the caps they are, and a PDF keeps its own preset`() {
+        val jpg = app.openscanner.core.domain.export.ExportFormat.JPG
+        val pdf = app.openscanner.core.domain.export.ExportFormat.PDF
+        // The share sheet offers both caps for a picture, and presetFor keeps them by id: the queue must build the picture under the cap
+        // (A10b-203). Before this, a JPG place that kept "Fits email" sent its pictures with no cap at all.
+        assertEquals(10L * 1024 * 1024, SharePlaces.ceilingOf("email_10mb", jpg))
+        assertEquals(1_000_000L, SharePlaces.ceilingOf("smallest", jpg))
+        assertNull(SharePlaces.ceilingOf("print_quality", jpg))
+        // A PDF preset is built from its own spec (quality, bit depth, text layer), so the ceiling path does not take it.
+        assertNull(SharePlaces.ceilingOf("email_10mb", pdf))
+        assertEquals("email_10mb", SharePlaces.presetFor(10L * 1024 * 1024))
+    }
+
+    @Test
     fun `a profile's default is its own format and preset`() {
         val default = SharePlaces.ofProfile(profile(format = "jpg", preset = "smallest"))
 
@@ -90,5 +104,20 @@ class SharePlacesTest {
 
         assertEquals(PlaceDefault(ExportFormat.XLSX, "email_10mb"), SharePlaces.ofDestination(settings, DestinationIds.DRIVE))
         assertEquals(PlaceDefault(ExportFormat.PDF, null), SharePlaces.ofDestination(settings, DestinationIds.FOLDER))
+    }
+
+    @Test
+    fun `an email place that was never set opens on Fits email, and one set to Original keeps Original`() {
+        // X3-005: the email default applies until the person picks a size; picking Original must stick, not fall back to Fits email.
+        assertEquals(PlaceDefault(ExportFormat.PDF, "email_10mb"), SharePlaces.ofDestination(SendToSettings.Default, DestinationIds.EMAIL))
+        assertEquals(
+            PlaceDefault(ExportFormat.PDF, "email_10mb"),
+            SharePlaces.ofDestination(SendToSettings.Default, DestinationIds.EMAIL_SELF),
+        )
+        val original = SendToSettings(placePresets = mapOf(DestinationIds.EMAIL to SharePlaces.storedPresetFor(DestinationIds.EMAIL, null)!!))
+        assertEquals(PlaceDefault(ExportFormat.PDF, null), SharePlaces.ofDestination(original, DestinationIds.EMAIL))
+        // Only an email place keeps the Original entry; any other place keeps none, so it stays at Original by having no entry.
+        assertNull(SharePlaces.storedPresetFor(DestinationIds.FOLDER, null))
+        assertEquals("email_10mb", SharePlaces.storedPresetFor(DestinationIds.EMAIL, "email_10mb"))
     }
 }

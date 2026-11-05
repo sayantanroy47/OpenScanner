@@ -11,6 +11,7 @@ import app.openscanner.core.common.OsLog
 import app.openscanner.core.domain.work.WorkKind
 import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -26,9 +27,17 @@ class RuleScheduleWorker(
     private val engine: RuleEngine,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val ran = runCatching { engine.runScheduled() }
-        ran.onFailure { OsLog.w(TAG, "scheduled rules failed: ${it.javaClass.simpleName}") }
-        return if (ran.isSuccess) Result.success() else if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+        // A cancelled worker (the system stopped it) is rethrown, not counted as a failed run: runCatching would swallow it (A11e).
+        val ran = try {
+            engine.runScheduled()
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            OsLog.w(TAG, "scheduled rules failed: ${failure.javaClass.simpleName}")
+            false
+        }
+        return if (ran) Result.success() else if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
     }
 
     companion object {

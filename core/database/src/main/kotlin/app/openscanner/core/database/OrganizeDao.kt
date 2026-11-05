@@ -54,7 +54,7 @@ interface FolderDao {
                (SELECT COUNT(*) FROM document d WHERE d.folderId = f.id AND d.trashedAt IS NULL AND d.isDraft = 0) AS documentCount
         FROM folder f
         WHERE f.parentId IS :parentId
-        ORDER BY f.name COLLATE NOCASE ASC, f.id ASC
+        ORDER BY f.sortKey ASC, f.name ASC, f.id ASC
         """,
     )
     fun observeChildren(parentId: String?): Flow<List<FolderRow>>
@@ -66,7 +66,7 @@ interface FolderDao {
                f.createdAt AS createdAt, f.updatedAt AS updatedAt,
                (SELECT COUNT(*) FROM document d WHERE d.folderId = f.id AND d.trashedAt IS NULL AND d.isDraft = 0) AS documentCount
         FROM folder f
-        ORDER BY f.name COLLATE NOCASE ASC, f.id ASC
+        ORDER BY f.sortKey ASC, f.name ASC, f.id ASC
         """,
     )
     fun observeAll(): Flow<List<FolderRow>>
@@ -93,6 +93,29 @@ interface FolderDao {
     @Query("DELETE FROM folder WHERE id = :id")
     suspend fun delete(id: String)
 
+    /**
+     * Takes [folderId] out of the tree and keeps what is in it (A14b-011): [moveDocuments] puts its documents where they go, its subfolders
+     * [childIds] move up to [parentId], and then the folder is deleted. One transaction, so a failure part-way leaves the tree and the
+     * documents as they were, rather than documents moved out of a folder that is still there. The document writes are the document DAO's,
+     * passed in as a block: its calls run inside this transaction, so they land or roll back with the folder rows.
+     */
+    @Transaction
+    suspend fun removeKeeping(folderId: String, parentId: String?, childIds: List<String>, moveDocuments: suspend () -> Unit) {
+        moveDocuments()
+        childIds.forEach { setParent(it, parentId) }
+        delete(folderId)
+    }
+
+    /**
+     * Takes the folders out of the tree and trashes what is in them (A14b-011), in one transaction. [folderIds] are given leaves first, so
+     * no row is removed while a child still names it. [trashDocuments] holds the document writes, which run inside this transaction.
+     */
+    @Transaction
+    suspend fun removeTrashing(folderIds: List<String>, trashDocuments: suspend () -> Unit) {
+        trashDocuments()
+        folderIds.forEach { delete(it) }
+    }
+
     /** How many folders there are (diagnostics and the tree tests). */
     @Query("SELECT COUNT(*) FROM folder")
     suspend fun count(): Int
@@ -112,7 +135,7 @@ interface TagDao {
                (SELECT COUNT(*) FROM document_tag dt JOIN document d ON d.id = dt.documentId
                 WHERE dt.tagId = t.id AND d.trashedAt IS NULL AND d.isDraft = 0) AS documentCount
         FROM tag t
-        ORDER BY t.name COLLATE NOCASE ASC
+        ORDER BY t.sortKey ASC, t.name ASC, t.id ASC
         """,
     )
     fun observeAll(): Flow<List<TagRow>>
@@ -126,7 +149,7 @@ interface TagDao {
         FROM tag t
         JOIN document_tag link ON link.tagId = t.id
         WHERE link.documentId = :documentId
-        ORDER BY t.name COLLATE NOCASE ASC
+        ORDER BY t.sortKey ASC, t.name ASC, t.id ASC
         """,
     )
     fun observeOfDocument(documentId: String): Flow<List<TagRow>>
@@ -134,15 +157,20 @@ interface TagDao {
     @Query("SELECT * FROM tag WHERE id = :id")
     suspend fun byId(id: String): TagEntity?
 
-    /** The tag with this name, ignoring case: "Tax" and "tax" are one tag (the repository relies on this). */
-    @Query("SELECT * FROM tag WHERE name = :name COLLATE NOCASE LIMIT 1")
-    suspend fun byName(name: String): TagEntity?
+    /**
+     * The tags whose name has this sort key (schema 29): the candidates for "a tag with this name". The repository picks the one whose
+     * name is the same to a person (`NameSortKey.sameName`: "Tax" and "tax" are one tag, "Café" and "CAFÉ" too), which
+     * `COLLATE NOCASE` could only do for A to Z.
+     */
+    @Query("SELECT * FROM tag WHERE sortKey = :sortKey ORDER BY name ASC, id ASC")
+    suspend fun withSortKey(sortKey: String): List<TagEntity>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(tag: TagEntity)
 
-    @Query("UPDATE tag SET name = :name WHERE id = :id")
-    suspend fun rename(id: String, name: String)
+    /** Renames a tag; [sortKey] is `NameSortKey.of(name)`, written with it (schema 29). */
+    @Query("UPDATE tag SET name = :name, sortKey = :sortKey WHERE id = :id")
+    suspend fun rename(id: String, name: String, sortKey: String)
 
     @Query("DELETE FROM tag WHERE id = :id")
     suspend fun delete(id: String)

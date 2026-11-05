@@ -49,7 +49,8 @@ import app.openscanner.core.ui.osViewModel
  * The order and the bookmark switch are the everyday choices; each document's pages, its bookmarks and any password sit under
  * Advanced. The primary names the merge: "Merge 3 documents".
  *
- * [initialDocumentId] is the document the merge was started from, when there was one.
+ * [initialDocumentId] is the document the merge was started from, when there was one; [initialDocumentIds] are the documents the library
+ * sent, in the order they were chosen (DF1-014).
  */
 @Composable
 fun MergeScreen(
@@ -57,19 +58,23 @@ fun MergeScreen(
     onBack: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the document the merge made, which the finished card offers first (A6b-022). */
+    onOpenDocument: (String) -> Unit = {},
+    initialDocumentIds: List<DocumentId> = emptyList(),
 ) {
     val viewModel = osViewModel<MergeViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val defaultTitle = stringResource(R.string.os_feature_pagetools_impl_merge_default_title)
-    val startKey = initialDocumentId?.value.orEmpty()
+    val startKey = (listOfNotNull(initialDocumentId) + initialDocumentIds).joinToString { it.value }
     LaunchedEffect(startKey) {
-        viewModel.onAction(MergeAction.Start(initialDocumentId, defaultTitle))
+        viewModel.onAction(MergeAction.Start(initialDocumentId, defaultTitle, initialDocumentIds))
     }
     MergeContent(
         state = state,
         onAction = viewModel::onAction,
         onBack = onBack,
         onDone = onDone,
+        onOpenDocument = onOpenDocument,
         modifier = modifier,
     )
 }
@@ -80,6 +85,7 @@ private fun MergeContent(
     onAction: (MergeAction) -> Unit,
     onBack: () -> Unit,
     onDone: () -> Unit,
+    onOpenDocument: (String) -> Unit,
     modifier: Modifier,
 ) {
     var pickerOpen by remember { mutableStateOf(false) }
@@ -90,6 +96,7 @@ private fun MergeContent(
         busy = state.busy,
         done = state.progressDone,
         total = state.progressTotal,
+        onStop = { onAction(MergeAction.Stop) },
     )
     val job: WorkbenchJob = when {
         finished -> WorkbenchJob.Done(
@@ -113,21 +120,21 @@ private fun MergeContent(
     OsWorkbench(
         title = stringResource(R.string.os_feature_pagetools_impl_merge_title),
         onBack = onBack,
-        // Before any document is in, the one primary action is to add one; a greyed "Merge 0 documents" told nobody what to do
-        // (critique 2026-10-26).
+        // Until there are two documents, the one primary action is to add one: a greyed "Merge 0 documents" told nobody what to do
+        // (critique 2026-10-26), and "Merge 1 document" was a dead end (DF1-014).
         primaryLabel = when {
-            finished -> stringResource(R.string.os_feature_pagetools_impl_done)
-            count == 0 -> stringResource(R.string.os_feature_pagetools_impl_merge_add_button)
+            finished -> stringResource(R.string.os_feature_pagetools_impl_workbench_open_result)
+            count < 2 -> stringResource(R.string.os_feature_pagetools_impl_merge_add_button)
             else -> pluralStringResource(R.plurals.os_feature_pagetools_impl_merge_run_to, count, count)
         },
         onPrimary = {
             when {
-                finished -> onDone()
-                count == 0 -> pickerOpen = true
+                finished -> state.resultDocumentId?.let(onOpenDocument) ?: onDone()
+                count < 2 -> pickerOpen = true
                 else -> onAction(MergeAction.Merge)
             }
         },
-        primaryEnabled = finished || count == 0 || state.canMerge,
+        primaryEnabled = finished || (count < 2 && !state.busy) || state.canMerge,
         page = { MergeDesk(state = state, modifier = Modifier.fillMaxSize()) },
         options = { MergeOptions(state = state, onAction = onAction, onAddOpen = { pickerOpen = true }) },
         modifier = modifier,
@@ -143,7 +150,8 @@ private fun MergeContent(
     if (pickerOpen) {
         MergePicker(
             library = state.library,
-            added = state.entries.map { it.documentId },
+            // A scan that is in the merge, or whose PDF copy is, is not offered again (A6-010).
+            added = state.entries.flatMap { listOfNotNull(it.documentId, it.scanId) },
             onAdd = {
                 onAction(MergeAction.Add(it))
                 pickerOpen = false
@@ -169,27 +177,38 @@ private fun MergeDesk(state: MergeUiState, modifier: Modifier) {
         }
         return
     }
-    LazyRow(
-        modifier.padding(vertical = 24.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        itemsIndexed(state.entries, key = { _, entry -> entry.documentId.value }) { index, entry ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CoverDesk(
-                    thumbPath = entry.thumbPath,
-                    description = "${index + 1}. ${entry.title}",
-                    modifier = Modifier.width(MERGE_COVER_WIDTH).aspectRatio(A4_ASPECT),
-                    badge = if (entry.locked) stringResource(R.string.os_feature_pagetools_impl_merge_badge_locked) else null,
-                )
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OsTheme.colors.ink,
-                    modifier = Modifier.width(MERGE_COVER_WIDTH).padding(top = 6.dp),
-                )
+    Column(modifier, verticalArrangement = Arrangement.Center) {
+        LazyRow(
+            Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(state.entries, key = { _, entry -> entry.documentId.value }) { index, entry ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CoverDesk(
+                        thumbPath = entry.thumbPath,
+                        description = "${index + 1}. ${entry.title}",
+                        modifier = Modifier.width(MERGE_COVER_WIDTH).aspectRatio(A4_ASPECT),
+                        badge = if (entry.locked) stringResource(R.string.os_feature_pagetools_impl_merge_badge_locked) else null,
+                    )
+                    Text(
+                        text = entry.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = OsTheme.colors.ink,
+                        modifier = Modifier.width(MERGE_COVER_WIDTH).padding(top = 6.dp),
+                    )
+                }
             }
+        }
+        // One document is not a merge yet: the desk says what the next step is, beside the primary Add button.
+        if (state.entries.size == 1) {
+            Text(
+                text = stringResource(R.string.os_feature_pagetools_impl_merge_add_one_more),
+                style = MaterialTheme.typography.bodySmall,
+                color = OsTheme.colors.inkMuted,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
         }
     }
 }
@@ -204,6 +223,13 @@ private fun ColumnScope.MergeOptions(state: MergeUiState, onAction: (MergeAction
             onClick = onAddOpen,
             enabled = !state.busy,
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    state.copyingTitle?.let { title ->
+        Text(
+            text = stringResource(R.string.os_feature_pagetools_impl_merge_making_copy, title),
+            style = MaterialTheme.typography.bodySmall,
+            color = OsTheme.colors.inkMuted,
         )
     }
     // An error is shown before the list, so a document that could not be added says why even when it is the first one.

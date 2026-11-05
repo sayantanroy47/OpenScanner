@@ -16,6 +16,10 @@ object Currencies {
         "IDR" to 2, "TRY" to 2, "ILS" to 2, "PHP" to 2, "MYR" to 2, "TWD" to 2, "CLP" to 0, "ISK" to 0,
         "JPY" to 0, "KRW" to 0, "VND" to 0, "BHD" to 3, "KWD" to 3, "JOD" to 3, "OMR" to 3,
         "TND" to 3, "IQD" to 3,
+        // ISO 4217 zero-digit currencies that shops in Africa, South America and the Pacific print. Without them the amounts are
+        // read with two minor digits, so a total in these currencies is a hundred times wrong.
+        "XAF" to 0, "XOF" to 0, "XPF" to 0, "UGX" to 0, "RWF" to 0, "KMF" to 0, "GNF" to 0, "DJF" to 0, "PYG" to 0,
+        "BIF" to 0, "VUV" to 0,
     )
 
     /** A symbol that names one currency without doubt. `$`, `¥` and `kr` name several, so they are not here. */
@@ -72,6 +76,8 @@ object Currencies {
                 return Detected(code, UNSURE, symbol)
             }
         }
+        // `Rs` with no point, or in capitals (`Rs 250`, `RS.250`), names the rupee only when an amount follows it, as `Fr.` does.
+        RUPEE_BEFORE_AMOUNT.find(text)?.let { match -> return Detected(RUPEE_CODE, UNSURE, match.groupValues[1]) }
         return null
     }
 
@@ -92,6 +98,9 @@ object Currencies {
      */
     private const val FRANC_SYMBOL: String = "Fr."
     private val FRANC_BEFORE_AMOUNT = Regex("""Fr\.\s?\d{1,3}(?:[.,' ]\d{3})*[.,]\d{2}(?![\d.,])""")
+
+    private const val RUPEE_CODE: String = "INR"
+    private val RUPEE_BEFORE_AMOUNT = Regex("""(?<![A-Za-z])(Rs|RS)\.?\s?(?=\d)""")
 
     private val ISO_CODE = Regex("""(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])""")
 }

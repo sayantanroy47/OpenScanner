@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
  * Puts several pages on one sheet of paper at their true size (M1 1.7-03).
  *
  * An ID card is two pictures that belong together, and the useful record is one sheet with the front above the back,
- * each exactly as large as the card is. The capture mode knows the geometry (a card is 85.6 x 54 mm) and says where each
+ * each exactly as large as the card is. The capture mode knows the geometry (a card is 85.60 x 53.98 mm) and says where each
  * side goes in millimetres; this class renders each page the way the user would see it, lays the renders onto a white
  * sheet of the right size at [SHEET_DPI], and files the result as a new page of the same document. The sheet's recipe
  * names the paper, so an export is that many points wide, and says the orientation has been decided, so the orientation

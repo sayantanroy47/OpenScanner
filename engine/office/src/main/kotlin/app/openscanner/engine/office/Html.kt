@@ -5,12 +5,6 @@ import app.openscanner.engine.ocr.layout.BlockKind
 import app.openscanner.engine.ocr.layout.LayoutBlock
 import java.util.Base64
 
-/** How a page's pictures are linked: inside the page as data URIs, or as files written beside it. */
-enum class PictureLink {
-    DATA_URI,
-    SIDE_FILES,
-}
-
 /**
  * An HTML page from a layout (M5 5.3, FR-CNV-009): semantic markup, with headings as `h1` to `h3`, text in `p`, lists as `ul` and `ol`
  * nested by the levels the analyser found, tables as `table`, and figures as `figure` with an `img`.
@@ -21,8 +15,8 @@ enum class PictureLink {
  * The markup helpers below are shared with the EPUB writer, which writes the same blocks as XHTML.
  */
 object HtmlWriter {
-    /** The markup of a document, with its pictures linked as [pictures] says. */
-    fun write(document: OfficeDocument, pictures: PictureLink = PictureLink.DATA_URI): String {
+    /** The markup of a document. Its pictures are embedded in the page as data URIs, so the page is one file. */
+    fun write(document: OfficeDocument): String {
         val out = StringBuilder()
         out.append("<!DOCTYPE html>\n")
         val lang = if (document.language != OfficeDocument.UNDETERMINED_LANGUAGE) " lang=\"${Xml.text(document.language)}\"" else ""
@@ -36,33 +30,14 @@ object HtmlWriter {
             val columns = page.layout.columns.coerceIn(1, MAX_COLUMNS)
             val style = if (columns > 1) " style=\"column-count: $columns\"" else ""
             out.append("<section class=\"page\" data-page=\"").append(page.index + 1).append("\"").append(style).append(">\n")
-            renderPage(page, pictures, out)
+            renderPage(page, out)
             out.append("</section>\n")
         }
         out.append("</main>\n</body>\n</html>\n")
         return out.toString()
     }
 
-    /**
-     * The picture files a [PictureLink.SIDE_FILES] page points to, named as the page names them. The files go in the same folder as
-     * the page.
-     */
-    fun sideFiles(document: OfficeDocument): List<OfficeFile> {
-        val files = ArrayList<OfficeFile>()
-        document.pages.forEach { page ->
-            for ((blockIndex, _) in page.contentBlocks) {
-                val picture = page.pictures[blockIndex] ?: continue
-                files += OfficeFile(
-                    name = OfficeText.pictureName(page.index + 1, blockIndex + 1),
-                    mimeType = "image/png",
-                    bytes = picture.png,
-                )
-            }
-        }
-        return files
-    }
-
-    private fun renderPage(page: OfficePage, pictures: PictureLink, out: StringBuilder) {
+    private fun renderPage(page: OfficePage, out: StringBuilder) {
         val blocks = page.contentBlocks
         var index = 0
         while (index < blocks.size) {
@@ -70,12 +45,12 @@ object HtmlWriter {
             when (block.kind) {
                 BlockKind.HEADING -> {
                     val level = OfficeText.headingLevel(block.level)
-                    out.append("<h$level>").append(inline(block)).append("</h$level>\n")
+                    out.append("<h$level${direction(block)}>").append(inline(block)).append("</h$level>\n")
                     index++
                 }
 
                 BlockKind.PARAGRAPH -> {
-                    out.append("<p>").append(inline(block)).append("</p>\n")
+                    out.append("<p${direction(block)}>").append(inline(block)).append("</p>\n")
                     index++
                 }
 
@@ -94,16 +69,13 @@ object HtmlWriter {
                 BlockKind.FIGURE -> {
                     val picture = page.pictures[blockIndex]
                     if (picture != null) {
-                        val src = when (pictures) {
-                            PictureLink.DATA_URI -> "data:image/png;base64," + Base64.getEncoder().encodeToString(picture.png)
-                            PictureLink.SIDE_FILES -> OfficeText.pictureName(page.index + 1, blockIndex + 1)
-                        }
+                        val src = "data:image/png;base64," + Base64.getEncoder().encodeToString(picture.png)
                         val alt = OfficeText.plainText(block).ifEmpty { "Figure" }
                         out.append("<figure><img src=\"").append(Xml.text(src)).append("\" alt=\"")
                             .append(Xml.text(alt)).append("\"></figure>\n")
                     } else if (block.lines.isNotEmpty()) {
-                        // No picture was made, so the words that sat on the figure are kept as a paragraph.
-                        out.append("<p>").append(inline(block)).append("</p>\n")
+                        // No picture was made, so the words that sat on the figure are kept as a paragraph, in their own direction.
+                        out.append("<p${direction(block)}>").append(inline(block)).append("</p>\n")
                     }
                     index++
                 }
@@ -112,6 +84,10 @@ object HtmlWriter {
             }
         }
     }
+
+    /** The `dir` attribute of a block that reads right to left, so a browser sets it that way; empty for the rest. */
+    internal fun direction(block: LayoutBlock): String =
+        if (OfficeText.isRightToLeft(OfficeText.plainText(block))) " dir=\"rtl\"" else ""
 
     /** A block's text as inline markup: bold runs become `strong`. */
     internal fun inline(block: LayoutBlock): String = OfficeText.runs(block).joinToString("") { run ->

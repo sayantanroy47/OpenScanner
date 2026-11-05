@@ -75,6 +75,7 @@ import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.layout.LocalDockClearance
 import app.openscanner.core.designsystem.layout.OsWindowClass
 import app.openscanner.core.designsystem.layout.OsWindowLayout
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -126,7 +127,10 @@ fun LibraryScreen(
     /** Runs a recipe on the selected documents (FR-WFL-003). Null leaves the action out of the selection menu. */
     onRunRecipe: ((List<DocumentId>) -> Unit)? = null,
     /** Shares one selected document from the selection bar: the document's share sheet, not the system chooser (Milestone R, R.9 fix). */
-    onShareDocument: (DocumentId) -> Unit = {},
+    /** Opens the share sheet for the chosen documents, in the order chosen: one file, or one PDF (or a file each) for several (A10a-010). */
+    onShareDocuments: (List<DocumentId>) -> Unit = {},
+    /** Opens the merge screen with the chosen documents, in the order chosen, when the selection holds a PDF (DF1-014). */
+    onMergePdfs: (List<DocumentId>) -> Unit = {},
     modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
     onImport: () -> Unit = {},
@@ -144,7 +148,6 @@ fun LibraryScreen(
     val viewModel = osViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val recentOutside by viewModel.recentOutside.collectAsStateWithLifecycle()
-    val shareStarter = rememberShareStarter()
 
     // The undo snackbar is the app's answer to a destructive action (FR-UX-005).
     val trashedMessage = stringResource(R.string.os_feature_library_impl_trashed_message)
@@ -175,6 +178,13 @@ fun LibraryScreen(
         undoHost?.showUndo(mergedMessage, undoLabel) { viewModel.onAction(LibraryAction.UndoMerge) }
         viewModel.onAction(LibraryAction.DismissMerge)
     }
+    // A selection with a PDF in it is merged on the merge screen, which reads each document. The state is taken before the screen opens,
+    // so coming back to the library does not open it again.
+    LaunchedEffect(state.pdfMerge) {
+        val ids = state.pdfMerge ?: return@LaunchedEffect
+        viewModel.onAction(LibraryAction.PdfMergeOpened)
+        onMergePdfs(ids)
+    }
     // Every bulk action (FR-LIB-004) reports what it did with one Undo, shown by the same snackbar.
     val notice = state.notice
     val noticeText = notice?.let { noticeMessage(it) }
@@ -186,12 +196,6 @@ fun LibraryScreen(
             undoHost?.show(noticeText)
         }
         viewModel.onAction(LibraryAction.DismissNotice)
-    }
-    // A share starts the system sheet with the files the export made, once, then the request is cleared.
-    LaunchedEffect(state.shareRequest) {
-        val files = state.shareRequest ?: return@LaunchedEffect
-        shareStarter(files)
-        viewModel.onAction(LibraryAction.ShareConsumed)
     }
     // Back leaves the selection first, then the folder it is in; only then does it leave the screen.
     BackHandler(enabled = state.selecting) { viewModel.onAction(LibraryAction.ClearSelection) }
@@ -323,14 +327,24 @@ fun LibraryScreen(
     }
     val listLabel = stringResource(R.string.os_feature_library_impl_loading)
     // The columns follow the width of this pane, not of the window (FR-UX-008).
+    // The last row clears the floating dock where one stands over the list (LocalDockClearance), and the navigation bar beneath it.
+    val dockClearance = LocalDockClearance.current
+    // The month rail is drawn on the end edge once the library spans two months, so the columns stop short of it (see RAIL_CLEARANCE).
+    val railShown = railMonths.size >= 2 && !listLayout
     BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = OsWindowLayout.libraryColumns(OsWindowClass.forWidth(maxWidth.value))
         LazyVerticalGrid(
             columns = GridCells.Fixed(if (listLayout) 1 else columns),
             state = gridState,
-            modifier = Modifier.fillMaxSize().glassSource(glass),
-            // Leave room for the floating dock.
-            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 0.dp, bottom = 148.dp),
+            modifier = Modifier.fillMaxSize().navigationBarsPadding().glassSource(glass),
+            contentPadding = PaddingValues(
+                start = 22.dp,
+                end = if (railShown) RAIL_CLEARANCE else 22.dp,
+                top = 0.dp,
+                // The selection bar takes the dock's place while documents are chosen, and the dock's clearance is 0 then: the last
+                // row sat under the bar and could not be scrolled out (N1).
+                bottom = if (state.selecting) maxOf(dockClearance, SELECTION_BAR_ROOM) else dockClearance,
+            ),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -481,8 +495,15 @@ fun LibraryScreen(
                 }
             } else if (state.documents.isEmpty() && state.pinned.isEmpty() && state.subfolders.isEmpty() && rows.isEmpty()) {
                 item(key = "nomatch", span = { GridItemSpan(maxLineSpan) }) {
+                    // A folder with nothing in it says so; "Nothing matches these filters" is for a list that a filter narrowed.
                     Text(
-                        text = stringResource(R.string.os_feature_library_impl_nothing_matches),
+                        text = stringResource(
+                            if (state.folder != null && !state.filtering) {
+                                R.string.os_feature_library_impl_folder_empty
+                            } else {
+                                R.string.os_feature_library_impl_nothing_matches
+                            },
+                        ),
                         color = OsTheme.colors.inkMuted,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 24.dp),
@@ -568,7 +589,7 @@ fun LibraryScreen(
             modifier = Modifier.align(Alignment.TopCenter),
         )
         // The month rail on the end edge, once the library spans two months or more (plan L2).
-        if (railMonths.size >= 2 && !listLayout) {
+        if (railShown) {
             MonthRail(
                 months = railMonths,
                 current = monthInView,
@@ -592,13 +613,11 @@ fun LibraryScreen(
                 onMove = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.MoveSelection)) },
                 onTag = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.Tags)) },
                 onShare = {
-                    // One document goes to its own share sheet (R.9); several go to the system's, each file under its title.
-                    val only = state.selected.singleOrNull()
-                    if (only != null) {
+                    // The share sheet takes the selection in the order it was chosen: one document, or several as one PDF by default (A10a-010).
+                    val chosen = state.selected
+                    if (chosen.isNotEmpty()) {
                         viewModel.onAction(LibraryAction.ClearSelection)
-                        onShareDocument(only)
-                    } else {
-                        viewModel.onAction(LibraryAction.ShareSelection)
+                        onShareDocuments(chosen)
                     }
                 },
                 onPin = { viewModel.onAction(LibraryAction.PinSelection(pinned = !selectedDocuments.all { it.pinned })) },
@@ -641,6 +660,7 @@ fun LibraryScreen(
             },
             onRenameFolder = { folder -> viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.RenameFolder(folder))) },
             onDeleteFolder = { folder -> viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.DeleteFolder(folder))) },
+            onMoveFolder = { folder -> viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.MoveFolder(folder))) },
             onNewFolder = { viewModel.onAction(LibraryAction.OpenSheet(LibrarySheet.NewFolder)) },
             onToggleLayout = {
                 dismissSheet()
@@ -700,6 +720,14 @@ fun LibraryScreen(
             onDismiss = dismissSheet,
         )
 
+        is LibrarySheet.MoveFolder -> FolderPickerSheet(
+            folders = state.folders,
+            current = sheet.folder.parentId,
+            exclude = sheet.folder.id,
+            onPick = { viewModel.onAction(LibraryAction.MoveFolder(sheet.folder.id, it)) },
+            onDismiss = dismissSheet,
+        )
+
         is LibrarySheet.DeleteFolder -> DeleteFolderSheet(
             folder = sheet.folder,
             onDelete = { viewModel.onAction(LibraryAction.DeleteFolder(sheet.folder.id, it)) },
@@ -722,11 +750,17 @@ private const val LOAD_AHEAD = 12
 /** The most months the rail lists, newest first; a library older than that is reached by search and the sort. */
 private const val MAX_RAIL_MONTHS = 12
 
-/** The most same-name titles the desk offers to rename in one go; the rest are listed by the menu's counts, not as rows. */
+/** The most same-name titles the desk offers to rename in one go; the rest are not offered for renaming here. */
 private const val MAX_SHARED_ROWS = 2
 
 /** Skeleton stacks drawn while the library loads: enough to fill the first screen. */
 private const val SKELETON_CARDS = 6
+
+/** The end inset of the grid while the month rail is drawn: the rail's 48 dp, its 4 dp from the edge, and air between it and the cards. */
+private val RAIL_CLEARANCE = 60.dp
+
+/** How far the selection bar (a 56 dp glass row and its 12 dp margin) reaches above the navigation bar, with a little air. */
+private val SELECTION_BAR_ROOM = 80.dp
 
 /** A skeleton stack's share of its cell, the same as a real stack's. */
 private const val DESK_SKELETON_WIDTH = 0.92f
@@ -746,14 +780,12 @@ private fun noticeMessage(notice: LibraryNotice): String {
         NoticeKind.RENAMED -> pluralStringResource(R.plurals.os_feature_library_impl_renamed, count, count)
         NoticeKind.FOLDER_DELETED -> stringResource(R.string.os_feature_library_impl_notice_folder_deleted)
         NoticeKind.FOLDER_CREATED -> stringResource(R.string.os_feature_library_impl_notice_folder_created)
+        NoticeKind.FOLDER_MOVED -> stringResource(R.string.os_feature_library_impl_notice_folder_moved)
         NoticeKind.TAG_DELETED -> stringResource(R.string.os_feature_library_impl_notice_tag_deleted)
         NoticeKind.FAILED -> stringResource(R.string.os_feature_library_impl_notice_failed)
     }
 }
 
-/**
- * The two icons at the title's end: Search, which opens the Find tab's search (FR-LIB-007), and the library menu. Each is 48 dp.
- */
 /**
  * The bar that takes the large title's place once it scrolls away: the month in view and the person's place in the library. The month
  * and the position change as the grid scrolls, so they are read here, in this bar's own composition, and the screen is not recomposed.
@@ -779,6 +811,10 @@ private fun CollapsedLibraryBar(
     )
 }
 
+/**
+ * The icon at the title's end: the library menu, which holds everything that is not a document. Search is Find's, a dock stop away,
+ * so the Library does not repeat its magnifier. The button is 48 dp.
+ */
 @Composable
 private fun LibraryTopActions(onMenu: () -> Unit) {
     // Searching is Find's, a dock stop away, so the Library's own magnifier is not repeated here (critique 2026-10-26).

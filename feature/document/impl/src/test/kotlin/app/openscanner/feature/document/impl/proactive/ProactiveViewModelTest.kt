@@ -69,8 +69,9 @@ class ProactiveViewModelTest {
         ocr = noOcr(),
         extracted = noExtracted(),
         store = store,
-        insights = ProactiveInsights(store) { emptySet() },
+        insights = ProactiveInsights(store, dispatchers) { emptySet() },
         reminders = scheduler,
+        dispatchers = dispatchers,
     )
 
     /** Starts collecting the state, as the sheet does, and lets the analysis run once, after the pages have settled. */
@@ -274,6 +275,19 @@ class ProactiveViewModelTest {
         yield()
 
         assertThat(store.dueOf(id).single().state).isEqualTo(DueState.DISMISSED)
+        assertThat(vm.state.value.dueDates).isEmpty()
+    }
+
+    @Test
+    fun a_page_whose_text_was_never_read_is_counted_so_the_section_can_say_why_it_is_empty() = runTest {
+        val document = repository.create(title = "Letter", docType = DocumentType.UNKNOWN)
+        // No text file exists for this page, so the text was never read (A3-021).
+        repository.addPage(document.id, originalPath = "never-read.jpg", originalHash = "hash", engineVersion = "test")
+        val vm = viewModel(document.id)
+        open(vm)
+
+        assertThat(vm.state.value.unreadPages).isEqualTo(1)
+        assertThat(vm.state.value.stalePages).isEqualTo(0)
         assertThat(vm.state.value.dueDates).isEmpty()
     }
 }

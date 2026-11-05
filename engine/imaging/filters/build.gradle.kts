@@ -2,7 +2,7 @@
 /**
  * The page filters, in C++ (M1 plan 1.6-01).
  *
- * White balance, shadow removal, whitening, unsharp masking and Sauvola binarisation run on an RGBA bitmap in place
+ * White balance, shadow removal, whitening, unsharp masking and lighting-relative binarisation run on an RGBA bitmap in place
  * through the NDK's jnigraphics. They are classical and deterministic, so the preview and the export are the same code.
  */
 plugins {

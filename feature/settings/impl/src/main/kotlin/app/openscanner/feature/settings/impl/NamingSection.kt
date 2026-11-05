@@ -156,7 +156,7 @@ fun NamingSettingsContent(
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(vertical = 12.dp)
                 .settingsRowHighlight("naming.preset", highlightEntryId),
         ) {
             Text(

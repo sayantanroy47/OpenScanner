@@ -109,4 +109,12 @@ class PageLabelsTest {
         assertThat(PageLabelStyle.fromCode('r'.code)).isEqualTo(PageLabelStyle.ROMAN_LOWER)
         assertThat(PageLabelStyle.fromCode(99)).isEqualTo(PageLabelStyle.DECIMAL)
     }
+
+    @Test
+    fun a_file_numbering_from_near_the_largest_number_does_not_wrap_or_spell_millions_of_letters() {
+        val ranges = listOf(PageLabelRange(0, PageLabelStyle.ALPHA_UPPER, firstNumber = Int.MAX_VALUE - 1))
+        assertThat(PageLabels.labelOf(5, ranges)).isEqualTo((Int.MAX_VALUE.toLong() + 4).toString())
+        assertThat(PageLabels.format(PageLabelStyle.ALPHA_UPPER, 1_000_000)).isEqualTo("1000000")
+        assertThat(PageLabels.format(PageLabelStyle.ALPHA_UPPER, 27)).isEqualTo("AA")
+    }
 }

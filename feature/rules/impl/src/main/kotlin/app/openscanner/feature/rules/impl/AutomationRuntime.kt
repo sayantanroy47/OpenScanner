@@ -3,6 +3,7 @@ package app.openscanner.feature.rules.impl
 
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.money.ExpenseRepository
+import app.openscanner.core.domain.export.RunSourcePdfs
 import app.openscanner.core.domain.money.MoneyActions
 import app.openscanner.core.domain.money.ReadToLedger
 import app.openscanner.core.domain.recipe.RecipeDocument
@@ -33,7 +34,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import java.time.LocalDate
 import java.util.Currency
 import java.util.Locale
 
@@ -64,9 +64,11 @@ class LedgerAutomationMoney(
             documentId = documentId,
             defaultCurrency = runCatching { Currency.getInstance(Locale.getDefault()).currencyCode }.getOrDefault(FALLBACK_CURRENCY),
             fallbackVendor = title,
-            fallbackDate = LocalDate.now(),
         ) ?: return ExpenseOutcome.NoTotal
-        val entry = expenses.add(draft.copy(categoryId = category)).getOrNull() ?: return ExpenseOutcome.NoTotal
+        // An automation has no one to ask, so a receipt with no date is left out rather than filed under today (A12c-214).
+        if (draft.occurredOn == null) return ExpenseOutcome.NoDate
+        // A ledger write that fails is a failed step, not a receipt without a total: the run is left PENDING and says so (A11c-041).
+        val entry = expenses.add(draft.copy(categoryId = category)).getOrThrow()
         return ExpenseOutcome.Added(entry.id.value)
     }
 
@@ -80,7 +82,8 @@ class LedgerAutomationMoney(
 /**
  * The copies an automation with a file step makes: one recipe run per document, recorded and queued to the background worker, which
  * publishes a new PDF and leaves the original as it was. The run's id names the automation, so the log and the list can say whose it
- * is. A scan of pages has no PDF file, so it is not copied.
+ * is. A scan of pages has no PDF file of its own, so it is exported as a PDF for the run (X7-011), the way Share makes one; that
+ * copy is the run's, and goes when the run is cleared or at the latest a week later ([RunSourcePdfs.sweep]).
  */
 @ContributesBinding(AppScope::class, binding = binding<AutomationCopies>())
 @SingleIn(AppScope::class)
@@ -88,16 +91,14 @@ class LedgerAutomationMoney(
 class RecipeAutomationCopies(
     private val documents: DocumentRepository,
     private val host: RecipeRunHost,
+    private val sources: RunSourcePdfs,
 ) : AutomationCopies {
-    override suspend fun canCopy(documentId: DocumentId): Boolean {
-        val document = documents.document(documentId) ?: return false
-        return !document.isTrashed && documents.pdfFile(documentId) != null
-    }
+    override suspend fun canCopy(documentId: DocumentId): Boolean = sources.canProvide(documentId)
 
     override suspend fun queueCopy(automation: Automation, documentId: DocumentId): String? {
         val document = documents.document(documentId)?.takeUnless { it.isTrashed } ?: return null
-        val file = documents.pdfFile(documentId) ?: return null
         val runId = AutomationRunIds.next(automation.id)
+        val file = sources.sourceFor(documentId, runId) ?: return null
         host.create(
             runId,
             RecipeLibrary.recipeOf(automation),
@@ -203,6 +204,7 @@ class AddToExpensesCopyStep(private val money: AutomationMoney) : CopyDocumentSt
         when (money.addToExpenses(copy, (step as? AutomationStep.AddToExpenses)?.categoryId)) {
             is ExpenseOutcome.Added, ExpenseOutcome.AlreadyFiled -> StepOutcome.Succeeded()
             ExpenseOutcome.NoTotal -> StepOutcome.Failed(REASON_NO_TOTAL)
+            ExpenseOutcome.NoDate -> StepOutcome.Failed(REASON_NO_DATE)
         }
 }
 
@@ -211,6 +213,9 @@ const val REASON_FOLDER_MISSING: String = "recipe_folder_missing"
 
 /** Why Add to expenses failed on a copy: no total was read from it. */
 const val REASON_NO_TOTAL: String = "recipe_no_total"
+
+/** Why Add to expenses failed on a copy: the receipt shows no date, and the ledger does not file one under today. */
+const val REASON_NO_DATE: String = "recipe_no_date"
 
 private fun tagsProblem(params: JsonObject): String? {
     val tags = params["tags"] as? JsonArray ?: return "tags is required"

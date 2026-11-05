@@ -240,6 +240,18 @@ object AcrobatScript {
             val c = text[i]
             if (c == quote) return out.toString() to i + 1
             if (c == '\\' && i + 1 < text.length) {
+                // `\uXXXX` and `\xHH` name a character by its code, as a script writes a currency sign or a non-ASCII letter.
+                val digits = when (text[i + 1]) {
+                    'u' -> 4
+                    'x' -> 2
+                    else -> 0
+                }
+                val code = if (digits > 0 && i + 2 + digits <= text.length) text.substring(i + 2, i + 2 + digits) else null
+                if (code != null && code.all { it.digitToIntOrNull(16) != null }) {
+                    out.append(code.toInt(16).toChar())
+                    i += 2 + digits
+                    continue
+                }
                 out.append(
                     when (val escaped = text[i + 1]) {
                         'n' -> '\n'

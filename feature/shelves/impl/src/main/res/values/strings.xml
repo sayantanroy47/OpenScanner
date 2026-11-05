@@ -6,7 +6,8 @@
     <string name="os_feature_shelves_impl_error_generic">That did not save. Nothing else was changed.</string>
     <string name="os_feature_shelves_impl_pin_home">Pin to Home</string>
     <string name="os_feature_shelves_impl_unpin_home">Unpin from Home</string>
-    <string name="os_feature_shelves_impl_unassign">Remove from this</string>
+    <!-- The row buttons name the item they act on, so a screen reader does not hear the same label on every row (A9c-DEF07). -->
+    <string name="os_feature_shelves_impl_unassign_for">Remove %1$s from this</string>
 
     <!-- IDs and Cards shelf (FR-LIB-016) -->
     <string name="os_feature_shelves_impl_shelf_title">IDs and cards</string>
@@ -29,7 +30,6 @@
     <string name="os_feature_shelves_impl_card_no_code">This card has no code to show. Its picture is above.</string>
     <string name="os_feature_shelves_impl_card_sensitive_title">Sensitive</string>
     <string name="os_feature_shelves_impl_card_sensitive_hint">Hide this card behind the app lock</string>
-    <string name="os_feature_shelves_impl_card_sensitive_subtitle">Sensitive · %1$s</string>
     <string name="os_feature_shelves_impl_card_open_document">Open the document</string>
     <string name="os_feature_shelves_impl_kind_id_card">ID card</string>
     <string name="os_feature_shelves_impl_kind_passport">Passport</string>
@@ -69,7 +69,7 @@
     <string name="os_feature_shelves_impl_expiry_ok">Expires %1$s</string>
     <string name="os_feature_shelves_impl_expiry_soon">Expires %1$s, soon</string>
     <string name="os_feature_shelves_impl_expiry_expired">Expired %1$s</string>
-    <string name="os_feature_shelves_impl_expiry_set">Set expiry date</string>
+    <string name="os_feature_shelves_impl_expiry_set_for">Set expiry date for %1$s</string>
     <string name="os_feature_shelves_impl_expiry_suggested">Suggested from the text: %1$s. Tap the check to use it.</string>
     <string name="os_feature_shelves_impl_expiry_accept">Use the suggested expiry date</string>
     <string name="os_feature_shelves_impl_expiry_save">Save</string>
@@ -113,6 +113,7 @@
     <string name="os_feature_shelves_impl_kit_line_remove">Remove line</string>
     <string name="os_feature_shelves_impl_kit_delete">Delete kit</string>
     <string name="os_feature_shelves_impl_kit_in_trash">Kit in Trash. Its documents stay in your library.</string>
+    <string name="os_feature_shelves_impl_kit_share_failed">The kit could not be shared. Try again.</string>
     <string name="os_feature_shelves_impl_trash_kind_kit">Kit</string>
     <string name="os_feature_shelves_impl_kit_item_passport_photo">Passport photo</string>
     <string name="os_feature_shelves_impl_kit_item_passport_bio_page">Passport photo page</string>
@@ -139,6 +140,8 @@
     <string name="os_feature_shelves_impl_notes_record">Record voice note</string>
     <string name="os_feature_shelves_impl_notes_stop">Stop recording</string>
     <string name="os_feature_shelves_impl_notes_mic_denied">OpenScanner needs the microphone to record a voice note. Allow it in Settings.</string>
+    <string name="os_feature_shelves_impl_notes_record_failed">The microphone could not start. Another app or a call may be using it. Try again in a moment.</string>
+    <string name="os_feature_shelves_impl_notes_record_lost">The recording could not be kept. Record it again.</string>
     <string name="os_feature_shelves_impl_notes_heading">Notes</string>
     <string name="os_feature_shelves_impl_notes_empty">No notes on this document yet.</string>
     <string name="os_feature_shelves_impl_notes_voice_title">Voice note</string>
@@ -154,4 +157,10 @@
     <string name="os_feature_shelves_impl_notes_save_edit">Save</string>
     <string name="os_feature_shelves_impl_notes_edited">Note changed</string>
     <string name="os_feature_shelves_impl_notes_deleted">Note deleted</string>
+    <string name="os_feature_shelves_impl_picker_search">Search by name</string>
+    <string name="os_feature_shelves_impl_rename_title">Rename</string>
+    <string name="os_feature_shelves_impl_rename_hint">Name</string>
+    <string name="os_feature_shelves_impl_rename_action">Rename</string>
+    <string name="os_feature_shelves_impl_card_remove">Remove from IDs and cards</string>
+    <string name="os_feature_shelves_impl_card_removed">Removed from IDs and cards. The document stays in your library.</string>
 </resources>

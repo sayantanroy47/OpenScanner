@@ -49,6 +49,7 @@ fun ShelfScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     ShelfContent(
         state = state,
+        onDismissError = { viewModel.onAction(ShelfAction.DismissError) },
         onBack = onBack,
         onTogglePinned = { viewModel.onAction(ShelfAction.TogglePinned) },
         onOpenCard = onOpenCard,
@@ -68,6 +69,7 @@ internal fun ShelfContent(
     onOpenPeople: () -> Unit,
     onOpenKits: () -> Unit,
     modifier: Modifier = Modifier,
+    onDismissError: (() -> Unit)? = null,
 ) {
     OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_shelves_impl_shelf_title),
@@ -86,7 +88,7 @@ internal fun ShelfContent(
         },
     ) { contentModifier ->
         Column(contentModifier) {
-            OsBanner(visible = state.failed) {
+            OsBanner(visible = state.failed, onDismiss = onDismissError) {
                 Text(
                     text = stringResource(R.string.os_feature_shelves_impl_error_generic),
                     modifier = Modifier.padding(16.dp),
@@ -99,7 +101,8 @@ internal fun ShelfContent(
                     icon = OsIcons.IdCard,
                 )
             }
-            LazyColumn {
+            // The list takes the space the chips below do not, so a long shelf still leaves People and Kits on screen.
+            LazyColumn(Modifier.weight(1f)) {
                 items(state.cards, key = { it.id.value }) { card ->
                     CardRow(card = card, onClick = { onOpenCard(card.id) })
                 }
@@ -116,14 +119,10 @@ internal fun ShelfContent(
 @Composable
 private fun CardRow(card: Document, onClick: () -> Unit) {
     val kind = stringResource(cardKindLabel(card.sourceMode))
-    val subtitle = if (card.sensitive) {
-        stringResource(R.string.os_feature_shelves_impl_card_sensitive_subtitle, kind)
-    } else {
-        kind
-    }
+    // A sensitive card's title can be the thing the lock protects, so the shelf shows the mark and the kind, as the card's own screen does.
     OsListRow(
-        title = card.title,
-        subtitle = subtitle,
+        title = if (card.sensitive) stringResource(R.string.os_feature_shelves_impl_card_locked_title) else card.title,
+        subtitle = kind,
         leading = OsIcons.IdCard,
         trailing = if (card.sensitive) ({ LockMark() }) else null,
         onClick = onClick,

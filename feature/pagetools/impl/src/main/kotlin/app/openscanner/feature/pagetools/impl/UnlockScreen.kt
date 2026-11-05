@@ -26,6 +26,8 @@ fun UnlockScreen(
     onBack: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the copy without its password, which the finished card offers first (A6b-022). */
+    onOpenDocument: (String) -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<UnlockViewModel>(
         key = "pdf-unlock-${documentId.value}",
@@ -37,6 +39,7 @@ fun UnlockScreen(
         onAction = viewModel::onAction,
         onBack = onBack,
         onDone = onDone,
+        onOpenDocument = onOpenDocument,
         modifier = modifier,
     )
 }
@@ -47,6 +50,7 @@ private fun UnlockContent(
     onAction: (UnlockAction) -> Unit,
     onBack: () -> Unit,
     onDone: () -> Unit,
+    onOpenDocument: (String) -> Unit,
     modifier: Modifier,
 ) {
     val finished = state.resultDocumentId != null
@@ -55,6 +59,7 @@ private fun UnlockContent(
         busy = state.busy,
         done = state.progressDone,
         total = state.progressTotal,
+        onStop = { onAction(UnlockAction.Stop) },
     )
     val job: WorkbenchJob = when {
         finished -> WorkbenchJob.Done(
@@ -78,11 +83,16 @@ private fun UnlockContent(
         title = stringResource(R.string.os_feature_pagetools_impl_unlock_title),
         onBack = onBack,
         primaryLabel = if (finished) {
-            stringResource(R.string.os_feature_pagetools_impl_done)
+            stringResource(R.string.os_feature_pagetools_impl_workbench_open_result)
         } else {
             stringResource(R.string.os_feature_pagetools_impl_unlock_run)
         },
-        onPrimary = { if (finished) onDone() else onAction(UnlockAction.RemoveRestrictions) },
+        onPrimary = {
+            when {
+                finished -> state.resultDocumentId?.let(onOpenDocument) ?: onDone()
+                else -> onAction(UnlockAction.RemoveRestrictions)
+            }
+        },
         primaryEnabled = finished || canRemove,
         page = { UnlockDesk(state = state, onBack = onBack) },
         options = { UnlockOptions(state = state, onAction = onAction) },

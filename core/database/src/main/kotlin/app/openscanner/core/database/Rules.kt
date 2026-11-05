@@ -92,6 +92,10 @@ interface RuleLogDao {
     @Update
     suspend fun update(entry: RuleLogEntity)
 
+    /** Drops an entry, for a run that started and then changed nothing. */
+    @Query("DELETE FROM rule_log WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Query("SELECT * FROM rule_log WHERE id = :id")
     suspend fun byId(id: Long): RuleLogEntity?
 

@@ -142,6 +142,29 @@ class MoneyParserTest {
     }
 
     @Test
+    fun an_amount_written_straight_after_rs_or_fr_with_its_point_is_read() {
+        assertThat(only("Rs.250.00")).isEqualTo(25000L)
+        assertThat(only("RS.250")).isEqualTo(25000L)
+        assertThat(only("Fr.12.50")).isEqualTo(1250L)
+        assertThat(MoneyParser.find("Fr.12.10.2026", 2)).isEmpty()
+    }
+
+    @Test
+    fun the_indian_grouping_in_lakhs_and_crores_is_one_amount() {
+        assertThat(only("1,08,892.00")).isEqualTo(10889200L)
+        assertThat(only("₹ 12,34,56,789")).isEqualTo(12345678900L)
+        assertThat(only("1,234.56")).isEqualTo(123456L)
+    }
+
+    @Test
+    fun a_currency_with_three_decimals_reads_one_mark_before_three_digits_as_its_decimal_point() {
+        assertThat(only("12.500", digits = 3)).isEqualTo(12500L)
+        assertThat(only("0,750", digits = 3)).isEqualTo(750L)
+        assertThat(MoneyParser.find("12.500", 3).single().hasDecimals).isTrue()
+        assertThat(only("12.500", digits = 2)).isEqualTo(1250000L)
+    }
+
+    @Test
     fun a_colon_after_a_digit_or_a_word_that_is_not_a_code_is_still_not_an_amount() {
         assertThat(MoneyParser.find("Time 10:30", 2)).isEmpty()
         assertThat(MoneyParser.find("Notes12.50", 2)).isEmpty()

@@ -11,6 +11,8 @@ import app.openscanner.engine.pdf.PdfImageExtraction
 import app.openscanner.engine.pdf.PdfPermissions
 import app.openscanner.engine.pdf.PdfPiece
 import app.openscanner.engine.pdf.PdfWriteResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
@@ -54,6 +56,7 @@ class MuPdfComposer(
             }
 
             for ((pageIndex, page) in composition.pages.withIndex()) {
+                ensureActive()
                 check(NativePdfEdit.appendBlank(session, output, page.widthPt, page.heightPt) == 0) {
                     NativePdfEdit.lastError(session)
                 }
@@ -93,9 +96,13 @@ class MuPdfComposer(
                     ownerPassword = "",
                 ) == 0,
             ) { NativePdfEdit.lastError(session) }
+            ensureActive()
             RandomAccessFile(temp, "rw").use { it.fd.sync() }
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             PdfWriteResult.Written(target.absolutePath, target.length())
+        } catch (cancelled: CancellationException) {
+            temp.delete()
+            throw cancelled
         } catch (throwable: Throwable) {
             temp.delete()
             PdfWriteResult.Failed(REASON_WRITE, throwable)
@@ -120,6 +127,7 @@ class MuPdfComposer(
             }
             var count = 0
             for (page in pages) {
+                ensureActive()
                 val listed = NativePdfEdit.listImages(session, document, page)
                 if (listed < 0) return@withContext PdfImageExtraction.Failed(REASON_UNREADABLE)
                 for (index in 0 until listed) {
@@ -141,6 +149,8 @@ class MuPdfComposer(
                 }
             }
             PdfImageExtraction.Extracted(count)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (throwable: Throwable) {
             PdfImageExtraction.Failed(REASON_READ, throwable)
         } finally {
@@ -175,9 +185,13 @@ class MuPdfComposer(
                 }
             }
             check(NativePdfEdit.saveDocument(session, document, temp.absolutePath) == 0) { NativePdfEdit.lastError(session) }
+            ensureActive()
             RandomAccessFile(temp, "rw").use { it.fd.sync() }
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             PdfWriteResult.Written(target.absolutePath, target.length())
+        } catch (cancelled: CancellationException) {
+            temp.delete()
+            throw cancelled
         } catch (throwable: Throwable) {
             temp.delete()
             PdfWriteResult.Failed(REASON_WRITE, throwable)

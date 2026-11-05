@@ -15,7 +15,12 @@ import app.openscanner.core.model.FilterRef
 sealed interface FilterOp {
     data object Gray : FilterOp
     data class WhiteBalance(val strength: Float) : FilterOp
-    data class Shadows(val strength: Float) : FilterOp
+    /**
+     * Divides out uneven lighting. When [learned], the shadow model ([PageLighting], SH1) first lifts out the lighting it
+     * sees, hand, phone and book-gutter shadows included, and the classic pass then evens out what is left; without the model,
+     * or on a page it finds no shadow on, the classic pass works alone.
+     */
+    data class Shadows(val strength: Float, val learned: Boolean = false) : FilterOp
     data class Whiten(val strength: Float) : FilterOp
     data class Saturate(val factor: Float) : FilterOp
     data class Unsharp(val amount: Float, val radius: Int) : FilterOp
@@ -72,8 +77,9 @@ object FilterPlan {
         (adjust.brightness != 0f || adjust.contrast != 0f) && FilterOp.Binarize !in plan
 
     private fun base(id: String): List<FilterOp> = when (id) {
+        // The colour looks take the shadow model first (S6-D01, SH1).
         FilterIds.MAGIC_COLOR -> listOf(
-            FilterOp.WhiteBalance(1f), FilterOp.Shadows(1f), FilterOp.Whiten(1f),
+            FilterOp.WhiteBalance(1f), FilterOp.Shadows(1f, learned = true), FilterOp.Whiten(1f),
             FilterOp.Saturate(1.15f), FilterOp.Unsharp(0.35f, 1),
         )
 
@@ -81,7 +87,7 @@ object FilterPlan {
 
         FilterIds.BLACK_AND_WHITE -> listOf(FilterOp.WhiteBalance(1f), FilterOp.Shadows(1f), FilterOp.Gray, FilterOp.Binarize)
 
-        FilterIds.LIGHTEN -> listOf(FilterOp.Shadows(0.7f), FilterOp.Whiten(0.7f))
+        FilterIds.LIGHTEN -> listOf(FilterOp.Shadows(0.7f, learned = true), FilterOp.Whiten(0.7f))
 
         FilterIds.ECO -> listOf(FilterOp.Whiten(0.5f), FilterOp.Saturate(0.6f))
 

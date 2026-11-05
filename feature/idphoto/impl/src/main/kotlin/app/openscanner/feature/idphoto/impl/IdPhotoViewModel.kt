@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.domain.idphoto.BackgroundChoice
 import app.openscanner.core.domain.idphoto.BackgroundReplacer
 import app.openscanner.core.domain.idphoto.CropRect
+import app.openscanner.core.domain.idphoto.FacePlacement
+import app.openscanner.core.domain.idphoto.Framing
 import app.openscanner.core.domain.idphoto.IdPhotoGeometry
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
 import app.openscanner.core.domain.idphoto.PrintSheet
@@ -22,11 +24,12 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import kotlin.math.ceil
 
 /** Which half of the job the screen is showing. */
 enum class IdPhotoStep { FRAME, RESULT }
@@ -64,7 +67,21 @@ data class IdPhotoOutcome(
 )
 
 /** Something to say once: what could not be done, or what was done. */
-enum class IdPhotoMessage { COULD_NOT_READ, COULD_NOT_MAKE, SAVED, COULD_NOT_SAVE }
+enum class IdPhotoMessage {
+    COULD_NOT_READ,
+    COULD_NOT_MAKE,
+    SAVED,
+    COULD_NOT_SAVE,
+
+    /** No face was found in the picture: the frame is left where it is, to be set by hand (A12c-315). */
+    NO_FACE,
+
+    /** More than one face: the frame is left by hand, since it is not known which head is the person's (A12c-315). */
+    SEVERAL_FACES,
+
+    /** The face finder could not run, so nothing was looked for; the frame is left by hand. */
+    FACES_UNAVAILABLE,
+}
 
 data class IdPhotoUiState(
     val loading: Boolean = true,
@@ -164,17 +181,40 @@ class IdPhotoViewModel(
 
     init {
         viewModelScope.launch {
-            val loaded = maker.load(pageId).getOrNull()
+            val loaded = guarded { maker.load(pageId).getOrNull() }
             if (loaded == null) {
                 state.update { it.copy(loading = false, message = IdPhotoMessage.COULD_NOT_READ) }
             } else {
                 source = loaded.image
+                // One face is placed on open: its head on the preset's guide, and the frame the person can then move. Nothing else is
+                // placed, and the person is told why (A12c-315).
+                val preset = state.value.preset
+                var framing: Framing? = null
+                val notice = when (val faces = loaded.faces) {
+                    null -> IdPhotoMessage.FACES_UNAVAILABLE
+                    else -> when (FacePlacement.findingOf(faces)) {
+                        FacePlacement.Finding.NONE -> IdPhotoMessage.NO_FACE
+                        FacePlacement.Finding.SEVERAL -> IdPhotoMessage.SEVERAL_FACES
+                        FacePlacement.Finding.ONE -> {
+                            framing = preset?.let { p ->
+                                FacePlacement.cropFor(p, faces.single())?.let { crop ->
+                                    FacePlacement.framingOf(loaded.image.width, loaded.image.height, p, crop)
+                                }
+                            }
+                            null
+                        }
+                    }
+                }
                 state.update {
                     it.copy(
                         loading = false,
                         sourcePath = loaded.displayPath,
                         sourceWidth = loaded.image.width,
                         sourceHeight = loaded.image.height,
+                        zoom = framing?.zoom ?: it.zoom,
+                        centreX = framing?.centreX ?: it.centreX,
+                        centreY = framing?.centreY ?: it.centreY,
+                        message = notice ?: it.message,
                     )
                 }
             }
@@ -233,6 +273,8 @@ class IdPhotoViewModel(
     private fun make() {
         val image = source ?: return
         val current = state.value
+        // A second tap while a run is in flight must not start another: two runs would write the same shared files at once.
+        if (current.working) return
         val preset = current.preset ?: return
         val crop = current.crop ?: return
         val background = when (current.background) {
@@ -242,7 +284,7 @@ class IdPhotoViewModel(
         }
         state.update { it.copy(working = true) }
         viewModelScope.launch {
-            val result = maker.make(image, crop, preset, background, current.sheet.sheet).getOrNull()
+            val result = guarded { maker.make(image, crop, preset, background, current.sheet.sheet).getOrNull() }
             if (result == null) {
                 state.update { it.copy(working = false, message = IdPhotoMessage.COULD_NOT_MAKE) }
                 return@launch
@@ -258,7 +300,8 @@ class IdPhotoViewModel(
                         sheetPath = result.sheetFile?.absolutePath,
                         widthPx = result.photo.width,
                         heightPx = result.photo.height,
-                        kilobytes = (result.photoJpeg.size / STEP_KILOBYTE).roundToInt().coerceAtLeast(1),
+                        // Rounded up, as the form's limit is counted: a file over 240 KB by a few bytes reads 241, not 240.
+                        kilobytes = ceil(result.photoJpeg.size / STEP_KILOBYTE).toInt().coerceAtLeast(1),
                         fits = result.fits,
                         belowMinimum = result.belowMinimum,
                         copies = result.copies,
@@ -272,10 +315,11 @@ class IdPhotoViewModel(
 
     private fun save(title: String) {
         val result = made ?: return
-        if (state.value.savedDocument != null) return
+        // A second tap while the save runs, or after it has, must not file the picture twice.
+        if (state.value.savedDocument != null || state.value.working) return
         state.update { it.copy(working = true) }
         viewModelScope.launch {
-            val id = maker.saveToLibrary(result, title).getOrNull()
+            val id = guarded { maker.saveToLibrary(result, title).getOrNull() }
             state.update {
                 if (id != null) {
                     it.copy(working = false, savedDocument = id, message = IdPhotoMessage.SAVED)
@@ -284,5 +328,20 @@ class IdPhotoViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * [work]'s result, or null when it threw: a picture too big for memory or a fault in the maker must end the run with its
+     * message and clear [IdPhotoUiState.working], not crash the app or leave Make greyed out for good. Leaving the screen still
+     * cancels the run.
+     */
+    private suspend fun <T> guarded(work: suspend () -> T?): T? = try {
+        work()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: OutOfMemoryError) {
+        null
+    } catch (_: Exception) {
+        null
     }
 }

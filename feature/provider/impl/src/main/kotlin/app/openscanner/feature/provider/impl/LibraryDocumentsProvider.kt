@@ -207,6 +207,8 @@ class LibraryDocumentsProvider : DocumentsProvider() {
         DocumentsContract.Document.COLUMN_MIME_TYPE -> row.mimeType
         DocumentsContract.Document.COLUMN_LAST_MODIFIED -> row.lastModified
         DocumentsContract.Document.COLUMN_FLAGS -> if (row.thumbnail) DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL else 0
+        // Null when unknown: the column is optional, and an empty size is better than a wrong one (A10-104).
+        DocumentsContract.Document.COLUMN_SIZE -> row.sizeBytes
         else -> null
     }
 
@@ -244,6 +246,7 @@ class LibraryDocumentsProvider : DocumentsProvider() {
             DocumentsContract.Document.COLUMN_MIME_TYPE,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
             DocumentsContract.Document.COLUMN_FLAGS,
+            DocumentsContract.Document.COLUMN_SIZE,
         )
     }
 }

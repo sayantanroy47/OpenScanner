@@ -49,6 +49,9 @@ sealed interface PinMessage {
 
     /** The second entry of a new PIN did not match the first. */
     data object Mismatch : PinMessage
+
+    /** Reset lock was asked for and did not work (the PIN could be read, or the change could not be saved). */
+    data object ResetFailed : PinMessage
 }
 
 /**
@@ -214,6 +217,7 @@ internal fun PinMessageText(message: PinMessage?, modifier: Modifier = Modifier)
 
         PinMessage.Unavailable -> stringResource(R.string.os_feature_applock_impl_pin_unavailable)
         PinMessage.Mismatch -> stringResource(R.string.os_feature_applock_impl_pin_mismatch)
+        PinMessage.ResetFailed -> stringResource(R.string.os_feature_applock_impl_reset_failed)
     }
     val announce = message !is PinMessage.Waiting
     Text(

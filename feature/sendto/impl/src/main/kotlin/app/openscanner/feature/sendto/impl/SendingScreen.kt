@@ -51,6 +51,11 @@ fun SendingScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier,
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
+            state.messageKey?.let { key ->
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    SendOutcomeText(key)
+                }
+            }
             when {
                 !state.loaded -> Unit
 

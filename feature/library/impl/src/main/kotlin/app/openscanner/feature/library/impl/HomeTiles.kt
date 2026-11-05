@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.home.HomeOrder
@@ -51,7 +52,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 /**
  * One tile as Home draws it: the pinned row, the name its target has now, and for a smart folder its live count.
@@ -156,22 +156,33 @@ class HomeTilesViewModel(
     )
 
     fun onAction(action: HomeTilesAction) {
-        viewModelScope.launch {
-            when (action) {
-                is HomeTilesAction.Move -> tiles.move(action.tile.id, action.delta)
-                is HomeTilesAction.Unpin -> tiles.unpin(action.tile.kind, action.tile.targetId)
-                is HomeTilesAction.Repin -> tiles.pinAt(action.tile.kind, action.tile.targetId, action.tile.position)
-                is HomeTilesAction.ToggleFolder -> {
-                    val pinned = state.value.pinnedFolders.contains(action.folder.value)
-                    if (pinned) {
-                        tiles.unpin(HomeTileKind.FOLDER, action.folder.value)
-                    } else {
-                        tiles.pin(HomeTileKind.FOLDER, action.folder.value)
-                    }
-                }
-
-                HomeTilesAction.ToggleArranging -> arranging.value = !arranging.value
+        viewModelScope.launchSafely("HomeTiles.onAction") {
+            // A tile write that fails leaves the tiles as they were on screen; it must not end the app (A9c-X03).
+            try {
+                applyTileAction(action)
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            } catch (failure: Exception) {
+                Unit
             }
+        }
+    }
+
+    private suspend fun applyTileAction(action: HomeTilesAction) {
+        when (action) {
+            is HomeTilesAction.Move -> tiles.move(action.tile.id, action.delta)
+            is HomeTilesAction.Unpin -> tiles.unpin(action.tile.kind, action.tile.targetId)
+            is HomeTilesAction.Repin -> tiles.pinAt(action.tile.kind, action.tile.targetId, action.tile.position)
+            is HomeTilesAction.ToggleFolder -> {
+                val pinned = state.value.pinnedFolders.contains(action.folder.value)
+                if (pinned) {
+                    tiles.unpin(HomeTileKind.FOLDER, action.folder.value)
+                } else {
+                    tiles.pin(HomeTileKind.FOLDER, action.folder.value)
+                }
+            }
+
+            HomeTilesAction.ToggleArranging -> arranging.value = !arranging.value
         }
     }
 

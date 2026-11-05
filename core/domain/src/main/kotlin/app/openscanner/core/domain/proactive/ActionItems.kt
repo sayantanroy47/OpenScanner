@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.proactive
 
+import app.openscanner.core.domain.extract.DateParser
 import app.openscanner.core.domain.extract.ExtractionPage
 import app.openscanner.core.domain.extract.Grounding
+import java.time.LocalDate
+import java.util.Locale
 
 /** What a line asks the reader to do (FR-AI-011): sign, pay, reply, return, bring something, call, or confirm. */
 enum class ActionKind { SIGN, PAY, REPLY, RETURN, BRING, CALL, CONFIRM }
@@ -19,6 +22,11 @@ data class ActionCandidate(
     val literal: String,
     val itemKey: String,
     val confidence: Float,
+    /**
+     * The date a reply or a return is asked for by ("reply by 5 November"), or null. It belongs to the request, not to the due
+     * list: a request with a date is not a reminder candidate of its own (A3-016).
+     */
+    val byDate: LocalDate? = null,
 )
 
 /**
@@ -57,8 +65,11 @@ object ActionItemFinder {
         ActionKind.CONFIRM,
     )
 
-    /** Every request across [pages], one per line and kind, in page order. */
-    fun find(pages: List<ExtractionPage>): List<ActionCandidate> {
+    /**
+     * Every request across [pages], one per line and kind, in page order. [locale] and [today] are the reader's own, for the date a
+     * reply or a return is asked for by.
+     */
+    fun find(pages: List<ExtractionPage>, locale: Locale = Locale.UK, today: LocalDate = LocalDate.now()): List<ActionCandidate> {
         val best = LinkedHashMap<String, ActionCandidate>()
         for (page in pages.sortedBy { it.pageIndex }) {
             for (line in linesOf(page)) {
@@ -72,12 +83,18 @@ object ActionItemFinder {
                 if (confidence < MIN_CONFIDENCE) continue
                 val literal = line.text.trim().take(MAX_LITERAL)
                 val key = Grounding.key(literal)
+                val byDate = if (kind == ActionKind.REPLY || kind == ActionKind.RETURN) {
+                    byDateOf(line.text, match, locale, today)
+                } else {
+                    null
+                }
                 val candidate = ActionCandidate(
                     kind = kind,
                     pageIndex = page.pageIndex,
                     literal = literal,
                     itemKey = key,
                     confidence = confidence.coerceIn(0f, 1f),
+                    byDate = byDate,
                 )
                 val previous = best[key]
                 if (previous == null || candidate.confidence > previous.confidence) best[key] = candidate
@@ -85,6 +102,26 @@ object ActionItemFinder {
         }
         return best.values.toList()
     }
+
+    /**
+     * The date a request's phrase asks for ("reply by 5 November", "please reply" followed by "by 5 November"), read only when it
+     * comes straight after the word "by", so a date further along the line is not taken as the deadline.
+     */
+    private fun byDateOf(text: String, match: MatchResult, locale: Locale, today: LocalDate): LocalDate? {
+        val after = text.substring(match.range.last + 1)
+        val dateText = if (match.value.endsWith("by", ignoreCase = true)) {
+            after
+        } else {
+            BY_PREFIX.find(after)?.let { after.substring(it.range.last + 1) } ?: return null
+        }
+        val found = DateParser.find(dateText, locale, today).firstOrNull() ?: return null
+        return if (found.start <= BY_DATE_WINDOW) found.date else null
+    }
+
+    private val BY_PREFIX = Regex("""(?iu)^\s*by\s+""")
+
+    /** How many characters may come between "by" and the date it introduces. */
+    private const val BY_DATE_WINDOW = 1
 
     /** The kind a line asks for, and the phrase that said so, or null when no phrase is on it. */
     private fun kindOf(text: String): Pair<ActionKind, MatchResult>? {
@@ -100,34 +137,34 @@ object ActionItemFinder {
 
     private val PATTERNS: Map<ActionKind, Regex> = mapOf(
         ActionKind.SIGN to Regex(
-            """(?i)(?<!\p{L})(sign\s+(and|&)\s+(return|send)|please\s+sign|signature\s+(required|needed)|sign\s+here|""" +
+            """(?iu)(?<!\p{L})(sign\s+(and|&)\s+(return|send)|please\s+sign|signature\s+(required|needed)|sign\s+here|""" +
                 """unterschreiben\s+sie|bitte\s+unterschreib\w*|unterschrieben\s+zur(ü|ue)ck|firmen?\s+sie|""" +
                 """signez|veuillez\s+signer|merci\s+de\s+signer|por\s+favor\s+firm\w*|firme\s+y\s+devuelva|firmar\s+y\s+devolver)(?!\p{L})""",
         ),
         ActionKind.PAY to Regex(
-            """(?i)(?<!\p{L})(please\s+pay|pay\s+(by|now|within)|payment\s+(required|needed)|bitte\s+(zahlen|überweisen|ueberweisen)|""" +
+            """(?iu)(?<!\p{L})(please\s+pay|pay\s+(by|now|within)|payment\s+(required|needed)|bitte\s+(zahlen|überweisen|ueberweisen)|""" +
                 """zahlen\s+sie|überweisen\s+sie|ueberweisen\s+sie|veuillez\s+payer|merci\s+de\s+payer|payez|por\s+favor\s+pague|""" +
                 """pague\s+(hasta|antes|por|el)|pagar\s+antes)(?!\p{L})""",
         ),
         ActionKind.REPLY to Regex(
-            """(?i)(?<!\p{L})(reply\s+by|please\s+reply|respond\s+by|please\s+respond|antworten\s+sie|bitte\s+antworten|""" +
+            """(?iu)(?<!\p{L})(reply\s+by|please\s+reply|respond\s+by|please\s+respond|antworten\s+sie|bitte\s+antworten|""" +
                 """rückmeldung|rueckmeldung|veuillez\s+répondre|veuillez\s+repondre|merci\s+de\s+répondre|répondez|repondez|""" +
                 """por\s+favor\s+responda|responda\s+antes)(?!\p{L})""",
         ),
         ActionKind.RETURN to Regex(
-            """(?i)(?<!\p{L})(return\s+(this|the|a|it|to\s+us|by)|send\s+(it\s+)?back|please\s+return|zurücksenden|zurueckzusenden|""" +
+            """(?iu)(?<!\p{L})(return\s+(this|the|a|it|to\s+us|by)|send\s+(it\s+)?back|please\s+return|zurücksenden|zurueckzusenden|""" +
                 """bitte\s+zurück\w*|bitte\s+zurueck\w*|renvoyez|retournez|veuillez\s+retourner|devuelva|por\s+favor\s+devuelv\w*)(?!\p{L})""",
         ),
         ActionKind.BRING to Regex(
-            """(?i)(?<!\p{L})(bring\s+(this|the|it|with|your)|please\s+bring|bringen\s+sie|bitte\s+mitbringen|apportez|""" +
+            """(?iu)(?<!\p{L})(bring\s+(this|the|it|with|your)|please\s+bring|bringen\s+sie|bitte\s+mitbringen|apportez|""" +
                 """veuillez\s+apporter|por\s+favor\s+traiga|traiga\s+su)(?!\p{L})""",
         ),
         ActionKind.CALL to Regex(
-            """(?i)(?<!\p{L})(call\s+us|please\s+call|call\s+to\s+confirm|phone\s+us|rufen\s+sie\s+(uns|an)|bitte\s+anrufen|""" +
+            """(?iu)(?<!\p{L})(call\s+us|please\s+call|call\s+to\s+confirm|phone\s+us|rufen\s+sie\s+(uns|an)|bitte\s+anrufen|""" +
                 """appelez|téléphonez|telephonez|llame|llámenos|llamenos|por\s+favor\s+llame)(?!\p{L})""",
         ),
         ActionKind.CONFIRM to Regex(
-            """(?i)(?<!\p{L})(please\s+confirm|confirm\s+(your|this|receipt|by)|bestätigen\s+sie|bitte\s+bestätigen|bestaetigen\s+sie|""" +
+            """(?iu)(?<!\p{L})(please\s+confirm|confirm\s+(your|this|receipt|by)|bestätigen\s+sie|bitte\s+bestätigen|bestaetigen\s+sie|""" +
                 """confirmez|veuillez\s+confirmer|confirme\s+(su|la|el)|por\s+favor\s+confirme)(?!\p{L})""",
         ),
     )

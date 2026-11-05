@@ -53,8 +53,9 @@ object IdPhotoGeometry {
     /**
      * The crop a person has framed: the picture [sourceWidth] x [sourceHeight] seen through a frame of the preset's shape, at
      * [zoom] (1 is the largest frame that fits wholly inside the picture, 2 is half as big), with the frame's centre at
-     * ([centreX], [centreY]) as shares of the picture. The centre is kept so that the frame never leaves the picture by more
-     * than half its own size - a person can pull a head toward the edge, not lose the photograph.
+     * ([centreX], [centreY]) as shares of the picture. The centre is kept inside the picture, so the frame always holds part of
+     * it - a person can pull a head toward the edge, not lose the photograph. Below a zoom of 1 the frame is larger than the
+     * picture, and what lies outside the picture is filled with the preset's background.
      */
     fun cropFor(
         sourceWidth: Int,

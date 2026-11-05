@@ -34,12 +34,14 @@ class DoMoreOfferTest {
         override val order: Int = 0,
         private val appliesTo: (Document) -> Boolean = { true },
         private val fixedRank: Rank? = null,
+        private val reason: Int? = null,
     ) : DocumentAction {
         override val labelRes: Int = 1
         override val icon: ImageVector = OsIcons.Pages
         override fun isAvailable(document: Document): Boolean = appliesTo(document)
         override fun rank(document: Document): Rank = fixedRank ?: super.rank(document)
         override fun destination(document: Document): NavKey = DocumentRoute(documentId = id)
+        override fun unavailableReason(document: Document): Int? = reason
     }
 
     private fun ids(list: List<DocumentTool>) = list.map { it.action.id }
@@ -124,5 +126,24 @@ class DoMoreOfferTest {
 
         assertThat(tool.labelRes).isEqualTo(action.labelRes)
         assertThat(tool.icon).isEqualTo(action.icon)
+    }
+
+    @Test
+    fun `a tool that does not apply but says why closes the rows with its reason and is not counted`() {
+        // CROSS-V2: the person learns why a tool is missing rather than not seeing it at all.
+        val offer = rankedOfferFor(
+            doc(kind = DocumentKind.PDF),
+            setOf(
+                Named("pdf.compress"),
+                Named("pdf.redact", appliesTo = { false }, reason = 42),
+                Named("pdf.hidden", appliesTo = { false }),
+            ),
+        )
+
+        val explained = offer.rest.last()
+        assertThat(explained.action.id).isEqualTo("pdf.redact")
+        assertThat(explained.unavailableReason).isEqualTo(42)
+        assertThat(ids(offer.top + offer.rest + offer.advanced)).doesNotContain("pdf.hidden")
+        assertThat(offer.size).isEqualTo(1)
     }
 }

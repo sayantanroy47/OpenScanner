@@ -31,12 +31,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
@@ -44,14 +48,17 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.unit.DpSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.roundToInt
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsMenuButton
@@ -71,6 +78,8 @@ import app.openscanner.engine.pdf.forms.CombCells
 import app.openscanner.engine.pdf.forms.FieldNavigation
 import app.openscanner.engine.pdf.forms.FormDates
 import app.openscanner.engine.pdf.forms.ProfileField
+import app.openscanner.engine.signature.SignatureKind
+import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.feature.viewer.impl.R as ViewerR
 
 private val FILL_BAR_SHAPE = RoundedCornerShape(28.dp)
@@ -95,8 +104,9 @@ internal fun FillSignOverlay(
     val description = stringResource(ViewerR.string.os_feature_viewer_impl_fill_area)
     val outline = OsTheme.colors.inkMuted.copy(alpha = OUTLINE_ALPHA)
     val accent = OsTheme.colors.accent
+    Box(modifier = modifier) {
     Canvas(
-        modifier = modifier
+        modifier = Modifier.fillMaxSize()
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
                 val longPressMs = viewConfiguration.longPressTimeoutMillis
@@ -176,6 +186,7 @@ internal fun FillSignOverlay(
         val focusedId = state.fill.focusedId
         val focusedWidth = FOCUS_STROKE.toPx()
         val outlineWidth = OUTLINE_STROKE.toPx()
+        val waitingDashPx = WAITING_DASH.toPx()
         // The visible page frames are worked out once for this draw, and each field finds its page's frame among them: a
         // form can have hundreds of fields, and each one would otherwise work them out again.
         val scroll = state.scroll
@@ -183,17 +194,89 @@ internal fun FillSignOverlay(
             .associateBy { it.page }
         for (field in state.fill.fields) {
             val frame = frames[field.page] ?: continue
-            val left = frame.left + field.rect.left * scale - state.scroll.x
-            val top = frame.top + field.rect.top * scale - state.scroll.y
             val focused = field.id == focusedId
             drawRect(
                 color = if (focused) accent else outline,
-                topLeft = Offset(left, top),
+                topLeft = fieldOutlineTopLeft(
+                    rect = field.rect,
+                    crop = state.cropOf(field.page),
+                    scale = scale,
+                    frameLeft = frame.left,
+                    frameTop = frame.top,
+                    scrollX = scroll.x,
+                    scrollY = scroll.y,
+                ),
                 size = Size(field.rect.width * scale, field.rect.height * scale),
                 style = Stroke(width = if (focused) focusedWidth else outlineWidth),
             )
         }
+        // The mark and the pictures waiting to be written are drawn where they will go, dashed, so the place is seen before anything is
+        // written. Before this they were only in the panel, and a tap put a signature on the page that could not be seen (A7b-006).
+        val waitingWidth = focusedWidth
+        val dash = PathEffect.dashPathEffect(floatArrayOf(waitingDashPx, waitingDashPx))
+        state.fill.pendingText?.let { pending ->
+            val frame = frames[pending.page]
+            if (frame != null) {
+                drawWaitingBox(pending.rect, state.cropOf(pending.page), scale, frame, scroll.x, scroll.y, accent, waitingWidth, dash)
+            }
+        }
+        for (picture in state.fill.pendingPictures) {
+            val frame = frames[picture.page] ?: continue
+            val size = state.sizes[picture.page] ?: continue
+            val box = pendingPictureBox(picture, size.width, size.height)
+            drawWaitingBox(box, state.cropOf(picture.page), scale, frame, scroll.x, scroll.y, accent, waitingWidth, dash)
+        }
     }
+    // Each field is also a node a screen reader can reach, with a double tap to fill it (A7c-024). They take no touch: the layer's own
+    // gestures still place marks and pan.
+    val nodeLayout = state.layout
+    if (nodeLayout != null) {
+        val scroll = state.scroll
+        val frames = nodeLayout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
+            .associateBy { it.page }
+        for (field in state.fill.fields) {
+            val frame = frames[field.page] ?: continue
+            FillFieldNode(state = state, field = field, frameLeft = frame.left, frameTop = frame.top, onAction = onAction)
+        }
+    }
+    }
+}
+
+/** One field of the form as a screen-reader node over its outline: its name, and a double tap focuses it (A7c-024). */
+@Composable
+private fun FillFieldNode(
+    state: PdfViewerState,
+    field: PdfFormField,
+    frameLeft: Float,
+    frameTop: Float,
+    onAction: (PdfViewerAction) -> Unit,
+) {
+    val scale = state.layout?.pixelsPerPoint ?: return
+    val scroll = state.scroll
+    val topLeft = fieldOutlineTopLeft(
+        rect = field.rect,
+        crop = state.cropOf(field.page),
+        scale = scale,
+        frameLeft = frameLeft,
+        frameTop = frameTop,
+        scrollX = scroll.x,
+        scrollY = scroll.y,
+    )
+    val density = LocalDensity.current
+    val label = stringResource(ViewerR.string.os_feature_viewer_impl_fill_field_node, field.tooltip.ifBlank { field.name })
+    val focus = stringResource(ViewerR.string.os_feature_viewer_impl_fill_field_focus)
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()) }
+            .size(with(density) { DpSize((field.rect.width * scale).toDp(), (field.rect.height * scale).toDp()) })
+            .semantics {
+                contentDescription = label
+                onClick(label = focus) {
+                    onAction(PdfViewerAction.FillSign(FillSignAction.Focus(field.id)))
+                    true
+                }
+            },
+    )
 }
 
 /**
@@ -385,6 +468,8 @@ private fun FocusedField(ui: FillSignUi, field: PdfFormField, send: (FillSignAct
                                     },
                                     stringResource(profileLabel(suggestion.profileField)),
                                     suggestion.value,
+                                    // A scanned value names the scan it was read off; a scan with no title says it is untitled (A12b-025).
+                                    suggestion.source.ifBlank { stringResource(ViewerR.string.os_feature_viewer_impl_fill_untitled) },
                                 ),
                                 onClick = { send(FillSignAction.UseValue(suggestion.value)) },
                                 modifier = Modifier.padding(end = 6.dp),
@@ -425,7 +510,21 @@ private fun FocusedField(ui: FillSignUi, field: PdfFormField, send: (FillSignAct
                     onClick = { send(FillSignAction.SetChecked(!field.checked)) },
                 )
             }
-            FormFieldType.SIGNATURE, FormFieldType.BUTTON -> Unit
+            FormFieldType.SIGNATURE -> {
+                // A signature field is signed from its own panel: the saved signatures, or a new one drawn or typed, placed in its box (G-001).
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_sign_box),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OsTheme.colors.inkMuted,
+                )
+                SignatureStepPanel(
+                    ui = ui,
+                    kind = SignatureKind.SIGNATURE,
+                    send = send,
+                    onChoose = { assetId -> send(FillSignAction.SignField(assetId)) },
+                )
+            }
+            FormFieldType.BUTTON -> Unit
         }
         if (field.type == FormFieldType.TEXT && FormDates.patternOf(field) != null) {
             OsChip(
@@ -433,7 +532,8 @@ private fun FocusedField(ui: FillSignUi, field: PdfFormField, send: (FillSignAct
                 onClick = { send(FillSignAction.ShowDatePicker(true)) },
             )
         }
-        if (field.type == FormFieldType.TEXT) {
+        // Every field the form moves through has Previous and Next (or Done at the last), signature fields included (G-001).
+        if (FieldNavigation.isNavigable(field)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OsTextButton(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_previous),
@@ -552,6 +652,13 @@ private fun FillHint(ui: FillSignUi) {
             style = MaterialTheme.typography.bodySmall,
             color = OsTheme.colors.inkMuted,
         )
+        if (ui.dynamicXfa) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_xfa),
+                style = MaterialTheme.typography.bodySmall,
+                color = OsTheme.colors.ink,
+            )
+        }
         if (ui.unsupportedFields > 0) {
             Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_unsupported, ui.unsupportedFields),
@@ -618,9 +725,10 @@ internal fun FillApplySheet(
 ) {
     val send: (FillSignAction) -> Unit = { action -> onAction(PdfViewerAction.FillSign(action)) }
     val ui = state.fill
-    var pages by remember { mutableStateOf("all") }
-    var stamp by remember { mutableStateOf(FillStamp.SELF_ATTESTED) }
-    var pictureId by remember { mutableStateOf<String?>(null) }
+    // Saved across a rotation: the sheet stays open through one, and the page list and the stamp the person chose are not lost with it.
+    var pages by rememberSaveable { mutableStateOf("all") }
+    var stamp by rememberSaveable { mutableStateOf(FillStamp.SELF_ATTESTED) }
+    var pictureId by rememberSaveable { mutableStateOf<String?>(null) }
     GlassSurface(state = glass, modifier = modifier.fillMaxWidth().padding(FILL_BAR_INSET), shape = FILL_SHEET_SHAPE) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
@@ -674,15 +782,39 @@ internal fun FillApplySheet(
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OsPrimaryButton(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_apply_go),
-                    onClick = { send(FillSignAction.ApplyToPages(pages, stamp, if (kind != null) pictureId else null)) },
+            // A stamp that is asked for is confirmed first, as Reset and Flatten are: the file is written when the person says so (A7b-015).
+            val awaiting = ui.pendingApply
+            if (awaiting != null) {
+                Text(
+                    text = pluralStringResource(
+                        ViewerR.plurals.os_feature_viewer_impl_fill_apply_confirm,
+                        awaiting.pageCount,
+                        awaiting.pageCount,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.ink,
                 )
-                OsSecondaryButton(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_cancel),
-                    onClick = { send(FillSignAction.ShowApply(false)) },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OsPrimaryButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_apply_stamp),
+                        onClick = { send(FillSignAction.ConfirmApplyToPages) },
+                    )
+                    OsSecondaryButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_cancel),
+                        onClick = { send(FillSignAction.CancelApplyToPages) },
+                    )
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OsPrimaryButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_apply_go),
+                        onClick = { send(FillSignAction.ApplyToPages(pages, stamp, if (kind != null) pictureId else null)) },
+                    )
+                    OsSecondaryButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_cancel),
+                        onClick = { send(FillSignAction.ShowApply(false)) },
+                    )
+                }
             }
         }
     }
@@ -738,7 +870,56 @@ private fun fillPageHit(state: PdfViewerState, x: Float, y: Float): Pair<Int, Pd
     )
 }
 
-/** The on-screen frame of [page] while it is in view, or null when it is not. */
+/**
+ * Where a field's outline is drawn, in screen pixels. A field's rectangle is in the page's own points, but a trimmed page is laid out from the
+ * corner of its content box, so that corner is taken away first, as the search highlights are drawn. A tap adds it back the same way.
+ */
+internal fun fieldOutlineTopLeft(
+    rect: PdfRect,
+    crop: PdfRect?,
+    scale: Float,
+    frameLeft: Float,
+    frameTop: Float,
+    scrollX: Float,
+    scrollY: Float,
+): Offset = Offset(
+    frameLeft + (rect.left - (crop?.left ?: 0f)) * scale - scrollX,
+    frameTop + (rect.top - (crop?.top ?: 0f)) * scale - scrollY,
+)
+
+/**
+ * The box a picture waiting to be written takes on its page, in the page's own points (FR-SIG-005). Its centre is a fraction of the page,
+ * so the same place is the same place on a page of any size; its width and height are in points.
+ */
+internal fun pendingPictureBox(picture: PendingPicture, pageWidth: Float, pageHeight: Float): PdfRect {
+    val centreX = picture.centreX * pageWidth
+    val centreY = picture.centreY * pageHeight
+    val halfWidth = picture.widthPt / 2f
+    val halfHeight = picture.heightPt / 2f
+    return PdfRect(centreX - halfWidth, centreY - halfHeight, centreX + halfWidth, centreY + halfHeight)
+}
+
+/** A dashed box for a place a mark or a picture is waiting to go, drawn where [rect] is on the frame of its page. */
+private fun DrawScope.drawWaitingBox(
+    rect: PdfRect,
+    crop: PdfRect?,
+    scale: Float,
+    frame: PageFrame,
+    scrollX: Float,
+    scrollY: Float,
+    color: Color,
+    strokeWidth: Float,
+    dash: PathEffect,
+) {
+    drawRect(
+        color = color,
+        topLeft = fieldOutlineTopLeft(rect, crop, scale, frame.left, frame.top, scrollX, scrollY),
+        size = Size(rect.width * scale, rect.height * scale),
+        style = Stroke(width = strokeWidth, pathEffect = dash),
+    )
+}
+
+/** The word a tool is named by in the toolbar. */
 private fun fillToolLabel(tool: FillTool): Int = when (tool) {
     FillTool.FIELDS -> ViewerR.string.os_feature_viewer_impl_fill_tool_fields
     FillTool.TEXT -> ViewerR.string.os_feature_viewer_impl_fill_tool_text
@@ -756,6 +937,9 @@ private fun fillMessageLabel(message: FillSignMessage): Int = when (message) {
     FillSignMessage.SAVED -> ViewerR.string.os_feature_viewer_impl_fill_msg_saved
     FillSignMessage.NOTHING_TO_SAVE -> ViewerR.string.os_feature_viewer_impl_fill_msg_nothing_to_save
     FillSignMessage.WRITE_FAILED -> ViewerR.string.os_feature_viewer_impl_fill_msg_write_failed
+    // Until the viewer strings carry a words-of-their-own line for this (CROSS A4c-013), it reads as the write it could not do.
+    FillSignMessage.NEEDS_COPY -> ViewerR.string.os_feature_viewer_impl_fill_msg_needs_copy
+    FillSignMessage.NOT_DRAWABLE -> ViewerR.string.os_feature_viewer_impl_fill_msg_not_drawable
     FillSignMessage.FLATTENED -> ViewerR.string.os_feature_viewer_impl_fill_msg_flattened
     FillSignMessage.RESET -> ViewerR.string.os_feature_viewer_impl_fill_msg_reset
     FillSignMessage.PROFILE_SAVED -> ViewerR.string.os_feature_viewer_impl_fill_msg_profile_saved
@@ -765,7 +949,6 @@ private fun fillMessageLabel(message: FillSignMessage): Int = when (message) {
     FillSignMessage.REJECTED -> ViewerR.string.os_feature_viewer_impl_fill_msg_rejected
     FillSignMessage.PICK_PICTURE -> ViewerR.string.os_feature_viewer_impl_fill_msg_pick_picture
     FillSignMessage.NOTHING_PLACED -> ViewerR.string.os_feature_viewer_impl_fill_msg_nothing_placed
-    FillSignMessage.NO_FIELDS -> ViewerR.string.os_feature_viewer_impl_fill_hint_flat
     FillSignMessage.NOT_A_DATE -> ViewerR.string.os_feature_viewer_impl_fill_msg_no_date
     FillSignMessage.MADE_TAP_TO_PLACE -> ViewerR.string.os_feature_viewer_impl_fill_msg_made
 }
@@ -807,10 +990,8 @@ internal fun FillLoupeBubble(loupe: FillLoupeUi, glass: GlassState) {
     val description = stringResource(ViewerR.string.os_feature_viewer_impl_fill_loupe)
     Box(
         modifier = Modifier.offset {
-            IntOffset(
-                x = (loupe.screenX - diameterPx / 2f).roundToInt(),
-                y = (loupe.screenY - diameterPx - gapPx).roundToInt(),
-            )
+            val (left, top) = loupeOrigin(loupe.screenX, loupe.screenY, diameterPx, gapPx)
+            IntOffset(left, top)
         },
     ) {
         GlassSurface(
@@ -849,3 +1030,6 @@ private val LOUPE_RENDER_STEP = 4.dp
 private const val OUTLINE_ALPHA = 0.55f
 private val OUTLINE_STROKE = 1.dp
 private val FOCUS_STROKE = 2.dp
+
+/** The length of each dash, and of each gap, on a box a pending mark or picture is drawn in. */
+private val WAITING_DASH = 5.dp

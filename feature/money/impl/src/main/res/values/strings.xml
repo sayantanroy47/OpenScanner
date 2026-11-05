@@ -64,6 +64,7 @@
     <string name="os_feature_money_impl_problem_not_found">This entry is no longer there.</string>
     <string name="os_feature_money_impl_problem_storage">Nothing was saved. Try again.</string>
     <string name="os_feature_money_impl_problem_restore">The deleted entry could not be put back. Save to file it again.</string>
+    <string name="os_feature_money_impl_problem_delete">That could not be deleted. Try again.</string>
 
     <!-- The expense report (M2 6.2-04, FR-AI-012) -->
     <string name="os_feature_money_impl_report_title">Expense report</string>
@@ -130,9 +131,11 @@
     <string name="os_feature_money_impl_choose_another">Choose another document</string>
     <string name="os_feature_money_impl_read_again">Read again</string>
     <string name="os_feature_money_impl_invoice_open_failed">This file could not be opened.</string>
+    <string name="os_feature_money_impl_no_app">No app on this phone can open that.</string>
     <string name="os_feature_money_impl_read_problem_not_invoice">This file holds no e-invoice this app can read.</string>
     <string name="os_feature_money_impl_read_problem_no_document">This document could not be read.</string>
     <string name="os_feature_money_impl_read_problem_no_total">No total was found. Enter the amount in an entry instead.</string>
+    <string name="os_feature_money_impl_read_problem_no_date">This receipt shows no date. Edit it first and enter the date, then save.</string>
     <string name="os_feature_money_impl_read_problem_read">The read failed. Try again.</string>
     <string name="os_feature_money_impl_read_problem_storage">The entry could not be added.</string>
     <string name="os_feature_money_impl_read_nothing">Nothing was read from this document yet.</string>
@@ -195,6 +198,9 @@
     <string name="os_feature_money_impl_pdf_not_linked">Not linked</string>
     <string name="os_feature_money_impl_pdf_generated">Made on</string>
     <string name="os_feature_money_impl_pdf_receipts">Receipts</string>
+    <string name="os_feature_money_impl_pdf_tax">Tax</string>
+    <string name="os_feature_money_impl_pdf_currency">Currency</string>
+    <string name="os_feature_money_impl_pdf_note">Note</string>
     <string name="os_feature_money_impl_report_receipts">Include the receipts</string>
     <string name="os_feature_money_impl_source_gst">GST e-invoice QR</string>
     <string name="os_feature_money_impl_signature_not_checked">The signature of this code was not checked by this app.</string>
@@ -206,4 +212,12 @@
     <string name="os_feature_money_impl_tool_report_subtitle">Totals by category, as CSV, XLSX or PDF</string>
     <string name="os_feature_money_impl_tool_warranties_subtitle">When each product\'s cover ends, and its claim pack</string>
     <string name="os_feature_money_impl_tool_read_subtitle">Totals, tax and line items from a receipt or invoice</string>
+    <string name="os_feature_money_impl_export_save_files">Save to Files</string>
+    <string name="os_feature_money_impl_export_save_failed">The copy could not be saved to that place. Nothing was written.</string>
+    <string name="os_feature_money_impl_currency_assumed">Currency not printed on the receipt. Assumed %1$s: check it before you save.</string>
+    <string name="os_feature_money_impl_read_currency_assumed">Not printed, assumed %1$s</string>
+    <string name="os_feature_money_impl_saved">Saved</string>
+    <string name="os_feature_money_impl_discard_title">Discard your changes?</string>
+    <string name="os_feature_money_impl_discard_consequence">What you changed here has not been saved. It is lost if you leave now.</string>
+    <string name="os_feature_money_impl_discard_confirm">Discard changes</string>
 </resources>

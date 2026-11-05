@@ -112,6 +112,15 @@ class GstInvoiceQrTest {
     }
 
     @Test
+    fun a_credit_note_is_read_as_money_given_back_and_filed_as_a_negative_entry() {
+        val read = GstInvoiceQr.read(token(claims.replace(""""DocTyp":"INV"""", """"DocTyp":"CRN"""")))!!
+
+        assertThat(read.total?.minor).isEqualTo(-118050L)
+        // A refund nets the period's total, so its draft keeps the sign (A12c-218).
+        assertThat(ReadToLedger.draft(read, null, "INR", "Seller")!!.amountMinor).isEqualTo(-118050L)
+    }
+
+    @Test
     fun a_token_that_is_not_a_three_part_jws_is_not_read() {
         assertThat(GstInvoiceQr.read("only.two")).isNull()
         assertThat(GstInvoiceQr.read("a..c")).isNull()

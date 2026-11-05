@@ -7,15 +7,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +44,7 @@ import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.layout.OsWindowLayout
+import app.openscanner.core.designsystem.layout.listEndClearance
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.AdvancedRow
 import app.openscanner.core.ui.LocalSettingsHighlight
@@ -92,9 +98,9 @@ fun SettingsGroupScreen(
                     .widthIn(max = OsWindowLayout.contentMaxWidth(width))
                     .fillMaxWidth(),
             ) {
-                // One status-bar inset for the row and the title together: the row cleared the bar, and the title's own inset
-                // (already used up here) would have added a second gap under it.
-                Column(Modifier.statusBarsPadding()) {
+                // One status-bar inset for the row and the title together. The title's own statusBarsPadding would add a second
+                // gap under the row, so the inset is consumed here for the children (Compose does not consume it by itself).
+                Column(Modifier.statusBarsPadding().consumeWindowInsets(WindowInsets.statusBars)) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -133,8 +139,9 @@ fun SettingsGroupScreen(
                     }
                 }
             }
-            // Room to scroll the last block clear of the floating dock (the library's list keeps the same 148dp).
-            Spacer(Modifier.height(148.dp))
+            // Room to scroll the last block clear of the floating dock, and of the navigation bar beneath it (LocalDockClearance).
+            // With the keyboard up the spacer grows to its height, so the last field or result can scroll above it (N1).
+            Spacer(Modifier.navigationBarsPadding().imePadding().height(listEndClearance()))
         }
         if (collapse > 0f) {
             OsCollapsedTitleBar(

@@ -13,6 +13,8 @@ import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.PageSize
+import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
@@ -193,24 +195,17 @@ class PageOperationsTest {
     }
 
     @Test
-    fun apply_to_all_carries_the_clean_up_but_each_page_keeps_its_own_eraser_strokes() = runTest {
-        val (id, pages) = document(3)
-        val strokes = app.openscanner.core.model.RecipeOp(
-            app.openscanner.core.model.RecipeOpIds.INPAINT,
-            1,
-            mapOf("s" to "1"),
-        )
+    fun apply_to_all_carries_the_look_only_and_each_page_keeps_its_own_clean_up() = runTest {
+        val (_, pages) = document(2)
+        val strokes = RecipeOp(RecipeOpIds.INPAINT, 1, mapOf("s" to "1"))
         repository.updateRecipe(pages[1], repository.page(pages[1])!!.recipe.copy(ops = listOf(strokes)))
-        val dewarp = app.openscanner.core.model.RecipeOp(
-            app.openscanner.core.model.RecipeOpIds.DEWARP,
-            1,
-            mapOf("mode" to "auto"),
-        )
 
-        operations.applyLook(pages, FilterRef(id = FilterIds.GRAYSCALE), Adjustments(), ops = listOf(dewarp, strokes))
+        operations.applyLook(pages, FilterRef(id = FilterIds.GRAYSCALE), Adjustments())
 
-        assertThat(repository.page(pages[0])!!.recipe.ops).containsExactly(dewarp)
-        assertThat(repository.page(pages[1])!!.recipe.ops).containsExactly(dewarp, strokes)
+        assertThat(repository.page(pages[0])!!.recipe.ops).isEmpty()
+        assertThat(repository.page(pages[0])!!.recipe.filter.id).isEqualTo(FilterIds.GRAYSCALE)
+        assertThat(repository.page(pages[1])!!.recipe.ops).containsExactly(strokes)
+        assertThat(repository.page(pages[1])!!.recipe.filter.id).isEqualTo(FilterIds.GRAYSCALE)
     }
 
     @Test
@@ -242,16 +237,37 @@ class PageOperationsTest {
     }
 
     @Test
-    fun apply_to_all_keeps_each_pages_own_blur_strokes_as_it_keeps_its_eraser_strokes() = runTest {
+    fun apply_to_all_does_not_copy_a_page_blur_or_other_clean_up_to_the_others() = runTest {
         val (_, pages) = document(2)
         val blur = BlurOp.SCHEMA.op(mapOf(BlurOp.PATHS to "10:500,500", BlurOp.MODE to BlurMode.PIXELATE.id))
         repository.updateRecipe(pages[1], repository.page(pages[1])!!.recipe.copy(ops = listOf(blur)))
         val dewarp = RecipeOp(RecipeOpIds.DEWARP, 1, mapOf("mode" to "auto"))
+        repository.updateRecipe(pages[0], repository.page(pages[0])!!.recipe.copy(ops = listOf(dewarp)))
 
-        operations.applyLook(pages, FilterRef(id = FilterIds.GRAYSCALE), Adjustments(), ops = listOf(dewarp))
+        operations.applyLook(pages, FilterRef(id = FilterIds.GRAYSCALE), Adjustments())
 
         assertThat(repository.page(pages[0])!!.recipe.ops).containsExactly(dewarp)
-        assertThat(repository.page(pages[1])!!.recipe.ops).containsExactly(dewarp, blur).inOrder()
+        assertThat(repository.page(pages[1])!!.recipe.ops).containsExactly(blur)
+    }
+
+    @Test
+    fun a_look_undo_reports_success_when_every_page_is_put_back() = runTest {
+        val (_, pages) = document(2)
+
+        val token = operations.applyLook(pages, FilterRef(id = FilterIds.GRAYSCALE), Adjustments()).getOrNull()!!
+
+        assertThat(token.undo().isSuccess).isTrue()
+    }
+
+    @Test
+    fun paper_size_has_its_own_undo_operation_so_the_screen_does_not_say_crop() = runTest {
+        val (_, pages) = document(1)
+
+        val token = operations.updateRecipe(pages[0], UndoToken.Operation.PAPER) {
+            it.copy(pageSize = PageSize(preset = PaperPreset.A4))
+        }.getOrNull()!!
+
+        assertThat(token.operation).isEqualTo(UndoToken.Operation.PAPER)
     }
 
     @Test

@@ -125,8 +125,8 @@ class ViewModelFactoryTest {
     /**
      * The two duplicated constants that must not drift.
      *
-     * The auto-capture window is 3.2 s in the design system (`DEFAULT_AUTO_CAPTURE_MILLIS`, which the ring
-     * animates over) and 3.2 s in the settings schema (`ScanningSettings.DEFAULT_AUTO_CAPTURE_MILLIS`, which
+     * The auto-capture window is 1.5 s in the design system (`DEFAULT_AUTO_CAPTURE_MILLIS`, which the ring
+     * animates over) and 1.5 s in the settings schema (`ScanningSettings.DEFAULT_AUTO_CAPTURE_MILLIS`, which
      * the row reports). They are separate constants because `core:designsystem` may not depend on
      * `core:datastore` — a theme does not need a settings schema — and the duplication is only acceptable
      * because this asserts they agree. Without it, a change to one would make the ring count down over a
@@ -137,7 +137,7 @@ class ViewModelFactoryTest {
         assertEquals(
             app.openscanner.core.designsystem.motion.DEFAULT_AUTO_CAPTURE_MILLIS,
             app.openscanner.core.datastore.scanning.ScanningSettings.DEFAULT_AUTO_CAPTURE_MILLIS,
-            "The ring's duration and the settings row's number are the same 3.2 s and must stay equal.",
+            "The ring's duration and the settings row's number are the same 1.5 s and must stay equal.",
         )
     }
 

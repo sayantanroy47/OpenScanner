@@ -151,4 +151,30 @@ class AnswerComposerTest {
     fun `terms are folded, shorter than two characters are dropped, and repeats collapse`() {
         assertThat(AnswerComposer.termsOf("Café café a b Résumé")).containsExactly("cafe", "resume").inOrder()
     }
+
+    @Test
+    fun `a long sentence is cut before an emoji, not through it`() {
+        val sentence = "a".repeat(238) + "😀" + " tail words"
+        val answer = AnswerComposer.compose("tail", listOf(passage(1, sentence)))
+
+        assertThat(answer.direct!!.sentence).isEqualTo("a".repeat(238) + "…")
+    }
+
+    @Test
+    fun `a Devanagari vowel sign is part of its word, so a different word does not answer the question`() {
+        // "काल" (time) and "कल" (tomorrow) differ only by a vowel sign; they must not be the same word.
+        val answer = AnswerComposer.compose("कल", listOf(passage(1, "परीक्षा काल में थी।")))
+
+        assertThat(answer.direct).isNull()
+    }
+
+    @Test
+    fun `a Han question with no spaces is answered by the sentence that holds its words`() {
+        val answer = AnswerComposer.compose(
+            "发票金额是多少",
+            listOf(passage(1, "这是一张发票。金额是128元。")),
+        )
+
+        assertThat(answer.direct!!.sentence).isEqualTo("金额是128元。")
+    }
 }

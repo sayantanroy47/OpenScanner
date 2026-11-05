@@ -19,6 +19,8 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.TagId
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** A label the person can file a document under: a folder, a tag or a type, with the name the inbox shows it by. */
 data class Choice(val targetId: String, val label: String)
@@ -49,6 +51,12 @@ class SuggestionActions(
     /** The rules engine's held matches: Apply and Dismiss on a rule match go through it; null in a build with no rules. */
     private val held: HeldRuleActions? = null,
 ) {
+    /**
+     * Accept, reject and undo run one at a time. A second tap on the same suggestion, or on the same change, then reads the row after the
+     * first has written it, so it is refused rather than applied twice (which would leave a "from X to X" line in the history).
+     */
+    private val gate = Mutex()
+
     /** The custom fields of [documentId] that already hold a value. */
     suspend fun customValueIds(documentId: DocumentId): Set<String> = fields.valuesOf(documentId).keys
 
@@ -139,6 +147,12 @@ class SuggestionActions(
         suggestionId: String,
         editedValue: String? = null,
         editedTarget: String? = null,
+    ): OsResult<String?> = gate.withLock { acceptOnce(suggestionId, editedValue, editedTarget) }
+
+    private suspend fun acceptOnce(
+        suggestionId: String,
+        editedValue: String?,
+        editedTarget: String?,
     ): OsResult<String?> {
         // A rule match is applied by the rules engine, which runs its actions and logs them.
         RuleMatchSuggestions.entryIdOf(suggestionId)?.let { entry ->
@@ -155,7 +169,9 @@ class SuggestionActions(
     }
 
     /** Rejects a pending suggestion. It stays rejected: the same proposal is not offered again for the same document. */
-    suspend fun reject(suggestionId: String): OsResult<Unit> {
+    suspend fun reject(suggestionId: String): OsResult<Unit> = gate.withLock { rejectOnce(suggestionId) }
+
+    private suspend fun rejectOnce(suggestionId: String): OsResult<Unit> {
         // A rule match is dropped by the rules engine, which keeps it in the log as dismissed.
         RuleMatchSuggestions.entryIdOf(suggestionId)?.let { entry ->
             return if (held?.dismiss(entry) == true) OsResult.success(Unit) else OsResult.failure(OsError.Failed(REFUSED))
@@ -170,7 +186,9 @@ class SuggestionActions(
      * Takes one AI change back: the document gets the value it had before, and the change is marked undone. The history keeps the entry.
      * An undone change to a name locks the title, so automatic naming does not put the change back.
      */
-    suspend fun undo(changeId: String): OsResult<Unit> {
+    suspend fun undo(changeId: String): OsResult<Unit> = gate.withLock { undoOnce(changeId) }
+
+    private suspend fun undoOnce(changeId: String): OsResult<Unit> {
         val change = store.change(changeId)
         if (change == null || change.isUndone) return OsResult.failure(OsError.Failed(REFUSED))
         val documentId = change.documentId

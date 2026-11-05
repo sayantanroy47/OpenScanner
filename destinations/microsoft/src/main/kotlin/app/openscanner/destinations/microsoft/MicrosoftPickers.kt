@@ -3,6 +3,7 @@ package app.openscanner.destinations.microsoft
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.security.EgressHttp
 import app.openscanner.core.security.SecretVault
 import app.openscanner.feature.sendto.api.UploadDestination
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /** What a picker says when a listing or a choice did not work; the screen words it. */
 enum class PickerMessage {
@@ -87,7 +87,7 @@ class SharePointLibraryViewModel(
     fun search() {
         val query = _state.value.query.trim()
         if (query.isEmpty()) return
-        viewModelScope.launch {
+        viewModelScope.launchSafely("microsoft.picker.search") {
             _state.update { it.copy(loading = true, message = null, site = null, libraries = emptyList()) }
             val next = when (val listing = account.browser.sites(query)) {
                 is Browse.Items -> if (listing.items.isEmpty()) {
@@ -103,7 +103,7 @@ class SharePointLibraryViewModel(
     }
 
     fun openSite(site: MicrosoftPick) {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("microsoft.picker.open") {
             _state.update { it.copy(loading = true, message = null, site = site, libraries = emptyList()) }
             val next = when (val listing = account.browser.libraries(site.id)) {
                 is Browse.Items -> if (listing.items.isEmpty()) {
@@ -163,7 +163,7 @@ class OneNoteSectionViewModel(
     }
 
     private fun load() {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("microsoft.picker.sections") {
             _state.update { it.copy(loading = true, message = null) }
             when (val listing = account.browser.sections()) {
                 is Browse.Items -> _state.update {

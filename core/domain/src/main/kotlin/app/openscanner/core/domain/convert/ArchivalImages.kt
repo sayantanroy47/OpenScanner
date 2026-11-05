@@ -5,6 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.PageRange
 import app.openscanner.engine.imaging.ImageOps
+import app.openscanner.engine.imaging.PixelImage
 import app.openscanner.engine.imaging.tiff.RandomAccessTiffSink
 import app.openscanner.engine.imaging.tiff.TiffBilevelPage
 import app.openscanner.engine.imaging.tiff.TiffCompression
@@ -12,7 +13,6 @@ import app.openscanner.engine.imaging.tiff.TiffPage
 import app.openscanner.engine.imaging.tiff.TiffRgbPage
 import app.openscanner.engine.imaging.tiff.TiffWriter
 import app.openscanner.engine.pdf.DocumentRasterizer
-import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.RgbPage
 import app.openscanner.engine.pdf.RgbPageRasterizer
 import app.openscanner.engine.pdf.RgbPageRenderer
@@ -73,6 +73,9 @@ class ArchivalImages(
     /** How many pages [file] has, or 0 when it cannot be opened. */
     suspend fun pageCount(file: File): Int = withContext(dispatchers.io) { pictures.pageCount(file) }
 
+    /** Why a file with no pages could not be read: a password it needs, damage, or no pages. Asked once [pageCount] is 0 (A5-019). */
+    suspend fun failureOf(file: File): ConversionFailure = withContext(dispatchers.io) { scans.unopenableFailure(file) }
+
     /**
      * Writes one lossless PNG per selected page into [sink] and returns how many were written. Each file is named from [baseName]
      * and the page number. [onProgress] is told `(pages done, pages to do)`.
@@ -90,7 +93,8 @@ class ArchivalImages(
         pictures.withRgbPages(file) { pages ->
             indices.forEachIndexed { position, index ->
                 val page = colourPage(pages, index, options.dpi)
-                val bytes = page.pngBytes()
+                // An archival master records its resolution (FADGI and the Library of Congress ask for it), so it prints at size.
+                val bytes = withResolution(page.pngBytes(), options.dpi)
                 val out = sink.create(nameOf(baseName, index), ArchivalFormat.PNG.mimeType)
                     ?: throw ConversionException(ConversionFailure.WRITE_FAILED)
                 out.use { it.write(bytes) }
@@ -136,8 +140,9 @@ class ArchivalImages(
 
     /** The 0-based indices of the pages the options select; throws when there is nothing to save. */
     private suspend fun selectedPages(file: File, options: ArchivalOptions): List<Int> {
+        // A count of 0 is a file that could not be opened (a password, or damage), not a document with nothing in it.
         val count = pictures.pageCount(file)
-        if (count <= 0) throw ConversionException(ConversionFailure.NO_PAGES)
+        if (count <= 0) throw ConversionException(scans.unopenableFailure(file))
         val indices = options.pages.indices(count)
         if (indices.isEmpty()) throw ConversionException(ConversionFailure.NO_PAGES)
         return indices
@@ -166,13 +171,19 @@ class ArchivalImages(
             }
         }
     } else {
-        scans.withPages(file) { pages -> block { index -> bilevelPage(pages, index, options) } }
+        pictures.withRgbPages(file) { pages -> block { index -> bilevelPage(pages, index, options) } }
     }
 
-    private suspend fun bilevelPage(pages: PageRenderer, index: Int, options: ArchivalOptions): TiffPage {
-        val rendered = pages.render(index, options.dpi, SCAN_LONG_EDGE_PX)
-            ?: throw ConversionException(ConversionFailure.RENDER_FAILED)
-        val bits = binariser.bilevel(rendered.jpeg, maxOf(rendered.widthPx, rendered.heightPx))
+    /**
+     * One page thresholded to one bit. It is thresholded from the page's RGB as the document engine drew it (A5-012), not from a
+     * JPEG of it: the JPEG's ringing around the print is what the threshold would otherwise keep as specks.
+     */
+    private suspend fun bilevelPage(pages: RgbPageRenderer, index: Int, options: ArchivalOptions): TiffPage {
+        val page = colourPage(pages, index, options.dpi)
+        val bits = binariser.bilevel(
+            PixelImage(page.width, page.height, page.rgb),
+            maxOf(page.width, page.height),
+        )
         if (bits.widthPx <= 0 || bits.heightPx <= 0) throw ConversionException(ConversionFailure.RENDER_FAILED)
         return TiffBilevelPage(bits.widthPx, bits.heightPx, options.dpi, bits.bits)
     }
@@ -183,14 +194,11 @@ class ArchivalImages(
     }
 
     companion object {
-        /** The long side of a scan page that is binarised. A page at 300 DPI on US Letter is 3300 pixels on its long side. */
-        const val SCAN_LONG_EDGE_PX = 6000
-
-        /** The long side of a colour page drawn as raw pixels: the scan ceiling, so a large page cannot allocate unbounded. */
+        /**
+         * The long side of a page drawn as raw pixels, for both the colour and the black-and-white TIFF: the scan ceiling, so a
+         * large page cannot allocate unbounded. A page at 300 DPI on US Letter is 3300 pixels on its long side.
+         */
         const val COLOUR_LONG_EDGE_PX = 6000
-
-        /** No cap on the long side: the page is drawn at the resolution asked for. */
-        const val UNCAPPED = 0
 
         private const val PAGE_NUMBER_DIGITS = 4
     }

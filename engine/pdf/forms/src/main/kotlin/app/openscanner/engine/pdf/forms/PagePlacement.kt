@@ -34,6 +34,26 @@ data class PagePlacement(
         return PdfRect(cx - widthPt / 2f, cy - heightPt / 2f, cx + widthPt / 2f, cy + heightPt / 2f)
     }
 
+    companion object {
+        /**
+         * The placement that fits a picture, [aspect] wide over high, inside [box] (a rectangle in points on a page that is [pageWidth] by
+         * [pageHeight]). The picture keeps its proportions, fills the box across or down as far as the box allows, and is centred in it, so a
+         * signature never stretches to the shape of its field. A box with no area, or a page with no size, has nowhere to go: null.
+         */
+        fun fittingIn(box: PdfRect, aspect: Float, pageWidth: Float, pageHeight: Float): PagePlacement? {
+            if (box.width <= 0f || box.height <= 0f || pageWidth <= 0f || pageHeight <= 0f) return null
+            val ratio = if (aspect > 0f) aspect else 1f
+            var width = box.width
+            var height = width / ratio
+            if (height > box.height) {
+                height = box.height
+                width = height * ratio
+            }
+            val centreX = ((box.left + box.right) / 2f / pageWidth).coerceIn(0f, 1f)
+            val centreY = ((box.top + box.bottom) / 2f / pageHeight).coerceIn(0f, 1f)
+            return PagePlacement(centreX, centreY, width, height)
+        }
+    }
 }
 
 /**

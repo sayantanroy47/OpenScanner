@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -15,6 +16,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,10 +24,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,10 +58,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -79,6 +85,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -89,8 +96,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.onboarding.FirstSaveSettings
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.FirstSaveNote
 import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
@@ -100,13 +109,14 @@ import app.openscanner.core.designsystem.component.OsMenuDivider
 import app.openscanner.core.designsystem.component.OsMenuItem
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsSkeletonPageStack
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.osFocusRing
 import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.osSharedElement
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.document.UndoToken
-import app.openscanner.core.domain.filter.AdjustmentLimits
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.ops.BlurMode
 import app.openscanner.core.model.DocumentId
@@ -157,6 +167,8 @@ fun ReviewScreen(
     firstSave: TypedSettingsStore<FirstSaveSettings>? = null,
     /** Opens the camera for another page, from the first-save note's "Scan another page" (R.10). */
     onScanAnother: () -> Unit = {},
+    /** Opens the reading languages, from the notice on a page that looks like another alphabet (A3-010). */
+    onOpenLanguages: () -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<ReviewViewModel>(
         key = "review-${documentId.value}",
@@ -165,6 +177,8 @@ fun ReviewScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val undoHost = LocalUndoHost.current
     val scope = rememberCoroutineScope()
+    // Every registered look is offered under the page, the five common ones first (A8-021).
+    val looks = remember(filters) { (FILTER_CHOICES + filters.map { it.id }).distinct() }
     var adjustOpen by remember { mutableStateOf(false) }
     // The one-time first-save note: due after a save when the promise is kept, and shown until the person chooses (R.10).
     var firstSaveDue by remember { mutableStateOf(false) }
@@ -177,7 +191,11 @@ fun ReviewScreen(
     // rendering each one would mean a full encode per frame of a gesture.
     LaunchedEffect(state.filter, state.adjustments) {
         delay(APPEARANCE_SETTLE_MS)
-        if (!state.isCropping) viewModel.onAction(ReviewAction.Render)
+        // A page switch moves the look to the page's own, which that page was already rendered with: rendering it again would
+        // cancel the render just started and do the same work twice. Only a look the page does not hold yet is rendered.
+        val stored = state.currentPage?.recipe
+        val changed = stored == null || stored.filter != state.filter || stored.adjust != state.adjustments
+        if (!state.isCropping && changed) viewModel.onAction(ReviewAction.Render)
     }
 
     // Every operation hands back its own undo, and the snackbar is where the person finds it (FR-UX-005).
@@ -193,17 +211,35 @@ fun ReviewScreen(
 
     // Leaving commits what has not been yet: a crop still being dragged, a look tapped less than the settle time ago, the name.
     val leave: () -> Unit = { viewModel.commitAndExit(onBack) }
+    // The brush whose marks would be dropped by leaving, while the person is asked whether to throw them away (A8-020).
+    var discardStrokesOf by remember { mutableStateOf<ReviewMode?>(null) }
     // Back first leaves the tool in hand (crop, erase, blur) and returns to the page; only from the page does it leave the Review.
     // Back in Crop used to leave the whole Review (critique 2026-10-26).
     val back: () -> Unit = {
         when {
+            state.cropCheckOpen -> viewModel.onAction(ReviewAction.ShowCropCheck(false))
             state.isCropping -> viewModel.onAction(ReviewAction.CancelCrop)
+            // Marks not yet applied are said to be lost before they are, because they would go without a word (A8-020).
+            state.isErasing && state.eraserStrokes.isNotEmpty() -> discardStrokesOf = ReviewMode.ERASE
             state.isErasing -> viewModel.onAction(ReviewAction.CancelErase)
+            state.isBlurring && state.blurStrokes.isNotEmpty() -> discardStrokesOf = ReviewMode.BLUR
             state.isBlurring -> viewModel.onAction(ReviewAction.CancelBlur)
             else -> leave()
         }
     }
     BackHandler(onBack = back)
+
+    // The page on screen survives process death (A8-019): its id is kept with the screen's saved state, and a restored Review opens on
+    // it again rather than on the page the route named. The id is read once, before the first page write below replaces it.
+    var keptPageId by rememberSaveable { mutableStateOf<String?>(null) }
+    val restoredPageId = remember { keptPageId }
+    LaunchedEffect(state.loading) {
+        val wanted = restoredPageId ?: return@LaunchedEffect
+        if (state.loading) return@LaunchedEffect
+        val index = state.pages.indexOfFirst { it.id.value == wanted }
+        if (index > 0 && index != state.currentIndex) viewModel.onAction(ReviewAction.SelectPage(index))
+    }
+    LaunchedEffect(state.currentPage?.id) { keptPageId = state.currentPage?.id?.value }
 
     // Adding a page hands the screen to the camera, and the name typed on the summary is not kept by anything else: it is
     // written first, as leaving is.
@@ -214,9 +250,10 @@ fun ReviewScreen(
     val share = onShare
     val savedMessage = pluralStringResource(R.plurals.os_feature_editor_impl_saved_pages, state.pageCount, state.pageCount)
     val shareLabel = stringResource(R.string.os_feature_editor_impl_share)
+    // The save path runs only once every write has landed: a failed write keeps the person on the Review, as the bar says (A8b-020).
     val save: () -> Unit = {
         viewModel.commitAndExit {
-            scope.launch {
+            scope.launchSafely("ReviewScreen.saveCommitted") {
                 // The pages are written by now (the callback runs after the commit), and the screen leaves only after this
                 // answer, so neither the save nor the exit can overtake the read.
                 val store = firstSave
@@ -234,13 +271,31 @@ fun ReviewScreen(
     // The note's two choices both clear the promise first, so it is never shown twice; then the screen goes where the choice says.
     val chooseFirstSave: (() -> Unit) -> Unit = { then ->
         firstSaveDue = false
-        scope.launch {
+        scope.launchSafely("ReviewScreen.chooseFirstSave") {
             firstSave?.update { it.copy(promiseDue = false) }
             then()
         }
     }
 
-    Column(modifier.fillMaxSize().statusBarsPadding()) {
+    // Check the crops covers the whole Review while it is open (G-004): the pages are the same ones, and a tap on one opens it.
+    if (state.cropCheckOpen) {
+        CropCheckScreen(
+            pages = state.pages,
+            found = state.cropCheckFound,
+            onPick = { index ->
+                viewModel.onAction(ReviewAction.ShowCropCheck(false))
+                viewModel.onAction(ReviewAction.SelectPage(index))
+            },
+            onAutoCrop = { viewModel.onAction(ReviewAction.AutoCropUntouched) },
+            onClose = { viewModel.onAction(ReviewAction.ShowCropCheck(false)) },
+            modifier = modifier,
+        )
+        return
+    }
+
+    // The keyboard (the summary's title) lifts the screen, so the field and Save stay above it; the toolbars' navigation-bar padding
+    // adds nothing while it is up, since this consumes the height it covers (N1).
+    Column(modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         ReviewHeader(
             title = stringResource(
                 if (state.isCropping) {
@@ -291,10 +346,11 @@ fun ReviewScreen(
                         state.hasPages -> {
                             // Share saves the pages and opens the share at once: Done, Share, the app (FR-UX-003, PRD F1).
                             if (share != null) {
+                                // Share takes the same path as Save: the first-save note, then the Saved snackbar that offers Share (A8-018).
                                 OsIconButton(
                                     icon = OsIcons.Share,
                                     contentDescription = shareLabel,
-                                    onClick = { viewModel.commitAndExit { share() } },
+                                    onClick = save,
                                 )
                             }
                             if (!state.summaryOpen) {
@@ -311,10 +367,14 @@ fun ReviewScreen(
                 }
             },
         )
+        val originalPath = state.originalPath
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 !state.hasPages -> {
-                    if (!state.loading) {
+                    // A skeleton while the pages are read, so the screen is not blank for the first frames; the empty words only once they are known to be none.
+                    if (state.loading) {
+                        OsSkeletonPageStack(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 12.dp))
+                    } else {
                         Text(
                             text = stringResource(R.string.os_feature_editor_impl_empty),
                             color = OsTheme.colors.inkMuted,
@@ -324,11 +384,9 @@ fun ReviewScreen(
                     }
                 }
 
-                state.isCropping && state.originalPath != null -> {
+                state.isCropping && originalPath != null -> {
                     CropEditorSurface(
-                        imagePath = state.originalPath!!,
-                        imageWidth = state.originalWidth,
-                        imageHeight = state.originalHeight,
+                        imagePath = originalPath,
                         quad = state.quad,
                         detectedQuad = state.detectedQuad,
                         onQuadChange = { viewModel.onAction(ReviewAction.SetQuad(it)) },
@@ -387,14 +445,60 @@ fun ReviewScreen(
                     gapSize = 0.dp,
                 )
             }
-            if (state.retakeSuggested && !state.isCropping && !state.isBrushing && !state.summaryOpen) {
-                RetakeNotice(
-                    grade = state.quality?.grade?.name.orEmpty(),
-                    onRetake = { state.currentPage?.let { onRetake(it.id) } },
-                    onDismiss = { viewModel.onAction(ReviewAction.DismissRetake) },
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-                )
+            if (!state.isCropping && !state.isBrushing && !state.summaryOpen) {
+                // The outline comes first: a page cut from the wrong object is read badly too, and no retake puts that right.
+                if (state.currentPage?.cropDoubtful == true) {
+                    PageNotice(
+                        text = stringResource(R.string.os_feature_editor_impl_check_edges),
+                        dismissLabel = stringResource(R.string.os_feature_editor_impl_check_edges_dismiss),
+                        onClick = { viewModel.onAction(ReviewAction.EnterCrop) },
+                        onDismiss = { viewModel.onAction(ReviewAction.DismissRetake) },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    )
+                } else if (state.otherScriptSuggested) {
+                    // Another alphabet read with the person's languages: a retake reads it no better, adding its language does (A3-010).
+                    PageNotice(
+                        text = stringResource(R.string.os_feature_editor_impl_other_script),
+                        dismissLabel = stringResource(R.string.os_feature_editor_impl_other_script_dismiss),
+                        onClick = onOpenLanguages,
+                        onDismiss = { viewModel.onAction(ReviewAction.DismissRetake) },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    )
+                } else if (state.retakeSuggested && state.imported) {
+                    // An imported picture cannot be shot again, so the grade offers the one thing the person can change: the crop (S5-005).
+                    PageNotice(
+                        text = stringResource(R.string.os_feature_editor_impl_check_crop),
+                        dismissLabel = stringResource(R.string.os_feature_editor_impl_retake_dismiss),
+                        onClick = { viewModel.onAction(ReviewAction.ShowCropCheck(true)) },
+                        onDismiss = { viewModel.onAction(ReviewAction.DismissRetake) },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    )
+                } else if (state.retakeSuggested) {
+                    PageNotice(
+                        text = stringResource(R.string.os_feature_editor_impl_retake_suggested, state.quality?.grade?.name.orEmpty()),
+                        dismissLabel = stringResource(R.string.os_feature_editor_impl_retake_dismiss),
+                        onClick = { state.currentPage?.let { onRetake(it.id) } },
+                        onDismiss = { viewModel.onAction(ReviewAction.DismissRetake) },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    )
+                }
             }
+        }
+
+        discardStrokesOf?.let { mode ->
+            ConfirmSheet(
+                title = stringResource(
+                    if (mode == ReviewMode.ERASE) R.string.os_feature_editor_impl_discard_erase_title else R.string.os_feature_editor_impl_discard_blur_title,
+                ),
+                consequence = stringResource(R.string.os_feature_editor_impl_discard_strokes_body),
+                confirmLabel = stringResource(R.string.os_feature_editor_impl_discard_strokes_confirm),
+                keepLabel = stringResource(R.string.os_feature_editor_impl_discard_strokes_keep),
+                onConfirm = {
+                    discardStrokesOf = null
+                    viewModel.onAction(if (mode == ReviewMode.ERASE) ReviewAction.CancelErase else ReviewAction.CancelBlur)
+                },
+                onDismiss = { discardStrokesOf = null },
+            )
         }
 
         if (firstSaveDue) {
@@ -404,8 +508,16 @@ fun ReviewScreen(
                 scanAnotherLabel = stringResource(R.string.os_feature_editor_impl_first_save_scan_another),
                 onKeep = { chooseFirstSave(onDone) },
                 onScanAnother = { chooseFirstSave(onScanAnother) },
+                // A toolbar below the note stands on the navigation bar itself; the note padded for the bar too, and left a bar-high
+                // gap between the two with three-button navigation (N1). It pads only when it is the last thing on the screen.
                 modifier = Modifier
-                    .navigationBarsPadding()
+                    .then(
+                        if (state.isCropping || state.isErasing || state.isBlurring || (state.hasPages && !state.summaryOpen)) {
+                            Modifier
+                        } else {
+                            Modifier.navigationBarsPadding()
+                        },
+                    )
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
@@ -420,14 +532,12 @@ fun ReviewScreen(
                 FilterChips(
                     selectedFilterId = state.filter.id,
                     autoChoice = state.autoChoice,
-                    onFilter = { id ->
-                        // Choosing a look applies the adjustments it implies, so Whiteboard gets the shadow pass it is for.
-                        viewModel.onAction(ReviewAction.SetFilter(id))
-                        val implied = filters.firstOrNull { it.id == id }?.impliedAdjustments
-                        if (implied != null && !implied.isDefault) {
-                            viewModel.onAction(ReviewAction.SetAdjustments(AdjustmentLimits.clamp(implied)))
-                        }
-                    },
+                    looks = looks,
+                    // The swatches of this page only: until the new page's are made, its chips are text only.
+                    swatches = state.swatches?.takeIf { it.pageId == state.currentPage?.id }?.files.orEmpty(),
+                    // A look is its filter alone: the sliders stay where the person has them, so every route to
+                    // a look gives one result (S6-D03).
+                    onFilter = { id -> viewModel.onAction(ReviewAction.SetFilter(id)) },
                 )
                 ReviewBar(
                     messageKey = state.messageKey,
@@ -539,8 +649,10 @@ private fun ReviewStack(
                             .fillMaxSize()
                             .osSharedElement(reviewPageSharedKey(page.id.value)),
                     ) {
+                        // Until the page's own render lands, its thumbnail stands in: the original is the uncropped capture, which
+                        // would flash the whole photo on every page turn.
                         ResultImage(
-                            path = state.resultPath ?: state.originalPath,
+                            path = state.resultPath ?: state.currentPage?.thumbPath ?: state.originalPath,
                             filterKey = state.filter.id,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -662,6 +774,8 @@ private fun SummaryPage(
     Column(
         modifier
             .verticalScroll(rememberScrollState())
+            // The Save button is the last thing in the column: it must clear the gesture bar, which the screen does not pad for it.
+            .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -767,7 +881,8 @@ private fun FolderSheet(
     onPick: (FolderId?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OsBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.os_feature_editor_impl_folder_title)) {
+    // The list scrolls on its own, so the sheet does not scroll it a second time.
+    OsBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.os_feature_editor_impl_folder_title), scrollable = false) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             FolderChoice(
                 label = stringResource(R.string.os_feature_editor_impl_folder_top),
@@ -831,7 +946,8 @@ private fun PageDots(
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(20.dp)
+            // 48 dp: the whole strip is the target for a dot, and a 20 dp strip was too small to hit (touch targets).
+            .height(48.dp)
             .semantics { contentDescription = label }
             .pointerInput(count) {
                 detectTapGestures(onTap = { at -> dotAt(at.x, size.width.toFloat(), count)?.let(onSelect) })
@@ -888,6 +1004,12 @@ private fun PageMenu(state: ReviewUiState, titleFormat: String, onAction: (Revie
             enabled = state.currentIndex < state.pageCount - 1,
             onClick = { onAction(ReviewAction.MoveCurrent(1)) },
         )
+        OsMenuItem(
+            label = stringResource(R.string.os_feature_editor_impl_check_crops),
+            icon = OsIcons.Crop,
+            enabled = state.pageCount > 1,
+            onClick = { onAction(ReviewAction.ShowCropCheck(true)) },
+        )
         OsMenuDivider()
         OsMenuItem(
             label = stringResource(R.string.os_feature_editor_impl_cd_delete),
@@ -899,9 +1021,15 @@ private fun PageMenu(state: ReviewUiState, titleFormat: String, onAction: (Revie
     }
 }
 
-/** The one-tap filters under the page: Auto, Original, Colour, Gray and B&W (R.11). */
+/** The one-tap filters under the page: the common looks first, then every other look the app registers (R.11, A8-021). */
 @Composable
-private fun FilterChips(selectedFilterId: String, autoChoice: String?, onFilter: (String) -> Unit) {
+private fun FilterChips(
+    selectedFilterId: String,
+    autoChoice: String?,
+    looks: List<String>,
+    swatches: Map<String, String>,
+    onFilter: (String) -> Unit,
+) {
     // Five chips with "Auto (Colour)" among them do not fit 360 dp, and at a large font nothing would. The row scrolls, and the
     // edge the rest of the row is behind fades, so a cut chip reads as "more this way" rather than as a clipped label; the
     // padding is inside the scroll, so the last chip comes clear of the edge (R.fixA1).
@@ -915,11 +1043,78 @@ private fun FilterChips(selectedFilterId: String, autoChoice: String?, onFilter:
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FILTER_CHOICES.forEach { id ->
-            OsChip(
+        // A look the five do not name (a Whiteboard or a Receipt filter chosen at capture) is shown too, so the one in use is lit.
+        val extra = selectedFilterId.takeIf { it.isNotBlank() && it !in looks }
+        (looks + listOfNotNull(extra)).forEach { id ->
+            LookChip(
                 text = filterLabel(id, autoChoice),
                 selected = selectedFilterId == id,
+                swatchPath = swatches[id],
                 onClick = { onFilter(id) },
+            )
+        }
+    }
+}
+
+/**
+ * One look under the page: a pill like [OsChip], with the page as that look makes it before the name (S6-D02), so a tap shows what it
+ * does before it is made. Until the swatch exists the chip is text only. The picture is decoration: the name is what a screen reader says.
+ */
+@Composable
+private fun LookChip(text: String, selected: Boolean, swatchPath: String?, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val colors = OsTheme.colors
+    val pill = RoundedCornerShape(percent = 50)
+    val contentColor = if (selected) colors.ink else colors.inkMuted
+    Box(
+        Modifier
+            .defaultMinSize(minHeight = LOOK_CHIP_TOUCH_HEIGHT)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { this.selected = selected }
+            .osFocusRing(interaction, pill),
+        contentAlignment = Alignment.Center,
+    ) {
+        val pillFill = if (selected) {
+            // Raised paper, the same lift OsChip gives its chosen pill.
+            Modifier
+                .shadow(1.dp, pill)
+                .clip(pill)
+                .background(colors.paper)
+                .border(1.dp, colors.inkFaint, pill)
+        } else {
+            Modifier.clip(pill).background(colors.field)
+        }
+        val padding = if (swatchPath != null) {
+            PaddingValues(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp)
+        } else {
+            PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        }
+        Row(
+            pillFill.defaultMinSize(minHeight = LOOK_CHIP_PILL_HEIGHT).padding(padding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (swatchPath != null) {
+                PageThumbnail(
+                    path = swatchPath,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(LOOK_SWATCH_SIZE)
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.dp, colors.inkFaint, RoundedCornerShape(6.dp)),
+                    contentScale = ContentScale.Fit,
+                    background = colors.paper,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                color = contentColor,
+                style = MaterialTheme.typography.labelMedium,
             )
         }
     }
@@ -994,23 +1189,21 @@ private fun ReviewHeader(
 }
 
 /**
- * "Retake suggested" (M1 1.21-01): a chip over the top of the picture when the page's text was read badly, with the grade, a tap
- * to retake the page, and a small close that stops it being shown again for this page (FR-CAP-008). It never blocks saving.
+ * A chip over the top of the picture: "Retake suggested" (M1 1.21-01) when the page's text was read badly, with the grade, or
+ * "Check the edges" when an imported picture's outline is probably not the page. A tap acts on it, and a small close stops it
+ * being shown again for this page (FR-CAP-008). It never blocks saving.
  */
 @Composable
-private fun RetakeNotice(grade: String, onRetake: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+private fun PageNotice(
+    text: String,
+    dismissLabel: String,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        OsChip(
-            text = stringResource(R.string.os_feature_editor_impl_retake_suggested, grade),
-            selected = true,
-            onClick = onRetake,
-        )
-        OsIconButton(
-            icon = OsIcons.Close,
-            contentDescription = stringResource(R.string.os_feature_editor_impl_retake_dismiss),
-            onClick = onDismiss,
-            size = 40.dp,
-        )
+        OsChip(text = text, selected = true, onClick = onClick)
+        OsIconButton(icon = OsIcons.Close, contentDescription = dismissLabel, onClick = onDismiss)
     }
 }
 
@@ -1423,6 +1616,8 @@ private fun messageFor(key: String): Int = when (key) {
     ERROR_BRUSH_FULL -> R.string.os_feature_editor_impl_error_brush_full
     ERROR_WAND_TOO_MUCH -> R.string.os_feature_editor_impl_error_wand_too_much
     ERROR_PAGE_TOO_LARGE -> R.string.os_feature_editor_impl_error_page_too_large
+    ERROR_UNDO_FAILED -> R.string.os_feature_editor_impl_error_undo
+    ERROR_RENAME_FAILED -> R.string.os_feature_editor_impl_error_rename
     else -> R.string.os_feature_editor_impl_crop_hint
 }
 
@@ -1437,6 +1632,7 @@ private fun undoMessage(operation: UndoToken.Operation): String = stringResource
         UndoToken.Operation.DELETE -> R.string.os_feature_editor_impl_undo_delete
         UndoToken.Operation.FILTER -> R.string.os_feature_editor_impl_undo_filter
         UndoToken.Operation.CLEANUP -> R.string.os_feature_editor_impl_undo_cleanup
+        UndoToken.Operation.PAPER -> R.string.os_feature_editor_impl_undo_paper
     },
 )
 
@@ -1469,6 +1665,11 @@ private const val BLUR_SHADE_ALPHA = 0.45f
 
 /** How wide the fade is at the edge of the filter chips where more of the row is behind it. */
 private val CHIP_FADE: Dp = 28.dp
+
+/** A look's chip: the touch target and the pill inside it, and the swatch in the pill with its paper edge (S6-D02). */
+private val LOOK_CHIP_TOUCH_HEIGHT: Dp = 48.dp
+private val LOOK_CHIP_PILL_HEIGHT: Dp = 40.dp
+private val LOOK_SWATCH_SIZE: Dp = 40.dp
 
 /** How far in from each edge the page in front sits, so the pages before and after show their edges. */
 private val STACK_INSET: Dp = 36.dp

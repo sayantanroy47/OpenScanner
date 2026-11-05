@@ -97,15 +97,29 @@ internal object AnnotateTextSelection {
         if (first > last) return
         val a = text.quad(first)
         val b = text.quad(last)
-        into += PdfQuad(a.upperLeft, b.upperRight, a.lowerLeft, b.lowerRight)
+        // A line in a right-to-left script runs from its last character to its first, going left on the page: the corners the quad takes
+        // from each end swap, or the quad crosses itself (a bow-tie that a reader draws as a twisted highlight) (A7b-008). The direction is
+        // read from the positions, so a line whose characters come in either order is right.
+        val ax = (a.upperLeft.x + a.lowerRight.x) / 2f
+        val bx = (b.upperLeft.x + b.lowerRight.x) / 2f
+        val ay = (a.upperLeft.y + a.lowerRight.y) / 2f
+        val by = (b.upperLeft.y + b.lowerRight.y) / 2f
+        val alongX = a.upperRight.x - a.upperLeft.x
+        val alongY = a.upperRight.y - a.upperLeft.y
+        val progress = (bx - ax) * alongX + (by - ay) * alongY
+        if (progress < 0f) {
+            into += PdfQuad(b.upperLeft, a.upperRight, b.lowerLeft, a.lowerRight)
+        } else {
+            into += PdfQuad(a.upperLeft, b.upperRight, a.lowerLeft, b.lowerRight)
+        }
     }
 
     private fun isSpace(code: Int): Boolean = code <= ' '.code
 
-    /** Zero when [point] is inside the quad's box; otherwise the distance to the nearest edge of it. */
     /**
-     * The distance from [point] to the bounds of the quad at [at] in [quads] (eight values: four corners, x then y). It is the distance
-     * [PdfQuad.bounds] gives, worked out from the values without building the quad.
+     * The distance from [point] to the bounds of the quad at [at] in [quads] (eight values: four corners, x then y). Zero when [point] is
+     * inside the bounds; otherwise the distance to the nearest edge. It is the distance [PdfQuad.bounds] gives, worked out from the values
+     * without building the quad.
      */
     private fun distanceToBounds(quads: FloatArray, at: Int, point: PdfPoint): Float {
         var left = quads[at]

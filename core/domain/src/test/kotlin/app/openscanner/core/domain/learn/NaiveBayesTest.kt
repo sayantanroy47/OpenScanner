@@ -135,4 +135,17 @@ class NaiveBayesTest {
         val prediction = model.predict(listOf("gamma"))!!
         assertThat(prediction.probability).isWithin(1e-4f).of(0.5f)
     }
+
+    @Test
+    fun `labels whose examples had no words give the prior, not a NaN probability`() {
+        // Every example is empty (scans with no recognised text): no word is known to any label, so a new document's words cannot
+        // favour one label over another. The probabilities stay numbers that sum to one.
+        val model = NaiveBayes.train(
+            listOf(example("Tax"), example("Tax"), example("Medical"), example("Medical")),
+        )
+        val ranked = model.rank(listOf("gamma"), limit = 2)
+        assertThat(ranked).hasSize(2)
+        ranked.forEach { assertThat(it.probability.isNaN()).isFalse() }
+        assertThat(ranked.sumOf { it.probability.toDouble() }).isWithin(1e-4).of(1.0)
+    }
 }

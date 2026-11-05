@@ -44,8 +44,12 @@ object AcrobatDateTime {
     /** The time patterns `AFTime_Format` and `AFTime_Keystroke` take by index, in Acrobat's order. */
     val TIME_FORMATS: List<String> = listOf("HH:MM", "h:MM tt", "HH:MM:ss", "h:MM:ss tt")
 
-    /** The patterns a value is read with when its own pattern does not match it: the common ways a date is typed. */
-    private val FALLBACK_DATES: List<String> = listOf("mm/dd/yyyy", "yyyy-mm-dd", "dd/mm/yyyy", "m/d/yyyy", "mmmm d, yyyy", "d mmmm yyyy")
+    /**
+     * The patterns a date is read with when its own pattern does not match it. Only the ways a date is written without guessing its order
+     * are here: a numeric date such as `03/04/2026` could be March or April, so it is not read as another pattern (A12b-023). A value that
+     * matches none of these is left as it was typed, and the form refuses it when it is committed.
+     */
+    private val FALLBACK_DATES: List<String> = listOf("yyyy-mm-dd", "mmmm d, yyyy", "d mmmm yyyy")
     private val FALLBACK_TIMES: List<String> = listOf("HH:MM:ss", "HH:MM", "h:MM tt", "h:MM:ss tt")
 
     private val MONTHS = listOf(

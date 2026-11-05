@@ -186,10 +186,11 @@ class SegmentDecryptingInputStream(
         val last = !more
         val opened = open(segmentLength, last)
         if (opened < 0) {
+            // A short last segment is the file's end, and it does not open: the file was cut inside a segment, which is what an
+            // interrupted copy leaves. A changed byte in it reads the same, so both are refused as truncated.
+            if (last && segmentLength < sealedSize) throw BackupException(BackupError.TRUNCATED)
             // A full segment that opens as "not last" but is followed by nothing: the file was cut at a segment boundary.
-            if (last && segmentLength == sealedSize && open(segmentLength, last = false) >= 0) {
-                throw BackupException(BackupError.TRUNCATED)
-            }
+            if (last && open(segmentLength, last = false) >= 0) throw BackupException(BackupError.TRUNCATED)
             throw BackupException(BackupError.CORRUPT)
         }
         // A segment that is not last must be full; a short one followed by more bytes was not written by this format.

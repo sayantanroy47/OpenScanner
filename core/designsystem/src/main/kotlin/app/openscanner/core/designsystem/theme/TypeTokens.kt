@@ -2,15 +2,21 @@
 package app.openscanner.core.designsystem.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.openscanner.core.designsystem.R
+
+/** A word the reader was not sure of, marked inside text that can still be edited: slanted and underlined, so colour is not the only sign. */
+val UnsureWordStyle: SpanStyle = SpanStyle(fontStyle = FontStyle.Italic, textDecoration = TextDecoration.Underline)
 
 /** Mona Sans's widest instance: the top of its 75–125 `wdth` range. */
 private const val HERO_WIDTH_AXIS = 125f

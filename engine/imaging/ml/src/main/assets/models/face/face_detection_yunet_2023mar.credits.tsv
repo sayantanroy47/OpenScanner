@@ -1,0 +1,4 @@
+# The face detector shipped as face_detection_yunet_2023mar.onnx. Columns: set, licence, count, attribution, link.
+# Licence text checked at https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_detection_yunet/LICENSE (MIT, Copyright (c) 2020 Shiqi Yu).
+# Model file SHA-256 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4, 232589 bytes, from the OpenCV Zoo release.
+weights	MIT	1	YuNet face detector, OpenCV Zoo face_detection_yunet_2023mar, Copyright (c) 2020 Shiqi Yu	https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet

@@ -97,9 +97,12 @@ object RuleTriggers {
         is RuleTrigger.Scheduled -> false
     }
 
-    /** A scheduled rule is due when it has never run, or when its period has passed since it last ran. */
+    /**
+     * A scheduled rule is due when it has never run, or when its period has passed since it last ran. A clock set back past the
+     * last run makes it due, as [AutomationTriggers.due] does.
+     */
     fun due(trigger: RuleTrigger.Scheduled, lastRunAt: Long?, now: Long): Boolean =
-        lastRunAt == null || now - lastRunAt >= trigger.every.periodMillis
+        lastRunAt == null || now < lastRunAt || now - lastRunAt >= trigger.every.periodMillis
 }
 
 /**

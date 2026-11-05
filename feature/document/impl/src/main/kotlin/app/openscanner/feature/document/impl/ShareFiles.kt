@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import app.openscanner.core.domain.extract.ContactDraft
+import app.openscanner.core.ui.share.SaveToPhone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -47,7 +48,13 @@ internal object ShareFiles {
         val file = File(folder, fileName)
         file.writeText(text, Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, context.packageName + AUTHORITY_SUFFIX, file)
-        Intent.createChooser(sendIntent(uri, mimeType, file.name), chooserTitle)
+        SaveToPhone.withAction(
+            Intent.createChooser(sendIntent(uri, mimeType, file.name), chooserTitle),
+            context,
+            uri,
+            mimeType,
+            file.name,
+        )
     }
 
     /**

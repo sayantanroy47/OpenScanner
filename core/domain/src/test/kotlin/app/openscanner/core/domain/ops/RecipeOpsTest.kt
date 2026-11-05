@@ -9,6 +9,7 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeCodec
 import app.openscanner.core.model.RecipeOp
+import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
 import com.google.common.truth.Truth.assertThat
@@ -53,11 +54,28 @@ class RecipeOpsTest {
 
     private fun picture(value: Int) = RawCodec.encode(PixelImage.filled(2, 2, value, value, value), 90)
 
+    /** [RawCodec] that counts what it is asked to do, to see that a render's picture is encoded once. */
+    private class CountingCodec : PixelCodec {
+        var decodes = 0
+        var encodes = 0
+
+        override fun decode(jpeg: ByteArray): PixelImage? {
+            decodes++
+            return RawCodec.decode(jpeg)
+        }
+
+        override fun encode(image: PixelImage, quality: Int): ByteArray? {
+            encodes++
+            return RawCodec.encode(image, quality)
+        }
+    }
+
+    /** What the step made, read as the render would read it: the step hands on pixels, so they are encoded here, once. */
     private fun runStep(registry: OpRegistry, recipe: Recipe): Pair<PixelImage?, Map<String, String>> =
         kotlinx.coroutines.runBlocking {
             val step = RecipeOpStep(registry, RawCodec)
             val result = step.process(StepInput(picture(100), page, recipe)).getOrNull()!!
-            RawCodec.decode(result.jpeg) to result.engines
+            RawCodec.decode(result.pixels.encode(ImageOps.RENDER_QUALITY)!!) to result.engines
         }
 
     // ---- schemas -----------------------------------------------------------------------------------------------------
@@ -146,6 +164,34 @@ class RecipeOpsTest {
         val result = step.process(StepInput(original, page, recipe)).getOrNull()!!
 
         assertThat(result.jpeg).isSameInstanceAs(original)
+    }
+
+    @Test
+    fun a_page_with_operations_is_encoded_once_by_the_render_not_by_the_operations() = runTest {
+        val codec = CountingCodec()
+        val recipe = Recipe(ops = listOf(RecipeOp("one", 1, mapOf("by" to "5"))))
+        val pipeline = RenderPipeline(listOf(RecipeOpStep(OpRegistry(listOf(Brighten("one"))), codec)))
+
+        val output = pipeline.run(StepInput(picture(100), page, recipe))
+
+        // The picture is decoded once from the page's bytes and encoded once, at the end: one lossy generation, as for any page.
+        assertThat(codec.decodes).isEqualTo(1)
+        assertThat(codec.encodes).isEqualTo(1)
+        assertThat(output.failedSteps).isEmpty()
+        assertThat(RawCodec.decode(output.jpeg)!!.red(0, 0)).isEqualTo(105)
+    }
+
+    @Test
+    fun a_step_with_nothing_to_run_hands_the_picture_on_without_decoding_or_encoding_it() = runTest {
+        val codec = CountingCodec()
+        val step = RecipeOpStep(OpRegistry(listOf(Brighten("ok"))), codec)
+        val input = StepInput(picture(100), page, Recipe(ops = listOf(RecipeOp("elsewhere", 1))))
+
+        val result = step.process(input).getOrNull()!!
+
+        assertThat(result.pixels).isSameInstanceAs(input.pixels)
+        assertThat(codec.decodes).isEqualTo(0)
+        assertThat(codec.encodes).isEqualTo(0)
     }
 
     @Test

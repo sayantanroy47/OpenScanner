@@ -229,14 +229,14 @@ object ContactExtractor {
 
     private val EMAIL = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}""")
     private val WEBSITE = Regex(
-        """(?i)\b(?:https?://|www\.)[^\s,;]+|""" +
+        """(?iu)\b(?:https?://|www\.)[^\s,;]+|""" +
             """\b[a-z0-9][a-z0-9\-]*(?:\.[a-z0-9\-]+)*\.(?:com|org|net|io|co|in|uk|de|fr|""" +
             """info|biz|app|dev|ai|us|ca|au|eu|me|edu|gov)(?:/[^\s,;]*)?\b""",
     )
     private val PHONE = Regex("""(?<![\w@])(?:\+\s?\d|\(\s?\d|\d)[\d\s().\-]{5,}\d(?![\w@])""")
     private val DATE = Regex("""\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}""")
     private val LABELS = Regex(
-        """(?i)\b(?:tel|telephone|phone|ph|mob|mobile|cell|fax|office|direct|email|e-mail|web|www|m|t|f|p|e|w)""" +
+        """(?iu)\b(?:tel|telephone|phone|ph|mob|mobile|cell|fax|office|direct|email|e-mail|web|www|m|t|f|p|e|w)""" +
             """\b[:.]?""",
     )
     private val FAX_WORDS = Regex("""\b(?:fax|f)[:.\s]*$""")
@@ -244,19 +244,19 @@ object ContactExtractor {
     private val HOME_WORDS = Regex("""\b(?:home|res)[:.\s]*$""")
     private val WORK_WORDS = Regex("""\b(?:tel|telephone|phone|ph|office|direct|work|t|p|o)[:.\s]*$""")
     private val STREET = Regex(
-        """(?i)\b(?:street|st\.?|road|rd\.?|avenue|ave\.?|boulevard|blvd\.?|lane|ln\.?|drive|dr\.?|""" +
+        """(?iu)\b(?:street|st\.?|road|rd\.?|avenue|ave\.?|boulevard|blvd\.?|lane|ln\.?|drive|dr\.?|""" +
             """way|plaza|square|floor|suite|ste\.?|plot|sector|nagar|block|highway|hwy\.?)\b""",
     )
-    private val ADDRESS_WORDS = Regex("""(?i)\b(?:building|tower|park|estate|centre|center|campus)\b""")
+    private val ADDRESS_WORDS = Regex("""(?iu)\b(?:building|tower|park|estate|centre|center|campus)\b""")
     private val POSTAL = Regex("""\b(?:\d{5,6}(?:-\d{4})?|[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})\b""")
     private val TITLE_WORDS = Regex(
-        """(?i)\b(?:manager|director|ceo|cto|cfo|coo|founder|co-founder|president|vice|vp|head|lead|engineer|""" +
+        """(?iu)\b(?:manager|director|ceo|cto|cfo|coo|founder|co-founder|president|vice|vp|head|lead|engineer|""" +
             """developer|""" +
             """architect|consultant|analyst|designer|partner|principal|officer|executive|associate|attorney|lawyer|""" +
             """doctor|dr|professor|specialist|supervisor|chief|owner|proprietor|sales|marketing|advisor|adviser)\b""",
     )
     private val COMPANY_SUFFIX = Regex(
-        """(?i)\b(?:inc\.?|incorporated|ltd\.?|limited|llc|llp|gmbh|corp\.?|corporation|co\.?|company|pvt\.?|""" +
+        """(?iu)\b(?:inc\.?|incorporated|ltd\.?|limited|llc|llp|gmbh|corp\.?|corporation|co\.?|company|pvt\.?|""" +
             """pty|plc|ag|""" +
             """sa|bv|technologies|solutions|systems|group|associates|partners|studio|labs|industries|enterprises|""" +
             """consulting|services)\b""",

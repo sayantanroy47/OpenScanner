@@ -97,6 +97,39 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun `a verify checks the same things as a read, and keeps nothing`() {
+        val bytes = backup()
+        val scratch = File(temp.root, "scratch")
+        val verified = BackupArchive.verify(ByteArrayInputStream(bytes), passphrase.toCharArray(), scratch)
+
+        assertThat(staging.exists()).isFalse()
+        assertThat(scratch.listFiles().orEmpty().toList()).isEmpty()
+        assertThat(verified.entries).isEqualTo(restore(bytes).entries)
+        assertThat(verified.schemaVersion).isEqualTo(SCHEMA)
+    }
+
+    @Test
+    fun `a verify refuses a damaged or cut backup with the error a read gives`() {
+        val bytes = backup()
+        val flipped = bytes.copyOf().also { it[it.size / 2] = (it[it.size / 2].toInt() xor 1).toByte() }
+        val cut = bytes.copyOf(bytes.size - 10)
+        for (damaged in listOf(flipped, cut)) {
+            val error = assertFailsWith<BackupException> {
+                BackupArchive.verify(ByteArrayInputStream(damaged), passphrase.toCharArray(), File(temp.root, "scratch"))
+            }.error
+            assertThat(error).isEqualTo(failure(damaged))
+        }
+    }
+
+    @Test
+    fun `a verify with the wrong passphrase is a wrong passphrase`() {
+        val error = assertFailsWith<BackupException> {
+            BackupArchive.verify(ByteArrayInputStream(backup()), "not the passphrase".toCharArray(), File(temp.root, "scratch"))
+        }.error
+        assertThat(error).isEqualTo(BackupError.WRONG_PASSPHRASE)
+    }
+
+    @Test
     fun `progress reaches the total`() {
         var last = 0L to 0L
         BackupArchive.write(ByteArrayOutputStream(), passphrase.toCharArray(), database, filesRoot, meta(), TEST_ITERATIONS) { done, total ->

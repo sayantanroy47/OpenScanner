@@ -50,13 +50,18 @@ object LedgerExport {
     fun csv(report: ExpenseReport, categoryName: (ExpenseCategoryId?) -> String, bom: Boolean = true): ByteArray =
         CsvWriter.bytes(csvRows(report, categoryName), bom = bom)
 
-    /** The XLSX workbook: a `Ledger` sheet with the entries and totals, and a `Summary` sheet with each category's totals. */
-    fun xlsx(report: ExpenseReport, categoryName: (ExpenseCategoryId?) -> String): ByteArray {
+    /**
+     * The XLSX workbook: a `Ledger` sheet with the entries and totals, and a `Summary` sheet with each category's totals. The header rows
+     * and the Total rows take [labels], so a person who reads the workbook sees their own language; the CSV keeps the fixed [HEADER] so
+     * accounting imports can map its columns by name (A12b-D01, option C).
+     */
+    fun xlsx(report: ExpenseReport, categoryName: (ExpenseCategoryId?) -> String, labels: ReportLabels): ByteArray {
         val ledger = ArrayList<List<Cell>>()
-        ledger += HEADER.map { Cell.Text(it) }
+        ledger += listOf(labels.date, labels.vendor, labels.category, labels.amount, labels.tax, labels.currency, labels.note)
+            .map { Cell.Text(it) }
         report.entries.forEach { entry ->
             ledger += listOf(
-                Cell.Text(entry.occurredOn.toString()),
+                Cell.Date(entry.occurredOn),
                 Cell.Text(entry.vendor),
                 Cell.Text(entry.categoryId?.let(categoryName).orEmpty()),
                 Cell.Number(MoneyFormat.major(entry.amountMinor, entry.currency)),
@@ -67,7 +72,7 @@ object LedgerExport {
         }
         report.totalsByCurrency.forEach { (currency, total) ->
             ledger += listOf(
-                Cell.Text("Total"),
+                Cell.Text(labels.totals),
                 Cell.Text(""),
                 Cell.Text(""),
                 Cell.Number(MoneyFormat.major(total, currency)),
@@ -77,7 +82,7 @@ object LedgerExport {
             )
         }
         val summary = ArrayList<List<Cell>>()
-        summary += listOf("Category", "Currency", "Total", "Entries").map { Cell.Text(it) }
+        summary += listOf(labels.category, labels.currency, labels.totals, labels.entries).map { Cell.Text(it) }
         report.byCategory.forEach { category ->
             category.totalsByCurrency.forEach { (currency, total) ->
                 summary += listOf(

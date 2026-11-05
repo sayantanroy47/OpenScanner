@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -134,7 +135,8 @@ fun OsPrimaryButton(
                     onClick()
                 },
             )
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .padding(horizontal = 22.dp, vertical = 14.dp)
+            .osFocusRing(interaction, RoundedCornerShape(percent = 50)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -173,21 +175,24 @@ fun OsSecondaryButton(
                     onClick()
                 },
             )
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .osFocusRing(interaction, RoundedCornerShape(18.dp)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
+        // A disabled secondary button must look disabled, not just refuse the tap: its ink fades to the faint ink.
+        val content = if (enabled) OsTheme.colors.ink else OsTheme.colors.inkFaint
         if (icon != null) {
             OsIcon(
                 icon,
                 contentDescription = null,
-                tint = OsTheme.colors.ink,
+                tint = content,
                 play = taps,
                 modifier = Modifier.size(19.dp),
             )
             Spacer(Modifier.width(8.dp))
         }
-        Text(text = text, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleSmall)
+        Text(text = text, color = content, style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -204,8 +209,11 @@ fun OsTextButton(
     Text(
         text = text,
         // Ink, not saffron: the board spends its one accent on the primary action, and quiet actions
-        // (Reset, Edit, Copy all) are secondary ink.
-        color = color ?: OsTheme.colors.inkMuted,
+        // (Reset, Edit, Copy all) are secondary ink. Disabled, it fades to the faint ink whatever colour it was asked for.
+        color = when {
+            !enabled -> OsTheme.colors.inkFaint
+            else -> color ?: OsTheme.colors.inkMuted
+        },
         style = MaterialTheme.typography.titleSmall,
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
@@ -217,7 +225,8 @@ fun OsTextButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .osFocusRing(interaction, RoundedCornerShape(OsTheme.shape.chip)),
     )
 }
 
@@ -256,7 +265,8 @@ fun OsIconButton(
                     taps++
                     onClick()
                 },
-            ),
+            )
+            .osFocusRing(interaction, RoundedCornerShape(percent = 50)),
         contentAlignment = Alignment.Center,
     ) {
         OsIcon(
@@ -337,7 +347,8 @@ fun OsChip(
                     onClick()
                 },
             )
-            .semantics { this.selected = selected },
+            .semantics { this.selected = selected }
+            .osFocusRing(interaction, pill),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -415,7 +426,8 @@ fun OsDangerButton(
         modifier = modifier
             .defaultMinSize(minHeight = 52.dp)
             .clip(RoundedCornerShape(percent = 50))
-            .background(colors.error.copy(alpha = DANGER_WASH_ALPHA))
+            // Disabled, the wash fades to the field fill, so a danger button that cannot be pressed does not look live.
+            .background(if (enabled) colors.error.copy(alpha = DANGER_WASH_ALPHA) else colors.field)
             .osPointer(interaction, enabled)
             .clickable(
                 interactionSource = interaction,
@@ -427,7 +439,8 @@ fun OsDangerButton(
                     onClick()
                 },
             )
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .padding(horizontal = 22.dp, vertical = 14.dp)
+            .osFocusRing(interaction, RoundedCornerShape(percent = 50)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -449,7 +462,8 @@ fun OsSectionHeader(text: String, modifier: Modifier = Modifier) {
         text = text,
         style = AppType.sectionHeader,
         color = OsTheme.colors.inkFaint,
-        modifier = modifier.padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 12.dp),
+        // A heading for TalkBack, so its headings can be reached by the heading gesture.
+        modifier = modifier.padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 12.dp).semantics { heading() },
     )
 }
 
@@ -465,6 +479,8 @@ fun OsListRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    // Inside a settings card the frame supplies the inset (A13b-040).
+    val inset = if (LocalInSettingsFrame.current) 0.dp else 16.dp
     Row(
         modifier = modifier
             .defaultMinSize(minHeight = 58.dp)
@@ -483,7 +499,8 @@ fun OsListRow(
                     Modifier
                 },
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .then(if (onClick != null) Modifier.osFocusRing(interaction, RoundedCornerShape(OsTheme.shape.row)) else Modifier)
+            .padding(horizontal = inset, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {

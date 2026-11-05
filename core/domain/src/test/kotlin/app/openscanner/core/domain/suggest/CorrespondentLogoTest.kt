@@ -82,6 +82,23 @@ class CorrespondentLogoTest {
     }
 
     @Test
+    fun `a correspondent this run applies on the IBAN also learns the letterhead of the document`() = runTest {
+        // The IBAN sits in the issuer's block, under the letterhead, so it applies on its own (A9e-017).
+        val doc = world.document(
+            listOf(
+                ocrLine("Acme Ltd", top = 0.03f, height = 0.045f),
+                ocrLine("Please pay GB82 WEST 1234 5698 7654 32 by Friday", top = 0.12f),
+            ),
+            title = "Scan 14:03",
+        )
+        val acme = world.correspondents.ensure("Acme Ltd", iban = "GB82WEST12345698765432")!!
+        world.naming().run(doc)
+        world.stage(listOf(CorrespondentSuggestions(world.correspondents)), letterhead = { 7L }).run(doc)
+        assertThat(world.correspondents.correspondentOf(doc)).isEqualTo(acme.id)
+        assertThat(world.correspondents.withLogos().map { it.second }).containsExactly(7L)
+    }
+
+    @Test
     fun `a correspondent that already has a letterhead keeps it, and a second one does not replace it`() = runTest {
         val acme = world.correspondents.ensure("Acme Ltd")!!
         world.correspondents.attachLogo(acme.id, 5L)

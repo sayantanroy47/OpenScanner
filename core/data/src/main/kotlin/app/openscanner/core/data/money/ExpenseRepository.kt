@@ -14,6 +14,7 @@ import app.openscanner.core.model.ExpenseCategoryId
 import app.openscanner.core.model.ExpenseEntry
 import app.openscanner.core.model.ExpenseId
 import app.openscanner.core.model.Ids
+import app.openscanner.core.model.NameSortKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -24,12 +25,13 @@ import kotlin.time.Instant
 /**
  * What the person typed for one ledger entry, before it is checked and stored (FR-AI-012).
  *
- * [amountMinor] is positive: an expense is money that went out, and a refund is a separate entry the person files as one. The
- * currency is an ISO 4217 code of three capital letters.
+ * [amountMinor] is negative for a refund or a credit note, which nets the period's total; its [taxMinor] has the same sign. A null
+ * [occurredOn] is a receipt that shows no date: the repository refuses it, so the person must enter one before the entry is saved
+ * (A12c-214). The currency is an ISO 4217 code of three capital letters.
  */
 data class ExpenseDraft(
     val vendor: String,
-    val occurredOn: LocalDate,
+    val occurredOn: LocalDate?,
     val amountMinor: Long,
     val taxMinor: Long?,
     val currency: String,
@@ -42,8 +44,9 @@ data class ExpenseDraft(
  * The expense ledger's categories and entries (M2 6.2-03, FR-AI-012).
  *
  * The built-in categories are kept present by [ensureBuiltInCategories], which only adds the ones that are missing, so a category
- * the person has not touched is never reset. Every write is checked here, not in the screen: an amount that is negative, a currency
- * that is not a code, or a category name another category already uses is refused with a message key, and nothing is written.
+ * the person has not touched is never reset. Every write is checked here, not in the screen: a missing date, a tax whose sign
+ * disagrees with its amount, a currency that is not a code, or a category name another category already uses is refused with a
+ * message key, and nothing is written.
  *
  * Delete returns the row it removed, so the screen can offer an undo that puts back exactly that entry.
  */
@@ -93,7 +96,7 @@ class ExpenseRepository(
     suspend fun addCategory(name: String): OsResult<ExpenseCategory> = withContext(dispatchers.io) {
         val clean = name.trim()
         if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_category_name_empty"))
-        if (expenses.categoryNamed(clean) != null) return@withContext OsResult.failure(OsError.Failed("error_category_exists"))
+        if (categoryNamed(clean) != null) return@withContext OsResult.failure(OsError.Failed("error_category_exists"))
         runCatching {
             val row = ExpenseCategoryEntity(
                 id = Ids.expenseCategory().value,
@@ -113,11 +116,18 @@ class ExpenseRepository(
         if (row.builtInKey != null) return@withContext OsResult.failure(OsError.Failed("error_category_builtin"))
         val clean = name.trim()
         if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_category_name_empty"))
-        val clash = expenses.categoryNamed(clean)
-        if (clash != null && clash.id != row.id) return@withContext OsResult.failure(OsError.Failed("error_category_exists"))
-        runCatching { expenses.renameCategory(row.id, clean) }
+        val clash = categoryNamed(clean, except = row.id)
+        if (clash != null) return@withContext OsResult.failure(OsError.Failed("error_category_exists"))
+        runCatching { expenses.renameCategory(row.id, clean, NameSortKey.of(clean)) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_category_rename", it)) })
     }
+
+    /**
+     * The category already called [name] to a person, other than [except]: case does not count, accents do ("Café" is "CAFÉ", "año"
+     * is not "ano"). The sort key finds the candidates; [NameSortKey.sameName] decides among them (A14b-006).
+     */
+    private suspend fun categoryNamed(name: String, except: String? = null): ExpenseCategoryEntity? =
+        expenses.categoriesWithSortKey(NameSortKey.of(name)).firstOrNull { it.id != except && NameSortKey.sameName(it.name, name) }
 
     /** Removes a category the person made. Its entries stay and become uncategorised. A built-in category cannot be removed. */
     suspend fun deleteCategory(id: ExpenseCategoryId): OsResult<Unit> = withContext(dispatchers.io) {
@@ -129,6 +139,7 @@ class ExpenseRepository(
 
     /** Adds an entry from [draft]. The stored entry is returned, with its new id and stamps. */
     suspend fun add(draft: ExpenseDraft): OsResult<ExpenseEntry> = withContext(dispatchers.io) {
+        val date = draft.occurredOn ?: return@withContext OsResult.failure(OsError.Failed(ERROR_NEEDS_DATE))
         val problem = validate(draft)
         if (problem != null) return@withContext OsResult.failure(problem)
         val stamp = Instant.fromEpochMilliseconds(now())
@@ -136,7 +147,7 @@ class ExpenseRepository(
             id = Ids.expense(),
             documentId = draft.documentId,
             vendor = draft.vendor.trim(),
-            occurredOn = draft.occurredOn,
+            occurredOn = date,
             amountMinor = draft.amountMinor,
             taxMinor = draft.taxMinor,
             currency = draft.currency,
@@ -152,12 +163,13 @@ class ExpenseRepository(
     /** Changes an entry to [draft]. The creation time is kept; the update time is now. */
     suspend fun update(id: ExpenseId, draft: ExpenseDraft): OsResult<ExpenseEntry> = withContext(dispatchers.io) {
         val current = expenses.entry(id.value)?.toDomain() ?: return@withContext OsResult.failure(OsError.NotFound)
+        val date = draft.occurredOn ?: return@withContext OsResult.failure(OsError.Failed(ERROR_NEEDS_DATE))
         val problem = validate(draft)
         if (problem != null) return@withContext OsResult.failure(problem)
         val updated = current.copy(
             documentId = draft.documentId,
             vendor = draft.vendor.trim(),
-            occurredOn = draft.occurredOn,
+            occurredOn = date,
             amountMinor = draft.amountMinor,
             taxMinor = draft.taxMinor,
             currency = draft.currency,
@@ -186,10 +198,13 @@ class ExpenseRepository(
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_expense_restore", it)) })
     }
 
-    /** The first reason a draft cannot be stored, as a message key, or null when it can. */
+    /**
+     * The first reason a draft cannot be stored, as a message key, or null when it can. The date is checked by the caller, which
+     * needs it non-null. A tax with the opposite sign to the amount is refused: a refund's tax comes back with it, not against it.
+     */
     private fun validate(draft: ExpenseDraft): OsError? = when {
-        draft.amountMinor < 0 -> OsError.Failed("error_money_negative")
-        draft.taxMinor != null && draft.taxMinor < 0 -> OsError.Failed("error_money_negative")
+        draft.taxMinor != null && draft.taxMinor != 0L && (draft.taxMinor < 0) != (draft.amountMinor < 0) ->
+            OsError.Failed("error_money_tax_sign")
         !CURRENCY_CODE.matches(draft.currency) -> OsError.Failed("error_money_currency")
         draft.vendor.isBlank() && draft.note.isBlank() -> OsError.Failed("error_expense_needs_vendor")
         else -> null
@@ -198,6 +213,9 @@ class ExpenseRepository(
     private companion object {
         /** A category the person made sorts after the built-in ones. */
         const val CUSTOM_SORT: Int = 100
+
+        /** A draft with no date: the person has to enter one, because the ledger holds no entry without a date. */
+        const val ERROR_NEEDS_DATE: String = "error_expense_needs_date"
 
         val CURRENCY_CODE = Regex("""[A-Z]{3}""")
     }

@@ -169,6 +169,19 @@ sealed interface PdfContentEdit {
 
         override fun hashCode(): Int = pageIndex.hashCode() * 31 + text.hashCode()
     }
+
+    /** Removes what is under the box from ([left], [top]) to ([right], [bottom]) in page points: text, pictures and lines, for good (A4b-014). */
+    data class Redact(
+        override val pageIndex: Int,
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+    ) : PdfContentEdit {
+        init {
+            require(right > left && bottom > top) { "the redaction box is empty" }
+        }
+    }
 }
 
 /** The outcome of [PdfEditor.editContent]. */

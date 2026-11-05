@@ -66,7 +66,7 @@ data class FoundTaxId(val kind: TaxIdChecks.Kind, val value: String)
  */
 object TaxIds {
     private val LABELLED = Regex(
-        """(?i)\b(?:VAT|USt-?IdNr|UST-IdNr|MwSt|TVA|IVA|BTW|GSTIN|GST|Tax\s?ID|TIN|EIN|Steuernummer|Steuer-?Nr|NIF|P\.?IVA)\b\.?""" +
+        """(?iu)\b(?:VAT|USt-?IdNr|UST-IdNr|MwSt|TVA|IVA|BTW|GSTIN|GST|Tax\s?ID|TIN|EIN|Steuernummer|Steuer-?Nr|NIF|P\.?IVA)\b\.?""" +
             """\s*(?:no\.?|nr\.?|number|num\.?|id|#)?\s*[:#.]?\s*([A-Za-z0-9][A-Za-z0-9 ./-]{4,20}[A-Za-z0-9])""",
     )
 
@@ -83,7 +83,10 @@ object TaxIds {
             val tokens = match.groupValues[1].split(' ')
                 .takeWhile { token -> token.none(Char::isLowerCase) }
                 .filter { it.isNotEmpty() }
-            val candidates = tokens.indices.map { end -> tokens.subList(0, end + 1).joinToString("").uppercase(Locale.ROOT) }
+            // Dots and slashes are printed as separators too ("DE 136.695.976"); the check runs on the digits and letters alone.
+            val candidates = tokens.indices.map { end ->
+                tokens.subList(0, end + 1).joinToString("").replace(".", "").replace("/", "").uppercase(Locale.ROOT)
+            }
             candidates.asReversed().firstNotNullOfOrNull { classify(label, it) }?.let(found::add)
         }
         return found.toList()

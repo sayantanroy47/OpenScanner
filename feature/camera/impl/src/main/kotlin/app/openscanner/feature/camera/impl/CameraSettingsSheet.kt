@@ -31,6 +31,8 @@ import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.stack.Duplex
+import app.openscanner.feature.camera.impl.facade.LensKind
+import app.openscanner.feature.camera.impl.facade.LensOption
 
 /**
  * Camera settings (Milestone R, R.10, the C1 call): the controls that used to be a row of chips, in three plain sections.
@@ -56,6 +58,8 @@ internal fun CameraSettingsSheet(
         onDismiss = onDismiss,
         title = stringResource(R.string.os_feature_camera_impl_more_controls),
         subtitle = activeTitle,
+        // The controls scroll on their own above a footer that stays put.
+        scrollable = false,
     ) {
         Column(
             Modifier
@@ -137,12 +141,17 @@ internal fun CameraSettingsSheet(
             )
             OsSwitchRow(
                 title = stringResource(R.string.os_feature_camera_impl_level),
+                // What the circle over the viewfinder means: it is not a button, and nothing else says what it shows (D2).
+                subtitle = stringResource(R.string.os_feature_camera_impl_level_subtitle),
                 checked = session?.levelVisible == true,
                 onCheckedChange = { onAction(CameraAction.ToggleLevel) },
             )
             if (state.lenses.size > 1) {
+                // The row says which lens is in use (A1b-015): a tap changes the lens and restarts the viewfinder, so the
+                // person should not have to guess what they are leaving.
                 OsListRow(
                     title = stringResource(R.string.os_feature_camera_impl_lens),
+                    subtitle = lensLabel(state.lenses, state.activeLensId),
                     onClick = { onAction(CameraAction.NextLens) },
                 )
             }
@@ -157,6 +166,20 @@ internal fun CameraSettingsSheet(
                 )
             }
         }
+    }
+}
+
+/** The lens in use in a few words: its kind and its equivalent focal length, or its place in the list when unknown. */
+@Composable
+private fun lensLabel(lenses: List<LensOption>, activeId: String?): String {
+    val index = lenses.indexOfFirst { it.id == activeId }
+    val lens = lenses.getOrNull(index) ?: return stringResource(R.string.os_feature_camera_impl_lens_automatic)
+    val mm = lens.equivalentMm?.let { kotlin.math.round(it).toInt() }
+    return when {
+        mm == null -> stringResource(R.string.os_feature_camera_impl_lens_numbered, index + 1, lenses.size)
+        lens.kind == LensKind.ULTRA_WIDE -> stringResource(R.string.os_feature_camera_impl_lens_ultra_wide, mm)
+        lens.kind == LensKind.TELEPHOTO -> stringResource(R.string.os_feature_camera_impl_lens_telephoto, mm)
+        else -> stringResource(R.string.os_feature_camera_impl_lens_main, mm)
     }
 }
 

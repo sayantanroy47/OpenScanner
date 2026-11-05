@@ -2,7 +2,6 @@
 package app.openscanner.feature.backup.impl
 
 import android.content.Intent
-import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +36,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsDivider
@@ -72,6 +72,10 @@ fun BackupScreen(
     val stage by viewModel.stage.collectAsStateWithLifecycle()
     val settingsViewModel = osViewModel<BackupSettingsViewModel>(key = "backup-settings")
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
+    // The restore's own view model, whichever mode is shown: a restore staged before "Back up first" stays staged while the backup
+    // is made, and the saved backup can take the person back to it (A11a-010).
+    val restoreViewModel = osViewModel<BackupViewModel>(key = "backup-restore")
+    val restoreStage by restoreViewModel.stage.collectAsStateWithLifecycle()
     LaunchedEffect(restoring) { if (restoring) viewModel.startRestore() }
 
     // The two actions and the restore notice show while nothing is running: at the start, and while a backup file is chosen.
@@ -112,10 +116,16 @@ fun BackupScreen(
                     onOpen = viewModel::open,
                 )
 
-                is BackupStage.Working -> Working(current)
-                is BackupStage.Saved -> Saved(current, onDone = onBack)
+                is BackupStage.Working -> Working(current, onStop = viewModel::stopBackup)
+                is BackupStage.Saved -> Saved(
+                    current,
+                    onDone = onBack,
+                    onReturnToRestore = if (restoreStage is BackupStage.Preview) ({ restoring = true }) else null,
+                )
                 is BackupStage.Preview -> Preview(
                     manifest = current.manifest,
+                    removedHere = current.removedHere,
+                    onBackUpFirst = { restoring = false },
                     onConfirm = viewModel::confirmRestore,
                     onCancel = { viewModel.reset(restoring = true) },
                 )
@@ -297,7 +307,7 @@ private fun RestoreNotice(outcome: RestoreOutcome, at: Long) {
     val text = when (outcome) {
         RestoreOutcome.APPLIED -> stringResource(
             R.string.os_feature_backup_impl_restored_notice,
-            DateUtils.formatDateTime(LocalContext.current, at, DateUtils.FORMAT_SHOW_DATE),
+            OsDates.date(OsDates.at(at).toLocalDate()),
         )
 
         RestoreOutcome.ROLLED_BACK -> stringResource(R.string.os_feature_backup_impl_rolled_back_notice)
@@ -368,7 +378,7 @@ private fun RestoreForm(
 }
 
 @Composable
-private fun Working(stage: BackupStage.Working) {
+private fun Working(stage: BackupStage.Working, onStop: () -> Unit) {
     val percent = stage.percent
     val text = if (percent == null) {
         stringResource(
@@ -380,17 +390,28 @@ private fun Working(stage: BackupStage.Working) {
             percent,
         )
     }
-    Line(text)
+    // Announced once, when it starts: a live region on every percent step would have TalkBack read out each one.
+    Line(text, live = percent == null)
     Spacer(Modifier.height(12.dp))
     if (percent == null) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     } else {
         LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
     }
+    // A long backup can be stopped here. The half-written file is deleted, so nothing that does not open is left in the folder.
+    if (!stage.restoring) {
+        Spacer(Modifier.height(20.dp))
+        OsSecondaryButton(
+            text = stringResource(R.string.os_feature_backup_impl_stop),
+            onClick = onStop,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Paragraph(stringResource(R.string.os_feature_backup_impl_stop_hint))
+    }
 }
 
 @Composable
-private fun Saved(stage: BackupStage.Saved, onDone: () -> Unit) {
+private fun Saved(stage: BackupStage.Saved, onDone: () -> Unit, onReturnToRestore: (() -> Unit)?) {
     val context = LocalContext.current
     Line(stringResource(R.string.os_feature_backup_impl_backup_done))
     Paragraph(
@@ -401,6 +422,14 @@ private fun Saved(stage: BackupStage.Saved, onDone: () -> Unit) {
         ),
     )
     Spacer(Modifier.height(20.dp))
+    if (onReturnToRestore != null) {
+        OsSecondaryButton(
+            text = stringResource(R.string.os_feature_backup_impl_return_to_restore),
+            onClick = onReturnToRestore,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
     OsPrimaryButton(
         text = stringResource(R.string.os_feature_backup_impl_done),
         onClick = onDone,
@@ -409,8 +438,13 @@ private fun Saved(stage: BackupStage.Saved, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Preview(manifest: BackupManifest, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    val context = LocalContext.current
+private fun Preview(
+    manifest: BackupManifest,
+    removedHere: Long?,
+    onBackUpFirst: () -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
     var confirming by remember { mutableStateOf(false) }
     Line(stringResource(R.string.os_feature_backup_impl_preview_title))
     Paragraph(
@@ -420,10 +454,11 @@ private fun Preview(manifest: BackupManifest, onConfirm: () -> Unit, onCancel: (
             pluralStringResource(R.plurals.os_feature_backup_impl_pages, manifest.pages.toQuantity(), manifest.pages),
         ),
     )
+    val madeAt = OsDates.at(manifest.createdAt)
     Paragraph(
         stringResource(
             R.string.os_feature_backup_impl_preview_made,
-            DateUtils.formatDateTime(context, manifest.createdAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME),
+            "${OsDates.date(madeAt.toLocalDate())}, ${OsDates.clock(madeAt)}",
             manifest.appVersionName,
         ),
     )
@@ -435,10 +470,25 @@ private fun Preview(manifest: BackupManifest, onConfirm: () -> Unit, onCancel: (
     )
     Spacer(Modifier.height(8.dp))
     Paragraph(stringResource(R.string.os_feature_backup_impl_preview_secrets))
+    if (removedHere != null && removedHere > 0) {
+        // The documents made since the backup, which the restore would lose: counted by id, not guessed from dates (A11a-010).
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = pluralStringResource(R.plurals.os_feature_backup_impl_preview_removed, removedHere.toQuantity(), removedHere),
+            style = MaterialTheme.typography.bodyMedium,
+            color = OsTheme.colors.error,
+        )
+    }
     Spacer(Modifier.height(20.dp))
     OsPrimaryButton(
         text = stringResource(R.string.os_feature_backup_impl_preview_confirm),
         onClick = { confirming = true },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    OsSecondaryButton(
+        text = stringResource(R.string.os_feature_backup_impl_preview_back_up_first),
+        onClick = onBackUpFirst,
         modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(8.dp))
@@ -450,7 +500,7 @@ private fun Preview(manifest: BackupManifest, onConfirm: () -> Unit, onCancel: (
 
     if (confirming) {
         // Names what is replaced, and with what (Y1, "Restore a backup"): the one replacement with no Trash behind it.
-        val made = DateUtils.formatDateTime(context, manifest.createdAt, DateUtils.FORMAT_SHOW_DATE)
+        val made = OsDates.date(OsDates.at(manifest.createdAt).toLocalDate())
         ConfirmSheet(
             title = stringResource(R.string.os_feature_backup_impl_confirm_title, made),
             consequence = stringResource(R.string.os_feature_backup_impl_confirm_text, documentsText(manifest.documents)),
@@ -492,12 +542,14 @@ private fun documentsText(documents: Long): String =
 private fun Long.toQuantity(): Int = coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
 @Composable
-private fun Line(text: String) {
+private fun Line(text: String, live: Boolean = true) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,
         color = OsTheme.colors.ink,
-        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).then(
+            if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
+        ),
     )
 }
 

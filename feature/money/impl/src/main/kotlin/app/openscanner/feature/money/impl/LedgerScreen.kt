@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -61,6 +62,7 @@ import app.openscanner.core.model.ExpenseCategory
 import app.openscanner.core.model.ExpenseCategoryId
 import app.openscanner.core.model.ExpenseEntry
 import app.openscanner.core.ui.OsWorkbenchListFrame
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +108,7 @@ fun LedgerScreen(
     val deletedMessage = stringResource(R.string.os_feature_money_impl_deleted)
     val undoLabel = stringResource(R.string.os_feature_money_impl_undo)
     val restoreFailedMessage = stringResource(R.string.os_feature_money_impl_restore_failed)
+    val deleteFailedMessage = stringResource(R.string.os_feature_money_impl_problem_delete)
     var pickingCategory by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.lastDeleted) {
@@ -122,18 +125,33 @@ fun LedgerScreen(
         }
     }
 
+    LaunchedEffect(state.deleteFailed) {
+        if (state.deleteFailed) {
+            hostState.showSnackbar(message = deleteFailedMessage)
+            viewModel.acknowledgeDeleteFailure()
+        }
+    }
+
     val invoiceOpenFailed = stringResource(R.string.os_feature_money_impl_invoice_open_failed)
     val pickInvoice = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
                 // The type lookup and the first read may wait on a document provider, which can be cloud-backed: both leave the main thread.
-                val path = withContext(Dispatchers.IO) {
-                    val typedAsPdf = context.contentResolver.getType(uri).orEmpty().contains("pdf")
-                    context.contentResolver.openInputStream(uri)?.buffered()?.use { input ->
-                        // A file provider may report a PDF as a generic type, so the file's opening bytes decide when the type does not.
-                        val pdf = typedAsPdf || input.startsWithPdfSignature()
-                        stageInvoice(input, if (pdf) "pdf" else "xml")
+                // A provider that refuses the file, or a file that has gone, is a file that did not open; it must not end the app.
+                val path = try {
+                    withContext(Dispatchers.IO) {
+                        val typedAsPdf = context.contentResolver.getType(uri).orEmpty().contains("pdf")
+                        context.contentResolver.openInputStream(uri)?.buffered()?.use { input ->
+                            // A file provider may report a PDF as a generic type, so the file's opening bytes decide when the type does not.
+                            val pdf = typedAsPdf || input.startsWithPdfSignature()
+                            stageInvoice(input, if (pdf) "pdf" else "xml")
+                        }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    OsLog.e("Money", "invoice copy failed", failure)
+                    null
                 }
                 if (path != null) {
                     onOpenInvoice(path)
@@ -351,7 +369,8 @@ private fun EntryRow(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val subtitle = listOfNotNull(entry.occurredOn.toString(), categoryName).joinToString(" · ")
+    // The date reads as the person's locale writes it, the same as the date field of the form (A12b-D02).
+    val subtitle = listOfNotNull(MoneyFormat.dateText(entry.occurredOn, locale), categoryName).joinToString(" · ")
     OsListRow(
         title = entry.vendor.ifBlank { entry.note },
         subtitle = subtitle,
@@ -369,7 +388,6 @@ private fun EntryRow(
                     icon = OsIcons.Delete,
                     contentDescription = stringResource(R.string.os_feature_money_impl_delete),
                     onClick = onDelete,
-                    size = 40.dp,
                 )
             }
         },

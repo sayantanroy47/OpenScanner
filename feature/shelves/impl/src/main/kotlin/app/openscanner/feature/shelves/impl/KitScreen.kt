@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -82,8 +84,8 @@ fun KitScreen(
 
     LaunchedEffect(state.export) {
         val archive = state.export ?: return@LaunchedEffect
-        shareArchive(context, archive)
-        viewModel.onAction(KitAction.ExportHandled)
+        val shared = shareArchive(context, archive)
+        viewModel.onAction(if (shared) KitAction.ExportHandled else KitAction.ShareFailed)
     }
     LaunchedEffect(state.deleted) {
         if (!state.deleted) return@LaunchedEffect
@@ -114,13 +116,30 @@ internal fun KitContent(
     var pickingFor by remember { mutableStateOf<KitItemId?>(null) }
     // Saved, not remembered: a line being typed survives the process being killed in the background (library-organise #26).
     var newLine by rememberSaveable { mutableStateOf("") }
+    var pendingAdd by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.added) {
+        val sent = pendingAdd ?: return@LaunchedEffect
+        if (newLine == sent) newLine = ""
+        pendingAdd = null
+    }
+    var renaming by remember { mutableStateOf(false) }
+    // The document picker's search, kept across a rotation like the line being typed (A9c-019).
+    var pickerQuery by rememberSaveable { mutableStateOf("") }
+
 
     val kit = state.kit
+    // One lookup per change of the library, not a scan of every document for each checklist line (5,000 documents, 20 lines).
+    val documentsById = remember(state.documents) { state.documents.associateBy { it.id } }
     OsWorkbenchListFrame(
         title = kit?.name ?: stringResource(R.string.os_feature_shelves_impl_kit_title),
         onBack = onBack,
         modifier = modifier,
         actions = {
+            OsIconButton(
+                icon = OsIcons.Edit,
+                contentDescription = stringResource(R.string.os_feature_shelves_impl_rename_action),
+                onClick = { renaming = true },
+            )
             OsIconButton(
                 icon = OsIcons.Pin,
                 contentDescription = stringResource(
@@ -138,9 +157,17 @@ internal fun KitContent(
     ) { contentModifier ->
         LazyColumn(contentModifier) {
             item {
-                OsBanner(visible = state.failed) {
+                OsBanner(visible = state.failed, onDismiss = { onAction(KitAction.DismissError) }) {
                     Text(
                         text = stringResource(R.string.os_feature_shelves_impl_error_generic),
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+            item {
+                OsBanner(visible = state.shareFailed, onDismiss = { onAction(KitAction.DismissError) }) {
+                    Text(
+                        text = stringResource(R.string.os_feature_shelves_impl_kit_share_failed),
                         modifier = Modifier.padding(16.dp),
                     )
                 }
@@ -175,7 +202,7 @@ internal fun KitContent(
                 OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_kit_checklist))
             }
             items(state.items, key = { it.id.value }) { item ->
-                val document = state.documentFor(item)
+                val document = item.documentId?.let { documentsById[it] }
                 LineRow(
                     item = item,
                     document = document,
@@ -202,8 +229,8 @@ internal fun KitContent(
                         text = stringResource(R.string.os_feature_shelves_impl_kit_add_line),
                         enabled = newLine.isNotBlank(),
                         onClick = {
+                            pendingAdd = newLine
                             onAction(KitAction.AddLine(newLine))
-                            newLine = ""
                         },
                     )
                 }
@@ -212,7 +239,10 @@ internal fun KitContent(
                 item {
                     OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_kit_choose_document))
                 }
-                items(state.documents, key = { it.id.value }) { document ->
+                item {
+                    PickerSearchField(query = pickerQuery, onQuery = { pickerQuery = it })
+                }
+                items(pickerDocuments(state.documents, pickerQuery), key = { it.id.value }) { document ->
                     OsListRow(
                         title = document.title,
                         leading = OsIcons.Page,
@@ -238,6 +268,16 @@ internal fun KitContent(
             }
         }
     }
+    if (renaming) {
+        ShelfRenameSheet(
+            initial = kit?.name.orEmpty(),
+            onConfirm = {
+                onAction(KitAction.Rename(it))
+                renaming = false
+            },
+            onDismiss = { renaming = false },
+        )
+    }
 }
 
 @Composable
@@ -250,7 +290,11 @@ private fun KitCapRow(cap: Long?, onCap: (Long?) -> Unit) {
             style = MaterialTheme.typography.labelLarge,
             color = OsTheme.colors.inkMuted,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Wraps: five size chips do not fit one row at a large font or on a narrow phone, and the last ones were cut off.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             KitCaps.presets.forEach { preset ->
                 OsChip(
                     text = KitCaps.label(context, preset, noLimit),
@@ -322,44 +366,53 @@ private fun LineRow(
         R.string.os_feature_shelves_impl_kit_line_cap,
         KitCaps.label(context, item.capBytes, noLimit),
     )
-    OsListRow(
-        title = label,
-        subtitle = "$answer · $cap",
-        leading = if (document != null) OsIcons.Check else OsIcons.Page,
-        trailing = {
-            Row {
+    Column(Modifier.fillMaxWidth()) {
+        OsListRow(
+            title = label,
+            subtitle = "$answer · $cap",
+            leading = if (document != null) OsIcons.Check else OsIcons.Page,
+            onClick = onChoose,
+        )
+        // The line's four actions sit on their own row under the name, so the name and the answer keep the width of the row
+        // instead of being squeezed beside four 48 dp targets (A9c-DEF08).
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OsIconButton(
+                icon = OsIcons.Sliders,
+                contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_line_cap_action),
+                onClick = onCap,
+            )
+            if (!isFirst) {
                 OsIconButton(
-                    icon = OsIcons.Sliders,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_line_cap_action),
-                    onClick = onCap,
-                )
-                if (!isFirst) {
-                    OsIconButton(
-                        icon = OsIcons.ChevronUp,
-                        contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_line_up),
-                        onClick = onUp,
-                    )
-                }
-                if (!isLast) {
-                    OsIconButton(
-                        icon = OsIcons.ChevronDown,
-                        contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_line_down),
-                        onClick = onDown,
-                    )
-                }
-                OsIconButton(
-                    icon = OsIcons.Remove,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_line_remove),
-                    onClick = onRemove,
+                    icon = OsIcons.ChevronUp,
+                    contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_line_up),
+                    onClick = onUp,
                 )
             }
-        },
-        onClick = onChoose,
-    )
+            if (!isLast) {
+                OsIconButton(
+                    icon = OsIcons.ChevronDown,
+                    contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_line_down),
+                    onClick = onDown,
+                )
+            }
+            OsIconButton(
+                icon = OsIcons.Remove,
+                contentDescription = stringResource(R.string.os_feature_shelves_impl_kit_line_remove),
+                onClick = onRemove,
+            )
+        }
+    }
 }
 
-/** Hands the export to the share sheet through the app's FileProvider, with a read grant for that one file. */
-private fun shareArchive(context: Context, archive: KitExport) {
+/**
+ * Hands the export to the share sheet through the app's FileProvider, with a read grant for that one file. False when the file cannot be
+ * given out or no sheet can open, so the screen can say so rather than the app ending in this composition.
+ */
+private fun shareArchive(context: Context, archive: KitExport): Boolean = runCatching {
     val uri = FileProvider.getUriForFile(context, context.packageName + FILE_PROVIDER_SUFFIX, File(archive.path))
     val send = Intent(Intent.ACTION_SEND).apply {
         type = if (archive.mode == KitExportMode.ZIP) ARCHIVE_MIME_TYPE else PDF_MIME_TYPE
@@ -367,7 +420,7 @@ private fun shareArchive(context: Context, archive: KitExport) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-}
+}.isSuccess
 
 private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
 private const val ARCHIVE_MIME_TYPE = "application/zip"

@@ -76,9 +76,9 @@ object NearbyLabels {
     fun labelFor(field: PdfRect, words: List<PageWord>): String? {
         if (field.isEmpty) return null
         val left = sameLineLeft(field, words)
-        if (left.isNotEmpty()) return phrase(left)
+        if (left.isNotEmpty()) return phrase(left, keepEnd = true)
         val above = lineAbove(field, words)
-        return if (above.isNotEmpty()) phrase(above) else null
+        return if (above.isNotEmpty()) phrase(above, keepEnd = false) else null
     }
 
     /** The words on the field's line to its left, nearest first, up to the first wide gap. */
@@ -119,10 +119,15 @@ object NearbyLabels {
         return smaller > 0f && shared > smaller / 2f
     }
 
-    private fun phrase(words: List<PageWord>): String? {
+    /**
+     * The words as one phrase, kept to [MAX_LENGTH]. A label to the left of a field is cut from its start, so the words nearest the field
+     * (its end) are kept; a label above is cut from its end, so the start that names the field is kept (A12b-024).
+     */
+    private fun phrase(words: List<PageWord>, keepEnd: Boolean): String? {
         val text = words.joinToString(" ") { it.text }.trim()
         if (text.isEmpty()) return null
-        return if (text.length <= MAX_LENGTH) text else text.take(MAX_LENGTH).trimEnd()
+        if (text.length <= MAX_LENGTH) return text
+        return if (keepEnd) text.takeLast(MAX_LENGTH).trimStart() else text.take(MAX_LENGTH).trimEnd()
     }
 
     private const val TOLERANCE: Float = 2f

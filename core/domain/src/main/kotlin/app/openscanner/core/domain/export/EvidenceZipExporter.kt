@@ -39,22 +39,15 @@ class EvidenceZipExporter(
             FilenameTemplate.resolve(spec.filename ?: FilenameTemplate.DEFAULT, document, pages.size),
         )
         val target = File(destination)
-        target.parentFile?.mkdirs()
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        ZipOutputStream(temp.outputStream().buffered()).use { zip ->
-            zip.setLevel(Deflater.NO_COMPRESSION)
-            for ((name, file) in entries) {
-                val entry = ZipEntry(name)
-                zip.putNextEntry(entry)
-                file.inputStream().use { it.copyTo(zip) }
-                zip.closeEntry()
-            }
-        }
-        if (!temp.renameTo(target)) {
-            target.delete()
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                throw ExportException("export_write_failed")
+        AtomicFile.write(target) { temp ->
+            ZipOutputStream(temp.outputStream().buffered()).use { zip ->
+                zip.setLevel(Deflater.NO_COMPRESSION)
+                for ((name, file) in entries) {
+                    val entry = ZipEntry(name)
+                    zip.putNextEntry(entry)
+                    file.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
             }
         }
         ExportArtifact(

@@ -161,6 +161,27 @@ class ProfileMatchingTest {
     }
 
     @Test
+    fun `a field about someone else is offered nothing from the person's own profile`() {
+        assertThat(matches("Emergency contact name")).isEmpty()
+        assertThat(matches("Emergency contact phone")).isEmpty()
+        assertThat(matches("Emergency contact address")).isEmpty()
+        assertThat(matches("Employer address")).isEmpty()
+        assertThat(matches("Work address")).isEmpty()
+        assertThat(matches("Previous address")).isEmpty()
+        assertThat(matches("Referee email")).isEmpty()
+        assertThat(matches("Child's date of birth")).isEmpty()
+        assertThat(matches("Name of school")).isEmpty()
+    }
+
+    @Test
+    fun `a label about someone else does not add a suggestion to the field's own name`() {
+        val suggestions = ProfileMatching.suggest(FieldHint(name = "Phone", label = "Emergency contact"))
+        assertThat(suggestions).containsExactly(ProfileSuggestion(ProfileField.PHONE, ProfileMatching.NAME_WEIGHT)).inOrder()
+        val employer = ProfileMatching.suggest(FieldHint(name = "Text2", label = "Your employer name"))
+        assertThat(employer).isEmpty()
+    }
+
+    @Test
     fun `a bank name or a pin number that is not a postcode asks for neither`() {
         assertThat(matches("Bank name")).isEmpty()
         assertThat(matches("PIN number")).isEmpty()

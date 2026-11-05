@@ -80,6 +80,9 @@ enum class ConversionFailure {
 
     /** The file that was picked could not be copied or opened. */
     UNREADABLE_FILE,
+
+    /** A PDF is protected with a password this conversion does not have. The person opens it in the viewer with the password first. */
+    PASSWORD_PROTECTED,
     NO_PAGES,
     RENDER_FAILED,
     WRITE_FAILED,
@@ -96,8 +99,11 @@ enum class ConversionFailure {
     /** The web page could not be fetched because the person's approval did not reach the request. */
     WEB_REFUSED,
 
-    /** The pages have no text to read: a PDF with no text layer, or a document never recognised. Making it searchable comes first (M5 5.3). */
+    /** The pages have no text to read: a PDF with no text layer that the recogniser found no words on, or no recogniser in this build. */
     NO_TEXT,
+
+    /** The pages are scans and the recogniser could not read them (a page could not be drawn or read), so no text came out (A5-009). */
+    RECOGNITION_FAILED,
     /** A Kindle book is encrypted (DRM or a password). It is refused, never decrypted. */
     ENCRYPTED_FILE,
 
@@ -127,7 +133,8 @@ class ImagesToPdf(
     private val dispatchers: AppDispatchers,
 ) {
     /**
-     * Writes the PDF to [destination] and returns what was made. Throws [ConversionException] when nothing could be made.
+     * Writes the PDF to [destination] and returns what was made. Throws [ConversionException] when nothing could be made, and then no
+     * file is left at [destination].
      *
      * [onPage] is called after each picture is laid out, with how many are done of how many, for real progress (R.14).
      */
@@ -159,7 +166,11 @@ class ImagesToPdf(
             }
         } catch (failure: IOException) {
             // A page that cannot be written, on a full disk for instance, fails the conversion rather than the app.
+            destination.delete()
             throw ConversionException(ConversionFailure.WRITE_FAILED, failure)
+        } catch (failure: Throwable) {
+            destination.delete()
+            throw failure
         } finally {
             sheets.release()
             folder.deleteRecursively()
@@ -193,7 +204,9 @@ class ImagesToPdf(
                 heightPt = imported.heightPx * POINTS_PER_INCH / NOMINAL_DPI,
             )
         }
-        val upright = UprightBitmap.decode(imported.jpeg) ?: return null
+        // Decoded with the sample size the page needs, so a turned 48 MP original is never held at its full size (A5-016). The
+        // decode keeps the turn: the page takes the size of these upright pixels.
+        val upright = UprightBitmap.decode(imported.jpeg, maxEdge = MAX_SOURCE_EDGE_PX) ?: return null
         try {
             writeJpeg(upright, target, REENCODE_QUALITY)
             return StagedPage(
@@ -226,10 +239,12 @@ class ImagesToPdf(
         )
     }
 
-    /** Encodes [bitmap] as a JPEG into [target]. A failed encode fails the conversion. */
+    /** Encodes [bitmap] as a JPEG into [target]. A failed encode is a page that could not be drawn, as a conversion failure. */
     private fun writeJpeg(bitmap: Bitmap, target: File, quality: Int) {
         target.outputStream().use { out ->
-            check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) { "page encoding failed" }
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
+                throw ConversionException(ConversionFailure.RENDER_FAILED)
+            }
         }
     }
 
@@ -240,9 +255,12 @@ class ImagesToPdf(
         options: ImagesToPdfOptions,
         sheets: SheetPool,
     ): Bitmap? {
-        val picture = UprightBitmap.decode(imported.jpeg) ?: return null
+        val (portraitW, portraitH) = paperMm
+        // The picture is drawn into the sheet at no more than the sheet's own pixels, so it is decoded at that size: a 4000 px picture
+        // held at full size was 64 MB beside a 15 MB sheet, for detail the 200 DPI page then threw away.
+        val sheetLongEdge = millimetresToPixels(max(portraitW, portraitH))
+        val picture = UprightBitmap.decode(imported.jpeg, maxEdge = sheetLongEdge) ?: return null
         try {
-            val (portraitW, portraitH) = paperMm
             val landscape = when (options.orientation) {
                 PageOrientation.AUTO -> picture.width > picture.height
                 PageOrientation.PORTRAIT -> false

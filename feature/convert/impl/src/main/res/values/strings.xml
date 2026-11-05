@@ -20,20 +20,22 @@
     <string name="os_feature_convert_impl_failure_no_readable">None of these pictures could be read.</string>
     <string name="os_feature_convert_impl_failure_no_pages">This PDF has no pages to save.</string>
     <string name="os_feature_convert_impl_failure_unreadable">This file could not be opened.</string>
+    <string name="os_feature_convert_impl_failure_password">This PDF is protected with a password. Open it in the viewer with its password, then try again.</string>
     <string name="os_feature_convert_impl_failure_render">A page could not be drawn from this PDF.</string>
     <string name="os_feature_convert_impl_failure_write">The file could not be written. Check the free space on this phone.</string>
     <string name="os_feature_convert_impl_failure_queue">The PDF was made, but it could not be added to the library. Try again.</string>
     <string name="os_feature_convert_impl_failure_too_large">This file is too large to convert at once.</string>
     <string name="os_feature_convert_impl_failure_web_unavailable">This page could not be fetched. Check the address starts with https:// and that the page is there.</string>
     <string name="os_feature_convert_impl_failure_web_refused">The page was not fetched, because it was not approved.</string>
-    <string name="os_feature_convert_impl_failure_no_text">This PDF has no text to convert. Make it searchable first.</string>
+    <string name="os_feature_convert_impl_failure_no_text">This PDF has no text, and no words could be read from its pages.</string>
     <string name="os_feature_convert_impl_failure_encrypted">This book is protected by DRM or a password, so it cannot be converted. Only DRM-free books can be.</string>
     <string name="os_feature_convert_impl_failure_unsupported_compression">This Kindle book uses a compression this app cannot read yet.</string>
 
     <!-- Images to PDF -->
     <string name="os_feature_convert_impl_images_title">Images to PDF</string>
     <string name="os_feature_convert_impl_images_subtitle">Pictures become pages, in the order shown</string>
-    <string name="os_feature_convert_impl_images_add">Add pictures</string>
+    <string name="os_feature_convert_impl_images_add">Add from photos</string>
+    <string name="os_feature_convert_impl_images_add_files">Add from files</string>
     <string name="os_feature_convert_impl_images_empty">No pictures yet. Add some to begin.</string>
     <plurals name="os_feature_convert_impl_images_count">
         <item quantity="one">%d picture</item>
@@ -106,11 +108,14 @@
     <string name="os_feature_convert_impl_office_format_markdown">Markdown for Obsidian</string>
     <string name="os_feature_convert_impl_office_format_json">Structured text (JSON)</string>
     <string name="os_feature_convert_impl_office_format_epub">E-book (EPUB)</string>
+    <string name="os_feature_convert_impl_office_format_xlsx">Spreadsheet (XLSX)</string>
+    <string name="os_feature_convert_impl_office_format_txt">Plain text (TXT)</string>
     <string name="os_feature_convert_impl_office_note_markdown">A ZIP with the note and its pictures. Unzip it into your vault.</string>
     <string name="os_feature_convert_impl_office_note_text">Only the text layer of the PDF is read. Pages that are only pictures have no text, so make them searchable first.</string>
     <string name="os_feature_convert_impl_office_save">Save document</string>
     <string name="os_feature_convert_impl_office_saving">Making the document</string>
-    <string name="os_feature_convert_impl_office_saved">Document saved.</string>
+    <string name="os_feature_convert_impl_office_saved_in">Saved in %1$s.</string>
+    <string name="os_feature_convert_impl_office_saved_elsewhere">Saved to the folder you chose.</string>
 
     <!-- Archival images (FR-CNV-013) -->
     <string name="os_feature_convert_impl_archival_title">Archival images</string>
@@ -196,4 +201,29 @@
     <string name="os_feature_convert_impl_file_turn_into">Turn it into</string>
     <string name="os_feature_convert_impl_file_from_link">From a link</string>
     <string name="os_feature_convert_impl_file_link_note">Opens a web page and makes a PDF of it.</string>
+    <string name="os_feature_convert_impl_file_office_detail">This is an Office file, which this app does not convert. Open it in an Office app and print it to PDF there.</string>
+    <string name="os_feature_convert_impl_file_open_office">Open in an Office app</string>
+    <string name="os_feature_convert_impl_file_open_office_note">Opens the file in an app you choose, such as Word, Excel or PowerPoint.</string>
+    <string name="os_feature_convert_impl_images_undo_remove">Put the picture back</string>
+    <string name="os_feature_convert_impl_pdf_stopped_title">Stopped</string>
+    <string name="os_feature_convert_impl_pdf_stopped_where">The ZIP has the first %1$d pictures. The rest were not saved.</string>
+    <string name="os_feature_convert_impl_failure_recognition">The text in this scan could not be read. Try again, or make the PDF searchable first.</string>
+    <string name="os_feature_convert_impl_review_title">Check the recognised text</string>
+    <string name="os_feature_convert_impl_review_note">These words were read from the pages. Correct any mistakes before the document is written. Underlined words are the ones the reader was least sure of.</string>
+    <string name="os_feature_convert_impl_review_page">Page %1$d</string>
+    <string name="os_feature_convert_impl_review_cancel">Cancel</string>
+    <string name="os_feature_convert_impl_review_write">Write the document</string>
+    <string name="os_feature_convert_impl_review_skip">Do not check scanned text again</string>
+    <!-- The switch under Advanced that turns the check back on (C4); "scanned text" is the recognised words of scanned pages. -->
+    <string name="os_feature_convert_impl_review_wanted">Check scanned text before writing</string>
+    <string name="os_feature_convert_impl_review_wanted_detail">Shows the words read from scanned pages, so you can correct them first.</string>
+    <string name="os_feature_convert_impl_advanced_review">checking scanned text</string>
+    <plurals name="os_feature_convert_impl_flow_skipped">
+        <item quantity="one">%1$d picture from another site was left out.</item>
+        <item quantity="other">%1$d pictures from other sites were left out.</item>
+    </plurals>
+    <plurals name="os_feature_convert_impl_review_unsure">
+        <item quantity="one">%1$d word is unsure.</item>
+        <item quantity="other">%1$d words are unsure.</item>
+    </plurals>
 </resources>

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.designsystem.component
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -53,9 +57,17 @@ fun ThemeSwatch(
     orb: Color = colors.accent,
 ) {
     val phone = RoundedCornerShape(16.dp)
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .osFocusRing(interaction, phone)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -114,16 +126,18 @@ fun ThemeSwatch(
                     .offset(y = (-6).dp)
                     .size(21.dp)
                     .clip(CircleShape)
-                    // The family's own saffron, lit from the top left like the real orb.
-                    .background(
-                        Brush.radialGradient(
+                    // The family's own saffron, lit from the top left like the real orb. The light is placed in
+                    // proportion to the orb, so it sits the same on every screen density.
+                    .drawWithCache {
+                        val light = Brush.radialGradient(
                             0f to Color.White.copy(alpha = 0.8f),
                             0.38f to orb,
                             1f to orb.deeper(),
-                            center = Offset(16f, 14f),
-                            radius = 60f,
-                        ),
-                    ),
+                            center = Offset(size.width * 0.3f, size.height * 0.27f),
+                            radius = size.minDimension * 1.1f,
+                        )
+                        onDrawBehind { drawRect(light) }
+                    },
             )
         }
         Spacer(Modifier.height(6.dp))

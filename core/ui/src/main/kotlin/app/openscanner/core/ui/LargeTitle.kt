@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,19 +68,23 @@ fun OsLargeTitle(
         // The actions sit beside the title; the line under it has the whole width, so it does not wrap early.
         val hero = OsTheme.type.hero
         val measurer = rememberTextMeasurer()
-        // How wide the title is at its smallest step: narrower than that beside the actions and they go on a line of their own.
-        val smallest = remember(title, hero, measurer) {
-            measurer.measure(title, hero.copy(fontSize = TITLE_MIN_SIZE), maxLines = 1).size.width
+        // The widest word at the smallest step. The title may wrap onto a second line at large text, but no word is cut, so the
+        // actions stay beside it only while that widest word still fits next to them.
+        val longestWord = remember(title, hero, measurer) {
+            title.split(' ', '\n').maxOfOrNull { word ->
+                if (word.isEmpty()) 0 else measurer.measure(word, hero.copy(fontSize = TITLE_MIN_SIZE), maxLines = 1).size.width
+            } ?: 0
         }
         val gap = with(LocalDensity.current) { ACTIONS_GAP.roundToPx() }
         Layout(
             content = {
-                // One line that shrinks to fit (large text, a long name, two chips beside it) rather than cutting the
-                // screen's own name short.
+                // The title shrinks to fit (large text, a long name, two chips beside it), and at 200 % text it wraps onto a
+                // second line rather than being cut off after its first letters ("Open-source li...").
                 BasicText(
                     text = title,
                     style = hero.copy(color = OsTheme.colors.ink),
-                    maxLines = 1,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     autoSize = TextAutoSize.StepBased(minFontSize = TITLE_MIN_SIZE, maxFontSize = hero.fontSize, stepSize = 1.sp),
                     modifier = Modifier.semantics { heading() },
                 )
@@ -89,7 +94,7 @@ fun OsLargeTitle(
         ) { measurables, constraints ->
             val width = constraints.maxWidth
             val actions = measurables.getOrNull(1)?.measure(constraints.copy(minWidth = 0, minHeight = 0))
-            val beside = actions == null || width - actions.width >= smallest
+            val beside = actions == null || width - actions.width >= longestWord
             val text = measurables[0].measure(
                 Constraints(maxWidth = if (beside) width - (actions?.width ?: 0) else width),
             )
@@ -148,6 +153,10 @@ fun OsCollapsedTitleBar(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // Out of the tree while the big title is in view. A bar at alpha 0 still took taps and still spoke its back and action
+    // buttons over the title. derivedStateOf reads the collapse only for its 0 boundary, so this recomposes once, not per frame.
+    val showing by remember(collapse) { derivedStateOf { collapse() > 0f } }
+    if (!showing) return
     val settle = Modifier.graphicsLayer {
         val c = collapse()
         alpha = c
@@ -184,7 +193,7 @@ fun OsCollapsedTitleBar(
                 borderWidth = 0.dp,
             ) {}
         }
-        // The paper over the blur: the colour the screen's paper surface paints, at 88 %.
+        // The paper over the blur: the colour the screen's paper surface paints, at 96 %.
         Box(
             Modifier
                 .matchParentSize()
@@ -223,12 +232,14 @@ private fun CollapsedBarRow(
     ) {
         if (leading != null) leading()
         Column(Modifier.weight(1f)) {
-            Text(
+            // The collapsed title steps down before it cuts a word: at 200 % text "Look and about" read "Look and ab..." (D3-022).
+            val titleStyle = MaterialTheme.typography.titleLarge
+            BasicText(
                 text = title,
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.titleLarge,
+                style = titleStyle.copy(color = OsTheme.colors.ink),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = titleStyle.fontSize, stepSize = 1.sp),
             )
             if (subtitle != null) {
                 Text(
@@ -266,11 +277,19 @@ fun LazyListState.titleCollapse(): State<Float> {
     }
 }
 
-/** The same for a plain scrolling column. */
+/**
+ * The same for a plain scrolling column. A page too short to scroll the full distance reaches 1 at its own end, so the collapsed bar is
+ * whole there and does not stay half-faded over the big title (D5-008). A page that cannot scroll keeps the title in view (0).
+ */
 @Composable
 fun ScrollState.titleCollapse(): State<Float> {
     val distance = with(LocalDensity.current) { COLLAPSE_DISTANCE.dp.toPx() }
-    return remember(this, distance) { derivedStateOf { (value / distance).coerceIn(0f, 1f) } }
+    return remember(this, distance) {
+        derivedStateOf {
+            val reach = minOf(distance, maxValue.toFloat())
+            if (reach <= 0f) 0f else (value / reach).coerceIn(0f, 1f)
+        }
+    }
 }
 
 /**
@@ -295,8 +314,8 @@ fun OsGroupHeading(text: String, count: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** The solid bar's paper over its blur: the board's 86–90 %, so no row reads through. */
-private const val SOLID_BAR_PAPER_ALPHA = 0.88f
+/** The solid bar's paper over its blur: 96 %, so no row reads through it, at 200 % text either (D3-022). */
+private const val SOLID_BAR_PAPER_ALPHA = 0.96f
 
 /** How far the big title scrolls before the bar is fully in. */
 private const val COLLAPSE_DISTANCE = 72f

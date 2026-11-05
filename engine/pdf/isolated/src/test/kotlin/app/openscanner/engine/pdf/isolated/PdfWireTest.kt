@@ -9,6 +9,7 @@ import app.openscanner.engine.pdf.viewer.PdfLinkTarget
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -40,6 +41,24 @@ class PdfWireTest {
     @Test
     fun `a size reply keeps both dimensions exactly`() {
         assertThat(roundTrip(PdfWorkerReply.Size(595.5f, 842f))).isEqualTo(PdfWorkerReply.Size(595.5f, 842f))
+    }
+
+    @Test
+    fun `a window of page sizes keeps every page's width and height in order`() {
+        val sizes = listOf(PdfSize(595.5f, 842f), PdfSize(612f, 792f), PdfSize(300f, 400f))
+
+        assertThat(roundTrip(PdfWorkerReply.Sizes(sizes))).isEqualTo(PdfWorkerReply.Sizes(sizes))
+    }
+
+    @Test
+    fun `a page sizes request keeps its first page and its count`() {
+        val message = PdfWire.requestMessage(
+            PdfWorkerRequest.PageSizes(requestId = 9, handle = 4L, from = 12, count = 64),
+            replyTo = Messenger(Handler(Looper.getMainLooper())),
+            descriptor = null,
+        )
+
+        assertThat(PdfWire.decodeRequest(message)).isEqualTo(PdfWorkerRequest.PageSizes(9, 4L, 12, 64))
     }
 
     @Test
@@ -177,5 +196,13 @@ class PdfWireTest {
 
         assertThat(read.images).containsExactly(PdfRect(0f, 0f, 100f, 50f))
         assertThat(read.isBold(0)).isFalse()
+    }
+
+    @Test
+    fun a_text_block_too_short_for_its_claimed_characters_is_refused_before_anything_is_allocated() {
+        // A damaged count of a billion characters in a 20-byte block: refused with the reason, not an out-of-memory allocation.
+        assertFailsWith<IllegalArgumentException> {
+            PdfWire.textFrom(ByteArray(20), 1_000_000_000)
+        }
     }
 }

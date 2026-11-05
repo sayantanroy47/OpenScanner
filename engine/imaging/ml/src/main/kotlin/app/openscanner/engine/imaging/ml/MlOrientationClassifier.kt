@@ -50,6 +50,47 @@ class MlOrientationClassifier(
 
     override suspend fun classify(page: LumaImage): PageOrientation? = classifyBlocking(page)
 
+    override suspend fun confirmsHalfTurn(page: LumaImage): Boolean = confirmsHalfTurnBlocking(page)
+
+    /**
+     * The model's mean answer over nine crops of the page read larger ([CLOSE_SHORT]), and whether it is still a half turn.
+     *
+     * Upside down is what the model gets wrong: its centre crop shows it the page at about 30 dots per inch, where a text's way up
+     * cannot be read, so it answers from the layout, and on photographed pages 19 % of upright ones were called upside down. The
+     * larger crops let it see strokes. A failed run says no: the page is left as it is. The numbers are in `OrientationStage`'s
+     * notes (core/domain); a bar of 0.92 on the half turn alone reaches the same on Mendeley but loses a tenth of the true half turns.
+     */
+    @Synchronized
+    fun confirmsHalfTurnBlocking(page: LumaImage): Boolean {
+        if (failed || page.width < MIN_EDGE || page.height < MIN_EDGE) return false
+        return try {
+            runtime.withSession(spec, modelBytes) { session ->
+                val scale = CLOSE_SHORT.toFloat() / minOf(page.width, page.height)
+                val scaledW = page.width * scale
+                val scaledH = page.height * scale
+                val sum = FloatArray(CLASSES)
+                val probabilities = FloatArray(CLASSES)
+                for (gy in 0 until CLOSE_GRID) {
+                    for (gx in 0 until CLOSE_GRID) {
+                        readCrop(page, scale, closeOrigin(gx, scaledW), closeOrigin(gy, scaledH), input)
+                        input.rewind()
+                        OnnxTensor.createTensor(runtime.env, input, longArrayOf(1, CHANNELS.toLong(), CROP.toLong(), CROP.toLong()))
+                            .use { tensor ->
+                                session.run(mapOf(INPUT_NAME to tensor)).use { result ->
+                                    (result.get(0) as OnnxTensor).floatBuffer.get(probabilities)
+                                }
+                            }
+                        for (k in 0 until CLASSES) sum[k] += probabilities[k]
+                    }
+                }
+                sum.indices.maxByOrNull { sum[it] } == HALF_TURN_CLASS
+            }
+        } catch (failure: Exception) {
+            onUnavailable("closer look: ${failure.javaClass.simpleName}")
+            false
+        }
+    }
+
     @Synchronized
     fun classifyBlocking(page: LumaImage): PageOrientation? {
         if (failed || page.width < MIN_EDGE || page.height < MIN_EDGE) return null
@@ -98,6 +139,10 @@ class MlOrientationClassifier(
         private const val CLASSES = 4
         private const val QUARTER = 90
         private const val MIN_EDGE = 32
+        private const val CLOSE_SHORT = 512
+        private const val CLOSE_GRID = 3
+        private const val CLOSE_MARGIN = 0.04f
+        private const val HALF_TURN_CLASS = 2
         private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
         private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
 
@@ -110,8 +155,17 @@ class MlOrientationClassifier(
             val scale = RESIZE_SHORT.toFloat() / minOf(page.width, page.height)
             val scaledW = (page.width * scale).toInt().coerceAtLeast(CROP)
             val scaledH = (page.height * scale).toInt().coerceAtLeast(CROP)
-            val originX = (scaledW - CROP) / 2
-            val originY = (scaledH - CROP) / 2
+            readCrop(page, scale, ((scaledW - CROP) / 2).toFloat(), ((scaledH - CROP) / 2).toFloat(), out)
+        }
+
+        /** Where lattice place [index] of [CLOSE_GRID] puts a crop along a side [scaled] pixels long. */
+        internal fun closeOrigin(index: Int, scaled: Float): Float {
+            val at = CLOSE_MARGIN + (1f - 2f * CLOSE_MARGIN) * index / (CLOSE_GRID - 1)
+            return (at * scaled - CROP / 2f).coerceIn(0f, maxOf(0f, scaled - CROP))
+        }
+
+        /** The [CROP] x [CROP] crop at ([originX], [originY]) of the page drawn at [scale], box read and normalised. */
+        internal fun readCrop(page: LumaImage, scale: Float, originX: Float, originY: Float, out: FloatBuffer) {
             val plane = CROP * CROP
             for (cy in 0 until CROP) {
                 val y0 = ((originY + cy) / scale).toInt().coerceIn(0, page.height - 1)

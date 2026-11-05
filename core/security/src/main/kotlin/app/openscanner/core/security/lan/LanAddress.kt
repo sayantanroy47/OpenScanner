@@ -23,10 +23,20 @@ class LanAddress private constructor(
     /** The dotted form, as the phone shows it: `192.168.1.23`. */
     val dotted: String get() = bytes.joinToString(".") { (it.toInt() and 0xFF).toString() }
 
-    /** True when [peer] (four bytes) is on the same network as this address. Anything that is not four bytes is not. */
+    /**
+     * The prefix the server answers within: the network's own, but never wider than a /16 ([WIDEST_ANSWERED_PREFIX], A11c-024).
+     * A corporate or carrier Wi-Fi that reports a /8 or a /10 still works, for the computers near this phone's address, while
+     * the other millions of addresses such a network spans are turned away before they reach the PIN.
+     */
+    val answeredPrefix: Int get() = maxOf(prefixLength, WIDEST_ANSWERED_PREFIX)
+
+    /**
+     * True when [peer] (four bytes) is on the same network as this address, within [answeredPrefix]. Anything that is not four
+     * bytes is not.
+     */
     fun sameSubnet(peer: ByteArray): Boolean {
         if (peer.size != IPV4_BYTES) return false
-        return (toInt(peer) and mask(prefixLength)) == (toInt(bytes) and mask(prefixLength))
+        return (toInt(peer) and mask(answeredPrefix)) == (toInt(bytes) and mask(answeredPrefix))
     }
 
     /** True for 127.0.0.0/8, which production never binds to. */
@@ -45,6 +55,9 @@ class LanAddress private constructor(
         /** A network wider than a /8 is not a local network. */
         const val MIN_PREFIX = 8
         const val MAX_PREFIX = 32
+
+        /** The widest prefix whose peers the server answers; a wider network is narrowed to this around the phone's address. */
+        const val WIDEST_ANSWERED_PREFIX = 16
 
         private const val LOOPBACK_FIRST_OCTET = 127
         private const val PRIME = 31

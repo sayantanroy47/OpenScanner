@@ -4,6 +4,8 @@ package app.openscanner.feature.recipes.impl
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -84,7 +86,8 @@ fun RecipeRunSetupContent(
         }
     }
 
-    Column(modifier.fillMaxSize()) {
+    // Edge to edge: Start stops above the system's navigation bar, and above the keyboard while the password is typed (N1).
+    Column(modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         RecipeHeader(
             title = stringResource(R.string.os_feature_recipes_impl_setup_title),
             onBack = onBack,
@@ -149,7 +152,7 @@ fun RecipeRunSetupContent(
                     )
                 }
                 state.recent.forEach { document ->
-                    val usable = document.isPdf || !state.makesCopies
+                    val usable = document.copyable || !state.makesCopies
                     OsListRow(
                         title = document.title,
                         subtitle = if (usable) null else stringResource(R.string.os_feature_recipes_impl_setup_not_pdf),

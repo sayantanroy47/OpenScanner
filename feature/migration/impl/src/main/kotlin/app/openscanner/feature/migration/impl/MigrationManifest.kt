@@ -57,7 +57,12 @@ class MigrationStore(private val root: File) {
         val dir = jobDir(manifest.jobId).apply { mkdirs() }
         val target = File(dir, MANIFEST)
         val temp = File(dir, "$MANIFEST.tmp")
-        temp.writeText(json.encodeToString(MigrationManifest.serializer(), manifest), Charsets.UTF_8)
+        // Synced before the rename: a rename that reaches the disk ahead of its bytes would leave an empty manifest after a power cut.
+        temp.outputStream().use { output ->
+            output.write(json.encodeToString(MigrationManifest.serializer(), manifest).toByteArray(Charsets.UTF_8))
+            output.flush()
+            output.fd.sync()
+        }
         if (!temp.renameTo(target)) {
             target.delete()
             if (!temp.renameTo(target)) {
@@ -66,6 +71,9 @@ class MigrationStore(private val root: File) {
             }
         }
     }
+
+    /** The ids of every job with a manifest on the phone: running, queued or stopped. */
+    fun jobIds(): List<String> = root.listFiles().orEmpty().filter { File(it, MANIFEST).isFile }.map { it.name }
 
     /** Removes everything one job left, its manifest and its files. */
     fun delete(jobId: String) {
@@ -90,12 +98,39 @@ class MigrationStore(private val root: File) {
      */
     fun sweepStale(now: Long) {
         root.listFiles().orEmpty()
-            .filter { it.isDirectory && !File(it, MANIFEST).isFile && now - it.lastModified() > STALE_MILLIS }
+            .filter { it.isDirectory && !File(it, MANIFEST).isFile && now - lastActivity(it) > STALE_MILLIS }
             .forEach { it.deleteRecursively() }
+    }
+
+    /**
+     * When something under [jobDir] last changed: the newest time of any file or folder in it. A folder's own time moves only when an
+     * entry is added to or removed from that folder, so an extraction writing into `source/` would otherwise look abandoned (A11b-031).
+     */
+    private fun lastActivity(jobDir: File): Long =
+        jobDir.walkTopDown().maxOfOrNull { it.lastModified() } ?: jobDir.lastModified()
+
+    /**
+     * Asks the import [jobId] to stop at its next batch (A11a-011). Its manifest and copies stay, so it can be resumed. Nothing
+     * happens for a job with no manifest: it has already finished or been discarded.
+     */
+    fun requestStop(jobId: String) {
+        val dir = jobDir(jobId)
+        if (File(dir, MANIFEST).isFile) File(dir, STOP_REQUEST).createNewFile()
+    }
+
+    /** True when the person asked the import [jobId] to stop and it has not been resumed since. */
+    fun stopRequested(jobId: String): Boolean = File(jobDir(jobId), STOP_REQUEST).isFile
+
+    /** Clears a stop request, so a resumed import runs to the end unless it is asked to stop again. */
+    fun clearStopRequest(jobId: String) {
+        File(jobDir(jobId), STOP_REQUEST).delete()
     }
 
     companion object {
         private const val MANIFEST = "manifest.json"
+
+        /** The file that asks a running import to stop; see [requestStop]. */
+        private const val STOP_REQUEST = "stop-requested"
 
         /** How long a scan that was never started may sit on the phone. */
         const val STALE_MILLIS = 60L * 60 * 1000

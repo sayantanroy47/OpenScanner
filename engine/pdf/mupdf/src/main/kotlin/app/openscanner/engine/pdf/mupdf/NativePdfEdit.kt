@@ -97,6 +97,14 @@ internal object NativePdfEdit {
     @JvmStatic external fun rewriteImages(session: Long, output: Int, maxDpi: Int, quality: Int, colorMode: Int): Int
 
     /**
+     * Copies the document information (author, subject, keywords, creator and the creation date) of document [document] onto
+     * [output], so a rewrite keeps it, and sets its modification date to [modDate], a PDF date string ("D:20261029143000Z"), because
+     * the output is made now (A4d-021); an empty [modDate] keeps the source's. [save] then sets the title and the producer. Call
+     * before [save].
+     */
+    @JvmStatic external fun copyInfo(session: Long, output: Int, document: Int, modDate: String): Int
+
+    /**
      * Writes [output] to [destination] in full. [encryption] is `PdfEncryption.NONE` or `PdfEncryption.AES_256`, [permissions]
      * the permission bits, and [id] the sixteen bytes of the file's `/ID`.
      */
@@ -177,8 +185,17 @@ internal object NativePdfEdit {
     /** Replaces the image XObject [name] that [page] draws with the JPEG or PNG [bytes]. */
     @JvmStatic external fun replaceImage(session: Long, document: Int, page: Int, name: String, bytes: ByteArray): Int
 
-    /** Removes what is drawn under the rectangle (x0, y0) to (x1, y1) of page space, for good (FR-PDF-018). */
+    /**
+     * Removes what is drawn under the rectangle (x0, y0) to (x1, y1) of page space, for good (FR-PDF-018): text, the pixels of images
+     * under it, and line art that touches it.
+     */
     @JvmStatic external fun redactRegion(session: Long, document: Int, page: Int, x0: Float, y0: Float, x1: Float, y1: Float): Int
+
+    /**
+     * Removes the old glyphs of a text run inside the rectangle (x0, y0) to (x1, y1) of page space, before its new text is overlaid
+     * (A4b-015). Line art goes only when it lies wholly inside, so a table rule crossing the run stays, and images are left whole.
+     */
+    @JvmStatic external fun clearTextRun(session: Long, document: Int, page: Int, x0: Float, y0: Float, x1: Float, y1: Float): Int
 
     /** The text lines of [page], joined by newlines; null when unreadable. */
     @JvmStatic external fun pageTextLineTexts(session: Long, document: Int, page: Int): String?

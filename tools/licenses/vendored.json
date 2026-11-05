@@ -63,7 +63,7 @@
   {
     "group": "training-data",
     "name": "cord",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, corner_refiner_v1, page_mask_v1, shadow_light_v1",
     "title": "CORD: A Consolidated Receipt Dataset (Park et al., NAVER Clova), 279 photographs used to train the page detector",
     "scm": "https://github.com/clovaai/cord",
     "licences": [
@@ -77,7 +77,7 @@
   {
     "group": "training-data",
     "name": "mendeley_corners",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, corner_refiner_v1, page_mask_v1, shadow_light_v1",
     "title": "A New Image Dataset for Document Corner Localization (S. Dizaj, Mendeley Data), 1078 photographs used to train the page detector",
     "scm": "https://doi.org/10.17632/x3nm4cxr83.3",
     "licences": [
@@ -91,7 +91,7 @@
   {
     "group": "training-data",
     "name": "openimages_negatives",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "Open Images (Google), photographs with no page in them, 12000 photographs used to train the page detector",
     "scm": "https://storage.googleapis.com/openimages/web/index.html",
     "licences": [
@@ -105,7 +105,7 @@
   {
     "group": "training-data",
     "name": "openimages_surfaces",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "Open Images (Google), desks, tables and floors with no page on them, 8292 photographs used to train the page detector",
     "scm": "https://storage.googleapis.com/openimages/web/index.html",
     "licences": [
@@ -119,7 +119,7 @@
   {
     "group": "training-data",
     "name": "roboflow__askes__documents-p1pbb",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "documents-p1pbb by askes (Roboflow Universe), 87 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/askes/documents-p1pbb/dataset/6",
     "licences": [
@@ -133,7 +133,7 @@
   {
     "group": "training-data",
     "name": "roboflow__brilliantflux__document-corners",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "document-corners by brilliantflux (Roboflow Universe), 815 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/brilliantflux/document-corners/dataset/3",
     "licences": [
@@ -147,7 +147,7 @@
   {
     "group": "training-data",
     "name": "roboflow__c-nguyn-s-workspace-s22b7__receipt-segmentation-yrfug",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "receipt-segmentation-yrfug by c-nguyn-s-workspace-s22b7 (Roboflow Universe), 52 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/c-nguyn-s-workspace-s22b7/receipt-segmentation-yrfug/dataset/1",
     "licences": [
@@ -161,7 +161,7 @@
   {
     "group": "training-data",
     "name": "roboflow__cloudstar08-yandex-ru__document-segmentation-33gd3",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "document-segmentation-33gd3 by cloudstar08-yandex-ru (Roboflow Universe), 520 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/cloudstar08-yandex-ru/document-segmentation-33gd3/dataset/8",
     "licences": [
@@ -175,7 +175,7 @@
   {
     "group": "training-data",
     "name": "roboflow__dty-opi9m__blank-sheet-segmentation-rvorv",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "blank-sheet-segmentation-rvorv by dty-opi9m (Roboflow Universe), 468 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/dty-opi9m/blank-sheet-segmentation-rvorv/dataset/1",
     "licences": [
@@ -189,7 +189,7 @@
   {
     "group": "training-data",
     "name": "roboflow__freddiews__document-segmentation-tzzh7",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "document-segmentation-tzzh7 by freddiews (Roboflow Universe), 143 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/freddiews/document-segmentation-tzzh7/dataset/1",
     "licences": [
@@ -203,7 +203,7 @@
   {
     "group": "training-data",
     "name": "roboflow__freddiews__filtered-document-segmentation",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "filtered-document-segmentation by freddiews (Roboflow Universe), 307 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/freddiews/filtered-document-segmentation/dataset/1",
     "licences": [
@@ -217,12 +217,12 @@
   {
     "group": "training-data",
     "name": "roboflow__indra-dt1vq__is-test1-w504r-2kpgu",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "is-test1-w504r-2kpgu by indra-dt1vq (Roboflow Universe), 113 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/indra-dt1vq/is-test1-w504r-2kpgu/dataset/1",
     "licences": [
       {
-        "id": null,
+        "id": "CC0-1.0",
         "name": "Public Domain (as published on Roboflow Universe)",
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       }
@@ -231,7 +231,7 @@
   {
     "group": "training-data",
     "name": "roboflow__jasonlin-2wq8t__document-y3nmn",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "document-y3nmn by jasonlin-2wq8t (Roboflow Universe), 72 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/jasonlin-2wq8t/document-y3nmn/dataset/1",
     "licences": [
@@ -245,7 +245,7 @@
   {
     "group": "training-data",
     "name": "roboflow__jd-nbphc__document-segmentation-d355j",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "document-segmentation-d355j by jd-nbphc (Roboflow Universe), 3 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/jd-nbphc/document-segmentation-d355j/dataset/10",
     "licences": [
@@ -259,7 +259,7 @@
   {
     "group": "training-data",
     "name": "roboflow__john-smith-qvuef__receipt-detection-vuxg1",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "receipt-detection-vuxg1 by john-smith-qvuef (Roboflow Universe), 8 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/john-smith-qvuef/receipt-detection-vuxg1/dataset/1",
     "licences": [
@@ -273,7 +273,7 @@
   {
     "group": "training-data",
     "name": "roboflow__karthikeyan-b7jxu__receipt-k3btl",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "receipt-k3btl by karthikeyan-b7jxu (Roboflow Universe), 37 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/karthikeyan-b7jxu/receipt-k3btl/dataset/1",
     "licences": [
@@ -287,7 +287,7 @@
   {
     "group": "training-data",
     "name": "roboflow__lung-x8el1__document-segmentation-v2-gt86h",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "document-segmentation-v2-gt86h by lung-x8el1 (Roboflow Universe), 26 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/lung-x8el1/document-segmentation-v2-gt86h/dataset/2",
     "licences": [
@@ -301,12 +301,12 @@
   {
     "group": "training-data",
     "name": "roboflow__myworkspace-cvgyw__segrec",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "segrec by myworkspace-cvgyw (Roboflow Universe), 427 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/myworkspace-cvgyw/segrec/dataset/3",
     "licences": [
       {
-        "id": null,
+        "id": "CC0-1.0",
         "name": "Public Domain (as published on Roboflow Universe)",
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       }
@@ -315,7 +315,7 @@
   {
     "group": "training-data",
     "name": "roboflow__occam__receipt-segmentation-z4vqo",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "receipt-segmentation-z4vqo by occam (Roboflow Universe), 63 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/occam/receipt-segmentation-z4vqo/dataset/1",
     "licences": [
@@ -329,7 +329,7 @@
   {
     "group": "training-data",
     "name": "roboflow__oliver-verity-ky3zx__receipt-739sw",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "receipt-739sw by oliver-verity-ky3zx (Roboflow Universe), 18 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/oliver-verity-ky3zx/receipt-739sw/dataset/1",
     "licences": [
@@ -343,7 +343,7 @@
   {
     "group": "training-data",
     "name": "roboflow__public-gbyxq__document-clip",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "document-clip by public-gbyxq (Roboflow Universe), 13 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/public-gbyxq/document-clip/dataset/2",
     "licences": [
@@ -357,7 +357,7 @@
   {
     "group": "training-data",
     "name": "roboflow__receipt-segmentation__receipt-detection-ynudn",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "receipt-detection-ynudn by receipt-segmentation (Roboflow Universe), 8 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/receipt-segmentation/receipt-detection-ynudn/dataset/1",
     "licences": [
@@ -371,7 +371,7 @@
   {
     "group": "training-data",
     "name": "roboflow__receipt-segmentation__receipt-segmentation-jzoro",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "receipt-segmentation-jzoro by receipt-segmentation (Roboflow Universe), 22 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/receipt-segmentation/receipt-segmentation-jzoro/dataset/1",
     "licences": [
@@ -385,7 +385,7 @@
   {
     "group": "training-data",
     "name": "roboflow__receipts-nvxn4__receipt-segmentation-xdr0e",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "receipt-segmentation-xdr0e by receipts-nvxn4 (Roboflow Universe), 20 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/receipts-nvxn4/receipt-segmentation-xdr0e/dataset/1",
     "licences": [
@@ -399,7 +399,7 @@
   {
     "group": "training-data",
     "name": "roboflow__receiptsegmentation__receipt-instance-segmentation",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "receipt-instance-segmentation by receiptsegmentation (Roboflow Universe), 82 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/receiptsegmentation/receipt-instance-segmentation/dataset/2",
     "licences": [
@@ -413,7 +413,7 @@
   {
     "group": "training-data",
     "name": "roboflow__s-workspace-rpnb2__document-detector-jrbug",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "document-detector-jrbug by s-workspace-rpnb2 (Roboflow Universe), 5 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/s-workspace-rpnb2/document-detector-jrbug/dataset/1",
     "licences": [
@@ -427,7 +427,7 @@
   {
     "group": "training-data",
     "name": "roboflow__test-hdicn__document-segmentation-h7g6p",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "document-segmentation-h7g6p by test-hdicn (Roboflow Universe), 173 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/test-hdicn/document-segmentation-h7g6p/dataset/6",
     "licences": [
@@ -441,7 +441,7 @@
   {
     "group": "training-data",
     "name": "roboflow__text-detection-i5yiz__full-page-segmentation",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "full-page-segmentation by text-detection-i5yiz (Roboflow Universe), 86 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/text-detection-i5yiz/full-page-segmentation/dataset/12",
     "licences": [
@@ -455,7 +455,7 @@
   {
     "group": "training-data",
     "name": "roboflow__text-detection-i5yiz__page-segmentation",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "page-segmentation by text-detection-i5yiz (Roboflow Universe), 5 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/text-detection-i5yiz/page-segmentation/dataset/1",
     "licences": [
@@ -469,7 +469,7 @@
   {
     "group": "training-data",
     "name": "roboflow__thirumal-chikka__document-crop",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "document-crop by thirumal-chikka (Roboflow Universe), 37 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/thirumal-chikka/document-crop/dataset/5",
     "licences": [
@@ -483,7 +483,7 @@
   {
     "group": "training-data",
     "name": "roboflow__tirs-workspace__document-segmentation-ys3ma",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "document-segmentation-ys3ma by tirs-workspace (Roboflow Universe), 116 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/tirs-workspace/document-segmentation-ys3ma/dataset/6",
     "licences": [
@@ -497,7 +497,7 @@
   {
     "group": "training-data",
     "name": "roboflow__vision-3xicc__document-detector-bnnbs",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "document-detector-bnnbs by vision-3xicc (Roboflow Universe), 53 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/vision-3xicc/document-detector-bnnbs/dataset/3",
     "licences": [
@@ -511,7 +511,7 @@
   {
     "group": "training-data",
     "name": "roboflow__yihengs-workspace-ettog__a4-paper-eji08",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1, shadow_light_v1",
     "title": "a4-paper-eji08 by yihengs-workspace-ettog (Roboflow Universe), 86 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/yihengs-workspace-ettog/a4-paper-eji08/dataset/3",
     "licences": [
@@ -525,12 +525,12 @@
   {
     "group": "training-data",
     "name": "roboflow__yolo-qhd9p__page-ukxrn",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "page-ukxrn by yolo-qhd9p (Roboflow Universe), 5 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/yolo-qhd9p/page-ukxrn/dataset/3",
     "licences": [
       {
-        "id": null,
+        "id": "CC0-1.0",
         "name": "Public Domain (as published on Roboflow Universe)",
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       }
@@ -539,12 +539,12 @@
   {
     "group": "training-data",
     "name": "roboflow__yolov8-paper__paper-corner-detection-axcjx",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, page_mask_v1",
     "title": "paper-corner-detection-axcjx by yolov8-paper (Roboflow Universe), 44 photographs used to train the page detector",
     "scm": "https://universe.roboflow.com/yolov8-paper/paper-corner-detection-axcjx/dataset/2",
     "licences": [
       {
-        "id": null,
+        "id": "CC0-1.0",
         "name": "Public Domain (as published on Roboflow Universe)",
         "url": "https://creativecommons.org/publicdomain/zero/1.0/"
       }
@@ -553,7 +553,7 @@
   {
     "group": "training-data",
     "name": "smartdoc15_ch1",
-    "version": "page_corners_v3",
+    "version": "page_corners_v3, corner_refiner_v1, page_mask_v1, shadow_light_v1",
     "title": "SmartDoc 2015 Challenge 1 (Burie, Chazalon, Coustaty et al., ICDAR 2015), 6276 photographs used to train the page detector",
     "scm": "https://doi.org/10.5281/zenodo.1230217",
     "licences": [
@@ -561,6 +561,389 @@
         "id": "CC-BY-4.0",
         "name": "Creative Commons Attribution 4.0 International",
         "url": "https://creativecommons.org/licenses/by/4.0/"
+      }
+    ]
+  },
+  {
+    "group": "model",
+    "name": "yunet",
+    "version": "face_detection_yunet_2023mar",
+    "title": "YuNet face detector (Shiqi Yu, OpenCV Zoo): finds the face for ID photo framing",
+    "scm": "https://github.com/opencv/opencv_zoo",
+    "licences": [
+      {
+        "id": "MIT",
+        "name": "MIT License",
+        "url": "https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_detection_yunet/LICENSE"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "eff-large-wordlist",
+    "version": "2016-07-18",
+    "title": "EFF Large Wordlist for Passphrases",
+    "scm": "https://www.eff.org/dice",
+    "licences": [
+      {
+        "id": "CC-BY-3.0-US",
+        "name": "Creative Commons Attribution 3.0 United States",
+        "url": "https://creativecommons.org/licenses/by/3.0/us/"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "public-suffix-list",
+    "version": "2026-10-28",
+    "title": "Public Suffix List",
+    "scm": "https://github.com/publicsuffix/list",
+    "licences": [
+      {
+        "id": "MPL-2.0",
+        "name": "Mozilla Public License 2.0",
+        "url": "https://mozilla.org/MPL/2.0/"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "mupdf",
+    "version": "1.28.5",
+    "title": "MuPDF, PDF engine (Artifex), used under AGPL-3.0-or-later",
+    "scm": "https://github.com/ArtifexSoftware/mupdf",
+    "licences": [
+      {
+        "id": "AGPL-3.0-or-later",
+        "name": "GNU Affero General Public License v3.0 or later",
+        "url": "https://www.gnu.org/licenses/agpl-3.0.html"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "freetype",
+    "version": "2.14.3",
+    "title": "FreeType, font rendering (inside MuPDF)",
+    "scm": "https://freetype.org",
+    "licences": [
+      {
+        "id": "FTL",
+        "name": "FreeType Project License",
+        "url": "https://freetype.org/license.html"
+      },
+      {
+        "id": "GPL-2.0-only",
+        "name": "GNU General Public License v2.0 only",
+        "url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "jbig2dec",
+    "version": "0.20 (as vendored in MuPDF 1.28.5)",
+    "title": "jbig2dec, JBIG2 image decoder (inside MuPDF)",
+    "scm": "https://github.com/ArtifexSoftware/jbig2dec",
+    "licences": [
+      {
+        "id": "AGPL-3.0-or-later",
+        "name": "GNU Affero General Public License v3.0 or later",
+        "url": "https://www.gnu.org/licenses/agpl-3.0.html"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "libjpeg-ijg",
+    "version": "release 10 (as vendored in MuPDF 1.28.5)",
+    "title": "IJG libjpeg, JPEG decoder (inside MuPDF)",
+    "scm": "https://www.ijg.org/",
+    "licences": [
+      {
+        "id": "IJG",
+        "name": "Independent JPEG Group License",
+        "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/blob/3.2.0/README.ijg"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "zxing-cpp",
+    "version": "3.1.1",
+    "title": "zxing-cpp, barcode and QR reader",
+    "scm": "https://github.com/zxing-cpp/zxing-cpp",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "libzueci",
+    "version": "as vendored in zxing-cpp 3.1.1",
+    "title": "libzueci, text encodings (adapted from libzint)",
+    "scm": "https://sourceforge.net/projects/libzueci/",
+    "licences": [
+      {
+        "id": "BSD-3-Clause",
+        "name": "BSD 3-Clause License",
+        "url": "https://opensource.org/licenses/BSD-3-Clause"
+      }
+    ]
+  },
+  {
+    "group": "third_party",
+    "name": "librscpp",
+    "version": "as vendored in zxing-cpp 3.1.1",
+    "title": "librscpp, Reed-Solomon error correction",
+    "scm": "https://github.com/zxing-cpp/zxing-cpp",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "model",
+    "name": "PP-LCNet_x1_0_doc_ori",
+    "version": "PaddleOCR export, sha256 5dcaf4e3...37f5",
+    "title": "Whole-page orientation model, PaddleOCR (PP-LCNet x1.0), bundled as doc_orientation_v1",
+    "scm": "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "model",
+    "name": "PP-OCRv5_mobile_det",
+    "version": "PaddleOCR export, sha256 a4316859...e61d",
+    "title": "Text detection model, PaddleOCR (PP-OCRv5 mobile)",
+    "scm": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "model",
+    "name": "latin_PP-OCRv5_mobile_rec",
+    "version": "PaddleOCR export, sha256 78881130...1498",
+    "title": "Latin text recognition model and dictionary, PaddleOCR (PP-OCRv5 mobile)",
+    "scm": "https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "model",
+    "name": "page_corners_v3",
+    "version": "trained in this repository, sha256 ec8f21ca...d87b",
+    "title": "Page corner detector (trained in this repository)",
+    "scm": "https://github.com/sayantanroy47/OpenScanner",
+    "licences": [
+      {
+        "id": "AGPL-3.0-or-later",
+        "name": "GNU Affero General Public License v3.0 or later",
+        "url": "https://www.gnu.org/licenses/agpl-3.0.html"
+      }
+    ]
+  },
+  {
+    "group": "model",
+    "name": "corner_refiner_v1",
+    "version": "trained in this repository, sha256 17784261...8ac4f",
+    "title": "Corner refiner, second stage (trained in this repository)",
+    "scm": "https://github.com/sayantanroy47/OpenScanner",
+    "licences": [
+      {
+        "id": "AGPL-3.0-or-later",
+        "name": "GNU Affero General Public License v3.0 or later",
+        "url": "https://www.gnu.org/licenses/agpl-3.0.html"
+      }
+    ]
+  },
+  {
+    "group": "model",
+    "name": "page_mask_v1",
+    "version": "trained in this repository, sha256 6d7c8dfd...1c020",
+    "title": "Page mask, judges a still's outline (trained in this repository)",
+    "scm": "https://github.com/sayantanroy47/OpenScanner",
+    "licences": [
+      {
+        "id": "AGPL-3.0-or-later",
+        "name": "GNU Affero General Public License v3.0 or later",
+        "url": "https://www.gnu.org/licenses/agpl-3.0.html"
+      }
+    ]
+  },
+  {
+    "group": "model",
+    "name": "shadow_light_v1",
+    "version": "trained in this repository, sha256 e10935e5...095e",
+    "title": "Page lighting, removes hand and book shadows from colour scans (trained in this repository)",
+    "scm": "https://github.com/sayantanroy47/OpenScanner",
+    "licences": [
+      {
+        "id": "AGPL-3.0-or-later",
+        "name": "GNU Affero General Public License v3.0 or later",
+        "url": "https://www.gnu.org/licenses/agpl-3.0.html"
+      }
+    ]
+  },
+  {
+    "group": "androidx.biometric",
+    "name": "biometric",
+    "version": "1.1.0",
+    "title": "Biometric",
+    "scm": "https://cs.android.com/androidx/platform/frameworks/support",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "androidx.appsearch",
+    "name": "appsearch",
+    "version": "1.1.0",
+    "title": "AppSearch",
+    "scm": "https://cs.android.com/androidx/platform/frameworks/support",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "androidx.appsearch",
+    "name": "appsearch-platform-storage",
+    "version": "1.1.0",
+    "title": "AppSearch Platform Storage",
+    "scm": "https://cs.android.com/androidx/platform/frameworks/support",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "androidx.graphics",
+    "name": "graphics-core",
+    "version": "1.0.4",
+    "title": "Graphics Core",
+    "scm": "https://cs.android.com/androidx/platform/frameworks/support",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "androidx.compose.material3.adaptive",
+    "name": "adaptive",
+    "version": "1.3.0",
+    "title": "Material Adaptive",
+    "scm": "https://cs.android.com/androidx/platform/frameworks/support",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "androidx.compose.material3.adaptive",
+    "name": "adaptive-layout",
+    "version": "1.3.0",
+    "title": "Material Adaptive",
+    "scm": "https://cs.android.com/androidx/platform/frameworks/support",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "androidx.compose.material3.adaptive",
+    "name": "adaptive-navigation3",
+    "version": "1.3.0",
+    "title": "Material Adaptive",
+    "scm": "https://cs.android.com/androidx/platform/frameworks/support",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "com.google.zxing",
+    "name": "core",
+    "version": "3.5.4",
+    "title": "ZXing Core",
+    "scm": "https://github.com/zxing/zxing",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "com.google.crypto.tink",
+    "name": "tink",
+    "version": "1.23.0",
+    "title": "Tink Cryptography API",
+    "scm": "https://github.com/tink-crypto/tink-java.git",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
+  },
+  {
+    "group": "com.google.crypto.tink",
+    "name": "tink-android",
+    "version": "1.23.0",
+    "title": "Tink Cryptography API for Android",
+    "scm": "https://github.com/tink-crypto/tink-java.git",
+    "licences": [
+      {
+        "id": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
       }
     ]
   }

@@ -53,7 +53,8 @@ internal object CtcBeam {
                     }
                     val end = prefix.lastOrNull()
                     val extended = prefix + c
-                    if (c == end) {
+                    // Same character, not same class: two classes that write one character merge like one.
+                    if (end != null && textOf(end) == textOf(c)) {
                         // The same character again: without a blank between, it is the same character held longer...
                         at(prefix).last += beam.last * p
                         // ...and after a blank it is a second one.

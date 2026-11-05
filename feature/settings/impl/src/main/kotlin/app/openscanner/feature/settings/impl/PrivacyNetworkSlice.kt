@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.settings.impl
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsSwitchRow
+import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.security.EgressPermissions
 import app.openscanner.core.security.EgressPurpose
 import app.openscanner.core.ui.NetworkSlice
@@ -48,6 +53,14 @@ class PrivacyNetworkSlice : NetworkSlice {
         if (!EgressPermissions.isDeclared) return
         val viewModel = osViewModel<PrivacyViewModel>(key = "privacy")
         val state by viewModel.state.collectAsStateWithLifecycle()
+        if (state.consentNotSaved) {
+            Text(
+                text = stringResource(R.string.os_feature_settings_impl_consent_not_saved),
+                color = OsTheme.colors.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(vertical = 6.dp),
+            )
+        }
         OsSwitchRow(
             title = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads),
             subtitle = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads_subtitle),

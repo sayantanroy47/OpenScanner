@@ -28,7 +28,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,6 +46,7 @@ import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSnackbarHost
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsSpacing
@@ -51,7 +56,9 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Warranty
 import app.openscanner.core.model.WarrantyId
 import app.openscanner.core.ui.OsWorkbenchListFrame
+import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.Locale
 
 /** The words a warranty problem is shown with. */
 internal fun warrantyProblemRes(problem: WarrantyProblem): Int = when (problem) {
@@ -63,6 +70,7 @@ internal fun warrantyProblemRes(problem: WarrantyProblem): Int = when (problem) 
     WarrantyProblem.STORAGE -> R.string.os_feature_money_impl_problem_storage
     WarrantyProblem.PACK -> R.string.os_feature_money_impl_problem_pack
     WarrantyProblem.RESTORE -> R.string.os_feature_money_impl_problem_restore
+    WarrantyProblem.DELETE -> R.string.os_feature_money_impl_problem_delete
 }
 
 /**
@@ -81,6 +89,7 @@ fun WarrantiesScreen(
     val deletedMessage = stringResource(R.string.os_feature_money_impl_deleted)
     val undoLabel = stringResource(R.string.os_feature_money_impl_undo)
     val restoreFailedMessage = stringResource(R.string.os_feature_money_impl_restore_failed)
+    val deleteFailedMessage = stringResource(R.string.os_feature_money_impl_problem_delete)
 
     LaunchedEffect(state.lastDeleted) {
         if (state.lastDeleted != null) {
@@ -93,6 +102,13 @@ fun WarrantiesScreen(
         if (state.restoreFailed) {
             hostState.showSnackbar(message = restoreFailedMessage)
             viewModel.acknowledgeRestoreFailure()
+        }
+    }
+
+    LaunchedEffect(state.deleteFailed) {
+        if (state.deleteFailed) {
+            hostState.showSnackbar(message = deleteFailedMessage)
+            viewModel.acknowledgeDeleteFailure()
         }
     }
 
@@ -147,7 +163,10 @@ private fun WarrantyRow(
     val status = statusText(WarrantyStatuses.of(warranty, today))
     OsListRow(
         title = warranty.product,
-        subtitle = stringResource(R.string.os_feature_money_impl_warranty_expires, warranty.expiresOn.toString()) + " · " + status,
+        subtitle = stringResource(
+            R.string.os_feature_money_impl_warranty_expires,
+            MoneyFormat.dateText(warranty.expiresOn, Locale.getDefault()),
+        ) + " · " + status,
         onClick = onOpen,
         modifier = Modifier.padding(horizontal = OsSpacing.md),
         trailing = {
@@ -155,7 +174,6 @@ private fun WarrantyRow(
                 icon = OsIcons.Delete,
                 contentDescription = stringResource(R.string.os_feature_money_impl_delete),
                 onClick = onDelete,
-                size = 40.dp,
             )
         },
     )
@@ -174,8 +192,15 @@ fun WarrantyEditorScreen(
     val context = LocalContext.current
     val labels = reportLabels()
     val hostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val deletedMessage = stringResource(R.string.os_feature_money_impl_deleted)
     val undoLabel = stringResource(R.string.os_feature_money_impl_undo)
+    val noAppMessage = stringResource(R.string.os_feature_money_impl_no_app)
+    val savedMessage = stringResource(R.string.os_feature_money_impl_saved)
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val discardTitle = stringResource(R.string.os_feature_money_impl_discard_title)
+    val discardConsequence = stringResource(R.string.os_feature_money_impl_discard_consequence)
+    val discardConfirm = stringResource(R.string.os_feature_money_impl_discard_confirm)
 
     LaunchedEffect(state.deleted) {
         if (state.deleted != null) {
@@ -183,13 +208,18 @@ fun WarrantyEditorScreen(
             if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete() else onDone()
         }
     }
+    // The form stays open after a save, so the person sees that it was kept (A12c-215).
+    LaunchedEffect(state.saveCount) {
+        if (state.saveCount > 0) hostState.showSnackbar(savedMessage)
+    }
 
     Box(Modifier.fillMaxSize()) {
         OsWorkbenchListFrame(
             title = stringResource(
                 if (state.isNew) R.string.os_feature_money_impl_warranty_new else R.string.os_feature_money_impl_warranty_edit,
             ),
-            onBack = onDone,
+            // Leaving a form with a change in it asks first, so an edit is not lost by a stray Back (A12c-216).
+            onBack = { if (state.changed) confirmDiscard = true else onDone() },
             primaryLabel = stringResource(R.string.os_feature_money_impl_save),
             onPrimary = { viewModel.save() },
             primaryEnabled = !state.saving,
@@ -210,7 +240,11 @@ fun WarrantyEditorScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    WarrantyTextField(state.product, R.string.os_feature_money_impl_warranty_product) {
+                    WarrantyTextField(
+                        state.product,
+                        R.string.os_feature_money_impl_warranty_product,
+                        error = state.problem == WarrantyProblem.PRODUCT,
+                    ) {
                         viewModel.onField(WarrantyField.PRODUCT, it)
                     }
                     WarrantyTextField(state.model, R.string.os_feature_money_impl_warranty_model) {
@@ -219,18 +253,30 @@ fun WarrantyEditorScreen(
                     WarrantyTextField(state.serial, R.string.os_feature_money_impl_warranty_serial) {
                         viewModel.onField(WarrantyField.SERIAL, it)
                     }
-                    WarrantyTextField(state.purchasedOn, R.string.os_feature_money_impl_warranty_purchased) {
+                    WarrantyTextField(
+                        state.purchasedOn,
+                        R.string.os_feature_money_impl_warranty_purchased,
+                        error = state.problem == WarrantyProblem.PURCHASED_ON || state.problem == WarrantyProblem.FUTURE_DATE,
+                    ) {
                         viewModel.onField(WarrantyField.PURCHASED_ON, it)
                     }
-                    WarrantyTextField(state.months, R.string.os_feature_money_impl_warranty_months, KeyboardType.Number) {
+                    WarrantyTextField(
+                        state.months,
+                        R.string.os_feature_money_impl_warranty_months,
+                        KeyboardType.Number,
+                        error = state.problem == WarrantyProblem.MONTHS,
+                    ) {
                         viewModel.onField(WarrantyField.MONTHS, it)
                     }
 
                     val saved = state.saved
                     if (saved != null) {
                         Text(
-                            text = stringResource(R.string.os_feature_money_impl_warranty_expires, saved.expiresOn.toString()) +
-                                " · " + statusText(WarrantyStatuses.of(saved, LocalDate.now())),
+                            text = stringResource(
+                                R.string.os_feature_money_impl_warranty_expires,
+                                MoneyFormat.dateText(saved.expiresOn, Locale.getDefault()),
+                            ) +
+                                " · " + statusText(WarrantyStatuses.of(saved, state.today)),
                             style = MaterialTheme.typography.titleSmall,
                             color = OsTheme.colors.ink,
                         )
@@ -262,7 +308,11 @@ fun WarrantyEditorScreen(
                     if (saved != null) {
                         OsSecondaryButton(
                             text = stringResource(R.string.os_feature_money_impl_warranty_remind),
-                            onClick = { startIfHandled(context, calendarIntent(saved.product, saved.expiresOn)) },
+                            onClick = {
+                                if (!startIfHandled(context, calendarIntent(saved.product, saved.expiresOn))) {
+                                    scope.launch { hostState.showSnackbar(noAppMessage) }
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OsSecondaryButton(
@@ -279,7 +329,11 @@ fun WarrantyEditorScreen(
                             )
                             OsPrimaryButton(
                                 text = stringResource(R.string.os_feature_money_impl_export_share),
-                                onClick = { startIfHandled(context, shareIntent(context, path, CLAIM_PACK_MIME)) },
+                                onClick = {
+                                    if (!startIfHandled(context, shareIntent(context, path, CLAIM_PACK_MIME))) {
+                                        scope.launch { hostState.showSnackbar(noAppMessage) }
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -292,15 +346,28 @@ fun WarrantyEditorScreen(
             }
         }
         OsSnackbarHost(hostState, Modifier.align(Alignment.BottomCenter))
+        if (confirmDiscard) {
+            ConfirmSheet(
+                title = discardTitle,
+                consequence = discardConsequence,
+                confirmLabel = discardConfirm,
+                onConfirm = {
+                    confirmDiscard = false
+                    onDone()
+                },
+                onDismiss = { confirmDiscard = false },
+            )
+        }
     }
 }
 
-/** One labelled text field of the warranty form. */
+/** One labelled text field of the warranty form. A field the problem names is marked as in error. */
 @Composable
 private fun WarrantyTextField(
     value: String,
     label: Int,
     keyboard: KeyboardType = KeyboardType.Text,
+    error: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
@@ -309,6 +376,7 @@ private fun WarrantyTextField(
         singleLine = true,
         label = { Text(stringResource(label)) },
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        isError = error,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -339,13 +407,12 @@ private fun DocumentLinkRow(
 private const val CLAIM_PACK_MIME: String = "application/zip"
 
 /**
- * Opens [intent] when an app on the device handles it. Without one there is nothing to open, so the press does nothing rather than
- * crash the screen.
+ * Opens [intent] when an app on the device handles it, and returns true. Without one there is nothing to open: the screen is not
+ * crashed, and false tells the caller to say so.
  */
-private fun startIfHandled(context: Context, intent: Intent) {
-    try {
-        context.startActivity(intent)
-    } catch (expected: ActivityNotFoundException) {
-        return
-    }
+internal fun startIfHandled(context: Context, intent: Intent): Boolean = try {
+    context.startActivity(intent)
+    true
+} catch (expected: ActivityNotFoundException) {
+    false
 }

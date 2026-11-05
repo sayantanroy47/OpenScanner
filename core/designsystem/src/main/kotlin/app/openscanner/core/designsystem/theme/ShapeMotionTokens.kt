@@ -57,8 +57,13 @@ data class MotionTokens(
     val scrimMillis: Int = 180,
     val chipMillis: Int = 140,
     val snackbarMillis: Int = 220,
+    /** The dock's labels fading and its fade into the camera or a sheet (A13-015). */
+    val dockFadeMillis: Int = 260,
+    /** The orb's fan folding back in when the press ends (A13-015). */
+    val orbCloseMillis: Int = 180,
     /**
-     * False when the user asked for reduced motion or the device is in battery saver.
+     * False when the person asked for reduced motion: the app's own switch, or the system's "Remove animations". Battery saver
+     * lowers the glass tier and leaves motion alone.
      *
      * Every motion piece reads this; nothing reads a duration to decide whether to move. See this class's
      * KDoc.
@@ -88,9 +93,21 @@ data class MotionTokens(
         scrimMillis = 0,
         chipMillis = 0,
         snackbarMillis = 0,
+        dockFadeMillis = 0,
+        orbCloseMillis = 0,
         animationsEnabled = false,
         staggerMillis = 0,
     )
+
+    companion object {
+        /**
+         * Whether the person has asked for reduced motion: the app's own switch, or the system's "Remove animations", which is an
+         * animator duration scale of zero. The system's answer counts because it is the setting people reach for; the app's switch
+         * alone ignored it.
+         */
+        fun reduceMotionRequested(appSetting: Boolean, systemAnimatorScale: Float): Boolean =
+            appSetting || systemAnimatorScale == 0f
+    }
 }
 
 /**

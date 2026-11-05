@@ -3,6 +3,8 @@ package app.openscanner.feature.trash.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.OsLog
+import app.openscanner.core.common.safeLaunchHandler
 import app.openscanner.core.data.trash.TrashEntry
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.model.DocumentId
@@ -12,6 +14,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,7 +42,7 @@ data class TrashNotice(
     /** The document a Put back restored, which the snackbar's Undo sends to Trash again; null for anything else. */
     val undoDocument: DocumentId? = null,
 ) {
-    enum class Kind { PUT_BACK, PUT_BACK_FAILED, DELETED_FOREVER, EMPTIED }
+    enum class Kind { PUT_BACK, PUT_BACK_FAILED, DELETED_FOREVER, DELETE_FAILED, EMPTIED, EMPTY_FAILED, TRASH_AGAIN_FAILED }
 }
 
 /** What the Trash screen shows. [loading] holds until the first read, so the empty state never flashes before the list. */
@@ -107,6 +110,9 @@ class TrashViewModel(
     private val transient = MutableStateFlow(Transient())
     private var noticeToken = 0L
 
+    /** The keys of the things a put back is running for, so a second tap on the same row does nothing. */
+    private val putting = HashSet<String>()
+
     val state: StateFlow<TrashUiState> = combine(trash.observeEntries(), filter, transient) { entries, chosen, held ->
         TrashUiState(
             loading = false,
@@ -126,7 +132,11 @@ class TrashViewModel(
         when (action) {
             is TrashAction.SetFilter -> filter.value = action.filter
             is TrashAction.PutBack -> entry(action.key)?.let(::putBack)
-            is TrashAction.UndoPutBack -> viewModelScope.launch { trash.trashDocument(action.id) }
+            is TrashAction.UndoPutBack -> viewModelScope.launch(NonCancellable + safeLaunchHandler("TrashViewModel.undo")) {
+                // A failed Undo is said: the document is back in the library, and the person was told it was in Trash.
+                val trashed = writeOr("TrashViewModel.undo", fallback = false) { trash.trashDocument(action.id) }
+                if (!trashed) notify(TrashNotice.Kind.TRASH_AGAIN_FAILED, title = "", count = 0)
+            }
             is TrashAction.AskDeleteForever -> entry(action.key)?.let { found ->
                 transient.update { it.copy(confirm = TrashConfirm.DeleteForever(found)) }
             }
@@ -142,14 +152,23 @@ class TrashViewModel(
     private fun entry(key: String): TrashEntry? = state.value.entries.firstOrNull { it.key == key }
 
     private fun putBack(entry: TrashEntry) {
-        viewModelScope.launch {
-            val back = trash.putBack(entry)
-            val document = (entry as? TrashEntry.DocumentEntry)?.document?.id
-            notify(
-                kind = if (back) TrashNotice.Kind.PUT_BACK else TrashNotice.Kind.PUT_BACK_FAILED,
-                title = entry.title,
-                undoDocument = document.takeIf { back },
-            )
+        // A second tap while the first put back runs is not a second put back: it would find the thing gone and say it could not
+        // go back, after the first had put it back.
+        if (!putting.add(entry.key)) return
+        // Not cancelled by the screen going away: a put back the person asked for finishes, as a delete forever does, rather than
+        // stopping halfway when the person leaves Trash.
+        viewModelScope.launch(NonCancellable + safeLaunchHandler("TrashViewModel.put_back")) {
+            try {
+                val back = writeOr("TrashViewModel.put_back", fallback = false) { trash.putBack(entry) }
+                val document = (entry as? TrashEntry.DocumentEntry)?.document?.id
+                notify(
+                    kind = if (back) TrashNotice.Kind.PUT_BACK else TrashNotice.Kind.PUT_BACK_FAILED,
+                    title = entry.title,
+                    undoDocument = document.takeIf { back },
+                )
+            } finally {
+                putting.remove(entry.key)
+            }
         }
     }
 
@@ -158,14 +177,24 @@ class TrashViewModel(
         // The sheet goes in the same change that starts the delete, so a second tap cannot ask twice.
         transient.update { it.copy(confirm = null) }
         // Not cancelled by the screen going away: a delete forever the person confirmed always finishes.
-        viewModelScope.launch(NonCancellable) {
+        viewModelScope.launch(NonCancellable + safeLaunchHandler("TrashViewModel.confirm")) {
             when (asked) {
                 is TrashConfirm.DeleteForever -> {
-                    if (trash.deleteForever(asked.entry)) notify(TrashNotice.Kind.DELETED_FOREVER, asked.entry.title)
+                    // A delete that did not go is said, and the row stays listed: nothing else would tell the person it is still there.
+                    if (writeOr("TrashViewModel.delete_forever", fallback = false) { trash.deleteForever(asked.entry) }) {
+                        notify(TrashNotice.Kind.DELETED_FOREVER, asked.entry.title)
+                    } else {
+                        notify(TrashNotice.Kind.DELETE_FAILED, asked.entry.title)
+                    }
                 }
                 TrashConfirm.Empty -> {
-                    val count = trash.emptyTrash()
-                    notify(TrashNotice.Kind.EMPTIED, title = "", count = count)
+                    val before = state.value.entries.size
+                    val count = writeOr("TrashViewModel.empty", fallback = 0) { trash.emptyTrash() }
+                    if (count == 0 && before > 0) {
+                        notify(TrashNotice.Kind.EMPTY_FAILED, title = "", count = 0)
+                    } else {
+                        notify(TrashNotice.Kind.EMPTIED, title = "", count = count)
+                    }
                 }
             }
         }
@@ -177,4 +206,17 @@ class TrashViewModel(
     }
 
     private data class Transient(val confirm: TrashConfirm? = null, val notice: TrashNotice? = null)
+}
+
+/**
+ * Runs one Trash write. A repository that throws gives [fallback], which the screen already says as a failure, and the cause is
+ * logged; the app does not end (A14-006). A cancellation still goes up, so a screen that leaves stops its work.
+ */
+private suspend fun <T> writeOr(tag: String, fallback: T, write: suspend () -> T): T = try {
+    write()
+} catch (cancellation: CancellationException) {
+    throw cancellation
+} catch (failure: Exception) {
+    OsLog.e(tag, "A Trash write failed", failure)
+    fallback
 }

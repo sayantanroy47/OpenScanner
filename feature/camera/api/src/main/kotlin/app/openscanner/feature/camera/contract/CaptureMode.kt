@@ -30,7 +30,7 @@ interface CaptureMode {
     /**
      * The aspect ratio the detector prefers, or null for "any rectangle".
      *
-     * ID cards are ISO/IEC 7810 ID-1 (85.6 x 54 mm, ratio 1.585); receipts are tall and narrow.
+     * ID cards are ISO/IEC 7810 ID-1 (85.60 x 53.98 mm, ratio 1.586); receipts are tall and narrow.
      * Phase 5's detector turns this into a prior; until then it shapes the guide and the post-check.
      */
     val preferredAspectRatio: Float? get() = null
@@ -88,8 +88,21 @@ interface CaptureMode {
      */
     val joinsPieces: Boolean get() = false
 
+    /**
+     * True when the mode replaces the shot's crop with its own as soon as it hears of the shot (a book spread, cut into its
+     * two halves at the gutter): the camera then does not show the shot on its crop first, because an outline the person
+     * adjusted there would be thrown away without a word (A1-013).
+     */
+    val cutsOwnCrop: Boolean get() = false
+
     /** Called after a page's original is safely on disk. Return false to reject the capture. */
     suspend fun onCaptured(context: CaptureContext, pageIndex: Int): Boolean = true
+
+    /**
+     * Called when the page [by], just captured and accepted, has taken the place of [replaced] (a retake from the tray). A mode
+     * that remembers something about each page, such as which side of an ID card it is, moves it to the new page here.
+     */
+    suspend fun onReplaced(context: CaptureContext, replaced: PageId, by: PageId) = Unit
 
     /**
      * Called when the user finishes the session, before the document leaves draft state. This is
@@ -217,6 +230,13 @@ interface CaptureContext {
      * so a wrongly-split spread is recoverable.
      */
     suspend fun setCrop(pageId: PageId, quad: Quad)
+
+    /**
+     * A page's crop as it is now, as fractions of the frame, or null when it has none or this context cannot say. For a shot
+     * the camera just took this is the part of the picture the viewfinder showed (for a mode that [CaptureMode.cutsOwnCrop])
+     * or the page it found: the book mode splits a spread inside it, so neither half takes in what the person never framed.
+     */
+    suspend fun cropOf(pageId: PageId): Quad? = null
 }
 
 /**

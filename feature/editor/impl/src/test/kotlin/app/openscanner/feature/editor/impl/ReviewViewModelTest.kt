@@ -9,6 +9,7 @@ import app.openscanner.core.data.trash.TrashKindHandler
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.document.UndoToken
+import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.PipelineStep
@@ -25,12 +26,17 @@ import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.FilterIds
+import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Point
+import app.openscanner.core.model.QualityFlag
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
+import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RecipeOpIds
+import app.openscanner.core.model.RotationSource
+import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.TrashItem
 import app.openscanner.core.model.TrashKinds
 import app.openscanner.core.testing.FakeDocumentStore
@@ -58,6 +64,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import java.io.File
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -76,6 +83,7 @@ class ReviewViewModelTest {
 
     private val captured = Quad(Point(0.1f, 0.1f), Point(0.9f, 0.1f), Point(0.9f, 0.9f), Point(0.1f, 0.9f))
     private val found = Quad(Point(0.2f, 0.15f), Point(0.8f, 0.15f), Point(0.8f, 0.85f), Point(0.2f, 0.85f))
+    private val moved = Quad(Point(0.3f, 0.3f), Point(0.7f, 0.3f), Point(0.7f, 0.7f), Point(0.3f, 0.7f))
 
     private val store = FakeDocumentStore()
     private val dispatchers = TestDispatchers(eager = true)
@@ -113,8 +121,8 @@ class ReviewViewModelTest {
     @After
     fun resetMain() = Dispatchers.resetMain()
 
-    private suspend fun document(pageCount: Int): Pair<DocumentId, List<PageId>> {
-        val document = repository.create(title = "Doc", isDraft = false)
+    private suspend fun document(pageCount: Int, sourceMode: SourceMode = SourceMode.DOCUMENT): Pair<DocumentId, List<PageId>> {
+        val document = repository.create(title = "Doc", sourceMode = sourceMode, isDraft = false)
         val ids = (0 until pageCount).map { index ->
             val pageId = Ids.page()
             val original = temp.store.originalFile(document.id, pageId).apply {
@@ -155,6 +163,7 @@ class ReviewViewModelTest {
         ),
         trash = trash,
         folders = folders,
+        filters = FilterRegistry.defaults().all,
     )
 
     @Test
@@ -263,6 +272,20 @@ class ReviewViewModelTest {
     }
 
     @Test
+    fun saving_a_doubtful_crop_answers_the_notice_even_when_the_outline_did_not_move() = runTest {
+        val (id, pages) = document(1)
+        repository.setQuality(pages[0], QualityFlag.CROP_DOUBTFUL)
+        val vm = viewModel(id, pages[0])
+        assertThat(vm.uiState.value.currentPage!!.cropDoubtful).isTrue()
+
+        vm.onAction(ReviewAction.EnterCrop)
+        vm.onAction(ReviewAction.CommitCrop)
+
+        assertThat(vm.uiState.value.currentPage!!.cropDoubtful).isFalse()
+        assertThat(repository.page(pages[0])!!.cropDoubtful).isFalse()
+    }
+
+    @Test
     fun cancel_throws_away_what_was_dragged() = runTest {
         val (id, pages) = document(1)
         val vm = viewModel(id, pages[0])
@@ -315,6 +338,63 @@ class ReviewViewModelTest {
 
         vm.onAction(ReviewAction.Undo(vm.uiState.value.undo!!))
         assertThat(repository.pages(id).map { it.id }).containsExactly(pages[0], pages[1], pages[2]).inOrder()
+    }
+
+    @Test
+    fun a_look_chosen_just_before_a_move_is_kept_on_the_page() = runTest {
+        val (id, pages) = document(2)
+        val vm = viewModel(id, pages[0])
+
+        // The slider moved, and no render has been asked for yet: the move must not reload the page's stored look over it.
+        vm.onAction(ReviewAction.SetAdjustments(Adjustments(brightness = 0.2f)))
+        vm.onAction(ReviewAction.MoveCurrent(1))
+
+        assertThat(repository.page(pages[0])!!.recipe.adjust.brightness).isEqualTo(0.2f)
+    }
+
+    @Test
+    fun a_look_for_all_pages_keeps_each_pages_own_clean_up_and_strokes() = runTest {
+        val (id, pages) = document(2)
+        val strokes = RecipeOp(RecipeOpIds.INPAINT, 1, mapOf("s" to "1"))
+        repository.updateRecipe(pages[1], repository.page(pages[1])!!.recipe.copy(ops = listOf(strokes)))
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.SetFilter(FilterIds.GRAYSCALE))
+        vm.onAction(ReviewAction.ApplyLookToAll)
+
+        assertThat(repository.page(pages[0])!!.recipe.ops).isEmpty()
+        assertThat(repository.page(pages[1])!!.recipe.ops).containsExactly(strokes)
+        assertThat(repository.page(pages[1])!!.recipe.filter.id).isEqualTo(FilterIds.GRAYSCALE)
+    }
+
+    @Test
+    fun auto_crop_again_sets_only_the_pages_the_person_did_not_crop_by_hand_and_undo_takes_it_back() = runTest {
+        val (id, pages) = document(2)
+        val byHand = Quad(Point(0.3f, 0.3f), Point(0.7f, 0.3f), Point(0.7f, 0.7f), Point(0.3f, 0.7f))
+        repository.updateRecipe(pages[1], repository.page(pages[1])!!.recipe.copy(quad = byHand))
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.AutoCropUntouched)
+
+        assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(found)
+        assertThat(repository.page(pages[0])!!.recipe.capturedQuad).isEqualTo(found)
+        assertThat(repository.page(pages[1])!!.recipe.quad).isEqualTo(byHand)
+        assertThat(vm.uiState.value.cropCheckFound).isEqualTo(1)
+
+        vm.uiState.value.undo!!.undo()
+
+        assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(captured)
+        assertThat(repository.page(pages[1])!!.recipe.quad).isEqualTo(byHand)
+    }
+
+    @Test
+    fun a_paper_size_is_offered_for_undo_as_a_paper_change_not_a_crop() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.SetPaper(app.openscanner.core.model.PageSize(preset = app.openscanner.core.model.PaperPreset.A4)))
+
+        assertThat(vm.uiState.value.undo!!.operation).isEqualTo(UndoToken.Operation.PAPER)
     }
 
     @Test
@@ -624,6 +704,40 @@ class ReviewViewModelTest {
     }
 
     @Test
+    fun a_page_read_like_another_alphabet_offers_its_language_and_no_retake() = runTest {
+        // What the Latin model read on a photographed Persian price list (A3-010): unsure lines of letters mixed with digits.
+        val (id, pages) = document(1)
+        val lines = listOf(
+            listOf("Ulay" to 0.55f, "FF,900" to 0.6f, "54590" to 0.58f),
+            listOf("olay" to 0.52f, "P,159." to 0.57f),
+            listOf("A/PF" to 0.54f, "ulp" to 0.6f, "VA4" to 0.5f),
+        ).mapIndexed { index, words ->
+            OcrLine(
+                words.map { (text, confidence) ->
+                    OcrWord(
+                        text,
+                        listOf(Point(0.1f, 0.1f), Point(0.2f, 0.1f), Point(0.2f, 0.12f), Point(0.1f, 0.12f)),
+                        confidence,
+                        lineIndex = index,
+                    )
+                },
+            )
+        }
+        val file = temp.store.ocrFile(id, pages[0])
+        file.parentFile?.mkdirs()
+        file.writeText(OcrDocumentCodec.encode(OcrPageResult(pages[0].value, lines, "en", "test", "1", sharpness = 0.6f)))
+
+        val vm = viewModel(id, pages[0])
+
+        assertThat(vm.uiState.value.otherScriptSuggested).isTrue()
+        assertThat(vm.uiState.value.retakeSuggested).isFalse()
+
+        vm.onAction(ReviewAction.DismissRetake)
+
+        assertThat(vm.uiState.value.otherScriptSuggested).isFalse()
+    }
+
+    @Test
     fun a_well_read_page_and_a_page_not_yet_read_suggest_nothing() = runTest {
         val (id, pages) = document(2)
         writeText(pages[0], id, confidence = 0.995f, sharpness = 0.95f)
@@ -730,7 +844,9 @@ class ReviewViewModelTest {
         var running = 0
         var most = 0
         val pass = object : PipelineStep {
-            override val id = "warp"
+            // A look step ("filter" is one of the steps after the straightened stage, S5-008): the straightened stage is cached
+            // across look changes, so only a look step is run again by a change of the sliders.
+            override val id = "filter"
 
             override suspend fun process(input: StepInput): OsResult<StepOutput> {
                 running++
@@ -800,5 +916,178 @@ class ReviewViewModelTest {
 
         assertThat(vm.uiState.value.undo).isNull()
         assertThat(repository.page(pages[0])!!.recipe.quad).isNull()
+    }
+
+    @Test
+    fun an_imported_document_is_marked_so_a_doubtful_grade_suggests_checking_the_crop() = runTest {
+        val (imported, _) = document(1, SourceMode.IMPORT)
+        val (camera, _) = document(1)
+
+        assertThat(viewModel(imported, null).uiState.value.imported).isTrue()
+        assertThat(viewModel(camera, null).uiState.value.imported).isFalse()
+    }
+
+    @Test
+    fun a_large_recrop_judges_the_turn_the_model_gave_the_old_outline_again() = runTest {
+        val (id, pages) = document(1)
+        repository.updateRecipe(pages[0], Recipe(quad = captured, capturedQuad = captured, rotation = 90, orientationChecked = true, textTurnChecked = true))
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterCrop)
+        vm.onAction(ReviewAction.SetQuad(moved))
+
+        vm.onAction(ReviewAction.CommitCrop)
+
+        val recipe = repository.page(pages[0])!!.recipe
+        assertThat(recipe.quad).isEqualTo(moved)
+        assertThat(recipe.rotation).isEqualTo(0)
+        assertThat(recipe.orientationChecked).isFalse()
+        assertThat(recipe.textTurnChecked).isFalse()
+    }
+
+    @Test
+    fun a_turn_the_person_made_survives_a_large_recrop() = runTest {
+        val (id, pages) = document(1)
+        repository.updateRecipe(
+            pages[0],
+            Recipe(quad = captured, capturedQuad = captured, rotation = 90, rotationSource = RotationSource.USER, orientationChecked = true),
+        )
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterCrop)
+        vm.onAction(ReviewAction.SetQuad(moved))
+
+        vm.onAction(ReviewAction.CommitCrop)
+
+        val recipe = repository.page(pages[0])!!.recipe
+        assertThat(recipe.quad).isEqualTo(moved)
+        assertThat(recipe.rotation).isEqualTo(90)
+        assertThat(recipe.orientationChecked).isTrue()
+    }
+
+    @Test
+    fun a_small_nudge_of_the_crop_keeps_the_turn() = runTest {
+        val (id, pages) = document(1)
+        repository.updateRecipe(pages[0], Recipe(quad = captured, capturedQuad = captured, rotation = 90, orientationChecked = true))
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterCrop)
+        vm.onAction(ReviewAction.SetQuad(captured.copy(topLeft = Point(0.11f, 0.11f))))
+
+        vm.onAction(ReviewAction.CommitCrop)
+
+        val recipe = repository.page(pages[0])!!.recipe
+        assertThat(recipe.rotation).isEqualTo(90)
+        assertThat(recipe.orientationChecked).isTrue()
+    }
+
+    @Test
+    fun choosing_a_look_leaves_the_sliders_where_the_person_put_them() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.SetAdjustments(Adjustments(brightness = 0.2f)))
+
+        // Receipt and Lighten each implied sliders before (S6-D03); a look is its filter alone now.
+        vm.onAction(ReviewAction.SetFilter(FilterIds.RECEIPT))
+        assertThat(vm.uiState.value.filter).isEqualTo(FilterRef(FilterIds.RECEIPT))
+        assertThat(vm.uiState.value.adjustments).isEqualTo(Adjustments(brightness = 0.2f))
+
+        vm.onAction(ReviewAction.SetAdjustments(Adjustments()))
+        vm.onAction(ReviewAction.SetFilter(FilterIds.LIGHTEN))
+        assertThat(vm.uiState.value.adjustments).isEqualTo(Adjustments())
+    }
+
+    @Test
+    fun a_settled_render_makes_a_swatch_for_every_look_of_the_crop() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        val swatches = vm.uiState.value.swatches
+        assertThat(swatches?.pageId).isEqualTo(pages[0])
+        assertThat(swatches?.files?.keys).containsExactlyElementsIn(FilterRegistry.defaults().all.map { it.id })
+        assertThat(swatches!!.files.values.all { File(it).length() > 0 }).isTrue()
+    }
+
+    @Test
+    fun a_look_change_makes_no_new_swatches() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        advanceTimeBy(1_000)
+        runCurrent()
+        val before = vm.uiState.value.swatches
+
+        vm.onAction(ReviewAction.SetFilter(FilterIds.RECEIPT))
+        vm.onAction(ReviewAction.Render)
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertThat(vm.uiState.value.swatches).isSameInstanceAs(before)
+    }
+
+    @Test
+    fun a_new_crop_makes_swatches_of_the_new_crop_and_not_the_old_ones() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        advanceTimeBy(1_000)
+        runCurrent()
+        val before = vm.uiState.value.swatches!!.files
+
+        vm.onAction(ReviewAction.EnterCrop)
+        vm.onAction(ReviewAction.SetQuad(moved))
+        vm.onAction(ReviewAction.CommitCrop)
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        val after = vm.uiState.value.swatches!!.files
+        assertThat(after.keys).containsExactlyElementsIn(before.keys)
+        assertThat(after.values).containsNoneIn(before.values)
+    }
+
+    @Test
+    fun a_look_change_warps_the_page_once_and_draws_the_same_bytes_as_a_full_render() = runTest {
+        val (id, pages) = document(1)
+        var warps = 0
+        val warp = object : PipelineStep {
+            override val id = "warp"
+
+            override suspend fun process(input: StepInput): OsResult<StepOutput> {
+                warps++
+                return OsResult.success(StepOutput(input.jpeg + byteArrayOf(1), 10, 20))
+            }
+        }
+        val look = object : PipelineStep {
+            override val id = "filter"
+
+            override suspend fun process(input: StepInput): OsResult<StepOutput> =
+                OsResult.success(StepOutput(input.jpeg + "look:${input.recipe.filter.id}".encodeToByteArray(), 10, 20))
+        }
+        val pipeline = RenderPipeline(listOf(warp, look))
+        val vm = viewModel(id, pages[0], renderer = PageRenderer(temp.store, pipeline, dispatchers))
+
+        // The swatch preview of the look may straighten the page on its own; the count is taken after it, so only the full render is judged.
+        vm.onAction(ReviewAction.SetFilter(FilterIds.GRAYSCALE))
+        val warpedBefore = warps
+        vm.onAction(ReviewAction.Render)
+
+        assertThat(warps).isEqualTo(warpedBefore)
+        val page = repository.page(pages[0])!!
+        assertThat(page.recipe.filter.id).isEqualTo(FilterIds.GRAYSCALE)
+        val expected = pipeline.run(StepInput(File(page.originalPath).readBytes(), page, page.recipe)).jpeg
+        assertThat(File(vm.uiState.value.resultPath!!).readBytes()).isEqualTo(expected)
+    }
+
+    @Test
+    fun a_turn_the_pipeline_writes_while_the_screen_is_open_is_drawn_and_the_sliders_are_kept() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.SetAdjustments(Adjustments(brightness = 0.2f)))
+
+        // What the orientation step writes after the screen has read the page.
+        val stored = repository.page(pages[0])!!.recipe
+        repository.updateRecipe(pages[0], stored.copy(rotation = 90), touch = false)
+        runCurrent()
+
+        assertThat(vm.uiState.value.currentPage!!.recipe.rotation).isEqualTo(90)
+        assertThat(vm.uiState.value.adjustments).isEqualTo(Adjustments(brightness = 0.2f))
     }
 }

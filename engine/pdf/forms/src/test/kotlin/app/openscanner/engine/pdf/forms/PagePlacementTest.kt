@@ -73,4 +73,28 @@ class PagePlacementTest {
         assertThat(textOverlays(listOf(0, 3), "Ok", placement, mapOf(0 to (100f to 100f)))).hasSize(1)
         assertThat(pictureOverlays(listOf(3), byteArrayOf(9), placement, emptyMap())).isEmpty()
     }
+
+    @Test
+    fun `a signature is fitted inside its box, keeping its proportions and centred`() {
+        // A wide signature in a tall-ish box: it fills the width and sits centred across the height.
+        val placement = PagePlacement.fittingIn(PdfRect(100f, 200f, 300f, 300f), aspect = 4f, pageWidth = 600f, pageHeight = 800f)
+        assertThat(placement).isNotNull()
+        assertThat(placement!!.widthPt).isWithin(0.001f).of(200f)
+        assertThat(placement.heightPt).isWithin(0.001f).of(50f)
+        assertThat(placement.centreX).isWithin(0.001f).of(200f / 600f)
+        assertThat(placement.centreY).isWithin(0.001f).of(250f / 800f)
+    }
+
+    @Test
+    fun `a tall picture is limited by the height of the box`() {
+        val placement = PagePlacement.fittingIn(PdfRect(0f, 0f, 200f, 50f), aspect = 0.5f, pageWidth = 400f, pageHeight = 400f)!!
+        assertThat(placement.heightPt).isWithin(0.001f).of(50f)
+        assertThat(placement.widthPt).isWithin(0.001f).of(25f)
+    }
+
+    @Test
+    fun `a box with no area or a page with no size has nowhere to place a picture`() {
+        assertThat(PagePlacement.fittingIn(PdfRect(10f, 10f, 10f, 40f), 1f, 600f, 800f)).isNull()
+        assertThat(PagePlacement.fittingIn(PdfRect(10f, 10f, 40f, 40f), 1f, 0f, 800f)).isNull()
+    }
 }

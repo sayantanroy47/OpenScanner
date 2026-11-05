@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.viewer.PdfAttachment
 import app.openscanner.engine.pdf.viewer.PdfSource
 import com.google.common.truth.Truth.assertThat
@@ -49,7 +50,7 @@ class ViewerToolsEditTest {
         reopened: FakeEditableDocument,
     ): Pair<ViewerToolsViewModel, FakeEditEngine> {
         val engine = FakeEditEngine(base, editor, reopened)
-        return ViewerToolsViewModel(id, library, engine) to engine
+        return ViewerToolsViewModel(id, library, engine, TestDispatchers(eager = true)) to engine
     }
 
     private fun newFile(name: String) = NewAttachment(name, "text/plain", "hello".toByteArray(Charsets.UTF_8))

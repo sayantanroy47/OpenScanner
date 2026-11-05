@@ -163,19 +163,31 @@ object XfdfFormat {
         if (root == null || root.tagName != "xfdf") throw FormDataException("The file is not an XFDF document")
         val out = ArrayList<FormDataEntry>()
         for (fields in childElements(root, "fields")) {
-            for (field in childElements(fields, "field")) collect(field, "", out)
+            for (field in childElements(fields, "field")) collect(field, "", out, depth = 1)
         }
         return out
     }
 
-    /** True when [bytes], read as UTF-8 or as UTF-16, hold a DOCTYPE declaration. */
+    /**
+     * True when [bytes], read as UTF-8, UTF-16 (by its byte-order mark) or UTF-16 in either byte order without one, hold a DOCTYPE
+     * declaration. An XML parser finds the encoding of a document with no mark from its first characters, so a UTF-16LE document with
+     * no mark must be checked here too, or its DOCTYPE would get past this guard.
+     */
     private fun declaresDoctype(bytes: ByteArray): Boolean =
-        String(bytes, Charsets.UTF_8).contains(DOCTYPE, ignoreCase = true) ||
-            String(bytes, Charsets.UTF_16).contains(DOCTYPE, ignoreCase = true)
+        listOf(Charsets.UTF_8, Charsets.UTF_16, Charsets.UTF_16BE, Charsets.UTF_16LE).any { charset ->
+            String(bytes, charset).contains(DOCTYPE, ignoreCase = true)
+        }
 
     private const val DOCTYPE = "<!DOCTYPE"
 
-    private fun collect(field: Element, prefix: String, out: MutableList<FormDataEntry>) {
+    /**
+     * The deepest a field may nest inside fields. The walk is recursive, so a document nested further is refused, as the FDF reader
+     * refuses it: a crafted file must not overflow the stack and end the app (the designer's import catches exceptions, not errors).
+     */
+    private const val MAX_NESTING: Int = 64
+
+    private fun collect(field: Element, prefix: String, out: MutableList<FormDataEntry>, depth: Int) {
+        if (depth > MAX_NESTING) throw FormDataException("The file nests its fields too deeply")
         val own = field.getAttribute("name")
         val full = when {
             prefix.isEmpty() -> own
@@ -184,7 +196,7 @@ object XfdfFormat {
         }
         val values = childElements(field, "value").map { it.textContent }
         if (values.isNotEmpty() && full.isNotEmpty()) out += FormDataEntry(full, values)
-        for (child in childElements(field, "field")) collect(child, full, out)
+        for (child in childElements(field, "field")) collect(child, full, out, depth + 1)
     }
 
     private fun childElements(parent: Element, tag: String): List<Element> {
@@ -197,20 +209,54 @@ object XfdfFormat {
         return out
     }
 
+    /**
+     * [value] as XML text. Carriage returns are written as a character reference, since an XML parser turns a raw one into a line feed and
+     * a value with a CR LF would come back changed. Control characters XML 1.0 does not allow are left out: a document holding one cannot
+     * be read back at all, and the value is kept everywhere else.
+     */
     private fun escape(value: String): String {
         val out = StringBuilder(value.length)
         for (char in value) {
-            when (char) {
-                '&' -> out.append("&amp;")
-                '<' -> out.append("&lt;")
-                '>' -> out.append("&gt;")
-                '"' -> out.append("&quot;")
-                '\'' -> out.append("&apos;")
-                else -> out.append(char)
+            when {
+                char == '&' -> out.append("&amp;")
+                char == '<' -> out.append("&lt;")
+                char == '>' -> out.append("&gt;")
+                char == '"' -> out.append("&quot;")
+                char == '\'' -> out.append("&apos;")
+                char == '\r' -> out.append("&#13;")
+                char == '\t' || char == '\n' || char.code >= SPACE -> if (char.code !in NOT_XML_CHARS) out.append(char)
+                else -> Unit
             }
         }
         return out.toString()
     }
+
+    /** The first character that is not a control character. Tab and line feed are below it, and are kept. */
+    private const val SPACE: Int = 0x20
+
+    /** The two code points XML 1.0 never allows, besides control characters. */
+    private val NOT_XML_CHARS: IntRange = 0xFFFE..0xFFFF
+}
+
+/**
+ * Reads a form-data file of either format, told apart by its content: an XFDF document begins with a tag, an FDF file with its PDF
+ * header. A UTF-8 byte-order mark and white space before the first character do not count, as an XML editor writes them.
+ */
+object FormDataFiles {
+    private val UTF8_BOM: ByteArray = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+
+    /**
+     * The entries of [bytes], read as XFDF when its first character is `<` and as FDF otherwise. Throws [FormDataException] for a file
+     * that is neither.
+     */
+    fun read(bytes: ByteArray): List<FormDataEntry> {
+        val start = if (bytes.size >= UTF8_BOM.size && bytes.copyOfRange(0, UTF8_BOM.size).contentEquals(UTF8_BOM)) UTF8_BOM.size else 0
+        val first = (start until bytes.size).firstOrNull { !isSpace(bytes[it].toInt()) }
+            ?: throw FormDataException("The file is empty")
+        return if (bytes[first] == '<'.code.toByte()) XfdfFormat.read(bytes) else FdfFormat.read(bytes)
+    }
+
+    private fun isSpace(code: Int): Boolean = code == 0x20 || code == 0x09 || code == 0x0A || code == 0x0D || code == 0x0C
 }
 
 /** The text of a PDF string: UTF-16BE when it starts with a byte-order mark, otherwise UTF-8, and Latin-1 when it is not UTF-8. */
@@ -253,8 +299,23 @@ internal class PdfSyntaxReader(private val data: ByteArray) {
         pos = index
     }
 
+    /**
+     * How deeply arrays and dictionaries may nest. A file that nests further is refused, so a crafted file cannot overflow the stack
+     * of the reader, which is recursive.
+     */
+    private var depth: Int = 0
+
     /** The next object, after any white space and comments. */
     fun value(): PdfValue {
+        if (++depth > MAX_NESTING) throw FormDataException("The file nests its data too deeply")
+        try {
+            return objectHere()
+        } finally {
+            depth--
+        }
+    }
+
+    private fun objectHere(): PdfValue {
         skipSpace()
         if (pos >= data.size) throw FormDataException("The file ends in the middle of its data")
         return when (byteAt(pos).toChar()) {
@@ -424,5 +485,10 @@ internal class PdfSyntaxReader(private val data: ByteArray) {
         in 'a'.code..'f'.code -> code - 'a'.code + 10
         in 'A'.code..'F'.code -> code - 'A'.code + 10
         else -> -1
+    }
+
+    private companion object {
+        /** The deepest nesting of arrays and dictionaries an FDF field list is read with. A form's data nests three or four deep. */
+        const val MAX_NESTING: Int = 64
     }
 }

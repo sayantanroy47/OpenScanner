@@ -3,6 +3,7 @@ package app.openscanner.feature.viewer.impl
 
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfLink
@@ -67,6 +68,15 @@ class ViewerToolsViewModelTest {
             document ?: throw PdfOpenException(PdfOpenFailure.UNREADABLE, "fixture is not a PDF")
     }
 
+    /** Opens [document] only with [secret]: without a password, or with another, it refuses the file as the engine does for a protected PDF. */
+    private class LockedEngine(private val document: PdfDocument, private val secret: String) : PdfEngine {
+        override suspend fun open(source: PdfSource, password: String?): PdfDocument = when {
+            password == null -> throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED, "locked")
+            password != secret -> throw PdfOpenException(PdfOpenFailure.WRONG_PASSWORD, "wrong password")
+            else -> document
+        }
+    }
+
     private class FixedLibrary(file: File?) : FakeViewerLibrary(file = file)
 
     private val id = DocumentId("fixture")
@@ -90,7 +100,7 @@ class ViewerToolsViewModelTest {
     private fun viewModel(
         document: PdfDocument? = TextDocument(listOf("Alpha beta gamma. Delta epsilon.", "Zeta eta theta")),
         file: File? = existing,
-    ) = ViewerToolsViewModel(id, FixedLibrary(file), FixedEngine(document))
+    ) = ViewerToolsViewModel(id, FixedLibrary(file), FixedEngine(document), TestDispatchers(eager = true))
 
     @Test
     fun the_reflow_text_is_read_for_every_page_and_marked_ready() = runBlocking {
@@ -121,6 +131,34 @@ class ViewerToolsViewModelTest {
     }
 
     @Test
+    fun a_protected_file_opens_for_the_tools_with_the_password_the_viewer_used() = runBlocking {
+        val model = ViewerToolsViewModel(
+            id,
+            FixedLibrary(existing),
+            LockedEngine(TextDocument(listOf("Alpha beta gamma.")), secret = "secret"),
+            TestDispatchers(eager = true),
+        )
+        // Without the password the tools cannot read the file, and say so.
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
+
+        model.useOpenPassword("secret")
+
+        assertThat(model.state.value.failure).isNull()
+        model.loadReflow()
+        val ready = withTimeout(READY_TIMEOUT_MS) { model.state.first { it.reflowReady } }
+        assertThat(ready.reflow).isNotEmpty()
+    }
+
+    @Test
+    fun a_search_on_a_file_the_tools_cannot_open_is_not_left_searching() {
+        val model = viewModel(document = null)
+
+        model.search("eta", caseSensitive = false, ignoreDiacritics = false)
+
+        assertThat(model.state.value.regex.running).isFalse()
+    }
+
+    @Test
     fun the_pattern_search_finds_hits_and_says_so() = runBlocking {
         val model = viewModel()
 
@@ -128,7 +166,7 @@ class ViewerToolsViewModelTest {
         // The matching runs off the main thread, so the test waits until the search has finished.
         val regex = withTimeout(READY_TIMEOUT_MS) { model.state.first { !it.regex.running }.regex }
 
-        assertThat(regex.error).isNull()
+        assertThat(regex.invalid).isFalse()
         // "beta" on page one and "Zeta", "eta" and "theta" on page two all contain it.
         assertThat(regex.hits.map { it.page }).containsAtLeast(0, 1)
         assertThat(regex.stopped).isFalse()
@@ -141,7 +179,7 @@ class ViewerToolsViewModelTest {
         model.search("(broken", caseSensitive = false, ignoreDiacritics = false)
 
         val regex = model.state.value.regex
-        assertThat(regex.error).isNotNull()
+        assertThat(regex.invalid).isTrue()
         assertThat(regex.hits).isEmpty()
         assertThat(regex.running).isFalse()
     }
@@ -154,7 +192,7 @@ class ViewerToolsViewModelTest {
         model.search("", caseSensitive = false, ignoreDiacritics = false)
 
         assertThat(model.state.value.regex.hits).isEmpty()
-        assertThat(model.state.value.regex.error).isNull()
+        assertThat(model.state.value.regex.invalid).isFalse()
     }
 
     @Test
@@ -190,5 +228,14 @@ class ViewerToolsViewModelTest {
 
         assertThat(model.state.value.reflowTextScale).isEqualTo(ViewerToolsViewModel.MAX_TEXT_SCALE)
         assertThat(model.state.value.reflowLineSpacing).isEqualTo(ViewerToolsViewModel.MIN_LINE_SPACING)
+    }
+
+    @Test
+    fun a_closed_active_content_notice_stays_closed_for_the_document() {
+        val model = viewModel()
+        assertThat(model.activeContentNoticeClosed.value).isFalse()
+        model.closeActiveContentNotice()
+        // The screen layer that showed it may leave and come back; the model still says closed (D3-010).
+        assertThat(model.activeContentNoticeClosed.value).isTrue()
     }
 }

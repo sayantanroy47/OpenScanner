@@ -72,7 +72,7 @@ class RemindersTest {
         assertThat(queued.name).isEqualTo("due-reminder-${due.id}")
         assertThat(queued.delayMillis).isEqualTo(3_600_000L)
         assertThat(queued.data).isEqualTo(
-            ReminderData(id = due.id, kind = "DUE", date = "2026-11-01", literal = "1 Nov 2026"),
+            ReminderData(id = due.id, kind = "DUE", date = "2026-11-01", literal = "1 Nov 2026", documentId = doc.value),
         )
         val kept = store.dueById(due.id)!!
         assertThat(kept.state).isEqualTo(DueState.REMINDER_SET)

@@ -19,6 +19,7 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
+#include "jni_text.h"
 #include "text_font.h"
 
 // The resource name the editor gives the shared text font on each page it writes text to.
@@ -32,8 +33,10 @@ typedef struct {
     char error[256];
 } PdfEdit;
 
+// Keeps the caught error's message and marks the error handled (fz_catch does not, and the next throw would log the old
+// error as unhandled).
 static void remember_edit_error(PdfEdit *e) {
-    const char *message = fz_caught_message(e->ctx);
+    const char *message = fz_convert_error(e->ctx, NULL);
     strncpy(e->error, message ? message : "unknown error", sizeof(e->error) - 1);
     e->error[sizeof(e->error) - 1] = '\0';
 }
@@ -59,6 +62,21 @@ static void push_stream(fz_context *ctx, pdf_document *doc, pdf_obj *array, fz_b
     }
 }
 
+// Element [index] of a Java byte[][] as a NUL-terminated copy the caller frees, or NULL when it is missing or memory ran out.
+// The bytes are copied with GetByteArrayRegion, so nothing is pinned and nothing uninitialised is ever returned.
+static char *copy_utf8(JNIEnv *env, jobjectArray array, int index) {
+    jbyteArray bytes = (jbyteArray)(*env)->GetObjectArrayElement(env, array, index);
+    if (bytes == NULL) return NULL;
+    jsize length = (*env)->GetArrayLength(env, bytes);
+    char *copy = (char *)malloc((size_t)length + 1);
+    if (copy != NULL) {
+        (*env)->GetByteArrayRegion(env, bytes, 0, length, (jbyte *)copy);
+        copy[length] = '\0';
+    }
+    (*env)->DeleteLocalRef(env, bytes);
+    return copy;
+}
+
 JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_open(JNIEnv *env, jclass clazz, jstring file) {
     (void)clazz;
     PdfEdit *e = (PdfEdit *)calloc(1, sizeof(PdfEdit));
@@ -68,14 +86,7 @@ JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure
         free(e);
         return 0;
     }
-    const char *name = (*env)->GetStringUTFChars(env, file, NULL);
-    if (name == NULL) {
-        fz_drop_context(e->ctx);
-        free(e);
-        return 0;
-    }
-    e->path = strdup(name);
-    (*env)->ReleaseStringUTFChars(env, file, name);
+    e->path = os_utf8_of(env, file);  // standard UTF-8, as MuPDF opens it (see jni_text.h)
     if (e->path == NULL) {
         fz_drop_context(e->ctx);
         free(e);
@@ -107,7 +118,7 @@ JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructu
     JNIEnv *env, jclass clazz, jlong handle) {
     (void)clazz;
     PdfEdit *e = edit_of(handle);
-    return (*env)->NewStringUTF(env, e == NULL ? "no editor" : e->error);
+    return os_jstring_of(env, e == NULL ? "no editor" : e->error);
 }
 
 JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_pageCount(JNIEnv *env, jclass clazz, jlong handle) {
@@ -131,6 +142,8 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
     jintArray zeroWidth) {
     (void)clazz;
     PdfEdit *e = edit_of(handle);
+    // An editor whose file did not open has no document, and MuPDF would be handed a null one (M2-011).
+    if (e == NULL || e->doc == NULL) return -1;
     int result = 0;
     fz_try(e->ctx) {
         pdf_obj *font = os_make_text_font(e->ctx, e->doc, env, program, cidToGid, toUnicode, zeroWidth);
@@ -151,6 +164,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
     JNIEnv *env, jclass clazz, jlong handle, jint pageIndex, jbyteArray content) {
     (void)clazz;
     PdfEdit *e = edit_of(handle);
+    if (e == NULL || e->doc == NULL) return -1;  // no document to write to (M2-011)
     fz_context *ctx = e->ctx;
     pdf_document *doc = e->doc;
     pdf_obj *resources = NULL, *fonts = NULL, *array = NULL;
@@ -232,6 +246,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
     JNIEnv *env, jclass clazz, jlong handle, jobjectArray titles, jintArray pages, jintArray links) {
     (void)clazz;
     PdfEdit *e = edit_of(handle);
+    if (e == NULL || e->doc == NULL) return -1;  // no document to write to (M2-011)
     fz_context *ctx = e->ctx;
     pdf_document *doc = e->doc;
     int result = 0;
@@ -251,22 +266,22 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
         strncpy(e->error, "out of memory writing the outline", sizeof(e->error) - 1);
         return -1;
     }
-    for (int i = 0; i < n; i++) {
-        jbyteArray bytes = (jbyteArray)(*env)->GetObjectArrayElement(env, titles, i);
-        jsize length = (*env)->GetArrayLength(env, bytes);
-        jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
-        names[i] = (char *)malloc((size_t)length + 1);
-        if (names[i] != NULL && data != NULL) {
-            memcpy(names[i], data, (size_t)length);
-            names[i][length] = '\0';
-        }
-        (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
-        (*env)->DeleteLocalRef(env, bytes);
-    }
+    for (int i = 0; i < n; i++) names[i] = copy_utf8(env, titles, i);
 
     pdf_obj *outlines = NULL;
     fz_var(outlines);
     fz_try(ctx) {
+        // The tree comes from Kotlin's OutlineLinks. An index outside the list would read past `items`, so a tree whose arrays are
+        // too short, or that names an entry it does not have, is refused before anything is changed.
+        if ((*env)->GetArrayLength(env, pages) < count || (*env)->GetArrayLength(env, links) < 6 * count + 3) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "the outline's links do not match its titles");
+        }
+        for (int i = 0; i < 5 * n; i++) {
+            if (linkArray[i] < -1 || linkArray[i] >= n) fz_throw(ctx, FZ_ERROR_ARGUMENT, "an outline link is outside the list");
+        }
+        if (n > 0 && (linkArray[6 * n] < -1 || linkArray[6 * n] >= n || linkArray[6 * n + 1] < -1 || linkArray[6 * n + 1] >= n)) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "the outline's top level is outside the list");
+        }
         pdf_obj *catalog = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
         pdf_dict_dels(ctx, catalog, "Outlines");
         if (n > 0) {
@@ -276,7 +291,8 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
             for (int i = 0; i < n; i++) {
                 pdf_obj *item = items[i];
                 if (names[i] == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory writing a title");
-                pdf_dict_puts(ctx, item, "Title", pdf_new_text_string(ctx, names[i]));
+                // The _drop forms: pdf_dict_puts keeps its own reference, so a new string or number given to it was never released.
+                pdf_dict_puts_drop(ctx, item, "Title", pdf_new_text_string(ctx, names[i]));
                 int parent = linkArray[0 * n + i];
                 int previous = linkArray[1 * n + i];
                 int next = linkArray[2 * n + i];
@@ -288,7 +304,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
                 if (next >= 0) pdf_dict_puts(ctx, item, "Next", items[next]);
                 if (first >= 0) pdf_dict_puts(ctx, item, "First", items[first]);
                 if (last >= 0) pdf_dict_puts(ctx, item, "Last", items[last]);
-                if (descendants > 0) pdf_dict_puts(ctx, item, "Count", pdf_new_int(ctx, descendants));
+                if (descendants > 0) pdf_dict_puts_drop(ctx, item, "Count", pdf_new_int(ctx, descendants));
                 int target = pageArray[i];
                 if (target >= 0 && target < pdf_count_pages(ctx, doc)) {
                     pdf_obj *dest = pdf_new_array(ctx, doc, 2);
@@ -303,7 +319,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
             int topCount = linkArray[6 * n + 2];
             if (topFirst >= 0) pdf_dict_puts(ctx, outlines, "First", items[topFirst]);
             if (topLast >= 0) pdf_dict_puts(ctx, outlines, "Last", items[topLast]);
-            pdf_dict_puts(ctx, outlines, "Count", pdf_new_int(ctx, topCount));
+            pdf_dict_puts_drop(ctx, outlines, "Count", pdf_new_int(ctx, topCount));
             pdf_dict_puts(ctx, catalog, "Outlines", outlines);
         }
     }
@@ -329,6 +345,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
     JNIEnv *env, jclass clazz, jlong handle, jintArray pages, jintArray styles, jobjectArray prefixes, jintArray starts) {
     (void)clazz;
     PdfEdit *e = edit_of(handle);
+    if (e == NULL || e->doc == NULL) return -1;  // no document to write to (M2-011)
     fz_context *ctx = e->ctx;
     pdf_document *doc = e->doc;
     jsize count = (*env)->GetArrayLength(env, pages);
@@ -345,20 +362,14 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
         strncpy(e->error, "out of memory writing the page labels", sizeof(e->error) - 1);
         return -1;
     }
-    for (int i = 0; i < n; i++) {
-        jbyteArray bytes = (jbyteArray)(*env)->GetObjectArrayElement(env, prefixes, i);
-        jsize length = (*env)->GetArrayLength(env, bytes);
-        jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
-        names[i] = (char *)malloc((size_t)length + 1);
-        if (names[i] != NULL && data != NULL) {
-            memcpy(names[i], data, (size_t)length);
-            names[i][length] = '\0';
-        }
-        (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
-        (*env)->DeleteLocalRef(env, bytes);
-    }
+    jsize prefix_count = (*env)->GetArrayLength(env, prefixes);
+    for (int i = 0; i < n && i < prefix_count; i++) names[i] = copy_utf8(env, prefixes, i);
     int result = 0;
     fz_try(ctx) {
+        // Every range has a style, a prefix and a first number; shorter arrays would be read past their end.
+        if ((*env)->GetArrayLength(env, styles) < count || (*env)->GetArrayLength(env, starts) < count || prefix_count < count) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "every page label range has a style, a prefix and a start");
+        }
         pdf_obj *catalog = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
         pdf_dict_dels(ctx, catalog, "PageLabels");
         for (int i = 0; i < n; i++) {
@@ -397,14 +408,20 @@ typedef struct {
 static int label_list_add(LabelList *list, int start, int style, const char *prefix, int first) {
     if (list->count == list->capacity) {
         int next = list->capacity == 0 ? 8 : list->capacity * 2;
+        // Each block is kept as soon as it is grown. A realloc that succeeds may have moved the block and freed the old one, so
+        // keeping the old pointer when a later realloc failed left free_label_list freeing a freed block, which Android's
+        // allocator aborts on (M2-010). The capacity moves only once all four have grown.
         int *starts = (int *)realloc(list->starts, sizeof(int) * (size_t)next);
-        int *styles = (int *)realloc(list->styles, sizeof(int) * (size_t)next);
-        int *firsts = (int *)realloc(list->firsts, sizeof(int) * (size_t)next);
-        char **prefixes = (char **)realloc(list->prefixes, sizeof(char *) * (size_t)next);
-        if (starts == NULL || styles == NULL || firsts == NULL || prefixes == NULL) return 0;
+        if (starts == NULL) return 0;
         list->starts = starts;
+        int *styles = (int *)realloc(list->styles, sizeof(int) * (size_t)next);
+        if (styles == NULL) return 0;
         list->styles = styles;
+        int *firsts = (int *)realloc(list->firsts, sizeof(int) * (size_t)next);
+        if (firsts == NULL) return 0;
         list->firsts = firsts;
+        char **prefixes = (char **)realloc(list->prefixes, sizeof(char *) * (size_t)next);
+        if (prefixes == NULL) return 0;
         list->prefixes = prefixes;
         list->capacity = next;
     }
@@ -418,8 +435,16 @@ static int label_list_add(LabelList *list, int start, int style, const char *pre
     return 1;
 }
 
-static int collect_label_tree(fz_context *ctx, pdf_obj *node, LabelList *list, int depth) {
-    if (node == NULL || depth > OS_MAX_LABEL_DEPTH) return 1;
+// The most nodes one walk visits. With the cycle check below this bounds the walk: a damaged tree whose Kids name the same node
+// twice at each of its levels would otherwise double the work per level, 2^32 visits at the depth cap.
+#define OS_MAX_LABEL_NODES 4096
+
+static int collect_label_tree(fz_context *ctx, pdf_obj *node, LabelList *list, int depth, pdf_cycle_list *up, int *budget) {
+    pdf_cycle_list here;
+    if (node == NULL || depth > OS_MAX_LABEL_DEPTH || *budget <= 0) return 1;
+    // A node that is its own ancestor is a loop in a damaged file: its labels are already listed, so the walk goes no further.
+    if (pdf_cycle(ctx, &here, up, node)) return 1;
+    *budget -= 1;
     pdf_obj *nums = pdf_dict_gets(ctx, node, "Nums");
     if (nums != NULL) {
         int n = pdf_array_len(ctx, nums);
@@ -443,7 +468,7 @@ static int collect_label_tree(fz_context *ctx, pdf_obj *node, LabelList *list, i
     if (kids != NULL) {
         int n = pdf_array_len(ctx, kids);
         for (int i = 0; i < n; i++) {
-            if (!collect_label_tree(ctx, pdf_array_get(ctx, kids, i), list, depth + 1)) return 0;
+            if (!collect_label_tree(ctx, pdf_array_get(ctx, kids, i), list, depth + 1, &here, budget)) return 0;
         }
     }
     return 1;
@@ -469,10 +494,13 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfSt
     LabelList *list = (LabelList *)calloc(1, sizeof(LabelList));
     if (list == NULL) return (*env)->NewObjectArray(env, 0, object_class, NULL);
     int failed = 0;
+    int budget = OS_MAX_LABEL_NODES;
     fz_try(e->ctx) {
         pdf_obj *catalog = pdf_dict_get(e->ctx, pdf_trailer(e->ctx, e->doc), PDF_NAME(Root));
         pdf_obj *labels = pdf_dict_gets(e->ctx, catalog, "PageLabels");
-        if (!collect_label_tree(e->ctx, labels, list, 0)) fz_throw(e->ctx, FZ_ERROR_SYSTEM, "out of memory reading the labels");
+        if (!collect_label_tree(e->ctx, labels, list, 0, NULL, &budget)) {
+            fz_throw(e->ctx, FZ_ERROR_SYSTEM, "out of memory reading the labels");
+        }
     }
     fz_catch(e->ctx) {
         remember_edit_error(e);
@@ -489,11 +517,21 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfSt
     jintArray styles = (*env)->NewIntArray(env, count);
     jintArray firsts = (*env)->NewIntArray(env, count);
     jobjectArray prefixes = (*env)->NewObjectArray(env, count, string_class, NULL);
+    if (result == NULL || starts == NULL || styles == NULL || firsts == NULL || prefixes == NULL) {
+        // Out of Java memory: the exception is pending for the caller, and the native copies are still released.
+        free_label_list(list);
+        return NULL;
+    }
     (*env)->SetIntArrayRegion(env, starts, 0, count, list->starts);
     (*env)->SetIntArrayRegion(env, styles, 0, count, list->styles);
     (*env)->SetIntArrayRegion(env, firsts, 0, count, list->firsts);
     for (int i = 0; i < count; i++) {
-        jstring text = (*env)->NewStringUTF(env, list->prefixes[i]);
+        // A prefix is UTF-8 (an emoji is four bytes), so it crosses as UTF-16 (see jni_text.h).
+        jstring text = os_jstring_of(env, list->prefixes[i]);
+        if (text == NULL) {
+            free_label_list(list);
+            return NULL;
+        }
         (*env)->SetObjectArrayElement(env, prefixes, i, text);
         (*env)->DeleteLocalRef(env, text);
     }
@@ -509,6 +547,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
     (void)env;
     (void)clazz;
     PdfEdit *e = edit_of(handle);
+    if (e == NULL || e->doc == NULL) return -1;  // no document to save (M2-011)
     int result = 0;
     pdf_write_options opts = pdf_default_write_options;
     opts.do_incremental = 1;

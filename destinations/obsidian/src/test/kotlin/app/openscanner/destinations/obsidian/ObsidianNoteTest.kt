@@ -84,6 +84,37 @@ class ObsidianNoteTest {
     }
 
     @Test
+    fun aLeadingBlockMarkerInRecognisedTextIsEscapedSoItShowsAsWritten() {
+        assertThat(ObsidianNote.escapeLine("# Invoice")).isEqualTo("\\# Invoice")
+        assertThat(ObsidianNote.escapeLine("- item one")).isEqualTo("\\- item one")
+        assertThat(ObsidianNote.escapeLine("+ plus")).isEqualTo("\\+ plus")
+        assertThat(ObsidianNote.escapeLine("* star")).isEqualTo("\\* star")
+        assertThat(ObsidianNote.escapeLine("> quoted")).isEqualTo("\\> quoted")
+        assertThat(ObsidianNote.escapeLine("| a | b |")).isEqualTo("\\| a | b |")
+        assertThat(ObsidianNote.escapeLine("---")).isEqualTo("\\---")
+    }
+
+    @Test
+    fun anOrderedListNumberIsEscapedButAPriceIsNot() {
+        assertThat(ObsidianNote.escapeLine("1. Milk")).isEqualTo("1\\. Milk")
+        assertThat(ObsidianNote.escapeLine("12) Eggs")).isEqualTo("12\\) Eggs")
+        assertThat(ObsidianNote.escapeLine("1.50 EUR")).isEqualTo("1.50 EUR")
+    }
+
+    @Test
+    fun aFenceAndAWikiLinkAreEscapedAndIndentIsKept() {
+        assertThat(ObsidianNote.escapeLine("```kotlin")).isEqualTo("\\`\\`\\`kotlin")
+        assertThat(ObsidianNote.escapeLine("  [[Note]] and ![[x]]")).isEqualTo("  \\[\\[Note]] and !\\[\\[x]]")
+        assertThat(ObsidianNote.escapeLine("Plain text stays")).isEqualTo("Plain text stays")
+    }
+
+    @Test
+    fun theRenderedTextKeepsEachLineOnItsOwnEscapedLine() {
+        val note = ObsidianNote.render("T", Instant.parse("2026-01-01T00:00:00Z"), "unknown", 1, emptyList(), "x", "f.pdf", "# Total\n2 items")
+        assertThat(note).endsWith("![[attachments/f.pdf]]\n\n\\# Total\n2 items\n")
+    }
+
+    @Test
     fun folderSegmentsDefaultToOpenScanner() {
         assertThat(ObsidianNote.folderSegments(null)).containsExactly("OpenScanner")
         assertThat(ObsidianNote.folderSegments("  ")).containsExactly("OpenScanner")

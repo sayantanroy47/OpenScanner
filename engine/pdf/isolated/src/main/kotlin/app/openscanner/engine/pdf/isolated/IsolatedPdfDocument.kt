@@ -35,15 +35,21 @@ internal class IsolatedPdfDocument(
     /** Page sizes do not change, so they are asked for once. */
     private val sizes = ConcurrentHashMap<Int, PdfSize>()
 
+    /**
+     * The size of [index]. A miss asks the worker for a window of pages from [index] on, not for one page, so a viewer that reads
+     * every page in turn makes one call a window rather than one a page (A7-021).
+     */
     override suspend fun pageSize(index: Int): PdfSize {
         checkPage(index)
         sizes[index]?.let { return it }
-        val size = when (val reply = query { PdfWorkerRequest.PageSize(it, handle, index) }) {
-            is PdfWorkerReply.Size -> PdfSize(reply.width, reply.height)
+        val count = minOf(SIZE_WINDOW, pageCount - index)
+        val window = when (val reply = query { PdfWorkerRequest.PageSizes(it, handle, index, count) }) {
+            is PdfWorkerReply.Sizes -> reply.sizes
             else -> throw unexpected(reply)
         }
-        sizes[index] = size
-        return size
+        if (window.size != count) throw unsafe()
+        window.forEachIndexed { offset, size -> sizes[index + offset] = size }
+        return window.first()
     }
 
     override suspend fun pageLabel(index: Int): String {
@@ -158,4 +164,9 @@ internal class IsolatedPdfDocument(
 
     private fun unsafe(): PdfOpenException =
         PdfOpenException(PdfOpenFailure.UNSAFE, "This file could not be opened safely")
+
+    private companion object {
+        /** How many page sizes one miss asks for: a window from the page asked for on, at most the worker's limit. */
+        const val SIZE_WINDOW: Int = 64
+    }
 }

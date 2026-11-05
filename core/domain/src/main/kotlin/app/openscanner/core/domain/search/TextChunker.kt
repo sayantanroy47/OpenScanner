@@ -61,11 +61,22 @@ object TextChunker {
         return units
     }
 
-    /** Greedy word packing for one sentence longer than a chunk. */
+    /**
+     * Greedy word packing for one sentence longer than a chunk. A word longer than a whole chunk (a run of Han or kana with no
+     * spaces, a long number) is cut into pieces of the target length, so no chunk is longer than the target.
+     */
     private fun splitWords(sentence: String, target: Int): List<String> {
         val pieces = mutableListOf<String>()
         var piece = StringBuilder()
         for (word in sentence.split(' ').filter { it.isNotEmpty() }) {
+            if (word.length > target) {
+                if (piece.isNotEmpty()) {
+                    pieces += piece.toString()
+                    piece = StringBuilder()
+                }
+                pieces += sliceWord(word, target)
+                continue
+            }
             if (piece.isNotEmpty() && piece.length + 1 + word.length > target) {
                 pieces += piece.toString()
                 piece = StringBuilder()
@@ -75,6 +86,20 @@ object TextChunker {
         }
         if (piece.isNotEmpty()) pieces += piece.toString()
         return pieces
+    }
+
+    /** [word] cut into pieces of at most [target] characters, never between the two halves of a surrogate pair. */
+    private fun sliceWord(word: String, target: Int): List<String> {
+        val slices = mutableListOf<String>()
+        var start = 0
+        while (start < word.length) {
+            var end = minOf(start + target, word.length)
+            if (end < word.length && Character.isHighSurrogate(word[end - 1])) end--
+            if (end <= start) end = minOf(start + 2, word.length)
+            slices += word.substring(start, end)
+            start = end
+        }
+        return slices
     }
 
     private fun collapse(text: String): String = text.split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")
@@ -95,6 +120,7 @@ object TextChunker {
     }
 
     private val PARAGRAPH_BREAK = Regex("\\n\\s*\\n")
-    private val SENTENCE_BREAK = Regex("(?<=[.!?])\\s+")
+    /** A sentence ends with a space after Latin punctuation, or with no space after the Han, kana, Devanagari and Arabic marks. */
+    private val SENTENCE_BREAK = Regex("(?<=[.!?])\\s+|(?<=[。！？।؟])\\s*")
     private val WHITESPACE = Regex("\\s+")
 }

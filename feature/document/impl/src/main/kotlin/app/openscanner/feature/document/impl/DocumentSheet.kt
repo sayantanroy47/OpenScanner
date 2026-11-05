@@ -12,24 +12,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.documentColorSwatch
 import app.openscanner.core.designsystem.component.OsListRow
@@ -51,20 +58,28 @@ import app.openscanner.core.ui.AdvancedRow
 import app.openscanner.core.ui.processingStateLabel
 import app.openscanner.feature.document.impl.proactive.ProactiveSectionHost
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /** The three tabs of the pull-up sheet under the pages (Milestone R D2): the page's text, what the document is, and what to do next. */
 internal enum class DocumentSheetTab { TEXT, DETAILS, TODO }
 
+/** Material's drag handle over the sheet's content: a 4 dp bar with 22 dp above and below it. */
+internal val SHEET_HANDLE: Dp = 48.dp
+
 /**
- * The sheet's peek above the navigation bar when it is closed: the drag handle (48 dp) and the whole tab row (8 + 40 + 8 dp). At 72 dp
- * the tabs sat half behind the navigation bar (critique 2026-10-26).
+ * The sheet's content within its peek, above the navigation bar, until the sheet has measured it: the whole tab row (8 + 40 + 8 dp)
+ * and 4 dp of air. The rest of the closed sheet lies behind the navigation bar, where the screen draws the sheet's own colour over it
+ * (D5-003): a taller peek that showed the Text tab's heading too left the pages too little room on a short window.
  */
-internal val SHEET_PEEK: Dp = 108.dp
+internal val SHEET_PEEK_CONTENT: Dp = 60.dp
+
+/** The air between the tab row and the peek's edge. */
+private val PEEK_AIR: Dp = 4.dp
 
 /** The most the sheet's tab content grows before it scrolls, so a tall Details page never covers the whole screen. */
 private val SHEET_HEIGHT: Dp = 460.dp
+
+/** Above this font scale the three tabs stop sharing the width and scroll instead (the "Largest" system size is 1.3). */
+private const val LARGE_FONT_SCALE = 1.3f
 
 /**
  * The pull-up sheet under the pages (Milestone R D2): three tabs, Text, Details and To do. The tabs are the only way in, so the text
@@ -92,29 +107,47 @@ internal fun DocumentSheet(
     onOpenVersions: () -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
     onMessage: (String) -> Unit,
+    /**
+     * Told the height of the content the closed sheet shows above the navigation bar: the tab row as laid out at the current font size,
+     * and its air. The screen adds the drag handle and the bar to make the peek.
+     */
+    onPeekContent: (Dp) -> Unit = {},
 ) {
+    // The peek is measured, not guessed: at a large font the chips are taller than their 56 dp allowance.
+    val density = LocalDensity.current
+    var tabRowHeight by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tabRowHeight, density) {
+        if (tabRowHeight > 0) onPeekContent(with(density) { tabRowHeight.toDp() } + PEEK_AIR)
+    }
+    // Three equal tabs at normal size. At a large font the labels would break inside their words ("Detai / ls"), so the tabs keep their
+    // natural width and the row scrolls sideways instead.
+    val largeFont = LocalConfiguration.current.fontScale > LARGE_FONT_SCALE
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            Modifier
+                .fillMaxWidth()
+                .onSizeChanged { tabRowHeight = it.height }
+                .padding(vertical = 8.dp)
+                .then(if (largeFont) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OsChip(
                 text = stringResource(R.string.os_feature_document_impl_tab_text),
                 selected = tab == DocumentSheetTab.TEXT,
                 onClick = { onTab(DocumentSheetTab.TEXT) },
-                modifier = Modifier.weight(1f),
+                modifier = if (largeFont) Modifier else Modifier.weight(1f),
             )
             OsChip(
                 text = stringResource(R.string.os_feature_document_impl_tab_details),
                 selected = tab == DocumentSheetTab.DETAILS,
                 onClick = { onTab(DocumentSheetTab.DETAILS) },
-                modifier = Modifier.weight(1f),
+                modifier = if (largeFont) Modifier else Modifier.weight(1f),
             )
             OsChip(
                 text = stringResource(R.string.os_feature_document_impl_tab_todo),
                 selected = tab == DocumentSheetTab.TODO,
                 onClick = { onTab(DocumentSheetTab.TODO) },
-                modifier = Modifier.weight(1f),
+                modifier = if (largeFont) Modifier else Modifier.weight(1f),
             )
         }
         Column(
@@ -411,9 +444,11 @@ internal fun ExtractedRows(fields: List<ExtractedField>, onOpenPage: (Int) -> Un
                 MetadataField.TITLE -> R.string.os_feature_document_impl_extracted_title_field
             },
         )
+        // A date is kept as ISO text; one that does not read as a date is shown as it was read, rather than ending the Details tab.
         val value = when (field.field) {
-            MetadataField.DATE -> LocalDate.parse(field.value)
-                .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+            MetadataField.DATE -> runCatching {
+                OsDates.date(LocalDate.parse(field.value))
+            }.getOrDefault(field.value)
             else -> field.value
         }
         OsListRow(

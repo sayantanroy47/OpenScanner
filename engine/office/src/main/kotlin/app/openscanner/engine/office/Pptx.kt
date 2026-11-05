@@ -11,7 +11,7 @@ import kotlin.math.roundToLong
  * was on the page.
  *
  * The layout boxes are page fractions, so a block's position on its slide is its fraction of the slide's width and height. Text is one
- * text box per block with one paragraph per line, in the size the line was set at. A table is a table, a figure is a picture from the
+ * text box per block with one paragraph for the block's sentences, in the size its lines were set at. A table is a table, a figure is a picture from the
  * page render, and headers and footers are left out. The slide width is fixed at 16:9 and its height follows the first page's
  * shape; a page of another shape is stretched to it, which keeps every block in its place relative to the page.
  *
@@ -29,6 +29,7 @@ object PptxWriter {
     private const val FONT_SIZE_OF_LINE = 0.75f
     private const val MIN_TABLE_FONT_PT = 8f
     private const val MAX_TABLE_FONT_PT = 14f
+    private val LINE_BREAKS = Regex("[\\r\\n]+")
 
     fun write(document: OfficeDocument): ByteArray {
         val first = document.pages.first()
@@ -36,7 +37,8 @@ object PptxWriter {
         val slideWidth = SLIDE_WIDTH
         val slideHeight = (SLIDE_WIDTH * ratio).roundToLong()
         val media = ArrayList<OfficePicture>()
-        val slides = document.pages.map { page -> slide(page, slideWidth, slideHeight, media) }
+        val lang = OfficeLanguage.wordTag(document.language)
+        val slides = document.pages.map { page -> slide(page, slideWidth, slideHeight, media, lang) }
 
         val entries = ArrayList<OfficeZip.Entry>()
         entries += OfficeZip.utf8("[Content_Types].xml", contentTypes(slides.size, media.size))
@@ -52,7 +54,7 @@ object PptxWriter {
         entries += OfficeZip.utf8("ppt/slideMasters/_rels/slideMaster1.xml.rels", SLIDE_MASTER_RELATIONSHIPS)
         entries += OfficeZip.utf8("ppt/slideLayouts/slideLayout1.xml", SLIDE_LAYOUT)
         entries += OfficeZip.utf8("ppt/slideLayouts/_rels/slideLayout1.xml.rels", SLIDE_LAYOUT_RELATIONSHIPS)
-        entries += OfficeZip.utf8("ppt/theme/theme1.xml", THEME)
+        entries += OfficeZip.utf8("ppt/theme/theme1.xml", theme(document.language))
         slides.forEachIndexed { i, slide ->
             entries += OfficeZip.utf8("ppt/slides/slide${i + 1}.xml", slide.xml)
             entries += OfficeZip.utf8("ppt/slides/_rels/slide${i + 1}.xml.rels", slide.relationships)
@@ -66,14 +68,14 @@ object PptxWriter {
     /** A slide's part, and the relationships its part needs: the layout and each picture it shows. */
     private class Slide(val xml: String, val relationships: String)
 
-    private fun slide(page: OfficePage, slideWidth: Long, slideHeight: Long, media: MutableList<OfficePicture>): Slide {
+    private fun slide(page: OfficePage, slideWidth: Long, slideHeight: Long, media: MutableList<OfficePicture>, lang: String): Slide {
         val shapes = StringBuilder()
         val pictureRelations = ArrayList<Pair<String, Int>>()
         var nextId = FIRST_SHAPE_ID
         for ((blockIndex, block) in page.contentBlocks) {
             when (block.kind) {
                 BlockKind.TABLE -> if (block.rows.isNotEmpty()) {
-                    shapes.append(table(nextId++, block, slideWidth, slideHeight))
+                    shapes.append(table(nextId++, block, slideWidth, slideHeight, lang))
                 }
 
                 BlockKind.FIGURE -> {
@@ -84,13 +86,13 @@ object PptxWriter {
                         pictureRelations += rId to media.size
                         shapes.append(picture(nextId++, block, picture, rId, slideWidth, slideHeight))
                     } else if (block.lines.isNotEmpty()) {
-                        shapes.append(textBox(nextId++, block, slideWidth, slideHeight))
+                        shapes.append(textBox(nextId++, block, slideWidth, slideHeight, lang))
                     }
                 }
 
                 BlockKind.HEADER, BlockKind.FOOTER -> Unit
 
-                else -> if (block.lines.isNotEmpty()) shapes.append(textBox(nextId++, block, slideWidth, slideHeight))
+                else -> if (block.lines.isNotEmpty()) shapes.append(textBox(nextId++, block, slideWidth, slideHeight, lang))
             }
         }
         val xml = Xml.DECLARATION +
@@ -106,7 +108,12 @@ object PptxWriter {
         return Slide(xml, rels.toString())
     }
 
-    private fun textBox(id: Int, block: LayoutBlock, slideWidth: Long, slideHeight: Long): String {
+    /**
+     * A block of text as one text box holding one paragraph: the lines of the block are joined into a sentence, so a sentence that the
+     * page broke across lines is one paragraph, and a word split at a line end is made whole (A5b-021). The runs keep each line's bold
+     * and the list markers, which a slide does not draw for the list.
+     */
+    private fun textBox(id: Int, block: LayoutBlock, slideWidth: Long, slideHeight: Long, lang: String): String {
         val bounds = boundsOf(block.lines.map { LayoutBox(it.left, it.top, it.right, it.bottom) })
         val frame = placeOf(bounds, slideWidth, slideHeight)
         val heights = block.lines.map { it.height }.sorted()
@@ -114,19 +121,21 @@ object PptxWriter {
         val slideHeightPt = slideHeight / EMU_PER_PT
         val sizePt = (medianHeight * slideHeightPt * FONT_SIZE_OF_LINE).coerceIn(MIN_FONT_PT, MAX_FONT_PT)
         val size = (sizePt * 100).toInt()
-        val paragraphs = StringBuilder()
-        for (line in block.lines) {
-            val bold = if (line.bold) " b=\"1\"" else ""
-            paragraphs.append("<a:p><a:r><a:rPr lang=\"en-US\" sz=\"$size\"$bold dirty=\"0\"/>")
-                .append("<a:t>").append(Xml.text(OfficeText.singleLine(line.text))).append("</a:t></a:r></a:p>")
+        val paragraph = StringBuilder("<a:p>").append(paragraphProperties(OfficeText.plainText(block)))
+        for (run in OfficeText.runs(block, keepMarker = true)) {
+            val bold = if (run.bold && run.text.isNotBlank()) " b=\"1\"" else ""
+            val text = run.text.replace(LINE_BREAKS, " ")
+            paragraph.append("<a:r><a:rPr lang=\"").append(Xml.text(lang)).append("\" sz=\"$size\"$bold dirty=\"0\"/>")
+                .append("<a:t>").append(Xml.text(text)).append("</a:t></a:r>")
         }
+        paragraph.append("</a:p>")
         return "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"Text $id\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr>" +
             "<p:spPr>" + xfrm(frame) + "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>" +
             "<p:txBody><a:bodyPr wrap=\"square\" lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\" anchor=\"t\"><a:noAutofit/></a:bodyPr>" +
-            "<a:lstStyle/>" + paragraphs + "</p:txBody></p:sp>"
+            "<a:lstStyle/>" + paragraph + "</p:txBody></p:sp>"
     }
 
-    private fun table(id: Int, block: LayoutBlock, slideWidth: Long, slideHeight: Long): String {
+    private fun table(id: Int, block: LayoutBlock, slideWidth: Long, slideHeight: Long, lang: String): String {
         val rows = block.rows
         val columns = rows.maxOf { it.size }.coerceAtLeast(1)
         val frame = placeOf(boundsOf(block.lines.map { LayoutBox(it.left, it.top, it.right, it.bottom) }), slideWidth, slideHeight)
@@ -151,9 +160,11 @@ object PptxWriter {
                 val cell = OfficeText.singleLine(row.getOrElse(column) { "" })
                 out.append("<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>")
                 if (cell.isEmpty()) {
-                    out.append("<a:p><a:endParaRPr lang=\"en-US\" sz=\"$size\"/></a:p>")
+                    out.append("<a:p><a:endParaRPr lang=\"").append(Xml.text(lang)).append("\" sz=\"$size\"/></a:p>")
                 } else {
-                    out.append("<a:p><a:r><a:rPr lang=\"en-US\" sz=\"$size\"/><a:t>").append(Xml.text(cell)).append("</a:t></a:r></a:p>")
+                    out.append("<a:p>").append(paragraphProperties(cell))
+                        .append("<a:r><a:rPr lang=\"").append(Xml.text(lang)).append("\" sz=\"$size\"/><a:t>")
+                        .append(Xml.text(cell)).append("</a:t></a:r></a:p>")
                 }
                 out.append("</a:txBody><a:tcPr/></a:tc>")
             }
@@ -162,6 +173,13 @@ object PptxWriter {
         out.append("</a:tbl></a:graphicData></a:graphic></p:graphicFrame>")
         return out.toString()
     }
+
+    /**
+     * The paragraph properties of a line that reads right to left: right-aligned and marked as right-to-left, as the other writers mark
+     * it. Empty for a line that reads left to right.
+     */
+    private fun paragraphProperties(text: String): String =
+        if (OfficeText.isRightToLeft(text)) "<a:pPr algn=\"r\" rtl=\"1\"/>" else ""
 
     private fun picture(id: Int, block: LayoutBlock, picture: OfficePicture, rId: String, slideWidth: Long, slideHeight: Long): String {
         val box = block.box ?: LayoutBox(0f, 0f, 1f, 1f)
@@ -329,7 +347,19 @@ object PptxWriter {
         "<Relationship Id=\"rId1\" Type=\"$REL_BASE/slideMaster\" Target=\"../slideMasters/slideMaster1.xml\"/>" +
         "</Relationships>"
 
-    private const val THEME = Xml.DECLARATION +
+    /**
+     * The theme's font scheme: Calibri for the Latin script, and the complex-script and East Asian fonts the document's language needs
+     * (A5b-020). Where the language needs none, the slot is empty, as it was before.
+     */
+    private fun fontScheme(language: String): String {
+        val fonts = OfficeLanguage.fontsFor(language)
+        val scheme = "<a:latin typeface=\"Calibri\"/><a:ea typeface=\"" + Xml.text(fonts.eastAsia.orEmpty()) + "\"/>" +
+            "<a:cs typeface=\"" + Xml.text(fonts.complex.orEmpty()) + "\"/>"
+        return "<a:fontScheme name=\"OpenScanner\"><a:majorFont>$scheme</a:majorFont><a:minorFont>$scheme</a:minorFont></a:fontScheme>"
+    }
+
+    /** The theme part: the colours, the font scheme for [language], and the effects. */
+    private fun theme(language: String): String = Xml.DECLARATION +
         "<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"OpenScanner\"><a:themeElements>" +
         "<a:clrScheme name=\"OpenScanner\">" +
         "<a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1><a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1>" +
@@ -338,8 +368,7 @@ object PptxWriter {
         "<a:accent3><a:srgbClr val=\"6B7F4E\"/></a:accent3><a:accent4><a:srgbClr val=\"8A6FA8\"/></a:accent4>" +
         "<a:accent5><a:srgbClr val=\"3F6C9E\"/></a:accent5><a:accent6><a:srgbClr val=\"9C4A5A\"/></a:accent6>" +
         "<a:hlink><a:srgbClr val=\"2F6F73\"/></a:hlink><a:folHlink><a:srgbClr val=\"6B5B8A\"/></a:folHlink></a:clrScheme>" +
-        "<a:fontScheme name=\"OpenScanner\"><a:majorFont><a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/>" +
-        "</a:majorFont><a:minorFont><a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:minorFont></a:fontScheme>" +
+        fontScheme(language) +
         "<a:fmtScheme name=\"OpenScanner\"><a:fillStyleLst>" +
         "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>" +
         "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:fillStyleLst>" +

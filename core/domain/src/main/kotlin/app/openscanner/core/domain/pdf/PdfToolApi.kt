@@ -59,6 +59,18 @@ interface PdfToolApi {
     /** Writes [pages], in their order, as a new document (FR-PDF-001: extract). The original is not changed. */
     suspend fun extract(documentId: DocumentId, password: String?, info: PdfInfo, pages: List<OutputPage>): OsResult<Document>
 
+    /**
+     * [extract], reporting each page written to [onProgress] (A6b-031), so a long selection shows its count and can be stopped. A fake
+     * that reports no progress keeps this default, which writes without it.
+     */
+    suspend fun extract(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        pages: List<OutputPage>,
+        onProgress: PageProgress?,
+    ): OsResult<Document> = extract(documentId, password, info, pages)
+
     /** Makes a new document from several PDF documents (FR-PDF-002). */
     suspend fun merge(
         requests: List<MergeRequest>,
@@ -86,6 +98,18 @@ interface PdfToolApi {
 
     /** The best compression setting whose predicted size is under [targetBytes] (FR-PDF-004). */
     suspend fun fitToTarget(documentId: DocumentId, password: String?, info: PdfInfo, targetBytes: Long): OsResult<CompressFit>
+
+    /**
+     * [fitToTarget], reporting the search to [onProgress] (X1-009, A6b-031): [PageProgress]'s `done` counts the settings measured so far
+     * and `total` is the most the search can measure, and the last call is `total of total`. A fake keeps this default.
+     */
+    suspend fun fitToTarget(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        targetBytes: Long,
+        onProgress: PageProgress?,
+    ): OsResult<CompressFit> = fitToTarget(documentId, password, info, targetBytes)
 
     /** The images each page draws, with the size and the box each is drawn in (phase 5.5, FR-PDF-020, FR-PDF-012). */
     suspend fun images(documentId: DocumentId, password: String?): PdfReadResult<List<PdfImageInfo>>

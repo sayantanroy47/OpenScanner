@@ -27,6 +27,15 @@ object StagedDatabase {
         }
     }.getOrDefault(false)
 
+    /** The id of every document row in [file], trashed or not. Read from the staged copy, which is not opened by Room. */
+    fun documentIds(file: File): Set<String> = open(file).use { connection ->
+        connection.prepare("SELECT id FROM document").use { statement ->
+            val ids = HashSet<String>()
+            while (statement.step()) ids += statement.getText(0)
+            ids
+        }
+    }
+
     /**
      * Rewrites every path under [fromRoot] to the same path under [toRoot]. Nothing is done when the two are the same.
      * Returns the number of values changed.
@@ -63,15 +72,19 @@ object StagedDatabase {
     }
 
     /**
-     * Empties the barcode history from a backup's copy of the database, then compacts the copy.
+     * Empties, from a backup's copy of the database, the rows whose contents stay on this phone, then compacts the copy.
      *
-     * The history's text is sealed under a key in this phone's Keystore, which no other phone has and a reinstall does
-     * not keep, so a restored row could never be read. The history is left out whole, which the restore preview says.
-     * The compaction removes the sealed text from the copy's free pages as well.
+     * The barcode history's text is sealed under a key in this phone's Keystore, which no other phone has and a reinstall does
+     * not keep. A signature's picture is sealed in the secret store under its row's id, and a backup does not carry it either
+     * (`BackupArchive` says so). A row left in would restore to a signature with no picture, or a history no one can read, so
+     * the rows go whole, as the restore preview says. The compaction removes their sealed text from the copy's free pages too.
      */
-    fun emptyBarcodeHistory(file: File) {
+    fun emptySealedRows(file: File) {
         open(file).use { connection ->
             connection.execSQL("DELETE FROM barcode_scan")
+            // Placements point at an asset, so they go first; the asset rows then have nothing left to cascade into.
+            connection.execSQL("DELETE FROM signature_placement")
+            connection.execSQL("DELETE FROM signature_asset")
             connection.execSQL("VACUUM")
         }
     }

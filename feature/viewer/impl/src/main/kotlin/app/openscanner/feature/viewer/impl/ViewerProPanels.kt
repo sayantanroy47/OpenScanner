@@ -3,6 +3,7 @@ package app.openscanner.feature.viewer.impl
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -15,6 +16,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,8 +89,14 @@ import app.openscanner.engine.pdf.viewer.reflow.ReflowBlock
 import app.openscanner.engine.pdf.viewer.reflow.ReflowKind
 import app.openscanner.engine.pdf.viewer.tables.PdfTable
 import app.openscanner.engine.pdf.viewer.tables.TableExport
+import app.openscanner.feature.viewer.api.AndroidSpeaker
+import app.openscanner.feature.viewer.api.ReadAloudController
+import app.openscanner.feature.viewer.api.ReadAloudStatus
+import app.openscanner.feature.viewer.api.ReadAloudUi
 import app.openscanner.feature.viewer.impl.R as ViewerR
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,15 +127,23 @@ internal fun ViewerProHost(
     state: PdfViewerState,
     onAction: (PdfViewerAction) -> Unit,
     glass: GlassState,
+    /** The password the viewer opened the file with, so the tools open it too (null for a file with none). */
+    openPassword: String? = null,
 ) {
     if (state.loading || state.failure != null) return
     val tools = osAssistedViewModel<ViewerToolsViewModel>(
         extras = toolsExtras(documentId),
         key = "pdf-tools-${documentId.value}",
     )
+    LaunchedEffect(openPassword) { tools.useOpenPassword(openPassword) }
     val ui by tools.state.collectAsStateWithLifecycle()
     // The open tool lives in the viewer's state, so the page layers can be suspended while it is open (M4 4.4, M3 3.4).
     val open = state.proTool
+    // Back closes the open tool before it leaves the screen; a table selection goes with it, as the tool's close button does.
+    BackHandler(enabled = open != null) {
+        if (open == ViewerProTool.TABLES) tools.clearTable()
+        onAction(PdfViewerAction.OpenProTool(null))
+    }
     val content = ui.inspection?.activeContent
     // The reflow text and the page usage are read when the tool that shows them opens, not every time a document is opened.
     LaunchedEffect(open) {
@@ -139,24 +155,17 @@ internal fun ViewerProHost(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (open == ViewerProTool.TABLES) {
-            TableSelectionOverlay(
-                state = state,
-                onAction = onAction,
-                onSelected = { page, rect -> tools.selectTable(page, rect) },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
         // The banner tells, once; then it gets out of the way. Shown for good it covered the top of the first page, a form's first
         // fields among it, and nothing closed it.
-        // Kept for the screen, not keyed on the inspection: that result is read again and again, and a closed banner came back.
-        var bannerClosed by remember { mutableStateOf(false) }
+        // Not keyed on the inspection, which is read again and again: the document's tools model keeps the close, so it also stays closed
+        // when this layer leaves composition and comes back (D3-010).
+        val bannerClosed by tools.activeContentNoticeClosed.collectAsStateWithLifecycle()
         if (content != null && content.hasAny && !bannerClosed) {
             ActiveContentBanner(
                 content = content,
                 safeMode = state.safeMode,
                 onSafeMode = { onAction(PdfViewerAction.SafeMode(it)) },
-                onClose = { bannerClosed = true },
+                onClose = { tools.closeActiveContentNotice() },
                 glass = glass,
                 // Clear of the reading tools' button at the top end, which sat on the banner's first line.
                 modifier = Modifier.align(Alignment.TopCenter).padding(start = GUTTER, end = GUTTER + TOOLS_BUTTON, top = BANNER_TOP),
@@ -164,8 +173,9 @@ internal fun ViewerProHost(
         }
         val tool = open
         if (tool == null) {
+            // Not the book of the bar's Reading settings: two book buttons on one screen did different things (D3-009).
             OsIconButton(
-                icon = OsIcons.Book,
+                icon = OsIcons.Text,
                 contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_open_tools),
                 onClick = { onAction(PdfViewerAction.OpenProTool(ViewerProTool.REFLOW)) },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = TOOLS_TOP, end = GUTTER),
@@ -187,6 +197,25 @@ internal fun ViewerProHost(
             )
         }
     }
+}
+
+/**
+ * The table selection layer, drawn over the pages and under the bars (A7d-019): a drag over the pages reads the table under it. It is
+ * drawn by the screen before the bars, so the bars take their own taps while the Tables tool is open.
+ */
+@Composable
+internal fun ViewerProTableLayer(documentId: DocumentId, state: PdfViewerState, onAction: (PdfViewerAction) -> Unit) {
+    if (state.loading || state.failure != null || state.proTool != ViewerProTool.TABLES) return
+    val tools = osAssistedViewModel<ViewerToolsViewModel>(
+        extras = toolsExtras(documentId),
+        key = "pdf-tools-${documentId.value}",
+    )
+    TableSelectionOverlay(
+        state = state,
+        onAction = onAction,
+        onSelected = { page, rect -> tools.selectTable(page, rect) },
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 private fun toolsExtras(documentId: DocumentId): CreationExtras = MutableCreationExtras().apply {
@@ -290,10 +319,30 @@ private fun ToolSheet(
                     )
                 }
             }
+            // The search tool is not inside the scrolling column: its hits are a lazy list that scrolls by itself (A7d-020).
+            // A file the tools cannot open says so, in place of a tool that would wait for it for ever (A7a-001).
+            if (ui.failure != null) {
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tool_failed),
+                    style = BODY_STYLE,
+                    color = OsTheme.colors.inkMuted,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                return@Column
+            }
+            if (tool == ViewerProTool.SEARCH) SearchTool(ui = ui, tools = tools, onAction = onAction)
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 when (tool) {
                     ViewerProTool.REFLOW -> ReflowTool(ui = ui, tools = tools)
-                    ViewerProTool.TABLES -> TablesTool(ui = ui, tools = tools)
+                    ViewerProTool.TABLES -> TablesTool(
+                        ui = ui,
+                        tools = tools,
+                        onReadPage = {
+                            state.layoutSize(state.currentPage)?.let { size ->
+                                tools.selectTable(state.currentPage, PdfRect(0f, 0f, size.width, size.height))
+                            }
+                        },
+                    )
                     ViewerProTool.LAYERS -> LayersTool(layers = state.layers, onAction = onAction)
                     ViewerProTool.ATTACHMENTS -> AttachmentsTool(
                         ui = ui,
@@ -301,7 +350,7 @@ private fun ToolSheet(
                         onChanged = { onAction(PdfViewerAction.DocumentChanged) },
                     )
                     ViewerProTool.INSPECTOR -> InspectorTool(ui = ui, documentTitle = state.title)
-                    ViewerProTool.SEARCH -> SearchTool(ui = ui, tools = tools, onAction = onAction)
+                    ViewerProTool.SEARCH -> Unit
                     ViewerProTool.TRIM -> TrimTool(trim = state.trimMargins, onAction = onAction)
                 }
             }
@@ -338,7 +387,7 @@ private fun ReflowTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
     }
     val context = LocalContext.current
     val speech = remember(ui.reflowReady) {
-        if (ui.reflowReady) ReadAloudController(AndroidSpeaker(context.applicationContext), ui.reflow) else null
+        if (ui.reflowReady) ReadAloudController(AndroidSpeaker(context.applicationContext), ui.reflow.map { it.text }) else null
     }
     DisposableEffect(speech) {
         onDispose { speech?.close() }
@@ -422,6 +471,15 @@ private fun highlighted(text: String, start: Int, end: Int, mark: Color, emphasi
 private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi, reflowList: LazyListState) {
     Column(modifier = Modifier.fillMaxWidth()) {
         OsSectionHeader(text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_aloud))
+        // With no speech engine, the reason is all there is: Play, Stop, speed and voice did nothing and looked usable (D3-005).
+        if (speaking.status == ReadAloudStatus.UNAVAILABLE) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_unavailable),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+            return@Column
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (speaking.status) {
                 ReadAloudStatus.SPEAKING -> OsSecondaryButton(
@@ -442,13 +500,6 @@ private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi, re
             OsSecondaryButton(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_stop),
                 onClick = { speech?.stop() },
-            )
-        }
-        if (speaking.status == ReadAloudStatus.UNAVAILABLE) {
-            Text(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_unavailable),
-                style = BODY_STYLE,
-                color = OsTheme.colors.inkMuted,
             )
         }
         Row(
@@ -483,7 +534,7 @@ private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi, re
 
 /** Table selection: the rectangle the person drags over the pages, read into a table, and saved as CSV or XLSX (FR-VWR-015). */
 @Composable
-private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
+private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onReadPage: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val table = ui.table
@@ -509,6 +560,13 @@ private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel) {
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_hint),
             style = BODY_STYLE,
             color = OsTheme.colors.inkMuted,
+        )
+        // The same reading as a drag over the page, for a screen reader or anyone who cannot drag: the whole page is the selection.
+        OsSecondaryButton(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_read_page),
+            onClick = onReadPage,
+            enabled = !ui.tableReading,
+            modifier = Modifier.padding(bottom = 8.dp),
         )
         when {
             ui.tableReading -> Text(
@@ -606,6 +664,8 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<PdfAttachment?>(null) }
     var saveFailed by remember { mutableStateOf(false) }
+    var addFailed by remember { mutableStateOf(false) }
+    var addTooLarge by remember { mutableStateOf(false) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(OCTET_STREAM)) { uri: Uri? ->
         val chosen = pending
         pending = null
@@ -620,13 +680,11 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
         if (uri != null) {
             scope.launch {
                 // The file is read on the IO dispatcher: a large attachment would otherwise stall the screen while it is read.
-                val picked = withContext(Dispatchers.IO) {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
-                    val name = displayName(context.contentResolver, uri)
-                    val type = context.contentResolver.getType(uri) ?: OCTET_STREAM
-                    NewAttachment(name, type, bytes)
-                }
-                if (picked != null && tools.editAttachments(listOf(picked), emptySet())) onChanged()
+                val picked = withContext(Dispatchers.IO) { readAttachment(context.contentResolver, uri) }
+                // A file the provider would not give up, or one too large to attach (A7a-D02), is said so; nothing was added.
+                addFailed = picked == PickedFile.Failed
+                addTooLarge = picked == PickedFile.TooLarge
+                if (picked is PickedFile.Read && tools.editAttachments(listOf(picked.file), emptySet())) onChanged()
             }
         }
     }
@@ -652,6 +710,20 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
                 color = OsTheme.colors.inkMuted,
             )
         }
+        if (addFailed) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_failed_edit),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
+        if (addTooLarge) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_too_large),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
         OsSecondaryButton(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_add),
             onClick = { picker.launch(arrayOf("*/*")) },
@@ -666,6 +738,9 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
         for (file in attachments) {
             val size = file.size?.let { formatBytes(it) }
                 ?: stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_unknown_size)
+            // TalkBack names the attachment, since every row's buttons read "Save" and "Remove" otherwise (A7d-022).
+            val saveName = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_save_named, file.name)
+            val removeName = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_remove_named, file.name)
             OsListRow(
                 title = file.name,
                 subtitle = "${file.mimeType} · $size",
@@ -677,6 +752,7 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
                                 pending = file
                                 saver.launch(file.name)
                             },
+                            modifier = Modifier.semantics { contentDescription = saveName },
                         )
                         OsTextButton(
                             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_remove),
@@ -686,6 +762,7 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
                                 }
                             },
                             enabled = !ui.editing,
+                            modifier = Modifier.semantics { contentDescription = removeName },
                         )
                     }
                 },
@@ -714,8 +791,68 @@ private suspend fun writeTo(resolver: android.content.ContentResolver, uri: Uri,
             true
         } catch (failed: IOException) {
             false
+        } catch (refused: SecurityException) {
+            // A provider that refuses the file is a save that did not happen, not a crash of the screen.
+            false
         }
     }
+
+/** The largest file that can be attached: it is held whole in memory while it is written into the document (A7a-D02). */
+internal const val MAX_ATTACHMENT_BYTES: Long = 100L * 1024 * 1024
+
+/** What the picker gave: the file, a file that is too large, or one the provider would not give up (A7a-D02). */
+internal sealed interface PickedFile {
+    data class Read(val file: NewAttachment) : PickedFile
+
+    data object TooLarge : PickedFile
+
+    data object Failed : PickedFile
+}
+
+/**
+ * The file the person picked, as an attachment. A file over [MAX_ATTACHMENT_BYTES] is refused before it is read when the provider says
+ * its size, and while it is read otherwise, so a large file is not read to the end. A provider that will not give the bytes, or a file
+ * that has gone, is a failure to say, not an exception that ends the screen.
+ */
+private fun readAttachment(resolver: android.content.ContentResolver, uri: Uri): PickedFile {
+    return try {
+        if ((declaredSize(resolver, uri) ?: 0L) > MAX_ATTACHMENT_BYTES) return PickedFile.TooLarge
+        val stream = resolver.openInputStream(uri) ?: return PickedFile.Failed
+        val bytes = stream.use { readCapped(it, MAX_ATTACHMENT_BYTES) } ?: return PickedFile.TooLarge
+        PickedFile.Read(NewAttachment(displayName(resolver, uri), resolver.getType(uri) ?: OCTET_STREAM, bytes))
+    } catch (failed: IOException) {
+        PickedFile.Failed
+    } catch (refused: SecurityException) {
+        PickedFile.Failed
+    } catch (memory: OutOfMemoryError) {
+        // The file is too big for the heap to hold beside the rest of the app: the same answer as a file over the limit.
+        PickedFile.TooLarge
+    }
+}
+
+/** The size the provider gives for [uri], or null when it does not give one. */
+private fun declaredSize(resolver: android.content.ContentResolver, uri: Uri): Long? =
+    resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0).takeIf { it >= 0L } else null
+    }
+
+/**
+ * The bytes of [input] read in chunks, or null as soon as they pass [limit]: a file of unknown size is refused part way through, not
+ * read to its end. Exactly [limit] bytes is allowed.
+ */
+internal fun readCapped(input: InputStream, limit: Long): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val chunk = ByteArray(COPY_CHUNK_BYTES)
+    while (true) {
+        val read = input.read(chunk)
+        if (read < 0) break
+        if (out.size().toLong() + read > limit) return null
+        out.write(chunk, 0, read)
+    }
+    return out.toByteArray()
+}
+
+private const val COPY_CHUNK_BYTES = 64 * 1024
 
 /** The file's name as the picker shows it, or a plain name when the provider does not give one. */
 private fun displayName(resolver: android.content.ContentResolver, uri: Uri): String {
@@ -851,48 +988,48 @@ private fun FactRow(label: String, value: String) {
 
 /** The regular-expression search over the pages (FR-VWR-016): hits are listed by page, and a tap goes to the page. */
 @Composable
-private fun SearchTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onAction: (PdfViewerAction) -> Unit) {
+private fun ColumnScope.SearchTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onAction: (PdfViewerAction) -> Unit) {
     val regex = ui.regex
-    Column(modifier = Modifier.fillMaxWidth()) {
-        OsTextField(
-            value = regex.pattern,
-            onValueChange = { tools.search(it, regex.caseSensitive, regex.ignoreDiacritics) },
-            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hint),
+    OsTextField(
+        value = regex.pattern,
+        onValueChange = { tools.search(it, regex.caseSensitive, regex.ignoreDiacritics) },
+        label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hint),
+    )
+    OsSwitchRow(
+        title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_case),
+        checked = regex.caseSensitive,
+        onCheckedChange = { tools.search(regex.pattern, it, regex.ignoreDiacritics) },
+    )
+    OsSwitchRow(
+        title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_diacritics),
+        checked = regex.ignoreDiacritics,
+        onCheckedChange = { tools.search(regex.pattern, regex.caseSensitive, it) },
+    )
+    when {
+        regex.invalid -> Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_invalid),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
         )
-        OsSwitchRow(
-            title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_case),
-            checked = regex.caseSensitive,
-            onCheckedChange = { tools.search(regex.pattern, it, regex.ignoreDiacritics) },
+        regex.running -> Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_running),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
         )
-        OsSwitchRow(
-            title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_diacritics),
-            checked = regex.ignoreDiacritics,
-            onCheckedChange = { tools.search(regex.pattern, regex.caseSensitive, it) },
+        regex.stopped -> Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_stopped),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
         )
-        val error = regex.error
-        when {
-            error != null -> Text(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_error, error),
-                style = BODY_STYLE,
-                color = OsTheme.colors.inkMuted,
-            )
-            regex.running -> Text(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_running),
-                style = BODY_STYLE,
-                color = OsTheme.colors.inkMuted,
-            )
-            regex.stopped -> Text(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_stopped),
-                style = BODY_STYLE,
-                color = OsTheme.colors.inkMuted,
-            )
-            regex.hits.isEmpty() && regex.pattern.isNotBlank() -> Text(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_none),
-                style = BODY_STYLE,
-                color = OsTheme.colors.inkMuted,
-            )
-        }
-        for (hit in regex.hits) {
+        regex.hits.isEmpty() && regex.pattern.isNotBlank() -> Text(
+            text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_none),
+            style = BODY_STYLE,
+            color = OsTheme.colors.inkMuted,
+        )
+    }
+    // Only the rows on screen are composed; the list takes the room the sheet has left, and scrolls (A7d-020).
+    LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        itemsIndexed(regex.hits) { _, hit ->
             OsListRow(
                 title = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_hit, hit.page + 1),
                 subtitle = hit.excerpt,

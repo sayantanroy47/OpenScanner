@@ -54,6 +54,11 @@
     <string name="os_feature_editor_impl_remove_fingers">Remove fingers</string>
     <string name="os_feature_editor_impl_retake_suggested">Retake suggested · grade %1$s</string>
     <string name="os_feature_editor_impl_retake_dismiss">Do not suggest a retake for this page</string>
+    <string name="os_feature_editor_impl_check_crop">Check the crop</string>
+    <string name="os_feature_editor_impl_other_script">This page may be in another alphabet. Add its language.</string>
+    <string name="os_feature_editor_impl_other_script_dismiss">Do not show this for this page</string>
+    <string name="os_feature_editor_impl_check_edges">Check the edges</string>
+    <string name="os_feature_editor_impl_check_edges_dismiss">The edges of this page are fine</string>
     <string name="os_feature_editor_impl_restore_faded">Restore faded</string>
     <string name="os_feature_editor_impl_drop_colour">Drop colour</string>
     <string name="os_feature_editor_impl_drop_colour_named">Drop colour: %1$s</string>
@@ -142,4 +147,27 @@
     <string name="os_feature_editor_impl_cd_back">Back</string>
     <!-- The bar's way to the summary page, where the pages are saved (R.11). -->
     <string name="os_feature_editor_impl_to_summary">Next</string>
+    <!-- The review's new words (A8-018 to A8-021, A8b-019, A8b-020, A8b-024, G-004). -->
+    <string name="os_feature_editor_impl_undo_paper">Paper size changed</string>
+    <string name="os_feature_editor_impl_error_undo">The change could not be undone. The page is as it was.</string>
+    <string name="os_feature_editor_impl_error_rename">The name could not be saved. It is still typed here, so try again.</string>
+    <string name="os_feature_editor_impl_discard_erase_title">Throw away the erasing?</string>
+    <string name="os_feature_editor_impl_discard_blur_title">Throw away the blurring?</string>
+    <string name="os_feature_editor_impl_discard_strokes_body">The marks are not applied yet. Leaving now drops them.</string>
+    <string name="os_feature_editor_impl_discard_strokes_confirm">Throw them away</string>
+    <string name="os_feature_editor_impl_discard_strokes_keep">Keep editing</string>
+    <string name="os_feature_editor_impl_check_crops">Check every crop</string>
+    <string name="os_feature_editor_impl_check_crops_title">Check the crops</string>
+    <string name="os_feature_editor_impl_check_crops_hint">Every page with its edges. Tap a page to adjust it.</string>
+    <string name="os_feature_editor_impl_check_crops_by_hand">Cropped by hand</string>
+    <string name="os_feature_editor_impl_check_crops_automatic">Found automatically</string>
+    <string name="os_feature_editor_impl_check_crops_cell">Page %1$d</string>
+    <string name="os_feature_editor_impl_check_crops_cd_page">Page %1$d, %2$s</string>
+    <string name="os_feature_editor_impl_check_crops_auto_all">Auto-crop again</string>
+    <string name="os_feature_editor_impl_check_crops_auto_all_hint">Finds the edges again for the pages not cropped by hand. Undo takes it back.</string>
+    <string name="os_feature_editor_impl_check_crops_none">No page changed. Each one is cropped by hand, or no edges were found.</string>
+    <plurals name="os_feature_editor_impl_check_crops_found">
+        <item quantity="one">Set the edges of %1$d page. Undo takes it back.</item>
+        <item quantity="other">Set the edges of %1$d pages. Undo takes it back.</item>
+    </plurals>
 </resources>

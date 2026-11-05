@@ -6,6 +6,7 @@ import androidx.room3.Entity
 import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
+import app.openscanner.core.model.NameSortKey
 
 /**
  * A proposal the app made that the person has not accepted yet (M6 6.1-01, FR-AI-002, schema 18).
@@ -134,7 +135,11 @@ data class CorrespondentEntity(
      */
     @ColumnInfo(name = "logoHash") val logoHash: Long? = null,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
-)
+) {
+    /** The name's sort key ([NameSortKey], schema 29, A14b-006), kept with the name the same way as `document.sortTitle`. */
+    @ColumnInfo(name = "sortKey", defaultValue = "''")
+    var sortKey: String = NameSortKey.of(name)
+}
 
 /**
  * A custom typed field the person defined for one document type (M6 6.1-05, FR-AI-007, schema 18). [docType] is a
@@ -153,7 +158,11 @@ data class CustomFieldDefEntity(
     @ColumnInfo(name = "choices") val choices: String = "",
     @ColumnInfo(name = "sortOrder", defaultValue = "0") val sortOrder: Int = 0,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
-)
+) {
+    /** The name's sort key ([NameSortKey], schema 29, A14b-006), kept with the name the same way as `document.sortTitle`. */
+    @ColumnInfo(name = "sortKey", defaultValue = "''")
+    var sortKey: String = NameSortKey.of(name)
+}
 
 /**
  * The value of one custom field on one document (M6 6.1-05, schema 18). [source] is `PERSON` when the person typed or accepted it and

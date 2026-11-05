@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 /** What the IDs & Cards shelf shows. [pinned] is whether the shelf has a tile on Home. */
 data class ShelfUiState(
@@ -67,7 +66,7 @@ class ShelfViewModel(
 
     fun onAction(action: ShelfAction) {
         when (action) {
-            ShelfAction.TogglePinned -> viewModelScope.launch {
+            ShelfAction.TogglePinned -> guardedLaunch(onFailed = { failed.value = true }) {
                 val pinned = state.value.pinned
                 val result = if (pinned) {
                     tiles.unpin(HomeTileKind.SHELF, HomeTile.SHELF_TARGET)

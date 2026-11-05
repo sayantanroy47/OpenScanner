@@ -109,6 +109,7 @@ internal object SendWork {
         key == SendQueue.REASON_DOCUMENT_GONE || key == SendQueue.REASON_DESTINATION_GONE -> FailReason.NOT_FOUND
         key == SendQueue.REASON_SIGN_IN || key == SendQueue.REASON_PASSWORD_MISSING ||
             key == ReasonKeys.FOLDER_PERMISSION_LOST -> FailReason.SIGN_IN
+        key == ReasonKeys.FOLDER_NOT_CHOSEN -> FailReason.NO_FOLDER
         key.endsWith("storage_full") -> FailReason.NO_SPACE
         key.endsWith("network") -> FailReason.NO_CONNECTION
         key == SendQueue.REASON_EXPORT_FAILED || key == SendQueue.REASON_FORMAT_NOT_SENDABLE -> FailReason.UNKNOWN

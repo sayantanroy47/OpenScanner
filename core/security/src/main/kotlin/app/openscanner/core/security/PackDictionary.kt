@@ -110,7 +110,8 @@ object PackDictionary {
     private fun hex(text: String, start: Int, digits: Int, out: StringBuilder): Int {
         val end = (start + digits).coerceAtMost(text.length)
         val code = text.substring(start, end).toIntOrNull(HEX)
-        if (code != null) out.appendCodePoint(code)
+        // A value beyond Unicode (`\U00110000`) is dropped rather than thrown: appendCodePoint would end the whole read.
+        if (code != null && Character.isValidCodePoint(code)) out.appendCodePoint(code)
         return end
     }
 

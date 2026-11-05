@@ -37,7 +37,7 @@ class SplitViewModelTest {
 
     @Test
     fun `the document opens with its page count and ranges as the default choice`() {
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
 
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.READY)
         assertThat(model.state.value.pageCount).isEqualTo(5)
@@ -46,7 +46,7 @@ class SplitViewModelTest {
 
     @Test
     fun `a range shows how many parts it makes before anything is written`() {
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
 
         model.onAction(SplitAction.SetRanges("1-2, 4"))
 
@@ -55,8 +55,35 @@ class SplitViewModelTest {
     }
 
     @Test
+    fun `pages no part names are named as left out of the split`() {
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
+
+        model.onAction(SplitAction.SetRanges("1-2"))
+
+        assertThat(model.state.value.leftOutPages).containsExactly(2, 3, 4).inOrder()
+    }
+
+    @Test
+    fun `a split that names every page, and the size mode, leave no page out`() {
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
+
+        model.onAction(SplitAction.SetRanges("1-5"))
+        assertThat(model.state.value.leftOutPages).isEmpty()
+
+        model.onAction(SplitAction.Choose(SplitChoice.SIZE))
+        assertThat(model.state.value.leftOutPages).isEmpty()
+    }
+
+    @Test
+    fun `pages left out read as ranges, counted from one`() {
+        assertThat(SplitViewModel.pageRunsText(listOf(2))).isEqualTo("3")
+        assertThat(SplitViewModel.pageRunsText(listOf(1, 2, 3, 5))).isEqualTo("2-4, 6")
+        assertThat(SplitViewModel.pageRunsText(listOf(2, 3, 4))).isEqualTo("3-5")
+    }
+
+    @Test
     fun `a range outside the document shows its reason and no preview`() {
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
 
         model.onAction(SplitAction.SetRanges("9"))
 
@@ -66,7 +93,7 @@ class SplitViewModelTest {
 
     @Test
     fun `every N pages previews the number of parts that makes`() {
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
 
         model.onAction(SplitAction.Choose(SplitChoice.EVERY))
         model.onAction(SplitAction.SetEvery("2"))
@@ -76,7 +103,7 @@ class SplitViewModelTest {
 
     @Test
     fun `a page count that is not a number is refused by the planner`() {
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
 
         model.onAction(SplitAction.Choose(SplitChoice.EVERY))
         model.onAction(SplitAction.SetEvery("many"))
@@ -89,7 +116,7 @@ class SplitViewModelTest {
         tools.inspectAnswer = { _, _ ->
             PdfOpenResult.Opened(testInfo(4, bookmarks = listOf(PdfBookmark("A", 0, 0), PdfBookmark("B", 2, 0))))
         }
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
 
         model.onAction(SplitAction.Choose(SplitChoice.BOOKMARKS))
 
@@ -98,7 +125,7 @@ class SplitViewModelTest {
 
     @Test
     fun `by bookmarks with none shows the reason`() {
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
 
         model.onAction(SplitAction.Choose(SplitChoice.BOOKMARKS))
 
@@ -107,7 +134,7 @@ class SplitViewModelTest {
 
     @Test
     fun `by target size has no preview, because each page must be measured first`() {
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
 
         model.onAction(SplitAction.Choose(SplitChoice.SIZE))
 
@@ -116,7 +143,7 @@ class SplitViewModelTest {
 
     @Test
     fun `a target size in megabytes becomes bytes for the split`() {
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
         model.onAction(SplitAction.Choose(SplitChoice.SIZE))
         model.onAction(SplitAction.SetTargetMb("2"))
 
@@ -133,7 +160,7 @@ class SplitViewModelTest {
                 oversizedPages = listOf(3),
             ),
         )
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
         model.onAction(SplitAction.SetRanges("1, 2"))
 
         model.onAction(SplitAction.Split)
@@ -146,7 +173,7 @@ class SplitViewModelTest {
     @Test
     fun `a failed split shows its reason and makes no documents`() {
         tools.splitResult = OsResult.failure(OsError.Failed("pdf_write_failed"))
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
         model.onAction(SplitAction.SetRanges("1"))
 
         model.onAction(SplitAction.Split)
@@ -158,7 +185,7 @@ class SplitViewModelTest {
     @Test
     fun `a locked document asks for its password, and opens once it is given`() {
         tools.inspectAnswer = { _, password -> if (password == "pw") PdfOpenResult.Opened(testInfo(5)) else PdfOpenResult.PasswordRequired }
-        val model = SplitViewModel(id, tools)
+        val model = SplitViewModel(id, tools, NoPageThumbnails)
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.PASSWORD_REQUIRED)
 
         model.onAction(SplitAction.Unlock("pw"))

@@ -52,7 +52,10 @@ internal fun stampPreviewOf(
         footer = form.footerText.takeIf { it.isNotBlank() }?.let { StampTokens.expand(it, values) },
         bates = bates,
         exhibit = exhibit,
-        watermark = form.watermarkText.takeIf { it.isNotBlank() },
+        // A watermark whose opacity or angle does not read is not drawn, because the run refuses such a form and writes nothing.
+        watermark = form.watermarkText.takeIf {
+            it.isNotBlank() && form.watermarkOpacity.toFloatOrNull() != null && form.watermarkAngle.toFloatOrNull() != null
+        },
         watermarkRotation = form.watermarkAngle.toFloatOrNull() ?: DEFAULT_ANGLE,
         watermarkOpacity = ((form.watermarkOpacity.toFloatOrNull() ?: DEFAULT_OPACITY_PERCENT) / PERCENT).coerceIn(0f, 1f),
     )

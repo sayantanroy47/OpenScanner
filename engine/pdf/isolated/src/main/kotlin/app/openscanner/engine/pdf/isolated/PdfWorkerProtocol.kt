@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor
 import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
+import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 
@@ -34,6 +35,9 @@ sealed interface PdfWorkerRequest {
 
     data class PageSize(override val requestId: Int, val handle: Long, val page: Int) : PdfWorkerRequest
 
+    /** The sizes of [count] pages from page [from] on, in one call (A7-021). The worker refuses a window it cannot answer whole. */
+    data class PageSizes(override val requestId: Int, val handle: Long, val from: Int, val count: Int) : PdfWorkerRequest
+
     data class PageLabel(override val requestId: Int, val handle: Long, val page: Int) : PdfWorkerRequest
 
     data class Outline(override val requestId: Int, val handle: Long) : PdfWorkerRequest
@@ -52,6 +56,9 @@ sealed interface PdfWorkerReply {
     data class Opened(val handle: Long, val pageCount: Int) : PdfWorkerReply
 
     data class Size(val width: Float, val height: Float) : PdfWorkerReply
+
+    /** The sizes of a [PdfWorkerRequest.PageSizes] window, in page order. */
+    data class Sizes(val sizes: List<PdfSize>) : PdfWorkerReply
 
     data class Label(val text: String) : PdfWorkerReply
 

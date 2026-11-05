@@ -52,7 +52,7 @@ class SendingViewModelTest {
         source = FakeSendSource(temp.newFolder("exports"))
         source.documents[docId] = document()
         scheduler = RecordingScheduler()
-        sendQueue = sendQueueOf(repository, setOf(folder), source, settingsStore(), scheduler)
+        sendQueue = sendQueueOf(repository, setOf(folder), source, settingsStore(FOLDER_CHOSEN), scheduler)
     }
 
     @After
@@ -84,7 +84,7 @@ class SendingViewModelTest {
             order = 10,
             results = mutableListOf(UploadResult.Failed("folder_permission_lost")),
         )
-        sendQueue = sendQueueOf(repository, setOf(folder), source, settingsStore(), scheduler)
+        sendQueue = sendQueueOf(repository, setOf(folder), source, settingsStore(FOLDER_CHOSEN), scheduler)
         sendQueue.request(docId, DestinationIds.FOLDER)
         val id = dao.all().single().id
         sendQueue.run(id)
@@ -113,5 +113,14 @@ class SendingViewModelTest {
         sendQueue.run(id)
         viewModel().cancel(id)
         assertEquals(UploadJobState.SENT.name, dao.all().single().state)
+    }
+
+    @Test
+    fun `a retry the queue refuses says why, rather than doing nothing`() = runBlocking {
+        val vm = viewModel()
+        // No row has this id, so the queue has nothing to start: the list must say the document is missing, not stay silent (A10a-004).
+        vm.retry(999L)
+        val state = vm.state.first { it.messageKey != null }
+        assertEquals(SendTargetsViewModel.MESSAGE_NO_DOCUMENT, state.messageKey)
     }
 }

@@ -12,6 +12,9 @@ import app.openscanner.core.domain.importing.ImportSniffer
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -100,7 +103,15 @@ class MigrationScanner(
         val sourceName = displayNameOf(zipUri)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: DEFAULT_SOURCE
         val extraction = try {
             val input = resolver.openInputStream(zipUri) ?: return@withContext ScanResult.Refused(ScanProblem.UNREADABLE)
-            input.use { ZipExtraction.extract(it, store.sourceDir(jobId), ZipLimits(), accept = ::wanted) }
+            // The extraction stops when the scan is cancelled (the person left the screen), rather than running to the end of the ZIP.
+            val job = coroutineContext.job
+            input.use {
+                ZipExtraction.extract(it, store.sourceDir(jobId), ZipLimits(), accept = ::wanted, checkCancelled = { job.ensureActive() })
+            }
+        } catch (cancelled: CancellationException) {
+            // Stopped part way: what was extracted so far is removed now, not left for the sweep.
+            store.delete(jobId)
+            throw cancelled
         } catch (refused: ZipRefusedException) {
             store.delete(jobId)
             return@withContext ScanResult.Refused(problemOf(refused))
@@ -129,7 +140,11 @@ class MigrationScanner(
             SkippedFile(
                 name = skipped.name.substringAfterLast('/'),
                 folder = skipped.name.substringBeforeLast('/', missingDelimiterValue = ""),
-                reason = if (skipped.reason == ZipSkipReason.UNSAFE_PATH) SkipReason.UNSAFE_PATH else SkipReason.UNSUPPORTED_FORMAT,
+                reason = when (skipped.reason) {
+                    ZipSkipReason.UNSAFE_PATH -> SkipReason.UNSAFE_PATH
+                    ZipSkipReason.DAMAGED -> SkipReason.UNREADABLE
+                    ZipSkipReason.UNSUPPORTED -> SkipReason.UNSUPPORTED_FORMAT
+                },
             )
         }
         found(jobId, sourceName, files, extraSkipped)
@@ -137,7 +152,7 @@ class MigrationScanner(
 
     /** Builds the plan from what was found, and deletes the job's files when there is nothing to import. */
     private fun found(jobId: String, sourceName: String, files: List<ScannedFile>, extraSkipped: List<SkippedFile>): ScanResult {
-        val planned = MigrationPlanner.plan(files, sourceName, ZoneId.systemDefault(), labels)
+        val planned = MigrationPlanner.plan(files, ZoneId.systemDefault(), labels)
         val plan = planned.copy(skipped = planned.skipped + extraSkipped)
         // Nothing to import is a result of its own, whether or not something was skipped: an empty summary has no Start to offer.
         if (plan.items.isEmpty()) {
@@ -204,7 +219,9 @@ class MigrationScanner(
                     locator = uri.toString(),
                     sizeBytes = longAt(cursor, 3),
                     modifiedMillis = longAt(cursor, 4).takeIf { it > 0 } ?: System.currentTimeMillis(),
-                    format = sniff { resolver.openInputStream(uri) },
+                    // By name, not by opening the file: a cloud provider would download every file before the person has started
+                    // (A11b-025). The importer checks the bytes of each file it copies.
+                    format = formatByName(name),
                 )
             }
         }
@@ -215,11 +232,7 @@ class MigrationScanner(
 
     /** The format of the file [open] opens, from its first bytes. Unknown when it cannot be read. */
     private fun sniff(open: () -> InputStream?): ImportFormat = runCatching {
-        open()?.use { input ->
-            val head = ByteArray(ImportSniffer.HEAD_BYTES)
-            val read = input.read(head)
-            ImportSniffer.detect(if (read < head.size) head.copyOf(maxOf(read, 0)) else head)
-        } ?: ImportFormat.UNKNOWN
+        open()?.use { input -> ImportSniffer.detect(readHead(input, ImportSniffer.HEAD_BYTES)) } ?: ImportFormat.UNKNOWN
     }.getOrDefault(ImportFormat.UNKNOWN)
 
     private fun displayNameOf(uri: Uri): String? = runCatching {
@@ -253,4 +266,32 @@ class MigrationScanner(
         const val DEFAULT_SOURCE = "Scans"
         val WANTED_EXTENSIONS = setOf("pdf", "jpg", "jpeg", "png", "webp")
     }
+}
+
+/**
+ * The format a file's name says it is, for a folder the walk reads without opening each file (A11b-025). A name is only a guess:
+ * the importer checks the bytes of each file it copies and leaves out one that is not what its name says.
+ */
+internal fun formatByName(name: String): ImportFormat = when (name.substringAfterLast('.', "").lowercase()) {
+    "pdf" -> ImportFormat.PDF
+    "jpg", "jpeg" -> ImportFormat.JPEG
+    "png" -> ImportFormat.PNG
+    "webp" -> ImportFormat.WEBP
+    else -> ImportFormat.UNKNOWN
+}
+
+/**
+ * The first [size] bytes of [input], or fewer when it ends sooner. A stream may hand back a few bytes at a time (a provider's pipe
+ * does), so the reads go on until the head is full or the stream ends. A single read could stop after one byte, and a PDF's
+ * signature at the very start would then read as something else.
+ */
+internal fun readHead(input: InputStream, size: Int): ByteArray {
+    val head = ByteArray(size)
+    var filled = 0
+    while (filled < size) {
+        val read = input.read(head, filled, size - filled)
+        if (read < 0) break
+        filled += read
+    }
+    return if (filled == size) head else head.copyOf(filled)
 }

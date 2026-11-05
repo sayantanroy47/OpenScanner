@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.pii
 
+import app.openscanner.core.domain.money.Iban
 import java.time.LocalDate
 
 /**
@@ -41,39 +42,26 @@ object PiiValidators {
         val three = digits.take(3).toIntOrNull() ?: -1
         val four = digits.take(4).toIntOrNull() ?: -1
         val len = digits.length
+        // A 13-digit run is not a card here: a product's EAN-13 barcode starts with 4, 5 or 6 for most of the shops that print one, and
+        // about one in ten of them passes Luhn by chance. Visa's 13-digit cards are long retired, so those lengths are left out (A12d-002).
         return when {
-            digits.startsWith("4") -> len == 13 || len == 16 || len == 19
+            digits.startsWith("4") -> len == 16 || len == 19
             two == 34 || two == 37 -> len == 15
             two in 51..55 || four in 2221..2720 -> len == 16
             digits.startsWith("6011") || two == 65 || three in 644..649 -> len in 16..19
             two == 36 || three in 300..305 -> len in 14..16
             four in 3528..3589 -> len in 16..19
-            two == 50 || two in 56..69 -> len in 13..19
+            two == 50 || two in 56..69 -> len in 16..19
             else -> false
         }
     }
 
     /**
-     * ISO 13616 IBAN: the length the country's registry gives (when it is in [IBAN_LENGTHS]), and mod 97 of the number
-     * rearranged and with its letters as 10 to 35, equal to 1. Spaces are the caller's to remove.
+     * ISO 13616 IBAN: the length the country's registry gives, and mod 97 of the number rearranged and with its letters as 10 to 35,
+     * equal to 1. Spaces are the caller's to remove. The registry and the check are the money module's [Iban], so a bank account read
+     * from a payment code and one found on a page are judged by the same table (A12d-007).
      */
-    fun iban(value: String): Boolean {
-        val s = value.uppercase()
-        if (s.length !in 15..34) return false
-        if (!s.all { it in '0'..'9' || it in 'A'..'Z' }) return false
-        if (!s[0].isLetter() || !s[1].isLetter() || !s[2].isDigit() || !s[3].isDigit()) return false
-        IBAN_LENGTHS[s.substring(0, 2)]?.let { if (s.length != it) return false }
-        val rearranged = s.substring(4) + s.substring(0, 4)
-        var remainder = 0
-        for (ch in rearranged) {
-            remainder = if (ch in 'A'..'Z') {
-                (remainder * 100 + (ch - 'A' + 10)) % 97
-            } else {
-                (remainder * 10 + (ch - '0')) % 97
-            }
-        }
-        return remainder == 1
-    }
+    fun iban(value: String): Boolean = Iban.isValid(value)
 
     /**
      * Verhoeff (1969), the check digit of the Aadhaar number. A dihedral-group check that catches every single-digit
@@ -146,12 +134,6 @@ object PiiValidators {
     private val CARD_LENGTHS = 12..19
 
     private const val PAN_HOLDER_TYPES = "ABCFGHJLPT"
-
-    /** ISO 13616 registry lengths for the countries most people hold an account in. */
-    private val IBAN_LENGTHS = mapOf(
-        "AT" to 20, "BE" to 16, "CH" to 21, "DE" to 22, "DK" to 18, "ES" to 24, "FI" to 18, "FR" to 27, "GB" to 22,
-        "IE" to 22, "IT" to 27, "LU" to 20, "NL" to 18, "NO" to 15, "PL" to 28, "PT" to 25, "SE" to 24,
-    )
 
     private val VERHOEFF_D = arrayOf(
         intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9),

@@ -36,6 +36,12 @@ class MergePdfTool : ToolDescriptor {
     override val icon: ImageVector = OsIcons.Merge
     override val order: Int = 50
 
+    /** Merge takes a scan as well as a PDF: a scan joins through its PDF copy, made or reused (A6-010), so it is not PDF-only. */
+    override val pdfOnly: Boolean = false
+
+    /** Opens with the document the person is looking at pre-selected, and with an empty picker when none is given (A12c-404). */
+    override val takesOptionalDocument: Boolean = true
+
     override fun routeFor(documentId: String?): NavKey = PdfMergeRoute(initialDocumentId = documentId)
 }
 
@@ -44,6 +50,7 @@ class MergePdfTool : ToolDescriptor {
 @Inject
 class SplitPdfTool : ToolDescriptor {
     override val id: String = "organize.pdf-split"
+    // A scan is split through its PDF copy, which the copy step makes or reuses first (A6-010).
     override val needsPdf: Boolean = true
     override val group: ToolGroup = ToolGroup.PAGES
     override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_split_title
@@ -60,6 +67,7 @@ class SplitPdfTool : ToolDescriptor {
 @Inject
 class CompressPdfTool : ToolDescriptor {
     override val id: String = "optimize.pdf-compress"
+    // A scan is made smaller through its PDF copy, which the copy step makes or reuses first (A6-010).
     override val needsPdf: Boolean = true
     override val group: ToolGroup = ToolGroup.SHARE
     override val titleRes: Int = R.string.os_feature_pagetools_impl_tool_compress_title

@@ -6,6 +6,7 @@ import app.openscanner.engine.pdf.tiles.RenderLevels
 import app.openscanner.engine.pdf.tiles.TileGrid
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.SearchHit
 import kotlin.math.max
 import kotlin.math.min
 
@@ -22,6 +23,21 @@ internal object ViewerPlan {
 
     /** A piece of a page to draw: an image ([source]), the part of it to use ([src]) and where to draw it ([dst]). */
     data class Piece(val source: TileKey, val src: PixelBounds, val dst: PixelBounds)
+
+    /**
+     * The index of the first hit on [page] or after it, in [hits]. The hits come in document order, so the hits of one page are the run
+     * from this index while their page is [page]; a page with none gives the index of the next hit. Found by binary search, since a
+     * common word in a long document has thousands of hits and every page is drawn on every frame.
+     */
+    fun firstHitOn(hits: List<SearchHit>, page: Int): Int {
+        var low = 0
+        var high = hits.size
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (hits[middle].page < page) low = middle + 1 else high = middle
+        }
+        return low
+    }
 
     /** The page's preview level for thumbnails and previews, for a page of [size] whose longest edge is at most [edgePx]. */
     fun previewLevel(size: PdfSize, edgePx: Int): Int = RenderLevels.previewLevel(max(size.width, size.height), edgePx)

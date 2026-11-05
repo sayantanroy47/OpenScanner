@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.UprightBitmap
 import app.openscanner.engine.pdf.annot.PdfImage
 import java.io.ByteArrayOutputStream
@@ -16,10 +17,19 @@ import java.io.ByteArrayOutputStream
  * few hundred kilobytes a step, not the size of the photograph.
  *
  * The picture is turned upright by the shared decoder, which reads the EXIF orientation: a portrait photograph is stored
- * landscape with a tag saying so, and is placed as the person saw it. Returns null when the content cannot be opened or decoded.
- * Blocking: call it off the main thread.
+ * landscape with a tag saying so, and is placed as the person saw it. Returns null when the content cannot be opened or decoded: a picker
+ * URI can be revoked or unreadable, and that is said on screen rather than thrown out of the picker's callback. Blocking: call it off the
+ * main thread.
  */
-internal fun decodePicture(resolver: ContentResolver, uri: Uri): PdfImage? {
+internal fun decodePicture(resolver: ContentResolver, uri: Uri): PdfImage? = try {
+    decodeFlat(resolver, uri)
+} catch (unreadable: Exception) {
+    // A missing file, a revoked grant (SecurityException) or bytes that are not a picture.
+    OsLog.w("AnnotatePictures", "a picture could not be read: ${unreadable.javaClass.simpleName}")
+    null
+}
+
+private fun decodeFlat(resolver: ContentResolver, uri: Uri): PdfImage? {
     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
     val picture = UprightBitmap.decode(bytes, maxEdge = MAX_EDGE) ?: return null
     try {

@@ -18,6 +18,7 @@ import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.SourceMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import kotlin.time.Clock
@@ -128,12 +129,15 @@ class DocumentActions(
     /** Asks for [documentId] to be processed again, after a recipe changed (M1 1.5-03). */
     fun reprocess(documentId: DocumentId) = processing.request(documentId)
 
-    suspend fun rename(documentId: DocumentId, title: String): OsResult<Unit> =
-        if (title.isBlank()) {
+    /** Renames the document. The name is kept as the person typed it, without the spaces at either end. */
+    suspend fun rename(documentId: DocumentId, title: String): OsResult<Unit> {
+        val name = title.trim()
+        return if (name.isEmpty()) {
             OsResult.failure(OsError.Failed("error_title_empty"))
         } else {
-            repository.rename(documentId, title)
+            repository.rename(documentId, name)
         }
+    }
 
     /**
      * Trashes a document. It stays restorable for 30 days and no file is touched, so the undo
@@ -159,9 +163,22 @@ class DocumentActions(
                 repository.expiredTrash(emptyCutoff).filter { it.pageCount == 0 }
             // Only the purges that went through are counted: a document that could not be purged is still in Trash.
             val trash = trash()
-            expired.distinctBy { it.id }.count { document ->
-                trash?.purgeDocument(document.id) ?: repository.purge(document.id, deleteExports = true).isSuccess
+            var purged = 0
+            var firstFailure: Throwable? = null
+            for (document in expired.distinctBy { it.id }) {
+                // One document that throws must not hold the rest until the next run (A9c-022). Each purge is tried on its own, a
+                // cancellation stops the run, and the first failure is raised after the others are done, so the worker still retries.
+                try {
+                    val gone = trash?.purgeDocument(document.id) ?: repository.purge(document.id, deleteExports = true).isSuccess
+                    if (gone) purged++
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    if (firstFailure == null) firstFailure = failure
+                }
             }
+            firstFailure?.let { throw it }
+            purged
         }
 
     // ---------------------------------------------------------------- pages
@@ -180,36 +197,38 @@ class DocumentActions(
         return repository.deletePages(pageIds)
     }
 
-    suspend fun duplicatePage(pageId: PageId): OsResult<Page> = repository.duplicatePage(pageId)
+    /**
+     * Copies the page next to itself, through [PageOperations.duplicate], which asks for the copy to be processed (its picture is
+     * not made yet) and returns the undo that removes it.
+     */
+    suspend fun duplicatePage(pageId: PageId): OsResult<UndoToken> = operations.duplicate(pageId)
 
     suspend fun reorderPages(documentId: DocumentId, orderedIds: List<PageId>): OsResult<Unit> =
         repository.reorderPages(documentId, orderedIds)
 
-    /** Moves one page by [delta] positions; the grid's reorder controls call this. */
-    suspend fun movePage(documentId: DocumentId, pageId: PageId, delta: Int): OsResult<Unit> {
-        val pages = repository.pages(documentId)
-        val from = pages.indexOfFirst { it.id == pageId }
-        if (from < 0) return OsResult.failure(OsError.NotFound)
-        val to = (from + delta).coerceIn(0, pages.lastIndex)
-        if (to == from) return OsResult.success(Unit)
-        val reordered = pages.toMutableList().apply { add(to, removeAt(from)) }
-        return repository.reorderPages(documentId, reordered.map { it.id })
-    }
+    /**
+     * Moves one page by [delta] positions; the grid's and the filmstrip's reorder call this. Goes through [PageOperations.move], which
+     * returns the undo that puts the page back, so a reorder is taken back from the snackbar like every other page change (FR-UX-005).
+     * A move that would change nothing fails, and the caller offers no undo for it.
+     */
+    suspend fun movePage(documentId: DocumentId, pageId: PageId, delta: Int): OsResult<UndoToken> =
+        operations.move(documentId, pageId, delta)
 
     /**
      * Turns a page a quarter turn. Goes through [PageOperations.rotate], which marks the turn as the person's (so the orientation
      * model never turns it back) and asks for the page to be processed, so the grid's thumbnail turns with it.
      */
-    suspend fun rotatePage(pageId: PageId, degrees: Int): OsResult<Unit> = operations.rotate(pageId, degrees).map { }
+    suspend fun rotatePage(pageId: PageId, degrees: Int): OsResult<UndoToken> = operations.rotate(pageId, degrees)
 
     /**
-     * Puts the page back to the crop it was captured with, keeping a snapshot first. Goes through [PageOperations.resetEdits],
-     * which keeps the detected corners to return to; a reset that cleared them would leave the review screen nothing to restore.
+     * Puts the page back to the edits it was captured with, keeping a snapshot first, and returns the undo that puts the edits back.
+     * Goes through [PageOperations.resetEdits], which keeps the detected corners to return to; a reset that cleared them would leave
+     * the review screen nothing to restore.
      */
-    suspend fun resetPage(pageId: PageId): OsResult<Unit> {
+    suspend fun resetPage(pageId: PageId): OsResult<UndoToken> {
         val page = repository.page(pageId) ?: return OsResult.failure(OsError.NotFound)
         repository.snapshot(page.documentId, reason = "reset-page").getOrNull()
-        return operations.resetEdits(pageId).map { }
+        return operations.resetEdits(pageId)
     }
 
     /** Restores pages the user just deleted, in their original order. */

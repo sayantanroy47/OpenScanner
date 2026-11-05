@@ -99,6 +99,9 @@ class FingerRemovalOp : RecipeOpHandler {
             val visited = BooleanArray(w * h)
             val stack = IntArray(w * h)
             var found = false
+            // The pixels of the region being read, as plain integers: a region of skin can be most of a page, and a list of boxed
+            // numbers for it would cost several times the memory.
+            var members = IntArray(INITIAL_MEMBERS)
             for (start in skin.indices) {
                 if (!skin[start] || visited[start]) continue
                 var top = 0
@@ -106,10 +109,10 @@ class FingerRemovalOp : RecipeOpHandler {
                 var inBand = 0
                 stack[top++] = start
                 visited[start] = true
-                val members = ArrayList<Int>()
                 while (top > 0) {
                     val at = stack[--top]
-                    members += at
+                    if (area == members.size) members = members.copyOf(area * 2)
+                    members[area] = at
                     area++
                     val x = at % w
                     val y = at / w
@@ -120,7 +123,7 @@ class FingerRemovalOp : RecipeOpHandler {
                     if (y < h - 1) top = visit(at + w, skin, visited, stack, top)
                 }
                 if (area >= minArea && inBand >= area * IN_BAND) {
-                    members.forEach { mask[it] = true }
+                    for (member in 0 until area) mask[members[member]] = true
                     found = true
                 }
             }
@@ -170,6 +173,7 @@ class FingerRemovalOp : RecipeOpHandler {
 
         private const val MIN_LUMA = 40
         private const val MIN_PIXELS = 24
+        private const val INITIAL_MEMBERS = 1024
 
         /**
          * The least chroma, in YCbCr levels from neutral, that skin can have. Cream and yellowed paper score about 17 to 20 and pale

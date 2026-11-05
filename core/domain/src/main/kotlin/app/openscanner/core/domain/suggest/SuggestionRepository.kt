@@ -51,11 +51,17 @@ class SuggestionRepository(
     private val dispatchers: AppDispatchers,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /**
+     * False when the organisation's managed configuration turns on-device AI off (`disable_ai`, A11d-026): the inbox shows no
+     * suggestion and none is written, the naming stage's included. The history of changes already made stays readable and undoable.
+     */
+    private val aiAllowed: () -> Boolean = { true },
 ) {
     /** The pending suggestions, most confident first. */
-    fun observePending(): Flow<List<Suggestion>> = suggestions.observePending().map { rows -> rows.map(::toDomain) }
+    fun observePending(): Flow<List<Suggestion>> =
+        suggestions.observePending().map { rows -> if (aiAllowed()) rows.map(::toDomain) else emptyList() }
 
-    fun observePendingCount(): Flow<Int> = suggestions.observePendingCount()
+    fun observePendingCount(): Flow<Int> = suggestions.observePendingCount().map { count -> if (aiAllowed()) count else 0 }
 
     /** Every AI change, newest first, as far as [limit]. */
     fun observeHistory(limit: Int = HISTORY_LIMIT): Flow<List<AiChange>> =
@@ -93,11 +99,13 @@ class SuggestionRepository(
      * not come back: its id is the same and the insert leaves the existing row alone.
      */
     suspend fun replacePending(documentId: DocumentId, kind: String, proposals: List<Suggestion>) = withContext(dispatchers.io) {
+        if (!aiAllowed()) return@withContext
         suggestions.replacePendingOfKind(documentId.value, kind, proposals.map(::toEntity))
     }
 
     /** Replaces every pending suggestion of [documentId] except those of [kind]. */
     suspend fun replacePendingExcept(documentId: DocumentId, kind: String, proposals: List<Suggestion>) = withContext(dispatchers.io) {
+        if (!aiAllowed()) return@withContext
         suggestions.replacePendingExcept(documentId.value, kind, proposals.map(::toEntity))
     }
 
@@ -119,6 +127,16 @@ class SuggestionRepository(
     /** Records how a suggestion was resolved: its status, and the value the person settled on. */
     suspend fun resolve(suggestionId: String, status: SuggestionStatus, value: String) = withContext(dispatchers.io) {
         suggestions.resolve(suggestionId, status.name, value, now())
+    }
+
+    /**
+     * Puts a resolved suggestion back in the inbox as pending, under its own id: the undo of a rejection, and of an acceptance whose
+     * change was taken back (A9e-019). Nothing is written while the organisation has AI turned off, as for every other write here.
+     */
+    suspend fun reopen(suggestionId: String) = withContext(dispatchers.io) {
+        if (!aiAllowed()) return@withContext
+        val row = suggestions.byId(suggestionId) ?: return@withContext
+        suggestions.resolve(suggestionId, SuggestionStatus.PENDING.name, row.value, now())
     }
 
     /** Writes one AI change to the history and returns its id. */

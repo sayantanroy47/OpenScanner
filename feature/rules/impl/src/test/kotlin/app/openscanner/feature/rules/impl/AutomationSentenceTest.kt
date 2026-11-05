@@ -14,6 +14,8 @@ import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.RuleCondition
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.TagId
+import app.openscanner.core.model.TextMatcher
+import app.openscanner.core.model.TextSubject
 import com.google.common.truth.Truth.assertThat
 import kotlinx.serialization.json.JsonObject
 import org.junit.Test
@@ -89,6 +91,25 @@ class AutomationSentenceTest {
     }
 
     @Test
+    fun `a text condition says where it looks and how it matches (A11e)`() {
+        val title = automation(
+            AutomationTrigger.Finished,
+            listOf(AutomationStep.SetPinned(true)),
+            RuleCondition.Group(items = listOf(RuleCondition.TextContains(subject = TextSubject.TITLE, terms = "Invoice"))),
+        )
+        assertThat(text(title)).isEqualTo("When a document has been read and its name mentions Invoice, pin it.")
+
+        val pattern = automation(
+            AutomationTrigger.Finished,
+            listOf(AutomationStep.SetPinned(true)),
+            RuleCondition.Group(
+                items = listOf(RuleCondition.TextContains(matcher = TextMatcher.REGEX, terms = "\\d{4}")),
+            ),
+        )
+        assertThat(text(pattern)).isEqualTo("When a document has been read and it mentions \\d{4} (a pattern), pin it.")
+    }
+
+    @Test
     fun `the changeable words are emphasised and the rest is not`() {
         val spans = AutomationSentence.render(
             automation(AutomationTrigger.Scanned(SourceMode.RECEIPT), listOf(AutomationStep.MoveToFolder(receipts))),
@@ -96,6 +117,13 @@ class AutomationSentenceTest {
         )
         assertThat(spans.filter { it.emphasis }.map { it.text }).containsExactly("a receipt", "Receipts 2026").inOrder()
         assertThat(spans.filterNot { it.emphasis }.joinToString("") { it.text }).isEqualTo("When  is scanned, file it in .")
+    }
+
+    @Test
+    fun `a rename step names its parts, with the name's words bold`() {
+        val spans = AutomationSentence.step(AutomationStep.Rename("{date:yyyy-MM-dd} {issuer}"), EnglishWords)
+        assertThat(SentenceFormat.text(spans)).isEqualTo("rename it Date · Issuer")
+        assertThat(spans.filter { it.emphasis }.map { it.text }).containsExactly("Date · Issuer")
     }
 
     @Test
@@ -114,7 +142,7 @@ class AutomationSentenceTest {
             AutomationStep.FileStep("from-a-newer-build"),
         )
         assertThat(steps.map { SentenceFormat.text(AutomationSentence.step(it, EnglishWords)) }).containsExactly(
-            "give it a new name",
+            "rename it Date · Issuer",
             "take it out of its folder",
             "take off Tax",
             "mark it Sage",
@@ -168,6 +196,9 @@ class AutomationSentenceTest {
             SentenceKey.LIST_START, SentenceKey.LIST_MIDDLE, SentenceKey.OR_START, SentenceKey.OR_MIDDLE -> "%1\$s, %2\$s"
             SentenceKey.OR_TWO, SentenceKey.OR_END -> "%1\$s or %2\$s"
             SentenceKey.COND_MENTIONS -> "it mentions %1\$s"
+            SentenceKey.COND_MENTIONS_TITLE -> "its name mentions %1\$s"
+            SentenceKey.COND_MENTIONS_ISSUER -> "who sent it mentions %1\$s"
+            SentenceKey.COND_MATCH_HOW -> "%1\$s (%2\$s)"
             SentenceKey.COND_IS_TYPE -> "it is %1\$s"
             SentenceKey.COND_TAGGED -> "it is tagged %1\$s"
             SentenceKey.COND_NOT_TAGGED -> "it is not tagged %1\$s"
@@ -176,7 +207,7 @@ class AutomationSentenceTest {
             SentenceKey.COND_PAGES -> "its pages are %1\$s %2\$s"
             SentenceKey.COND_FIELD -> "its %1\$s is %2\$s %3\$s"
             SentenceKey.COND_GROUP -> "%1\$s more conditions match"
-            SentenceKey.STEP_RENAME -> "give it a new name"
+            SentenceKey.STEP_RENAME -> "rename it %1\$s"
             SentenceKey.STEP_MOVE -> "file it in %1\$s"
             SentenceKey.STEP_MOVE_TOP -> "take it out of its folder"
             SentenceKey.STEP_ADD_TAGS -> "tag it %1\$s"
@@ -200,6 +231,9 @@ class AutomationSentenceTest {
 
         override fun typeNoun(type: DocumentType): String = if (type == DocumentType.RECEIPT) "a receipt" else "a document"
 
+        override fun renameTemplate(template: String): String =
+            TemplateParts.label(template, { it.replaceFirstChar(Char::uppercase) }, " · ")
+
         override fun cadence(cadence: Cadence): String = when (cadence) {
             Cadence.DAILY -> "day"
             Cadence.WEEKLY -> "week"
@@ -209,6 +243,14 @@ class AutomationSentenceTest {
         override fun folder(id: FolderId): String = if (id.value == "f-receipts") "Receipts 2026" else "a folder that is gone"
 
         override fun tag(id: TagId): String = if (id.value == "t-tax") "Tax" else "a tag that is gone"
+
+        override fun matcher(matcher: TextMatcher): String = when (matcher) {
+            TextMatcher.ANY_WORD -> "any of the words"
+            TextMatcher.ALL_WORDS -> "all of the words"
+            TextMatcher.EXACT_PHRASE -> "an exact phrase"
+            TextMatcher.REGEX -> "a pattern"
+            TextMatcher.FUZZY -> "typos allowed"
+        }
 
         override fun destination(id: String): String = if (id == "drive") "Google Drive" else "another place"
 

@@ -11,7 +11,13 @@ import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.RasterizedPage
 import app.openscanner.engine.pdf.edit.PdfEditEngine
 import app.openscanner.engine.pdf.edit.PdfEditor
+import app.openscanner.engine.pdf.PdfWord
+import app.openscanner.engine.pdf.PdfWriteResult
 import app.openscanner.engine.pdf.searchable.SearchableMode
+import app.openscanner.engine.pdf.structure.OutlineEntry
+import app.openscanner.engine.pdf.structure.PageLabelRange
+import app.openscanner.engine.pdf.structure.PageLabelStyle
+import app.openscanner.engine.pdf.viewer.PdfLinkTarget
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfLink
@@ -50,19 +56,25 @@ class PdfStructureActionsTest {
         return PdfPageText(codes, boxes)
     }
 
-    private class FakeDocument(private val pages: List<PdfPageText>) : PdfDocument {
+    private class FakeDocument(
+        private val pages: List<PdfPageText>,
+        private val bookmarks: List<PdfOutlineItem> = emptyList(),
+    ) : PdfDocument {
         override val pageCount: Int get() = pages.size
         override suspend fun pageSize(index: Int) = PdfSize(600f, 800f)
         override suspend fun pageLabel(index: Int) = (index + 1).toString()
-        override suspend fun outline(): List<PdfOutlineItem> = emptyList()
+        override suspend fun outline(): List<PdfOutlineItem> = bookmarks
         override suspend fun links(index: Int): List<PdfLink> = emptyList()
         override suspend fun renderTile(request: TileRequest): RenderedTile? = null
         override suspend fun pageText(index: Int): PdfPageText = pages[index]
         override suspend fun close() = Unit
     }
 
-    private class FakePdfEngine(private val pages: List<PdfPageText>) : PdfEngine {
-        override suspend fun open(source: PdfSource, password: String?): PdfDocument = FakeDocument(pages)
+    private class FakePdfEngine(
+        private val pages: List<PdfPageText>,
+        private val bookmarks: List<PdfOutlineItem> = emptyList(),
+    ) : PdfEngine {
+        override suspend fun open(source: PdfSource, password: String?): PdfDocument = FakeDocument(pages, bookmarks)
     }
 
     private class FakeRecognizer(override val isAvailable: Boolean) : TextRecognizer {
@@ -167,5 +179,74 @@ class PdfStructureActionsTest {
         assertThat(subject.undoLastEdit(file)).isTrue()
         assertThat(file.readText()).isEqualTo("original")
         assertThat(subject.undoLastEdit(file)).isFalse()
+    }
+
+    /** An edit engine whose files have [labels] and that records what is written into each file. */
+    private class RecordingEditEngine(private val labels: List<PageLabelRange>) : PdfEditEngine {
+        val outlines = mutableMapOf<String, List<OutlineEntry>>()
+        val labelsWritten = mutableMapOf<String, List<PageLabelRange>>()
+        val saved = mutableListOf<String>()
+
+        override suspend fun open(file: File): PdfEditor = object : PdfEditor {
+            override val pageCount: Int = 2
+
+            override suspend fun addTextLayer(index: Int, words: List<PdfWord>, size: PdfSize) = Unit
+
+            override suspend fun replaceOutline(entries: List<OutlineEntry>) {
+                outlines[file.name] = entries
+            }
+
+            override suspend fun replacePageLabels(ranges: List<PageLabelRange>) {
+                labelsWritten[file.name] = ranges
+            }
+
+            override suspend fun pageLabelRanges(): List<PageLabelRange> = labels
+
+            override suspend fun saveIncrementally() {
+                saved += file.name
+            }
+
+            override suspend fun close() = Unit
+        }
+    }
+
+    @Test
+    fun drawing_every_page_again_keeps_the_bookmarks_and_page_labels() = runTest {
+        val file = folder.newFile("book.pdf").apply { writeText("original") }
+        val labels = listOf(PageLabelRange(0, PageLabelStyle.ROMAN_LOWER), PageLabelRange(1, PageLabelStyle.DECIMAL))
+        val edits = RecordingEditEngine(labels)
+        val writer = object : PdfExporter {
+            override val engineVersion: String = "test"
+            override suspend fun write(
+                destination: String,
+                title: String,
+                pages: Sequence<app.openscanner.engine.pdf.PdfPageImage>,
+                textFor: ((index: Int) -> List<PdfWord>)?,
+                attachments: List<app.openscanner.engine.pdf.PdfAttachment>,
+            ): PdfWriteResult {
+                pages.toList()
+                File(destination).writeText("drawn again")
+                return PdfWriteResult.Written(destination, 11)
+            }
+        }
+        val subject = PdfStructureActions(
+            dispatchers = TestDispatchers(eager = true),
+            pdfEngine = FakePdfEngine(
+                listOf(pageText("Preface"), pageText("Chapter")),
+                bookmarks = listOf(PdfOutlineItem("Chapter 1", 0, PdfLinkTarget.Page(1))),
+            ),
+            editEngine = edits,
+            rasterizer = FakeRasterizer(),
+            exporter = writer,
+            recognizers = RecognizerRegistry(listOf(FakeRecognizer(isAvailable = true))),
+        )
+
+        val result = subject.makeSearchable(file, SearchableMode.FORCE, listOf("en"))
+
+        assertThat(result).isInstanceOf(SearchableResult.Done::class.java)
+        assertThat(file.readText()).isEqualTo("drawn again")
+        assertThat(edits.outlines["book.pdf.working"]).containsExactly(OutlineEntry("Chapter 1", 1, 0))
+        assertThat(edits.labelsWritten["book.pdf.working"]).isEqualTo(labels)
+        assertThat(edits.saved).contains("book.pdf.working")
     }
 }

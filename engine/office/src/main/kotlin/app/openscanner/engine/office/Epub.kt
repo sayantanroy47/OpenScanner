@@ -130,13 +130,13 @@ object EpubWriter {
                 BlockKind.HEADING -> {
                     val level = OfficeText.headingLevel(block.level)
                     val id = headingIds[item] ?: ""
-                    out.append("<h$level id=\"").append(id).append("\">").append(HtmlWriter.inline(block))
-                        .append("</h$level>\n")
+                    out.append("<h$level id=\"").append(id).append("\"").append(HtmlWriter.direction(block)).append(">")
+                        .append(HtmlWriter.inline(block)).append("</h$level>\n")
                     index++
                 }
 
                 BlockKind.PARAGRAPH -> {
-                    out.append("<p>").append(HtmlWriter.inline(block)).append("</p>\n")
+                    out.append("<p${HtmlWriter.direction(block)}>").append(HtmlWriter.inline(block)).append("</p>\n")
                     index++
                 }
 
@@ -160,7 +160,7 @@ object EpubWriter {
                         out.append("<figure><img src=\"../images/").append(name).append("\" alt=\"")
                             .append(Xml.text(alt)).append("\"/></figure>\n")
                     } else if (block.lines.isNotEmpty()) {
-                        out.append("<p>").append(HtmlWriter.inline(block)).append("</p>\n")
+                        out.append("<p${HtmlWriter.direction(block)}>").append(HtmlWriter.inline(block)).append("</p>\n")
                     }
                     index++
                 }

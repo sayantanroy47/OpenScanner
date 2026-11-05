@@ -28,15 +28,23 @@ object ReadingOrder {
     /** A paragraph or column: the indices of its lines, in reading order. */
     data class Block(val lines: List<Int>)
 
-    /** The blocks of the page in reading order. Every index in `0 until boxes.size` appears exactly once. */
-    fun blocks(boxes: List<Box>): List<Block> {
+    /**
+     * The blocks of the page in reading order. Every index in `0 until boxes.size` appears exactly once.
+     *
+     * Every coordinate must be in **one unit on both axes** (A3b-001). A box in fractions of a page has its x measured in the
+     * page width and its y in the page height, so a gutter across x is compared with a line height down y on a different scale:
+     * the effective threshold is then about 1.06 line heights on an A4 portrait and about 2.1 on a landscape page. The caller
+     * scales both axes by the same length, such as the page height.
+     * [minVerticalGap] is the gutter threshold in line heights; it is only right for that same-unit input.
+     */
+    fun blocks(boxes: List<Box>, minVerticalGap: Float = MIN_VERTICAL_GAP): List<Block> {
         if (boxes.isEmpty()) return emptyList()
         val out = ArrayList<Block>()
-        cut(boxes, boxes.indices.toList(), out)
+        cut(boxes, boxes.indices.toList(), minVerticalGap, out)
         return out
     }
 
-    private fun cut(boxes: List<Box>, group: List<Int>, out: MutableList<Block>) {
+    private fun cut(boxes: List<Box>, group: List<Int>, minVerticalGap: Float, out: MutableList<Block>) {
         if (group.size <= 1) {
             out.add(Block(group))
             return
@@ -46,7 +54,7 @@ object ReadingOrder {
         val vertical = widestGap(group, { boxes[it].left }, { boxes[it].right })
 
         val horizontalOk = horizontal != null && horizontal.width >= MIN_HORIZONTAL_GAP * lineHeight
-        val verticalOk = vertical != null && vertical.width >= MIN_VERTICAL_GAP * lineHeight &&
+        val verticalOk = vertical != null && vertical.width >= minVerticalGap * lineHeight &&
             isGutter(boxes, group, vertical)
         val useVertical = verticalOk && (!horizontalOk || vertical!!.width > horizontal!!.width)
         val gap = when {
@@ -66,8 +74,8 @@ object ReadingOrder {
             out.add(Block(rows(boxes, group)))
             return
         }
-        cut(boxes, first, out)
-        cut(boxes, second, out)
+        cut(boxes, first, minVerticalGap, out)
+        cut(boxes, second, minVerticalGap, out)
     }
 
     private class Gap(val position: Float, val width: Float)
@@ -132,8 +140,16 @@ object ReadingOrder {
     /** A paragraph break: a gap at least this many line heights tall splits the region. */
     const val MIN_HORIZONTAL_GAP = 0.75f
 
-    /** A gutter: a gap at least this many line heights wide splits the region. */
-    const val MIN_VERTICAL_GAP = 1.5f
+    /**
+     * A gutter: a gap at least this many line heights wide splits the region.
+     *
+     * Measured with the app's own detector and recogniser on justified two-column pages (A3b-001, 2026-10-29). With one unit on
+     * both axes, a gutter whose band measures 1.49 line heights is split at 0.8 and at 1.0 and 1.2, but not at 1.5; a band of
+     * 0.94 is split only at 0.8. The receipt, prose and two-column guard pages keep their order at every value tried. The old
+     * 1.5 was compared across mixed units, which cut a band of about 1.06 line heights on an A4 portrait and about 2.1 on a
+     * landscape page, so the same gutter was split on one page and not on the other.
+     */
+    const val MIN_VERTICAL_GAP = 0.8f
 
     /** A gutter is at most this fraction of the narrower column's median line width; wider is a label and a figure. */
     const val MAX_GUTTER_TO_COLUMN = 0.5f

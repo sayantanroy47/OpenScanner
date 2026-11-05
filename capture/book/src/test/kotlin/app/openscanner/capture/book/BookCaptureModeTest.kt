@@ -2,10 +2,14 @@
 package app.openscanner.capture.book
 
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Point
+import app.openscanner.core.model.Quad
 import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.testing.FakeCaptureContext
 import app.openscanner.engine.imaging.LumaImage
+import app.openscanner.feature.camera.contract.CaptureContext
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -27,6 +31,13 @@ class BookCaptureModeTest {
             }
         }
         return LumaImage(width, height, pixels)
+    }
+
+    @Test
+    fun a_spread_cuts_its_own_crop_so_the_camera_does_not_offer_one_to_adjust() {
+        // The halves replace the outline as soon as the shot is kept, so an outline adjusted on the crop check would be lost (A1-013).
+        assertThat(LtrBookCaptureMode().cutsOwnCrop).isTrue()
+        assertThat(RtlBookCaptureMode().cutsOwnCrop).isTrue()
     }
 
     @Test
@@ -117,6 +128,38 @@ class BookCaptureModeTest {
         val (first, second) = context.pageIds()
         assertThat(context.crops.getValue(first).topRight.x).isWithin(0.001f).of(0.5f - BookCaptureMode.GUTTER_FRACTION)
         assertThat(context.crops.getValue(second).topLeft.x).isWithin(0.001f).of(0.5f + BookCaptureMode.GUTTER_FRACTION)
+    }
+
+    @Test
+    fun a_spread_is_split_inside_the_part_of_the_picture_the_viewfinder_showed() = runTest {
+        // A tall screen shows the middle 60 % of the picture's width: the halves stay inside it, not out to the sensor's edges.
+        val fake = FakeCaptureContext(mode = SourceMode.BOOK, initialPages = 1)
+        val shown = Quad(Point(0.2f, 0f), Point(0.8f, 0f), Point(0.8f, 1f), Point(0.2f, 1f))
+        val context = object : CaptureContext by fake {
+            override suspend fun cropOf(pageId: PageId): Quad = shown
+        }
+        // The binding sits at 0.5 of the whole picture, which is the middle of the shown part too.
+        fake.luma = spread(0.5f)
+
+        LtrBookCaptureMode().onCaptured(context, 0)
+
+        val (first, second) = fake.pageIds()
+        val left = fake.crops.getValue(first)
+        val right = fake.crops.getValue(second)
+        assertThat(left.topLeft.x).isWithin(0.001f).of(0.2f)
+        assertThat(right.topRight.x).isWithin(0.001f).of(0.8f)
+        // The trim at the join is a share of the shown width (0.6), either side of the binding.
+        assertThat(left.topRight.x).isWithin(0.012f).of(0.5f - BookCaptureMode.GUTTER_FRACTION * 0.6f)
+        assertThat(right.topLeft.x).isWithin(0.012f).of(0.5f + BookCaptureMode.GUTTER_FRACTION * 0.6f)
+    }
+
+    @Test
+    fun a_crop_too_small_to_be_a_frame_is_ignored_and_the_whole_picture_is_split() {
+        val sliver = Quad(Point(0.5f, 0f), Point(0.52f, 0f), Point(0.52f, 1f), Point(0.5f, 1f))
+        val frame = BookCaptureMode.Frame.of(sliver)
+        assertThat(frame.left).isEqualTo(0f)
+        assertThat(frame.right).isEqualTo(1f)
+        assertThat(BookCaptureMode.Frame.of(null).width).isEqualTo(1f)
     }
 
     @Test

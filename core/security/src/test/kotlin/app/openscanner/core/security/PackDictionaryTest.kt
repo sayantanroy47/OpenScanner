@@ -73,4 +73,11 @@ class PackDictionaryTest {
         )
         hostile.forEach { PackDictionary.fromYaml(it) }
     }
+
+    @Test
+    fun a_code_point_beyond_unicode_is_dropped_and_the_rest_is_still_read() {
+        val yaml = "PostProcess:\n  character_dict:\n  - \"\\U00110000\"\n  - ok\n"
+
+        assertThat(PackDictionary.fromYaml(yaml)).containsExactly("", "ok").inOrder()
+    }
 }

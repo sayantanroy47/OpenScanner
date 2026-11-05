@@ -47,7 +47,7 @@ class MovesScreenshotTest(
         screenshot.setContent {
             val glass = rememberGlassState()
             Column(Modifier.fillMaxSize().background(OsTheme.colors.paper)) {
-                SelectionBar(state = state, glass = glass, onAction = {}, onMakeIdPhoto = {}, onDeleted = {})
+                SelectionBar(state = state, glass = glass, onAction = {}, onMakeIdPhoto = {})
             }
         }
         screenshot.capture("document_selection_bar")

@@ -2,34 +2,60 @@
 package app.openscanner.engine.office
 
 import java.io.ByteArrayOutputStream
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** A cell: text, or a number a spreadsheet can add up. */
+/** A cell: text, a number a spreadsheet can add up, or a date. */
 sealed interface Cell {
     data class Text(val value: String) : Cell
 
     data class Number(val value: Double) : Cell
 
+    /**
+     * A calendar date, written as a date cell in the `yyyy-mm-dd` format, so a spreadsheet sorts, filters and subtracts it as a date
+     * (B11 CROSS-1). Written as text it sorts by its characters and cannot be used in a date formula.
+     */
+    data class Date(val value: LocalDate) : Cell
+
     companion object {
         private val PLAIN_NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?")
+
+        /**
+         * The digits a spreadsheet keeps exactly. A number with more is stored rounded to these, so a 16-digit card or stock
+         * number would come back changed; such a value stays text.
+         */
+        private const val MAX_PRECISION_DIGITS = 15
+
+        /**
+         * The digits from which a whole number is an identifier rather than a quantity (A5-017). An EAN-13 barcode, an account or a
+         * part number of this length is shown as "5.9E+12" once it is a number, and it is not something anyone adds up, so it stays text.
+         */
+        private const val IDENTIFIER_DIGITS = 12
+        private val WHOLE_NUMBER = Regex("[+-]?[0-9]+")
 
         /**
          * The cell for text read off a page: a plain number becomes a number and anything else stays text.
          *
          * Deliberately narrow: "007", "+44 20", "1,234" and "12/03" stay as they were written, because turning an identifier,
-         * a phone number or a date into a number loses the thing a person typed it for. An empty string is an empty cell.
+         * a phone number or a date into a number loses the thing a person typed it for. A whole number of [IDENTIFIER_DIGITS] digits
+         * or more (a barcode) stays text for the same reason, and so does a number longer than the spreadsheet can hold exactly
+         * ("4111111111111111"). An empty string is an empty cell.
          */
         fun infer(text: String): Cell {
             val trimmed = text.trim()
             if (trimmed.isEmpty()) return Text("")
-            if (PLAIN_NUMBER.matches(trimmed)) {
+            if (PLAIN_NUMBER.matches(trimmed) && trimmed.count { it.isDigit() } <= MAX_PRECISION_DIGITS && !isIdentifier(trimmed)) {
                 trimmed.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { return Number(it) }
             }
             return Text(text)
         }
+
+        /** Whether [text] is a whole number of identifier length, which a spreadsheet would show in exponent form. */
+        private fun isIdentifier(text: String): Boolean =
+            WHOLE_NUMBER.matches(text) && text.count { it.isDigit() } >= IDENTIFIER_DIGITS
     }
 }
 
@@ -49,7 +75,7 @@ data class Merge(val firstRow: Int, val firstColumn: Int, val lastRow: Int, val 
  *
  * The package is the smallest one Excel, LibreOffice and Google Sheets all open: the content types, the root and workbook
  * relationships, the workbook with its sheets, one worksheet per sheet, a shared-strings table, and a stylesheet with the
- * two looks used (plain, and bold for a header row). Text goes through the shared-strings table, which is what every office
+ * three looks used (plain, bold for a header row, and a date). Text goes through the shared-strings table, which is what every office
  * program writes itself and so the form every reader is tested against.
  *
  * ## Deterministic
@@ -105,11 +131,20 @@ object XlsxWriter {
         return out.reverse().toString()
     }
 
-    /** Sheet names Excel accepts: at most 31 characters, none of `\ / ? * [ ] :`, not empty, and no two the same. */
+    /**
+     * Sheet names Excel accepts: at most 31 characters, none of `\ / ? * [ ] :`, none of the characters XML cannot hold (a control
+     * character would make the workbook refuse to open), no apostrophe at either end (Excel refuses that name too), not empty, and no
+     * two the same.
+     */
     internal fun uniqueNames(requested: List<String>): List<String> {
         val taken = HashSet<String>()
         return requested.mapIndexed { index, raw ->
-            val cleaned = raw.map { if (it in "\\/?*[]:") ' ' else it }.joinToString("").trim().take(MAX_NAME)
+            val cleaned = buildString {
+                raw.codePoints().forEach { cp ->
+                    val forbidden = cp < 0x80 && cp.toChar() in FORBIDDEN_NAME_CHARS
+                    appendCodePoint(if (forbidden || !Xml.isXmlCodePoint(cp)) ' '.code else cp)
+                }
+            }.trim().trim('\'').trim().take(MAX_NAME)
             val base = cleaned.ifEmpty { "Sheet${index + 1}" }
             var name = base
             var n = 2
@@ -149,20 +184,35 @@ object XlsxWriter {
         val data = StringBuilder()
         sheet.rows.forEachIndexed { r, row ->
             data.append("<row r=\"${r + 1}\">")
-            row.forEachIndexed { c, cell ->
+            row.forEachIndexed { c, original ->
                 val ref = reference(c, r)
                 val style = if (sheet.headerRow && r == 0) " s=\"1\"" else ""
+                // A value a spreadsheet cannot hold (NaN, infinity) is written as its words: "NaN" in a <v> makes the file unreadable.
+                val cell = if (original is Cell.Number && !original.value.isFinite()) {
+                    Cell.Text(original.value.toString())
+                } else {
+                    original
+                }
                 when (cell) {
                     is Cell.Number -> {
                         data.append("<c r=\"$ref\"$style><v>${number(cell.value)}</v></c>")
                         widths[c] = maxOf(widths[c], number(cell.value).length)
                     }
 
+                    is Cell.Date -> {
+                        // A date is never a header, so it takes the date style whatever the row is.
+                        val serial = cell.value.toEpochDay() + EXCEL_EPOCH_DAYS
+                        data.append("<c r=\"$ref\" s=\"$DATE_STYLE\"><v>$serial</v></c>")
+                        widths[c] = maxOf(widths[c], DATE_WIDTH)
+                    }
+
                     is Cell.Text -> {
                         if (cell.value.isEmpty()) {
                             if (style.isNotEmpty()) data.append("<c r=\"$ref\"$style/>")
                         } else {
-                            data.append("<c r=\"$ref\"$style t=\"s\"><v>${strings.id(cell.value)}</v></c>")
+                            // Excel holds at most 32,767 characters in a cell and calls a longer one unreadable content.
+                            val value = cell.value.take(MAX_CELL_CHARS)
+                            data.append("<c r=\"$ref\"$style t=\"s\"><v>${strings.id(value)}</v></c>")
                             widths[c] = maxOf(widths[c], cell.value.lines().maxOf { it.length })
                         }
                     }
@@ -196,15 +246,19 @@ object XlsxWriter {
         if (value == Math.rint(value) && Math.abs(value) < 1e15) value.toLong().toString() else value.toString()
 
     private fun textElement(text: String): String {
-        val clean = text.filter { isXmlChar(it) }
+        val clean = xmlSafe(text)
         val edge = clean.isNotEmpty() && (clean.first().isWhitespace() || clean.last().isWhitespace())
         val preserve = if (edge || '\n' in clean) " xml:space=\"preserve\"" else ""
         return "<t$preserve>${escape(clean)}</t>"
     }
 
-    /** The characters XML 1.0 allows; the rest (most control characters) cannot be written at all. */
-    private fun isXmlChar(c: Char): Boolean =
-        c == '\t' || c == '\n' || c == '\r' || (c >= ' ' && c != '￾' && c != '￿')
+    /**
+     * The text with the characters XML 1.0 cannot hold removed, by code point: most control characters, U+FFFE and U+FFFF, and a lone
+     * surrogate. The same rule the other writers apply through [Xml.text]; a lone surrogate would otherwise become a question mark.
+     */
+    private fun xmlSafe(text: String): String = buildString {
+        text.codePoints().forEach { cp -> if (Xml.isXmlCodePoint(cp)) appendCodePoint(cp) }
+    }
 
     private fun escape(text: String): String = buildString {
         for (c in text) {
@@ -266,6 +320,16 @@ object XlsxWriter {
     private const val CT_STYLES = "$CT_BASE.styles+xml"
     private const val CT_STRINGS = "$CT_BASE.sharedStrings+xml"
     private const val MAX_NAME = 31
+
+    /** The most characters an Excel cell holds. */
+    private const val MAX_CELL_CHARS = 32_767
+    private const val FORBIDDEN_NAME_CHARS = "\\/?*[]:"
+    /** The cell format a date is written in: cell format 2 of [STYLES]. */
+    private const val DATE_STYLE = 2
+
+    /** The day of the serial date that is 1 January 1970 in the 1900 date system spreadsheets use (serial 25569). */
+    private const val EXCEL_EPOCH_DAYS = 25569L
+    private const val DATE_WIDTH = 10
     private const val MIN_WIDTH = 8
     private const val MAX_WIDTH = 60
 
@@ -274,7 +338,7 @@ object XlsxWriter {
         "<Relationship Id=\"rId1\" Type=\"$REL_BASE/officeDocument\" Target=\"xl/workbook.xml\"/>" +
         "</Relationships>"
 
-    /** Fonts 0 (regular) and 1 (bold); cell formats 0 (plain) and 1 (bold, for a header row). */
+    /** Fonts 0 (regular) and 1 (bold); cell formats 0 (plain), 1 (bold, for a header row) and 2 (a date). */
     private const val FONTS = "<fonts count=\"2\">" +
         "<font><sz val=\"11\"/><name val=\"Calibri\"/></font>" +
         "<font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>"
@@ -284,11 +348,14 @@ object XlsxWriter {
         "<border><left/><right/><top/><bottom/><diagonal/></border></borders>"
     private const val STYLE_XFS = "<cellStyleXfs count=\"1\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>"
-    private const val CELL_XFS = "<cellXfs count=\"2\">" +
+    /** The date format: custom format 164, `yyyy-mm-dd` (the hyphen escaped as the format grammar wants it). */
+    private const val NUMBER_FORMATS = "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"yyyy\\-mm\\-dd\"/></numFmts>"
+    private const val CELL_XFS = "<cellXfs count=\"3\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
-        "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs>"
+        "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/>" +
+        "<xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/></cellXfs>"
     private const val CELL_STYLES = "<cellStyles count=\"1\">" +
         "<cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>"
     private const val STYLES = XML_HEAD + "<styleSheet xmlns=\"$NS_MAIN\">" +
-        FONTS + FILLS + BORDERS + STYLE_XFS + CELL_XFS + CELL_STYLES + "</styleSheet>"
+        NUMBER_FORMATS + FONTS + FILLS + BORDERS + STYLE_XFS + CELL_XFS + CELL_STYLES + "</styleSheet>"
 }

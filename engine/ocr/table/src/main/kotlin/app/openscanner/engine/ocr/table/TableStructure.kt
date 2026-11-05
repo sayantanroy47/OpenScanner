@@ -41,8 +41,10 @@ object TableStructure {
     /** Every table on the page, top to bottom (then left to right); empty when nothing reads as one. */
     fun recognizeAll(result: OcrPageResult, ruling: Ruling? = null): List<Table> {
         val words = result.words.filter { it.hasUsableBox && it.text.isNotBlank() }
-        // One grid, or rules that do not join up (a detector's rules stop short of the crossings), read as the page's grid.
-        val grids = ruling?.let(::grids)?.takeIf { it.size > 1 } ?: listOfNotNull(ruling)
+        // The drawn grids; rules that do not join up into any grid (a detector's rules stop short of the crossings) are read as
+        // the page's grid. One grid is that grid alone: a stray rule elsewhere on the page (a signature line, a rule under a
+        // heading) used to be read with it, which stretched the table down to that rule and took the text above it as cells.
+        val grids = ruling?.let(::grids)?.takeIf { it.isNotEmpty() } ?: listOfNotNull(ruling)
         val tables = ArrayList<Table>()
         val claimed = HashSet<OcrWord>()
         for (grid in grids) {

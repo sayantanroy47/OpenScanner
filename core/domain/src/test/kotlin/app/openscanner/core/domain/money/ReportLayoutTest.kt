@@ -94,6 +94,20 @@ class ReportLayoutTest {
     }
 
     @Test
+    fun the_rule_above_the_totals_is_on_the_page_the_totals_are_on_whatever_the_row_count() {
+        (1..120).forEach { count ->
+            val rows = (1..count).map { listOf("2026-10-01", "Vendor $it", "1.00") }
+
+            val pages = ReportLayout.paginate("Report", "Oct", emptyList(), columns, rows, footer = listOf(listOf("", "Total", "EUR 1.00")))
+
+            val totalsPage = pages.single { page -> page.texts.any { it.text == "Total" } }
+            val total = totalsPage.texts.first { it.text == "Total" }
+            // The table heading's rule, and the rule over the totals, both above the total itself.
+            assertThat(totalsPage.rules.count { it < total.baseline }).isEqualTo(2)
+        }
+    }
+
+    @Test
     fun a_right_aligned_figure_ends_at_its_column_edge() {
         val pages = ReportLayout.paginate("Report", "Oct", emptyList(), columns, listOf(listOf("d", "v", "9.99")))
 
@@ -147,7 +161,6 @@ class ReportLayoutTest {
             documentId = DocumentId("doc"),
             defaultCurrency = "GBP",
             fallbackVendor = "",
-            fallbackDate = LocalDate.of(2026, 1, 1),
         )!!
 
         assertThat(draft.amountMinor).isEqualTo(1250L)
@@ -160,18 +173,32 @@ class ReportLayoutTest {
 
     @Test
     fun a_read_with_no_total_suggests_no_entry() {
-        val draft = ReadToLedger.draft(read(total = null), null, "EUR", "", LocalDate.of(2026, 1, 1))
+        val draft = ReadToLedger.draft(read(total = null), null, "EUR", "")
 
         assertThat(draft).isNull()
     }
 
     @Test
-    fun a_read_missing_its_vendor_date_or_currency_falls_back_to_the_given_values() {
-        val draft = ReadToLedger.draft(read(date = null, currency = null, vendor = null), null, "GBP", "Fallback", LocalDate.of(2026, 1, 1))!!
+    fun a_read_missing_its_vendor_or_currency_falls_back_to_the_given_values() {
+        val draft = ReadToLedger.draft(read(currency = null, vendor = null), null, "GBP", "Fallback")!!
 
         assertThat(draft.vendor).isEqualTo("Fallback")
-        assertThat(draft.occurredOn).isEqualTo(LocalDate.of(2026, 1, 1))
         assertThat(draft.currency).isEqualTo("GBP")
+    }
+
+    @Test
+    fun a_read_with_no_date_suggests_no_date_rather_than_today() {
+        val draft = ReadToLedger.draft(read(date = null), null, "GBP", "")!!
+
+        assertThat(draft.occurredOn).isNull()
+    }
+
+    @Test
+    fun a_refund_suggests_a_negative_total_and_a_tax_with_the_same_sign() {
+        val draft = ReadToLedger.draft(read(total = -1250), null, "EUR", "")!!
+
+        assertThat(draft.amountMinor).isEqualTo(-1250L)
+        assertThat(draft.taxMinor).isEqualTo(-190L)
     }
 
     @Test

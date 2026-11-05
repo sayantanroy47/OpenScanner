@@ -31,6 +31,11 @@ class SemanticIndex(
     private val model: String = EMBEDDING_MODEL_ID,
     private val dimension: Int = EMBEDDING_DIMENSION,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /**
+     * False when the organisation's managed configuration turns on-device AI off (`disable_ai`, A11d-026): nothing is indexed and
+     * the vector search finds nothing, as the "Managed by your organisation" section says.
+     */
+    private val aiAllowed: () -> Boolean = { true },
 ) {
     private val lock = Mutex()
 
@@ -47,6 +52,7 @@ class SemanticIndex(
      * gone. Returns the number of chunks written; a blank page writes none.
      */
     suspend fun indexPage(pageId: String, documentId: String, text: String): Int = withContext(dispatchers.io) {
+        if (!aiAllowed()) return@withContext 0
         val stamp = now()
         val chunks = TextChunker.chunk(text).mapIndexed { position, body ->
             TextChunkEntity(
@@ -68,7 +74,7 @@ class SemanticIndex(
      * @return false, and stores nothing, when the vector does not have [dimension] values.
      */
     suspend fun storeEmbedding(chunkId: Long, vector: FloatArray): Boolean = withContext(dispatchers.io) {
-        if (vector.size != dimension) return@withContext false
+        if (vector.size != dimension || !vector.all { it.isFinite() }) return@withContext false
         dao.setEmbedding(chunkId, VectorMath.encode(VectorMath.normalized(vector)), dimension, model)
         lock.withLock { built = null }
         true
@@ -80,8 +86,10 @@ class SemanticIndex(
      * @throws IllegalArgumentException when [query] does not have [dimension] values. A query of the wrong length is a
      *   caller's bug, and an empty result would hide it.
      */
-    suspend fun topK(query: FloatArray, k: Int): List<VectorHit> = withContext(dispatchers.io) {
+    suspend fun topK(query: FloatArray, k: Int, accept: (documentId: String) -> Boolean = { true }): List<VectorHit> =
+        withContext(dispatchers.io) {
         require(query.size == dimension) { "query has ${query.size} values, the index holds $dimension" }
+        if (!aiAllowed()) return@withContext emptyList()
         lock.withLock {
             val embedded = dao.embeddedCount(model)
             val current = built
@@ -93,7 +101,7 @@ class SemanticIndex(
                     builtFrom = embedded
                 }
             }
-            index.topK(query, k)
+            index.topK(query, k, accept)
         }
     }
 
@@ -106,7 +114,7 @@ class SemanticIndex(
             if (batch.isEmpty()) break
             for (row in batch) {
                 val vector = VectorMath.decode(row.embedding)
-                if (vector != null && vector.size == dimension) index.add(row.id, row.pageId, vector)
+                if (vector != null && vector.size == dimension) index.add(row.id, row.pageId, vector, row.documentId)
             }
             cursor = batch.last().id
         }

@@ -23,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -38,6 +40,10 @@ import app.openscanner.core.ui.crop.CropEditorSurface
  *
  * The outline the camera found stays as the snapping target, so a corner dragged near it lands back on it. "Whole
  * picture" is there for a page the camera could not find at all: the crop then starts from the frame's edges.
+ *
+ * Back keeps the shot as it is cropped (A1-014): a stray back gesture must never throw a page away, and Retake stays the one
+ * deliberate press that does. When the outline check doubted the outline ([CropCheck.doubtful]) a line under the title says
+ * so, because the check then opened without being asked for.
  */
 @Composable
 internal fun CropCheckOverlay(
@@ -48,7 +54,7 @@ internal fun CropCheckOverlay(
 ) {
     // Keyed on the page: a second shot starts from its own outline, not from the corners the last one was left with.
     var quad by remember(check.pageId) { mutableStateOf(check.quad) }
-    BackHandler(onBack = onRetake)
+    BackHandler(onBack = { onKeep(quad) })
     Column(
         modifier
             .fillMaxSize()
@@ -66,6 +72,18 @@ internal fun CropCheckOverlay(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .semantics { heading() },
         )
+        if (check.doubtful) {
+            Text(
+                text = stringResource(R.string.os_feature_camera_impl_crop_check_doubtful),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         Box(
             Modifier
                 .weight(1f)
@@ -74,8 +92,6 @@ internal fun CropCheckOverlay(
         ) {
             CropEditorSurface(
                 imagePath = check.imagePath,
-                imageWidth = check.width,
-                imageHeight = check.height,
                 quad = quad,
                 onQuadChange = { quad = it },
                 detectedQuad = check.quad.takeIf { it != Quad.FULL },

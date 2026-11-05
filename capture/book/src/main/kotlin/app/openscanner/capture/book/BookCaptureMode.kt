@@ -9,8 +9,11 @@ import app.openscanner.core.model.Quad
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.model.SourceMode
+import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The Book mode (FR-CAP-015).
@@ -19,9 +22,9 @@ import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
  *
  * **One photograph is two pages.** A spread captured as a single frame is useless as a reading record:
  * the pages have to be separated, and the honest way is two crops of one capture rather than two files.
- * The mode asks the camera for a second page, then gives each of the pair its own crop. Nothing is
- * written over: if the split is wrong the user has two pages with wrong crops, both recoverable on the
- * review screen, rather than one corrupted file.
+ * The mode copies the spread into a second page (`duplicatePage`), then gives each of the pair its own
+ * crop. Nothing is written over: if the split is wrong the user has two pages with wrong crops, both
+ * recoverable on the review screen, rather than one corrupted file.
  *
  * **Reading order is not capture order.** A right-to-left book - Arabic, Hebrew, Japanese manga - has
  * its first page on the right of a spread, so the pair's order has to be reversed after splitting.
@@ -53,6 +56,9 @@ open class BookCaptureMode(
         // A book is turned page by page with the phone on a stand (M1 1.17-02).
         pageTurnCapture = true,
     ) {
+    /** The halves are cut at the gutter from the whole frame, so the crop check's outline would never be used (A1-013). */
+    override val cutsOwnCrop: Boolean get() = true
+
     /**
      * Splits the captured spread into two pages.
      *
@@ -72,9 +78,16 @@ open class BookCaptureMode(
         val ordered = pages.toMutableList().apply { add(spreadIndex + 1, right) }
         context.reorderPages(ordered)
 
-        val gutter = context.lumaOf(spread, LOOK_EDGE_PX)?.let(GutterFinder::find) ?: GutterFinder.GUESS
-        val leftQuad = halfQuad(Half.LEFT, gutter.fraction)
-        val rightQuad = halfQuad(Half.RIGHT, gutter.fraction)
+        // The spread is split inside the part of the picture the person framed (the camera's crop for this shot), not across
+        // the whole sensor picture: on a tall screen the viewfinder shows only the middle of it, and the halves took in a
+        // strip of desk on each side that nobody saw.
+        val frame = Frame.of(context.cropOf(spread))
+        // The finder reads the picture's columns, so it runs off the thread that took the shot.
+        val gutter = context.lumaOf(spread, LOOK_EDGE_PX)
+            ?.let { look -> withContext(Dispatchers.Default) { GutterFinder.find(frame.cut(look)) } }
+            ?: GutterFinder.GUESS
+        val leftQuad = halfQuad(Half.LEFT, gutter.fraction, frame)
+        val rightQuad = halfQuad(Half.RIGHT, gutter.fraction, frame)
         if (rightToLeft) {
             // The first page of a right-to-left book is the one on the right of the spread, so the page that is first
             // in the order takes the right half and the copy after it takes the left. (An earlier version also
@@ -96,22 +109,67 @@ open class BookCaptureMode(
         return true
     }
 
-    /** The crop for one half of a spread, with the gutter trimmed from the join. */
-    private fun halfQuad(half: Half, gutter: Float): Quad {
+    /**
+     * The crop for one half of a spread, with the gutter trimmed from the join. [gutter] and the trim are fractions of
+     * [frame]'s width; the result is in fractions of the whole picture.
+     */
+    private fun halfQuad(half: Half, gutter: Float, frame: Frame): Quad {
         val left = if (half == Half.LEFT) 0f else gutter + GUTTER_FRACTION
         val right = if (half == Half.LEFT) gutter - GUTTER_FRACTION else 1f
-        // Full height: the page's top and bottom are the frame's, because the user has already framed
+        // Full height of the frame: the page's top and bottom are the frame's, because the user has already framed
         // the spread. The detector's own quad, when one was used, is the *spread's* quad and applying
         // it to each half would crop each page twice.
+        val x0 = frame.left + left * frame.width
+        val x1 = frame.left + right * frame.width
         return Quad(
-            topLeft = Point(left, 0f),
-            topRight = Point(right, 0f),
-            bottomRight = Point(right, 1f),
-            bottomLeft = Point(left, 1f),
+            topLeft = Point(x0, frame.top),
+            topRight = Point(x1, frame.top),
+            bottomRight = Point(x1, frame.bottom),
+            bottomLeft = Point(x0, frame.bottom),
         )
     }
 
     private enum class Half { LEFT, RIGHT }
+
+    /** The box, as fractions of the picture, that the spread is split inside: the shot's crop, or the whole picture. */
+    internal class Frame(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+        val width: Float get() = right - left
+
+        /** [look], a picture of the whole shot, cut to this box; [look] itself when the box is the whole picture or too small. */
+        fun cut(look: LumaImage): LumaImage {
+            val x0 = (left * look.width).toInt().coerceIn(0, look.width - 1)
+            val y0 = (top * look.height).toInt().coerceIn(0, look.height - 1)
+            val x1 = kotlin.math.ceil(right * look.width).toInt().coerceIn(x0 + 1, look.width)
+            val y1 = kotlin.math.ceil(bottom * look.height).toInt().coerceIn(y0 + 1, look.height)
+            if (x0 == 0 && y0 == 0 && x1 == look.width && y1 == look.height) return look
+            val w = x1 - x0
+            val h = y1 - y0
+            if (w < MIN_LOOK_PX || h < MIN_LOOK_PX) return look
+            val out = ByteArray(w * h)
+            for (y in 0 until h) {
+                System.arraycopy(look.luminance, (y0 + y) * look.width + x0, out, y * w, w)
+            }
+            return LumaImage(w, h, out)
+        }
+
+        companion object {
+            private const val MIN_LOOK_PX = 16
+
+            /** The axis-aligned box round [crop], kept inside the picture; the whole picture when there is none or it is empty. */
+            fun of(crop: Quad?): Frame {
+                val points = crop?.points ?: return Frame(0f, 0f, 1f, 1f)
+                val left = points.minOf { it.x }.coerceIn(0f, 1f)
+                val top = points.minOf { it.y }.coerceIn(0f, 1f)
+                val right = points.maxOf { it.x }.coerceIn(0f, 1f)
+                val bottom = points.maxOf { it.y }.coerceIn(0f, 1f)
+                if (right - left < MIN_SHARE || bottom - top < MIN_SHARE) return Frame(0f, 0f, 1f, 1f)
+                return Frame(left, top, right, bottom)
+            }
+
+            /** A crop narrower than this share of the picture is not a frame to split in. */
+            private const val MIN_SHARE = 0.1f
+        }
+    }
 
     companion object {
         const val MODE_ID = "book"

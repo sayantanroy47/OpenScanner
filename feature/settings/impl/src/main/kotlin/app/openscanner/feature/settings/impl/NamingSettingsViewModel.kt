@@ -3,6 +3,7 @@ package app.openscanner.feature.settings.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.naming.NamingSettings
 import app.openscanner.core.domain.naming.NamingFacts
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Locale
 
@@ -112,7 +112,7 @@ class NamingSettingsViewModel(
     )
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("NamingSettingsViewModel.init") {
             saved.value = store.get()
             store.flow.collect { saved.value = it }
         }
@@ -120,7 +120,7 @@ class NamingSettingsViewModel(
 
     fun onAction(action: NamingSettingsAction) {
         when (action) {
-            is NamingSettingsAction.SetEnabled -> viewModelScope.launch {
+            is NamingSettingsAction.SetEnabled -> viewModelScope.launchSafely("NamingSettingsViewModel.onAction") {
                 store.update { it.copy(enabled = action.enabled) }
             }
 
@@ -130,7 +130,7 @@ class NamingSettingsViewModel(
 
             NamingSettingsAction.UseDefault -> {
                 draft.value = NamingTemplate.DEFAULT
-                viewModelScope.launch { store.update { it.copy(template = null) } }
+                viewModelScope.launchSafely("NamingSettingsViewModel.onAction") { store.update { it.copy(template = null) } }
             }
         }
     }
@@ -144,7 +144,7 @@ class NamingSettingsViewModel(
         draft.value = text
         if (NamingTemplate.problems(text).isNotEmpty()) return
         val stored = NamingEditor.stored(text)
-        viewModelScope.launch { store.update { it.copy(template = stored) } }
+        viewModelScope.launchSafely("NamingSettingsViewModel.edit") { store.update { it.copy(template = stored) } }
     }
 
     private companion object {

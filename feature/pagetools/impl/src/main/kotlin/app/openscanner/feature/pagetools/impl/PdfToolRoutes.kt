@@ -6,6 +6,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfOpenResult
 
@@ -27,6 +28,12 @@ internal fun DocumentId.asPdfExtras(): CreationExtras =
  */
 internal data class OpenedPdf(val title: String, val info: PdfInfo, val password: String?, val thumbPath: String? = null)
 
+/**
+ * The message for a write the person stopped. A stop lands before the new file is adopted, so nothing was changed (A6b-020; the adoption
+ * is made non-cancellable by A6b-030 in core/domain/pdf, which is a precondition for that promise).
+ */
+internal const val REASON_STOPPED = "pdf_stopped"
+
 /** How opening a document for a tool went. */
 internal sealed interface OpenState {
     data class Ready(val opened: OpenedPdf) : OpenState
@@ -46,6 +53,8 @@ internal sealed interface OpenState {
  */
 internal suspend fun PdfToolApi.openForTool(documentId: DocumentId, password: String?): OpenState {
     val document = document(documentId) ?: return OpenState.Failed(PdfToolActions.REASON_MISSING)
+    // A scan has no PDF file until its PDF copy is made: the tool asks for the copy, rather than saying the file is missing (A4c-013).
+    if (document.kind == DocumentKind.SCAN) return OpenState.Failed(PdfToolActions.REASON_NEEDS_COPY)
     return when (val result = inspect(documentId, password)) {
         is PdfOpenResult.Opened -> OpenState.Ready(OpenedPdf(document.title, result.info, password, document.coverThumbPath))
         PdfOpenResult.PasswordRequired -> OpenState.PasswordRequired

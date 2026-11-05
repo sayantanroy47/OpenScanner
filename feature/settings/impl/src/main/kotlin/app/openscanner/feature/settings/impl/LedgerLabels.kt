@@ -42,6 +42,20 @@ internal object LedgerLabels {
         EgressPurpose.LOCAL_TRANSFER -> R.string.os_feature_settings_impl_ledger_purpose_transfer
     }
 
+    /**
+     * The line the privacy room gives for a feature that can reach the network, in the person's words (G-006). Purposes that
+     * share a reason share a line, so the room lists each kind once. The `when` has no `else`, so a new network feature cannot
+     * compile without saying here when it reaches the network.
+     */
+    fun networkLineRes(purpose: EgressPurpose): Int = when (purpose) {
+        EgressPurpose.LANGUAGE_PACK_DOWNLOAD, EgressPurpose.MODEL_DOWNLOAD -> R.string.os_feature_settings_impl_network_line_downloads
+        EgressPurpose.DIAGNOSTIC_REPORT -> R.string.os_feature_settings_impl_network_line_report
+        EgressPurpose.LICENSING -> R.string.os_feature_settings_impl_network_line_licensing
+        EgressPurpose.DESTINATION_UPLOAD, EgressPurpose.DESTINATION_AUTH -> R.string.os_feature_settings_impl_network_line_destinations
+        EgressPurpose.WEB_PAGE_IMPORT -> R.string.os_feature_settings_impl_network_line_web
+        EgressPurpose.LOCAL_TRANSFER -> R.string.os_feature_settings_impl_network_line_transfer
+    }
+
     /** The place's plain name, as the row's second line begins with it. */
     fun placeLabelRes(place: LedgerPlace): Int = when (place) {
         LedgerPlace.YOUR_COMPUTER -> R.string.os_feature_settings_impl_ledger_place_computer

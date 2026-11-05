@@ -9,6 +9,9 @@
     <string name="os_feature_camera_impl_finish">Done</string>
     <string name="os_feature_camera_impl_grid">Grid</string>
     <string name="os_feature_camera_impl_level">Level</string>
+    <string name="os_feature_camera_impl_level_subtitle">A dot in the circle under the torch button shows how far the phone leans. Hold the phone flat over the page until the dot turns green.</string>
+    <string name="os_feature_camera_impl_level_tilted">Level, %1$d degrees off</string>
+    <string name="os_feature_camera_impl_level_hint">Hold the phone flat over the page; the dot turns green when level</string>
     <string name="os_feature_camera_impl_shutter_sound">Shutter sound</string>
     <string name="os_feature_camera_impl_delete_page">Delete page</string>
     <!-- Nothing lost by accident (Milestone R, R.2): a deleted page and a discarded scan go to Trash with Undo. -->
@@ -54,9 +57,13 @@
     <string name="os_feature_camera_impl_permission_settings">Open settings</string>
     <string name="os_feature_camera_impl_session_title">Scan %1$s</string>
     <string name="os_feature_camera_impl_capture_failed">The page could not be saved. There may be no space left.</string>
+    <string name="os_feature_camera_impl_shot_failed">The shot did not take. Hold the phone steady and try again.</string>
+    <string name="os_feature_camera_impl_state_on">On</string>
+    <string name="os_feature_camera_impl_state_off">Off</string>
+    <string name="os_feature_camera_impl_state_busy">Taking the picture</string>
     <!-- The first run (Milestone R, R.12): the first scan is the first screen. Nothing is asked until the camera is turned on. -->
     <string name="os_feature_camera_impl_first_guidance">Hold your phone over a page</string>
-    <string name="os_feature_camera_impl_first_why">Your first scan. The camera is used only while you scan, and nothing is recorded.</string>
+    <string name="os_feature_camera_impl_first_why">Your first scan. The camera is on only while you scan. Your scans stay on this phone unless you share them.</string>
     <string name="os_feature_camera_impl_turn_on_camera">Turn on the camera</string>
     <string name="os_feature_camera_impl_look_around">Look around first</string>
     <string name="os_feature_camera_impl_stays_on_phone">Stays on this phone</string>
@@ -155,7 +162,6 @@
     <string name="os_feature_camera_impl_shutter_sound_title">Shutter sound</string>
     <string name="os_feature_camera_impl_shutter_sound_subtitle">Always on where the law requires it</string>
     <string name="os_feature_camera_impl_auto_capture_window_title">Auto-capture window</string>
-    <string name="os_feature_camera_impl_continuation_window_title">Keep session open</string>
     <string name="os_feature_camera_impl_hands_free_interval_title">Hands-free page wait</string>
     <string name="os_feature_camera_impl_hands_free_interval_subtitle">Longest wait for a page turn in book modes</string>
     <string name="os_feature_camera_impl_seconds">%1$.1f s</string>
@@ -164,6 +170,11 @@
     <!-- The barcode mode: result sheet, actions and history (M1 1.7-08, 1.7-09). -->
     <string name="os_feature_camera_impl_barcode_wifi">Wi-Fi network: %1$s</string>
     <string name="os_feature_camera_impl_barcode_wifi_security">Security: %1$s</string>
+    <string name="os_feature_camera_impl_barcode_security_open">open, no password</string>
+    <string name="os_feature_camera_impl_barcode_security_wep">WEP (old and weak)</string>
+    <string name="os_feature_camera_impl_barcode_security_wpa">WPA or WPA2</string>
+    <string name="os_feature_camera_impl_barcode_security_wpa3">WPA3</string>
+
     <string name="os_feature_camera_impl_barcode_contact">Contact</string>
     <string name="os_feature_camera_impl_barcode_place">Place</string>
     <string name="os_feature_camera_impl_barcode_event">Event</string>
@@ -283,4 +294,42 @@
     <string name="os_feature_camera_impl_crop_check_found">Found page</string>
     <string name="os_feature_camera_impl_crop_check">Check the crop</string>
     <string name="os_feature_camera_impl_crop_check_subtitle">Shows each shot on its crop before the next one, to adjust or retake</string>
+    <!-- S1-C06: the crop check opened by itself because the outline is probably not the page. -->
+    <string name="os_feature_camera_impl_crop_check_doubtful">Check the corners: the page edge was not clear here.</string>
+    <!-- A1b-016 and A1b-014: what an unexpected failure, or a document that cannot be reopened, says. -->
+    <string name="os_feature_camera_impl_save_failed">The scan could not be saved. Try again.</string>
+    <string name="os_feature_camera_impl_action_failed">That did not work. Try again.</string>
+    <string name="os_feature_camera_impl_resume_failed">That document could not be opened to add pages. Nothing was changed.</string>
+    <!-- A1-018: the chip the viewfinder shows when the picture is too dark and the torch is off. -->
+    <string name="os_feature_camera_impl_turn_on_light">Turn on light</string>
+    <!-- A1c-016: Torch memory. -->
+    <string name="os_feature_camera_impl_torch_memory_title">Torch memory</string>
+    <string name="os_feature_camera_impl_torch_memory_subtitle">Turns the torch back on when the camera opens, if it was on when you left</string>
+    <!-- A1c-017: the filter a Document-mode page starts on. -->
+    <string name="os_feature_camera_impl_default_filter_title">Default filter</string>
+    <string name="os_feature_camera_impl_default_filter_subtitle">%1$s, for pages taken in Document mode</string>
+    <string name="os_feature_camera_impl_filter_auto">Auto</string>
+    <string name="os_feature_camera_impl_filter_original">Original</string>
+    <string name="os_feature_camera_impl_filter_magic_color">Colour</string>
+    <string name="os_feature_camera_impl_filter_grayscale">Gray</string>
+    <string name="os_feature_camera_impl_filter_bw">B&amp;W</string>
+    <string name="os_feature_camera_impl_filter_lighten">Lighten</string>
+    <string name="os_feature_camera_impl_filter_eco">Eco</string>
+    <!-- G-003: a code noticed in Document mode, offered in a chip. -->
+    <string name="os_feature_camera_impl_notice_codes_title">Notice codes in Document mode</string>
+    <string name="os_feature_camera_impl_notice_codes_subtitle">Offers a link or Wi-Fi network from a code in the picture, without changing mode</string>
+    <string name="os_feature_camera_impl_notice_link">Link: %1$s</string>
+    <string name="os_feature_camera_impl_notice_wifi">Wi-Fi: %1$s</string>
+    <string name="os_feature_camera_impl_notice_code">Code found</string>
+    <string name="os_feature_camera_impl_notice_hide">Hide the code</string>
+    <!-- A1b-015: the lens row says which lens is in use. -->
+    <string name="os_feature_camera_impl_lens_ultra_wide">Ultra-wide, %1$d mm</string>
+    <string name="os_feature_camera_impl_lens_main">Main, %1$d mm</string>
+    <string name="os_feature_camera_impl_lens_telephoto">Telephoto, %1$d mm</string>
+    <string name="os_feature_camera_impl_lens_numbered">Lens %1$d of %2$d</string>
+    <string name="os_feature_camera_impl_lens_automatic">Chosen for close pages</string>
+    <!-- A1c-019, A1c-022, A1c-023: barcode details. -->
+    <string name="os_feature_camera_impl_barcode_payment_amount">Amount: %1$s</string>
+    <string name="os_feature_camera_impl_history_wifi_no_password">Wi-Fi network: %1$s (password not kept)</string>
+    <string name="os_feature_camera_impl_barcode_host_spelled">This address has letters from another alphabet. Spelled out: %1$s</string>
 </resources>

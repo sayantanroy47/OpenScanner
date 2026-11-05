@@ -3,7 +3,10 @@ package app.openscanner.core.evidence
 
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Base64
+import java.util.Date
 
 /** The evidence key's certificate chain checked against Google's attestation roots (M1 1.23-01). */
 class AttestationCheckTest {
@@ -40,5 +43,53 @@ class AttestationCheckTest {
         val both = AttestationCheck.googleRoots
         assertThat(AttestationCheck.check(pem(both[0].encoded) + pem(both[1].encoded), both[0].publicKey.encoded))
             .isEqualTo(AttestationCheck.Result.INVALID)
+    }
+
+    @Test
+    fun a_chain_outside_its_validity_when_the_record_was_signed_is_invalid() {
+        val root = AttestationCheck.googleRoots.first()
+        val year = { y: Int -> Date.from(LocalDate.of(y, 1, 1).atStartOfDay(ZoneOffset.UTC).toInstant()) }
+
+        assertThat(AttestationCheck.check(pem(root.encoded), root.publicKey.encoded, at = year(2030)))
+            .isEqualTo(AttestationCheck.Result.GOOGLE_ROOT)
+        // Before the root existed, and long after it ends.
+        assertThat(AttestationCheck.check(pem(root.encoded), root.publicKey.encoded, at = year(2000)))
+            .isEqualTo(AttestationCheck.Result.INVALID)
+        assertThat(AttestationCheck.check(pem(root.encoded), root.publicKey.encoded, at = year(2100)))
+            .isEqualTo(AttestationCheck.Result.INVALID)
+    }
+
+    @Test
+    fun a_certificate_that_signs_another_must_be_an_authority() {
+        // A self-signed certificate made with openssl with basicConstraints CA:FALSE (valid 2026-10-29 to 2126). Its own
+        // signature holds, so as its own parent the link is good, and only the authority check can refuse it.
+        val notCa = AttestationCheck.parse(NOT_A_CA).single()
+        val chain = NOT_A_CA + NOT_A_CA
+        val at = Date.from(LocalDate.of(2030, 1, 1).atStartOfDay(ZoneOffset.UTC).toInstant())
+
+        assertThat(AttestationCheck.check(NOT_A_CA, notCa.publicKey.encoded, roots = listOf(notCa), at = at))
+            .isEqualTo(AttestationCheck.Result.GOOGLE_ROOT)
+        assertThat(AttestationCheck.check(chain, notCa.publicKey.encoded, roots = listOf(notCa), at = at))
+            .isEqualTo(AttestationCheck.Result.INVALID)
+        // A real root, which is an authority, may sign itself the same way.
+        val root = AttestationCheck.googleRoots.first()
+        assertThat(AttestationCheck.check(pem(root.encoded) + pem(root.encoded), root.publicKey.encoded, at = at))
+            .isEqualTo(AttestationCheck.Result.GOOGLE_ROOT)
+    }
+
+    private companion object {
+        const val NOT_A_CA = """-----BEGIN CERTIFICATE-----
+MIIBrjCCAVSgAwIBAgIUfuzmJrAx8mfdwA+GZmCb3rdaylIwCgYIKoZIzj0EAwIw
+JTEjMCEGA1UEAwwaT3BlblNjYW5uZXIgdGVzdCwgbm90IGEgQ0EwIBcNMjYxMDI5
+MjAxOTQ3WhgPMjEyNjEwMDUyMDE5NDdaMCUxIzAhBgNVBAMMGk9wZW5TY2FubmVy
+IHRlc3QsIG5vdCBhIENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5ROHsUjS
++MznObuebtgIUYQzZrQ8yElkKJYUnLHhcUNTSDIWDu7DpD9YJQZgV9a8O0T2X7ZN
+gbzli9IGOazitqNgMF4wHQYDVR0OBBYEFNyV9LGJcrk3BQo956gsj96Nu+GZMB8G
+A1UdIwQYMBaAFNyV9LGJcrk3BQo956gsj96Nu+GZMAwGA1UdEwEB/wQCMAAwDgYD
+VR0PAQH/BAQDAgeAMAoGCCqGSM49BAMCA0gAMEUCIQCrnCofB+oluyCADPlEju6j
+gwXZKCDLual/WSc4P2nTsAIgT2KF/xMcWg5XffJpWYEPOtW2pbCmu8wVcB2RD/2g
+q6w=
+-----END CERTIFICATE-----
+"""
     }
 }

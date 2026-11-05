@@ -82,6 +82,14 @@ class AcrobatScriptTest {
     }
 
     @Test
+    fun `a unicode or hex escape in a text argument names its character`() {
+        assertThat(parsed("AFNumber_Format(2, 0, 0, 1, \"\\u20AC\", false);").text(4)).isEqualTo("€")
+        assertThat(parsed("AFNumber_Format(2, 0, 0, 1, \"\\x24\", true);").text(4)).isEqualTo("$")
+        // Not followed by enough hex digits, the escape is the letter itself, as before.
+        assertThat(parsed("AFNumber_Format(2, 0, 0, 1, \"\\u12\", true);").text(4)).isEqualTo("u12")
+    }
+
+    @Test
     fun `anything outside the subset makes the whole script unsupported`() {
         val outside = listOf(
             "var total = AFNumber_Format(2);",

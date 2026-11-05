@@ -3,6 +3,7 @@ package app.openscanner.core.domain.export
 
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Point
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.ocr.OcrLine
@@ -17,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import app.openscanner.engine.imaging.RedactRegion
 import kotlin.time.Instant
 
 /** What the PDF export hands the engine: the pages as the spec made them, and the text layer when asked for (M1 1.11-05). */
@@ -59,7 +61,13 @@ class PdfDocumentExporterTest {
     }
 
     private fun exporter(pdf: PdfExporter, results: Map<Int, OcrPageResult> = emptyMap()) =
-        PdfDocumentExporter(pdf, TestDispatchers(eager = true), textOf = { _, index -> results[index] })
+        PdfDocumentExporter(
+            pdf,
+            TestDispatchers(eager = true),
+            textOf = { _, index -> results[index] },
+            // Fixed, so the test does not depend on the region the machine running it is set to.
+            regionPaper = { PaperPreset.A4 },
+        )
 
     @Test
     fun the_recorded_text_of_each_page_becomes_its_text_layer() = runTest {
@@ -105,9 +113,9 @@ class PdfDocumentExporterTest {
 
         val sent = pdf.pages.single() as PdfPageImage.Bilevel
         assertThat(sent.widthPx).isEqualTo(16)
-        // The page is as big on paper as the render's 1600 px at 150 dpi, not as the 16 px it was shrunk to.
-        assertThat(sent.widthPt).isWithin(0.01f).of(1600 * 72f / 150f)
-        assertThat(sent.heightPt).isWithin(0.01f).of(400 * 72f / 150f)
+        // The page has the shape of the render's 1600 x 400 px, fitted to A4's long side (A4-D1), not of the 16 px it was shrunk to.
+        assertThat(sent.widthPt).isWithin(0.01f).of(297f / 25.4f * 72f)
+        assertThat(sent.heightPt).isWithin(0.01f).of(297f / 25.4f * 72f / 4f)
     }
 
     @Test
@@ -119,5 +127,25 @@ class PdfDocumentExporterTest {
 
         val sent = pdf.pages.single() as PdfPageImage.Jpeg
         assertThat(sent.bytes.toList()).isEqualTo(listOf<Byte>(1, 1, 1, 1))
+    }
+
+    @Test
+    fun a_word_under_a_mask_is_left_out_of_the_text_layer() = runTest {
+        val pdf = RecordingPdf()
+        // The recognised words sit at 10-30 % across and 10-12 % down; the mask covers them on page 0 only.
+        val spec = ExportSpec(
+            ExportFormat.PDF,
+            masks = listOf(PageMask(0, listOf(RedactRegion(0.05f, 0.05f, 0.5f, 0.2f)))),
+        )
+
+        exporter(pdf, mapOf(0 to recognised("IBAN", "DE89"), 1 to recognised("Total"))).export(
+            document,
+            listOf(page(0), page(1)),
+            spec,
+            temp.newFolder().resolve("m.pdf").path,
+        )
+
+        assertThat(pdf.text!![0]).isEmpty()
+        assertThat(pdf.text!![1].map { it.text }).containsExactly("Total")
     }
 }

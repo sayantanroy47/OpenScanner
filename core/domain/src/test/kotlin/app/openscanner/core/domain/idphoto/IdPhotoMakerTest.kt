@@ -90,6 +90,25 @@ class IdPhotoMakerTest {
     }
 
     @Test
+    fun a_face_finder_that_throws_leaves_the_picture_open_with_no_faces_looked_for() = runTest {
+        val broken = IdPhotoMaker(
+            repository,
+            renderer,
+            RawCodec,
+            IdPhotoExporter(RawCodec, dispatchers),
+            temp.store,
+            dispatchers,
+            faceFinder = FaceFinder { error("the detector broke") },
+        )
+
+        val source = broken.load(pageWith(picture())).getOrNull()
+
+        assertThat(source).isNotNull()
+        assertThat(source!!.image.width).isEqualTo(400)
+        assertThat(source.faces).isNull()
+    }
+
+    @Test
     fun the_page_is_loaded_as_the_person_framed_it_with_no_filter() = runTest {
         val id = pageWith(picture())
 
@@ -124,6 +143,9 @@ class IdPhotoMakerTest {
         val sheet = RawCodec.decode(made.sheetJpeg!!)!!
         assertThat(sheet.width).isEqualTo(1200)
         assertThat(sheet.height).isEqualTo(1800)
+        // The sheet's size travels with it, so filing it needs no second decode.
+        assertThat(made.sheetWidth).isEqualTo(sheet.width)
+        assertThat(made.sheetHeight).isEqualTo(sheet.height)
     }
 
     @Test
@@ -137,6 +159,7 @@ class IdPhotoMakerTest {
 
         assertThat(made.sheetFile).isNull()
         assertThat(made.copies).isEqualTo(0)
+        assertThat(made.sheetWidth).isEqualTo(0)
         assertThat(made.backgroundReplaced).isFalse()
     }
 

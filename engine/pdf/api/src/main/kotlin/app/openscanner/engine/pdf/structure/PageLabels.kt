@@ -46,6 +46,9 @@ object PageLabels {
     /** The largest number written as a roman numeral; the notation has no standard form beyond it. */
     private const val LARGEST_ROMAN = 3999
 
+    /** The longest letter label drawn as letters: ZZZ...Z of this many is page 26 x this. */
+    private const val MAX_ALPHA_REPEAT = 10
+
     /** The number [value] (1 or more) in [style], without a prefix. Roman numerals stop at 3999; beyond that, decimal. */
     fun format(style: PageLabelStyle, value: Int): String {
         require(value >= 1) { "A page label number is 1 or more" }
@@ -67,8 +70,10 @@ object PageLabels {
         require(index >= 0) { "A page index is zero or more" }
         val range = ranges.lastOrNull { it.startPage <= index }
             ?: return (index + 1).toString()
-        val value = range.firstNumber + (index - range.startPage)
-        return range.prefix + format(range.style, value)
+        // In Long: a file's own /St can be near Int.MAX_VALUE, and the sum would wrap to a negative number (A4a-008).
+        val value = range.firstNumber.toLong() + (index - range.startPage)
+        if (value > Int.MAX_VALUE) return range.prefix + value.toString()
+        return range.prefix + format(range.style, value.toInt())
     }
 
     /** The labels of every page of a document of [pageCount] pages, in page order. */
@@ -96,6 +101,9 @@ object PageLabels {
         // A, B ... Z, then AA, BB ... ZZ, then AAA: the letter is the page's place in the cycle, the repeat its turn round.
         val letter = 'A' + (value - 1) % 26
         val repeat = (value - 1) / 26 + 1
+        // A file can start its letters at any number; past a label anyone could read, the number itself is shown rather than a
+        // string of millions of letters (A4a-008).
+        if (repeat > MAX_ALPHA_REPEAT) return value.toString()
         return letter.toString().repeat(repeat)
     }
 

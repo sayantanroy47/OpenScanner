@@ -12,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,11 +32,20 @@ class RecentSearches(settings: SettingsStoreFactory) {
     private val lock = Mutex()
     private val recent = MutableStateFlow<List<String>>(emptyList())
 
+    /**
+     * Set by [forgetAll]. A stored read that was already under way when the row was cleared must not put the cleared searches back.
+     */
+    @Volatile
+    private var forgotten = false
+
     init {
-        // The stored searches come first; anything recorded before they were read is kept in front of them.
+        // The stored searches come first; anything recorded before they were read is kept in front of them. `get` answers the default
+        // when the store cannot be read, so this never fails.
         writes.launch {
             val stored = store.get().queries
-            lock.withLock { recent.value = (recent.value + stored).distinctBy { it.lowercase() }.take(LIMIT) }
+            lock.withLock {
+                if (!forgotten) recent.update { mergeStored(it, stored) }
+            }
         }
     }
 
@@ -44,18 +54,21 @@ class RecentSearches(settings: SettingsStoreFactory) {
 
     /** Records [query] as the newest search. Blank text is ignored. */
     fun remember(query: String) {
-        recent.value = withQuery(recent.value, query)
+        recent.update { withQuery(it, query) }
         persist()
     }
 
     /** Removes every recent search: the row's Remove. */
     fun forgetAll() {
+        forgotten = true
         recent.value = emptyList()
         persist()
     }
 
     private fun persist() {
-        writes.launch { lock.withLock { store.set(RecentSearchSettings(recent.value)) } }
+        // `set` does not catch a failed write (a full phone, an unwritable file), and this scope has no handler, so a failure here would
+        // end the app. The row stays as it is on screen; the next search that is recorded tries the write again.
+        writes.launch { lock.withLock { runCatching { store.set(RecentSearchSettings(recent.value)) } } }
     }
 
     companion object {
@@ -72,5 +85,12 @@ class RecentSearches(settings: SettingsStoreFactory) {
             val rest = list.filterNot { it.equals(text, ignoreCase = true) }
             return (listOf(text) + rest).take(LIMIT)
         }
+
+        /**
+         * [recent] followed by the [stored] searches it does not already hold (whatever the case), kept to [LIMIT]: what was recorded
+         * before the store was read stays in front. Pure, so the rule is tested without a store.
+         */
+        fun mergeStored(recent: List<String>, stored: List<String>): List<String> =
+            (recent + stored).distinctBy { it.lowercase() }.take(LIMIT)
     }
 }

@@ -98,7 +98,7 @@ internal class FillSignSession(
      * The values read off the library's scans, by profile-field name, offered when the profile has none for a field. Read on
      * the first text field focused: the scans are many reads, so the form does not wait for them when it opens.
      */
-    private var scanned: Map<String, String>? = null
+    private var scanned: Map<String, ScannedValue>? = null
 
     /** The words of each page, read once for the labels beside fields. Bounded: a page not kept is read again when it is needed. */
     private val wordCache = boundedCache<Int, List<PageWord>>(WORD_CACHE_PAGES)
@@ -109,7 +109,17 @@ internal class FillSignSession(
     /** Reads the form and the library, then runs the actions in the order they were sent. Called once, when the document is opened. */
     fun start() {
         scope.launch {
-            lock.withLock { load() }
+            lock.withLock {
+                // A form that cannot be read leaves no fields, and the screen then reads as a flat document; the actions still run.
+                // Left to end this coroutine, the failure would stop every action sent after it.
+                try {
+                    load()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failed: Exception) {
+                    OsLog.w("FillSignSession", "the form could not be read: ${failed.javaClass.simpleName}")
+                }
+            }
             for (action in actions) lock.withLock { reduceOrSay(action) }
         }
     }
@@ -162,6 +172,7 @@ internal class FillSignSession(
         pageCount = pages.pageCount
         val all = readFields(pageCount)
         scripts = FormScripts(all, forms.calculationOrder())
+        val xfa = forms.dynamicXfa()
         val profile = library.profile()
         val pictures = readPictures()
         mutable.update {
@@ -170,6 +181,7 @@ internal class FillSignSession(
                 profile = profile,
                 pictures = pictures,
                 unsupportedFields = scripts.unsupported.size,
+                dynamicXfa = xfa,
             )
         }
     }
@@ -194,16 +206,19 @@ internal class FillSignSession(
             FillSignAction.PlacePending -> placePending()
             FillSignAction.CancelPending -> mutable.update { it.copy(pendingText = null, pendingPictures = emptyList()) }
             is FillSignAction.ChoosePicture -> mutable.update { it.copy(chosenPictureId = action.assetId) }
+            is FillSignAction.SignField -> signField(action.assetId)
             is FillSignAction.SignatureMade -> signatureMade(action.assetId)
             FillSignAction.WritePictures -> writePictures()
-            is FillSignAction.ApplyToPages -> applyToPages(action)
+            is FillSignAction.ApplyToPages -> askApplyToPages(action)
+            FillSignAction.ConfirmApplyToPages -> confirmApplyToPages()
+            FillSignAction.CancelApplyToPages -> mutable.update { it.copy(pendingApply = null) }
             FillSignAction.Undo -> undo()
             FillSignAction.ResetForm -> resetForm()
             FillSignAction.Save -> save()
             FillSignAction.Flatten -> flatten()
             is FillSignAction.ShowProfile -> mutable.update { it.copy(profileOpen = action.show) }
             is FillSignAction.SaveProfile -> saveProfile(action.values)
-            is FillSignAction.ShowApply -> mutable.update { it.copy(applyOpen = action.show) }
+            is FillSignAction.ShowApply -> mutable.update { it.copy(applyOpen = action.show, pendingApply = null) }
             is FillSignAction.ShowDatePicker -> mutable.update { it.copy(datePickerOpen = action.show) }
             is FillSignAction.PickDate -> pickDate(action.year, action.month, action.day)
         }
@@ -226,13 +241,46 @@ internal class FillSignSession(
     private suspend fun signatureMade(assetId: String) {
         val pictures = readPictures()
         val made = pictures.firstOrNull { it.assetId == assetId }
+        // Made while a signature field is focused, the new signature is placed in its box straight away (G-001).
+        val intoField = made != null && state.value.focused?.type == FormFieldType.SIGNATURE
         mutable.update {
             it.copy(
                 pictures = pictures,
                 chosenPictureId = made?.assetId ?: it.chosenPictureId,
-                message = if (made != null) FillSignMessage.MADE_TAP_TO_PLACE else null,
+                message = if (made != null && !intoField) FillSignMessage.MADE_TAP_TO_PLACE else null,
             )
         }
+        if (intoField) signField(assetId)
+    }
+
+    /**
+     * Places the library signature [assetId] into the focused signature field's box (G-001): the picture is fitted inside the box with its
+     * proportions kept and centred, then written into the file the way the picture step writes its pictures. A field with no box on its
+     * page, or a signature the library no longer lists, places nothing and says so.
+     */
+    private suspend fun signField(assetId: String) {
+        val ui = state.value
+        val field = ui.focused?.takeIf { it.type == FormFieldType.SIGNATURE } ?: return
+        val choice = ui.pictures.firstOrNull { it.assetId == assetId && it.kind == SignatureKind.SIGNATURE }
+        if (choice == null) {
+            mutable.update { it.copy(message = FillSignMessage.PICK_PICTURE) }
+            return
+        }
+        val size = pageSize(field.page)
+        val placement = size?.let { PagePlacement.fittingIn(field.rect, choice.aspect, it.width, it.height) }
+        val png = library.picture(assetId)
+        if (size == null || placement == null || png == null) {
+            mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
+            return
+        }
+        val overlays = pictureOverlays(listOf(field.page), png, placement, mapOf(field.page to (size.width to size.height)))
+        if (!flush()) {
+            mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
+            return
+        }
+        val written = library.drawOnFile(documentId, overlays)
+        val refused = if (written) null else refusedWrite()
+        mutable.update { it.copy(message = if (written) FillSignMessage.WRITTEN else refused) }
     }
 
     private suspend fun activate(on: Boolean) {
@@ -240,7 +288,8 @@ internal class FillSignSession(
             mutable.update { it.copy(active = true) }
             return
         }
-        commitDraftIfChanged()
+        // A value the form refuses keeps Fill & Sign open, with the refusal on screen, so typed text is not dropped (A7c-021).
+        if (!commitDraftIfChanged()) return
         mutable.update {
             it.copy(
                 active = false,
@@ -259,7 +308,7 @@ internal class FillSignSession(
     }
 
     private suspend fun selectTool(tool: FillTool) {
-        commitDraftIfChanged()
+        if (!commitDraftIfChanged()) return
         if (tool != FillTool.FIELDS) clearFocus()
         mutable.update { it.copy(tool = tool, pendingText = null) }
     }
@@ -277,11 +326,12 @@ internal class FillSignSession(
             FillTool.INITIALS, FillTool.SIGNATURE -> placePicture(page, x, y, ui.tool)
             FillTool.TEXT, FillTool.COMB_TEXT -> {
                 val kind = ui.tool.mark() ?: return
-                val combCount = if (ui.tool == FillTool.COMB_TEXT) DEFAULT_COMB_CELLS else CombCells.MIN_CELLS
-                val rect = FlatMarks.defaultRect(kind, x, y, combCount)
-                val current = ui.pendingText
-                val text = if (current != null && current.tool == ui.tool) current.text else ""
-                val count = current?.combCount ?: combCount
+                // A mark tapped again moves its box and keeps its text and cell count; the box is drawn with that count, so a comb
+                // the person set to ten cells is ten cells wherever it is placed.
+                val current = ui.pendingText?.takeIf { it.tool == ui.tool }
+                val count = current?.combCount ?: if (ui.tool == FillTool.COMB_TEXT) DEFAULT_COMB_CELLS else CombCells.MIN_CELLS
+                val rect = FlatMarks.defaultRect(kind, x, y, count)
+                val text = current?.text.orEmpty()
                 mutable.update {
                     it.copy(pendingText = PendingTextMark(page = page, rect = rect, tool = ui.tool, combCount = count, text = text))
                 }
@@ -308,7 +358,8 @@ internal class FillSignSession(
 
     private suspend fun focus(fieldId: Int) {
         if (fieldId == state.value.focusedId) return
-        commitDraftIfChanged()
+        // A refused value keeps its field focused, so the text is not lost and the refusal stays on screen (A7c-021).
+        if (!commitDraftIfChanged()) return
         val field = state.value.fields.firstOrNull { it.id == fieldId } ?: return
         showFocus(field)
     }
@@ -316,19 +367,19 @@ internal class FillSignSession(
     /** Moves to the next or previous field, committing the one being left. Past the last field, the focus is simply left. */
     private suspend fun step(forward: Boolean) {
         val currentId = state.value.focusedId
-        commitDraftIfChanged()
+        if (!commitDraftIfChanged()) return
         val fields = state.value.fields
         val target = if (forward) FieldNavigation.next(fields, currentId) else FieldNavigation.previous(fields, currentId)
         if (target == null) clearFocus() else showFocus(target)
     }
 
     private suspend fun unfocus() {
-        commitDraftIfChanged()
+        if (!commitDraftIfChanged()) return
         clearFocus()
     }
 
     /** The scanned values, read from the library the first time they are needed and kept for the rest of the session. */
-    private suspend fun scannedValues(): Map<String, String> = scanned ?: library.scannedValues().also { scanned = it }
+    private suspend fun scannedValues(): Map<String, ScannedValue> = scanned ?: library.scannedValues().also { scanned = it }
 
     private suspend fun showFocus(field: PdfFormField) {
         val printed = labelOf(field)
@@ -343,13 +394,14 @@ internal class FillSignSession(
                 val kept = profile[name]?.takeIf { it.isNotBlank() }
                 when {
                     kept != null -> FillSuggestion(name, kept)
-                    else -> read[name]?.let { FillSuggestion(name, it, scanned = true) }
+                    else -> read[name]?.let { FillSuggestion(name, it.value, scanned = true, source = it.source) }
                 }
             }
         } else {
             emptyList()
         }
-        val recent = if (text) library.recentEntries(field.name) else emptyList()
+        // A password field's values are never offered again: they are not kept as recent entries (A12b-018).
+        val recent = if (text && !field.password) library.recentEntries(field.name) else emptyList()
         mutable.update {
             it.copy(
                 focusedId = field.id,
@@ -375,6 +427,10 @@ internal class FillSignSession(
     }
 
     private suspend fun commitText(field: PdfFormField, value: String): Boolean {
+        if (!FormScripts.canDraw(value)) {
+            mutable.update { it.copy(message = FillSignMessage.NOT_DRAWABLE) }
+            return false
+        }
         if (!scripts.acceptsCommit(field, value)) {
             mutable.update { it.copy(message = FillSignMessage.REJECTED) }
             return false
@@ -400,7 +456,8 @@ internal class FillSignSession(
         reloadPages(touched)
         touched.forEach(onPageWritten)
         mutable.update { it.copy(draft = shown) }
-        rememberEntry(field.name, value)
+        // What is typed into a password field is never remembered, so it is never offered again (A12b-018).
+        if (!field.password) rememberEntry(field.name, value)
         return true
     }
 
@@ -499,14 +556,22 @@ internal class FillSignSession(
             return
         }
         val written = library.drawOnFile(documentId, overlays)
+        val refused = if (written) null else refusedWrite()
         mutable.update {
             if (written) {
                 it.copy(pendingPictures = emptyList(), message = FillSignMessage.WRITTEN)
             } else {
-                it.copy(message = FillSignMessage.WRITE_FAILED)
+                it.copy(message = refused)
             }
         }
     }
+
+    /**
+     * The message for a write the library refused. A scan with no PDF copy yet is sent to the copy step ([FillSignMessage.NEEDS_COPY]),
+     * not told its file could not be written (A4c-013).
+     */
+    private suspend fun refusedWrite(): FillSignMessage =
+        if (library.needsPdfCopy(documentId)) FillSignMessage.NEEDS_COPY else FillSignMessage.WRITE_FAILED
 
     /** Writes [marks] into the document as annotations. A refusal takes back what this call wrote, so the page is as it was. */
     private suspend fun writeMarks(marks: List<PdfAnnotation>): Boolean {
@@ -517,7 +582,10 @@ internal class FillSignSession(
                 val added = annotations.add(mark)
                 written += added.page to added.id
             }
-        } catch (refused: PdfAnnotationException) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            // A refusal, or a write that failed another way: what this call wrote is taken back, so the page is as it was (A7b-007).
             for ((page, id) in written.asReversed()) annotations.remove(page, id)
             mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
             return false
@@ -526,6 +594,26 @@ internal class FillSignSession(
         written.map { it.first }.distinct().forEach(onPageWritten)
         mutable.update { it.copy(undoable = true) }
         return true
+    }
+
+    /**
+     * The first step of a stamp across pages: the page list is checked and the stamp is held, so the person sees how many pages it
+     * goes on before anything is written into the file (A7b-015). Nothing is written here.
+     */
+    private fun askApplyToPages(action: FillSignAction.ApplyToPages) {
+        val targets = PageSelection.parse(action.pages, pageCount)
+        if (targets == null) {
+            mutable.update { it.copy(message = FillSignMessage.NO_PAGES, pendingApply = null) }
+            return
+        }
+        mutable.update { it.copy(pendingApply = PendingApply(action, targets.size), message = null) }
+    }
+
+    /** The confirmed stamp is written now. The hold is cleared first, so a second tap cannot write it twice. */
+    private suspend fun confirmApplyToPages() {
+        val pending = state.value.pendingApply ?: return
+        mutable.update { it.copy(pendingApply = null) }
+        applyToPages(pending.action)
     }
 
     private suspend fun applyToPages(action: FillSignAction.ApplyToPages) {
@@ -575,11 +663,12 @@ internal class FillSignSession(
             return
         }
         val written = library.drawOnFile(documentId, overlays)
+        val refused = if (written) null else refusedWrite()
         mutable.update {
             if (written) {
                 it.copy(applyOpen = false, message = FillSignMessage.APPLIED)
             } else {
-                it.copy(message = FillSignMessage.WRITE_FAILED)
+                it.copy(message = refused)
             }
         }
     }
@@ -631,12 +720,16 @@ internal class FillSignSession(
         val target = library.flattenedCopyTarget(documentId)
         if (target == null || !flush()) {
             target?.delete()
-            mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
+            val refused = if (target == null) refusedWrite() else FillSignMessage.WRITE_FAILED
+            mutable.update { it.copy(message = refused) }
             return
         }
         // Flattening bakes the open document in place before the copy is written, whether or not the write then succeeds, so the
         // document is stale from here on and nothing more is saved from it (a failed flatten must not write the baked pages back).
+        // The marks the undo would take back are baked in now, so the history goes with them.
         documentStale = true
+        history.clear()
+        mutable.update { it.copy(undoable = false) }
         if (!forms.flattenInto(target)) {
             // A copy left half made is not kept: nothing reads it, and it would sit beside the document.
             target.delete()
@@ -769,7 +862,8 @@ internal class FillSignSession(
             FillTool.FIELDS, FillTool.INITIALS, FillTool.SIGNATURE -> emptyList()
         }
 
+        /** The width over the height of a library picture; a picture with no size reads as square, so its height is never infinite. */
         private fun aspectOf(record: SignatureAssetRecord): Float =
-            if (record.heightPx <= 0) 1f else record.widthPx.toFloat() / record.heightPx
+            if (record.widthPx <= 0 || record.heightPx <= 0) 1f else record.widthPx.toFloat() / record.heightPx
     }
 }

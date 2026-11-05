@@ -12,12 +12,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,10 +37,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
@@ -46,6 +52,7 @@ import app.openscanner.core.designsystem.component.OsMenuItem
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSkeletonRow
+import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.OsSpringSwitch
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -59,10 +66,6 @@ import app.openscanner.core.ui.osViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /**
  * The Automations screen (Milestone R, R.7, A2), bound to its view model. [documentIds] are the documents it was opened for (a
@@ -100,11 +103,14 @@ fun AutomationsDestination(documentIds: List<String>, onBack: () -> Unit) {
     val pending = state.pendingExport
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(JSON_MIME)) { uri: Uri? ->
         val file = state.pendingExport
-        if (uri == null || file == null) {
-            viewModel.exportFinished(written = false)
-        } else {
-            scope.launch {
-                viewModel.exportFinished(withContext(Dispatchers.IO) { writeAutomationFile(context, uri, file.text) })
+        when {
+            // Closing the picker without a file is not a failure: nothing is said (A11c-040).
+            uri == null -> viewModel.exportCancelled()
+            file == null -> viewModel.exportFinished(written = false)
+            else -> {
+                scope.launch {
+                    viewModel.exportFinished(withContext(Dispatchers.IO) { writeAutomationFile(context, uri, file.text) })
+                }
             }
         }
     }
@@ -178,10 +184,12 @@ fun AutomationsContent(
             }
         },
     ) { inner ->
+        // The last card scrolls clear of New, which stands on the navigation bar: 120 dp for the button, and the bar under it (N1).
+        val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Box(inner.fillMaxSize()) {
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp + navigationBar),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (documentIds.isNotEmpty()) {
@@ -208,8 +216,7 @@ fun AutomationsContent(
                             message = stringResource(R.string.os_feature_rules_impl_empty_message),
                         )
                     }
-                    else -> items(items = state.rows, key = { it.automation.id.value }) { row ->
-                        val index = state.rows.indexOf(row)
+                    else -> itemsIndexed(items = state.rows, key = { _, row -> row.automation.id.value }) { index, row ->
                         AutomationCard(
                             row = row,
                             sentence = AutomationSentence.render(row.automation, words),
@@ -280,11 +287,16 @@ private fun AutomationCard(
             .clip(shape)
             .background(OsTheme.colors.card)
             .border(1.dp, OsTheme.colors.outline, shape)
-            .clickable(onClickLabel = stringResource(R.string.os_feature_rules_impl_edit), onClick = onOpen)
             .padding(start = 16.dp, top = 14.dp, end = 4.dp, bottom = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            SentenceText(sentence, Modifier.weight(1f).padding(top = 4.dp))
+            SentenceText(
+                sentence,
+                Modifier
+                    .weight(1f)
+                    .padding(top = 4.dp)
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.os_feature_rules_impl_edit), onClick = onOpen),
+            )
             OsMenuButton(contentDescription = stringResource(R.string.os_feature_rules_impl_card_menu, automation.name)) {
                 OsMenuItem(label = stringResource(R.string.os_feature_rules_impl_edit), onClick = onOpen, icon = OsIcons.Edit)
                 if (automation.runsByItself) {
@@ -350,10 +362,12 @@ private fun OtherAppsCard(sentence: List<Span>, on: Boolean, onOpen: () -> Unit,
             .clip(shape)
             .background(OsTheme.colors.card)
             .border(1.dp, OsTheme.colors.outline, shape)
-            .clickable(onClickLabel = stringResource(R.string.os_feature_rules_impl_other_apps_open), onClick = onOpen)
             .padding(start = 16.dp, top = 14.dp, end = 12.dp, bottom = 6.dp),
     ) {
-        SentenceText(sentence)
+        SentenceText(
+            sentence,
+            Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.os_feature_rules_impl_other_apps_open), onClick = onOpen),
+        )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = stringResource(R.string.os_feature_rules_impl_other_apps_meta),
@@ -383,7 +397,7 @@ private fun ImportProblems(problems: List<RecipeProblem>, onDismiss: () -> Unit)
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        app.openscanner.core.designsystem.component.OsTextButton(
+        OsTextButton(
             text = stringResource(R.string.os_feature_rules_impl_import_problems_done),
             onClick = onDismiss,
         )
@@ -422,12 +436,19 @@ private fun messageRes(message: AutomationsMessage): Int = when (message) {
     AutomationsMessage.IMPORTED -> R.string.os_feature_rules_impl_imported
     AutomationsMessage.IMPORT_REJECTED -> R.string.os_feature_rules_impl_import_rejected
     AutomationsMessage.IMPORT_UNREADABLE -> R.string.os_feature_rules_impl_import_unreadable
+    AutomationsMessage.IMPORT_FAILED -> R.string.os_feature_rules_impl_import_failed
     AutomationsMessage.EXPORTED -> R.string.os_feature_rules_impl_exported
     AutomationsMessage.EXPORT_FAILED -> R.string.os_feature_rules_impl_export_failed
+    AutomationsMessage.CHANGE_FAILED -> R.string.os_feature_rules_impl_change_failed
+    AutomationsMessage.DELETE_FAILED -> R.string.os_feature_rules_impl_delete_failed
+    AutomationsMessage.LOAD_FAILED -> R.string.os_feature_rules_impl_list_load_failed
 }
 
-internal fun formatTime(epochMillis: Long): String =
-    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epochMillis))
+/** A run's time, the app's one way of writing a day and a time: the date, then the clock, in the phone's language. */
+internal fun formatTime(epochMillis: Long): String {
+    val time = OsDates.at(epochMillis)
+    return "${OsDates.date(time.toLocalDate())}, ${OsDates.clock(time)}"
+}
 
 private const val SKELETON_ROWS = 3
 private const val JSON_MIME = "application/json"

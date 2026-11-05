@@ -81,6 +81,9 @@ class FakePdfToolApi : PdfToolApi {
     var compressResult: OsResult<Document> = OsResult.success(testDocument("compressed", "Compressed"))
     val compressCalls = mutableListOf<PdfCompression>()
 
+    /** The progress the compress reports (pages written, of the total) before it returns; null reports none. */
+    var compressProgress: Pair<Int, Int>? = null
+
     var protectResult: OsResult<Document> = OsResult.success(testDocument("protected", "Protected"))
     val protectCalls = mutableListOf<ProtectCall>()
 
@@ -168,6 +171,7 @@ class FakePdfToolApi : PdfToolApi {
         onProgress: PageProgress?,
     ): OsResult<Document> {
         compressCalls += compression
+        compressProgress?.let { (done, total) -> onProgress?.invoke(done, total) }
         return compressResult
     }
 

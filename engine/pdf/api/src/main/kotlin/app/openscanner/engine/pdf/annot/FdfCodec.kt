@@ -276,6 +276,16 @@ private class PdfRef(val number: Int, val generation: Int)
 private class FdfReader(private val text: String, start: Int) {
     private var pos = start
 
+    /**
+     * How many arrays and dictionaries the reader is inside. An imported file is untrusted, and a few thousand nested `[` would
+     * otherwise overflow the stack, which no caller's catch takes (A4a-005): the import is refused instead.
+     */
+    private var depth = 0
+
+    private fun enter() {
+        if (++depth > MAX_DEPTH) throw AnnotationExchangeException("The FDF nests deeper than $MAX_DEPTH levels")
+    }
+
     /** The next value after the current position. */
     fun value(): Any? {
         skipSpace()
@@ -311,12 +321,14 @@ private class FdfReader(private val text: String, start: Int) {
 
     private fun dictionary(): PdfDict {
         pos += 2
+        enter()
         val entries = LinkedHashMap<String, Any?>()
         while (true) {
             skipSpace()
             if (pos >= text.length) throw AnnotationExchangeException("A dictionary in the FDF is not closed")
             if (text.startsWith(">>", pos)) {
                 pos += 2
+                depth--
                 return PdfDict(entries)
             }
             val key = value() as? PdfName ?: throw AnnotationExchangeException("A dictionary key in the FDF is not a name")
@@ -326,12 +338,14 @@ private class FdfReader(private val text: String, start: Int) {
 
     private fun array(): List<Any?> {
         pos++
+        enter()
         val items = ArrayList<Any?>()
         while (true) {
             skipSpace()
             if (pos >= text.length) throw AnnotationExchangeException("An array in the FDF is not closed")
             if (text[pos] == ']') {
                 pos++
+                depth--
                 return items
             }
             items += value()
@@ -443,4 +457,9 @@ private class FdfReader(private val text: String, start: Int) {
     }
 
     private fun isDelimiter(c: Char): Boolean = c.isWhitespace() || c in "()<>[]{}/%"
+
+    private companion object {
+        /** Far deeper than any FDF an annotation tool writes (an ink list is three levels), far shallower than the stack. */
+        const val MAX_DEPTH = 64
+    }
 }

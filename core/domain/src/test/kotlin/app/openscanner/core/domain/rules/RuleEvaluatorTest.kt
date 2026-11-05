@@ -319,6 +319,14 @@ class RuleEvaluatorTest {
         assertThat(RuleTriggers.due(RuleTrigger.Scheduled(Cadence.DAILY), lastRunAt = 0, now = day)).isTrue()
     }
 
+    @Test
+    fun `a scheduled rule is due when the clock has been set back past its last run`() {
+        val monthly = RuleTrigger.Scheduled(Cadence.MONTHLY)
+        val day = 24L * 60 * 60 * 1000
+        // A year back: without the check the rule would wait out the whole year before it ran again.
+        assertThat(RuleTriggers.due(monthly, lastRunAt = 365 * day, now = 10 * day)).isTrue()
+    }
+
     // ---------------------------------------------------------------- amounts and dates
 
     @Test

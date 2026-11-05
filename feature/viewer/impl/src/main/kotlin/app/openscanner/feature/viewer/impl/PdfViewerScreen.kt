@@ -20,7 +20,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -40,6 +42,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,9 +59,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -110,6 +117,10 @@ fun PdfViewerScreen(
     onOpenTool: (NavKey) -> Unit = {},
     /** True when the screen is opened as the Fill and sign tool, so Fill & Sign is on from the start (M4 4.1). */
     startFillSign: Boolean = false,
+    /** The page (from 0) a search hit is on, which the screen opens on; null opens where the viewer would (ViewerRoute.page). */
+    startPage: Int? = null,
+    /** The words that found that page, which the screen marks on it (ViewerRoute.query); null when not opened from a search. */
+    startQuery: String? = null,
 ) {
     val viewModel = osAssistedViewModel<PdfViewerViewModel>(
         extras = extrasOf(source),
@@ -118,6 +129,18 @@ fun PdfViewerScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(startFillSign) {
         if (startFillSign) viewModel.onAction(PdfViewerAction.FillSign(FillSignAction.Activate(true)))
+    }
+    // A search hit opens its page with the words marked (ViewerRoute.page and query, A9-D02). Once the document is read the page is shown
+    // and the words are searched for, so each place is drawn on the page. Done once for this screen, so a later return to it does not jump.
+    var openedAtHit by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.loading, startPage, startQuery) {
+        if (state.loading || openedAtHit || (startPage == null && startQuery.isNullOrBlank())) return@LaunchedEffect
+        openedAtHit = true
+        startPage?.let { viewModel.onAction(PdfViewerAction.GoTo(it)) }
+        startQuery?.takeIf { it.isNotBlank() }?.let {
+            viewModel.onAction(PdfViewerAction.Search(open = true))
+            viewModel.onAction(PdfViewerAction.SearchText(it))
+        }
     }
     val images by viewModel.images.collectAsStateWithLifecycle()
     // The tools of phase 4.4 and the page tools of phase 3.5 work on a library document; an outside file has neither.
@@ -199,9 +222,20 @@ fun PdfViewerScreen(
             onBack = onBack,
             // Only a web or mail address leaves the app. The question offers no other, and this keeps it so if one is asked.
             onOpenExternal = { uri -> if (isOpenableLink(uri)) uriHandler.openUri(uri) },
+            tableLayer = { _ ->
+                if (libraryId != null) {
+                    ViewerProTableLayer(documentId = libraryId, state = state, onAction = viewModel::onAction)
+                }
+            },
             overlay = { glass ->
                 if (libraryId != null) {
-                    ViewerProHost(documentId = libraryId, state = state, onAction = viewModel::onAction, glass = glass)
+                    ViewerProHost(
+                        documentId = libraryId,
+                        state = state,
+                        onAction = viewModel::onAction,
+                        glass = glass,
+                        openPassword = viewModel.openedPassword,
+                    )
                 }
             },
             onPickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -223,11 +257,17 @@ fun PdfViewerScreen(
             onOpenElsewhere = openElsewhere,
         )
         if (ocrPages.isNotEmpty()) {
+            // On a surface, as the other notes are: the faint ink was not readable over a page image.
             Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_ocr_note),
                 style = MaterialTheme.typography.bodySmall,
-                color = OsTheme.colors.inkFaint,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
+                color = OsTheme.colors.inkMuted,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp, start = 16.dp, end = 16.dp)
+                    .background(OsTheme.colors.surfaceRaised, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
         // Unsaved annotations went with the old copy of the file when it changed: the person is told, until they dismiss it.
@@ -252,6 +292,79 @@ fun PdfViewerScreen(
                 )
             }
         }
+        // The file carries signatures that are already signed: the app does not check them, and the person is told so (A12a-012).
+        if (state.signedSignatures) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 108.dp, start = 16.dp, end = 16.dp)
+                    .background(OsTheme.colors.surfaceRaised, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_signed_pdf),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.ink,
+                )
+                OsTextButton(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotations_discarded_dismiss),
+                    onClick = { viewModel.onAction(PdfViewerAction.DismissSignedNotice) },
+                )
+            }
+        }
+        // Annotations kept from a save that failed on the last close: the person restores them or throws them away (A7-011).
+        if (state.unsavedRecovered) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 108.dp, start = 16.dp, end = 16.dp)
+                    .background(OsTheme.colors.surfaceRaised, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_unsaved_recovered),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.ink,
+                )
+                Row {
+                    OsTextButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_unsaved_restore),
+                        onClick = { viewModel.onAction(PdfViewerAction.RestoreUnsaved) },
+                    )
+                    OsTextButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_unsaved_discard),
+                        onClick = { viewModel.onAction(PdfViewerAction.DiscardUnsaved) },
+                    )
+                }
+            }
+        }
+        // An outside file that did not join the library says why, until it is dismissed (A7b-018).
+        state.addNotice?.let { notice ->
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 108.dp, start = 16.dp, end = 16.dp)
+                    .background(OsTheme.colors.surfaceRaised, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(addNoticeText(notice)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.ink,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                OsTextButton(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotations_discarded_dismiss),
+                    onClick = { viewModel.onAction(PdfViewerAction.DismissAddNotice) },
+                )
+            }
+        }
         if (exportFailed) {
             Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_export_failed),
@@ -261,7 +374,9 @@ fun PdfViewerScreen(
                     .align(Alignment.Center)
                     .padding(horizontal = 24.dp)
                     .background(OsTheme.colors.surfaceRaised, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    // The note goes after a few seconds, so TalkBack is told as it appears.
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
     }
@@ -302,6 +417,8 @@ fun PdfViewerContent(
     onAction: (PdfViewerAction) -> Unit,
     onBack: () -> Unit,
     onOpenExternal: (String) -> Unit,
+    /** The table selection layer: it sits over the pages and under the bars, so the bars stay tappable while it is open (A7d-019). */
+    tableLayer: @Composable (GlassState) -> Unit = {},
     /** Drawn over the viewer with the viewer's glass; the tools (M4 4.4) come in through it. Nothing by default. */
     overlay: @Composable (GlassState) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -337,9 +454,32 @@ fun PdfViewerContent(
         }
     }
     BackHandler(enabled = mode == ViewerMode.ANNOTATE) { leaveMode() }
+    // Back closes the layer on top before it leaves a mode or the screen, as a tap on its close control does: a link question, a panel,
+    // the search bar, a text selection, a fill sheet, then annotate's pending text and comments list. Without this a system Back with a
+    // panel open left the document. Search counts as open even when the chrome is hidden (A7a-D04): Back closes it quietly, one press.
+    val searchOpen = state.search.open && mode == null
+    val fillSheetOpen = state.fill.datePickerOpen || state.fill.profileOpen || state.fill.applyOpen
+    val annotateLayerOpen = mode == ViewerMode.ANNOTATE && (state.annotate.pending != null || state.annotate.listOpen)
+    val layerOpen = state.externalLink != null || state.panel != null || searchOpen || state.selection != null ||
+        fillSheetOpen || annotateLayerOpen
+    BackHandler(enabled = layerOpen) {
+        when {
+            state.externalLink != null -> onAction(PdfViewerAction.ExternalLinkClosed)
+            state.panel != null -> onAction(PdfViewerAction.ShowPanel(null))
+            searchOpen -> onAction(PdfViewerAction.Search(open = false))
+            state.selection != null -> onAction(PdfViewerAction.ClearSelection)
+            state.fill.datePickerOpen -> onAction(PdfViewerAction.FillSign(FillSignAction.ShowDatePicker(false)))
+            state.fill.profileOpen -> onAction(PdfViewerAction.FillSign(FillSignAction.ShowProfile(false)))
+            state.fill.applyOpen -> onAction(PdfViewerAction.FillSign(FillSignAction.ShowApply(false)))
+            state.annotate.pending != null -> onAction(PdfViewerAction.Annotate(AnnotateAction.DismissText))
+            else -> onAction(PdfViewerAction.Annotate(AnnotateAction.ShowList(false)))
+        }
+    }
     // The paper runs under the system bars; the pages and the chrome stop at them. The app gives screens no insets, and the viewer's
     // top bar sat under the status bar (its buttons could not be tapped) and its bottom bar under the navigation bar.
-    Box(modifier = modifier.fillMaxSize().background(OsTheme.colors.background).systemBarsPadding()) {
+    // The keyboard (find, a password, a form field) lifts the chrome and the pages above it too: the app draws edge to edge, so the
+    // window does not shrink for it (N1).
+    Box(modifier = modifier.fillMaxSize().background(OsTheme.colors.background).systemBarsPadding().imePadding()) {
         val failure = state.failure
         val prompt = state.passwordPrompt
         if (failure == ViewerFailure.PASSWORD && prompt != null) {
@@ -376,6 +516,7 @@ fun PdfViewerContent(
                 glass = glass,
                 modifier = Modifier.fillMaxSize(),
             )
+            PageTextNodes(state = state, modifier = Modifier.fillMaxSize())
             // The signature layers sit over the pages and under the chrome. They are suspended while annotate mode owns the pages, so
             // the two never draw or take touches at the same time (placement and annotation are exclusive).
             if (documentId != null && overlays.isNotEmpty()) {
@@ -392,6 +533,7 @@ fun PdfViewerContent(
             if (state.annotate.active) {
                 AnnotateOverlay(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
             }
+            tableLayer(glass)
             // Fill & Sign's layer outlines the fields and takes the taps that focus them or place a mark (M4 4.1).
             if (state.fill.active) {
                 FillSignOverlay(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
@@ -565,7 +707,8 @@ private fun PagesCanvas(
             .pointerInput(Unit) {
                 val fling = FlingState()
                 detectViewerGestures(
-                    pans = { type -> !latest.annotate.active || (type == PointerType.Touch && !latest.annotate.fingerDraws) },
+                    // In annotate mode the annotation layer scrolls and zooms the pages itself (D3-017), so they never move twice.
+                    pans = { !latest.annotate.active },
                     onGestureStart = { fling.stop() },
                     onMove = { centroid, pan, zoom ->
                         if (zoom != 1f) onAction(PdfViewerAction.ZoomBy(zoom, centroid.x, centroid.y))
@@ -600,31 +743,36 @@ private fun PagesCanvas(
             )
             for (piece in ViewerPlan.pieces(layout, sizeOf, frame, scroll, viewportWidth, viewportHeight, held)) {
                 val bitmap = images[piece.source] ?: continue
+                // Each edge is rounded once, and the size is taken between the rounded edges: rounding the width on its own
+                // leaves a hairline between neighbouring tiles at fractional zooms.
+                val srcLeft = piece.src.left.roundToInt()
+                val srcTop = piece.src.top.roundToInt()
+                val dstLeft = (piece.dst.left - scroll.x).roundToInt()
+                val dstTop = (piece.dst.top - scroll.y).roundToInt()
                 drawImage(
                     image = bitmap.asImageBitmap(),
-                    srcOffset = IntOffset(piece.src.left.roundToInt(), piece.src.top.roundToInt()),
+                    srcOffset = IntOffset(srcLeft, srcTop),
                     srcSize = IntSize(
-                        (piece.src.right - piece.src.left).roundToInt().coerceAtLeast(1),
-                        (piece.src.bottom - piece.src.top).roundToInt().coerceAtLeast(1),
+                        (piece.src.right.roundToInt() - srcLeft).coerceAtLeast(1),
+                        (piece.src.bottom.roundToInt() - srcTop).coerceAtLeast(1),
                     ),
-                    dstOffset = IntOffset(
-                        (piece.dst.left - scroll.x).roundToInt(),
-                        (piece.dst.top - scroll.y).roundToInt(),
-                    ),
+                    dstOffset = IntOffset(dstLeft, dstTop),
                     dstSize = IntSize(
-                        (piece.dst.right - piece.dst.left).roundToInt().coerceAtLeast(1),
-                        (piece.dst.bottom - piece.dst.top).roundToInt().coerceAtLeast(1),
+                        ((piece.dst.right - scroll.x).roundToInt() - dstLeft).coerceAtLeast(1),
+                        ((piece.dst.bottom - scroll.y).roundToInt() - dstTop).coerceAtLeast(1),
                     ),
                 )
             }
-            for ((index, hit) in hits.withIndex()) {
-                if (hit.page != frame.page) continue
+            // The hits are in document order, so the hits of this page are found by search, not by reading every hit of the document on
+            // every draw: a common word in a long document has thousands of hits.
+            // A trimmed page starts at its crop's corner, so a hit is drawn from there.
+            val crop = state.cropOf(frame.page)
+            val cropLeft = crop?.left ?: 0f
+            val cropTop = crop?.top ?: 0f
+            var index = ViewerPlan.firstHitOn(hits, frame.page)
+            while (index < hits.size && hits[index].page == frame.page) {
                 val color = if (index == activeHit) accent.copy(alpha = ACTIVE_HIT_ALPHA) else accent.copy(alpha = HIT_ALPHA)
-                // A trimmed page starts at its crop's corner, so a hit is drawn from there.
-                val crop = state.cropOf(frame.page)
-                val cropLeft = crop?.left ?: 0f
-                val cropTop = crop?.top ?: 0f
-                for (rect in hit.rects) {
+                for (rect in hits[index].rects) {
                     drawRect(
                         color = color,
                         topLeft = Offset(
@@ -634,6 +782,7 @@ private fun PagesCanvas(
                         size = Size(rect.width * scale, rect.height * scale),
                     )
                 }
+                index++
             }
         }
         // The selection is drawn over the pages, one band per line.
@@ -655,6 +804,53 @@ private fun PagesCanvas(
                 }
             }
         }
+    }
+}
+
+/** The words for an outside file that did not join the library (A7b-018). */
+private fun addNoticeText(notice: AddToLibraryResult): Int = when (notice) {
+    AddToLibraryResult.NO_SPACE -> ViewerR.string.os_feature_viewer_impl_add_no_space
+    AddToLibraryResult.UNREADABLE -> ViewerR.string.os_feature_viewer_impl_add_unreadable
+    AddToLibraryResult.QUEUED, AddToLibraryResult.NOT_QUEUED -> ViewerR.string.os_feature_viewer_impl_add_not_queued
+}
+
+/**
+ * One screen-reader node per page on the screen, over the page's place: "Page n" and the page's text once it is read (A7-012). The
+ * current page is announced when it changes. The nodes take no touch; the pages under them take every gesture.
+ */
+@Composable
+private fun PageTextNodes(state: PdfViewerState, modifier: Modifier = Modifier) {
+    val layout = state.layout ?: return
+    val scroll = state.scroll
+    val density = LocalDensity.current
+    val frames = layout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
+    Box(modifier = modifier) {
+        for (frame in frames) {
+            val text = state.pageText[frame.page]
+            val label = if (text.isNullOrBlank()) {
+                stringResource(ViewerR.string.os_feature_viewer_impl_page_node, frame.page + 1)
+            } else {
+                stringResource(ViewerR.string.os_feature_viewer_impl_page_node_text, frame.page + 1, text)
+            }
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((frame.left - scroll.x).roundToInt(), (frame.top - scroll.y).roundToInt()) }
+                    .size(with(density) { DpSize(frame.width.toDp(), frame.height.toDp()) })
+                    .semantics { contentDescription = label },
+            )
+        }
+        // Announced by TalkBack when the reader moves to another page.
+        val currentPageLabel = stringResource(
+            ViewerR.string.os_feature_viewer_impl_page_node_current,
+            state.currentPage + 1,
+            state.pageCount,
+        )
+        Box(
+            modifier = Modifier.size(1.dp).semantics {
+                contentDescription = currentPageLabel
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
     }
 }
 
@@ -860,7 +1056,8 @@ private const val ACTIVE_HIT_ALPHA = 0.6f
 private const val SELECTION_ALPHA = 0.32f
 private const val MIN_FLING_PX_PER_SECOND = 120f
 private const val EXPORT_NOTE_MILLIS = 4_000L
-private const val XFDF_MIME = "application/xml"
+// The IANA type for XFDF (registered 2022). The generic XML type made the save dialog add an extension of its own to the name.
+private const val XFDF_MIME = "application/xfdf"
 private const val FDF_MIME = "application/vnd.fdf"
 private const val TEXT_XML_MIME = "text/xml"
 private const val OCTET_STREAM_MIME = "application/octet-stream"

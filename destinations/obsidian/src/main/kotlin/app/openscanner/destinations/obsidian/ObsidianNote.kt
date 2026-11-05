@@ -22,6 +22,12 @@ internal object ObsidianNote {
 
     private const val MAX_NAME_CHARS = 120
 
+    /** The characters that open a Markdown block when they start a line: a heading, a list, a quote, a table row or a rule. */
+    private const val LEADING_MARKERS = "#-+*>|"
+
+    /** A number and a dot or a parenthesis at the start of a line: Markdown reads it as an ordered list item. */
+    private val ORDERED_MARKER = Regex("""^\d+[.)](?=\s|\z)""")
+
     /** Characters a file name may not carry on the platforms a vault is synced to, and the ones that break `[[links]]` and `#tags`. */
     private const val UNSAFE = "*\"\\/<>:|?#^[]"
 
@@ -105,7 +111,24 @@ internal object ObsidianNote {
         append("id: ").append(yamlString(id)).append('\n')
         append("---\n\n")
         append(embed(attachment)).append('\n')
-        if (text.isNotBlank()) append('\n').append(text.trim()).append('\n')
+        if (text.isNotBlank()) append('\n').append(text.trim().lines().joinToString("\n") { escapeLine(it) }).append('\n')
+    }
+
+    /**
+     * A line of recognised text with the Markdown that Obsidian would read as structure escaped, so the words show as they were written
+     * (A10b-012): a leading heading, list, quote, table or rule marker, a fence, an ordered-list number, and a `[[` link.
+     */
+    fun escapeLine(line: String): String {
+        val indent = line.takeWhile { it == ' ' || it == '\t' }
+        val rest = line.substring(indent.length)
+        val fence = rest.takeWhile { it == '`' || it == '~' }
+        val escaped = when {
+            fence.length >= 3 -> fence.map { "\\$it" }.joinToString("") + rest.substring(fence.length)
+            rest.isNotEmpty() && rest[0] in LEADING_MARKERS -> "\\" + rest
+            ORDERED_MARKER.containsMatchIn(rest) -> ORDERED_MARKER.replace(rest) { m -> m.value.dropLast(1) + "\\" + m.value.last() }
+            else -> rest
+        }
+        return indent + escaped.replace("[[", "\\[\\[")
     }
 
     /** The path of a note or file relative to the vault: the folder segments, then the name. */

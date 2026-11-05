@@ -190,7 +190,10 @@ object EvidenceVerifier {
         if ((counter != null || counterKey != null) && !countersigned) {
             problems += EvidenceProblem.CounterSignatureInvalid
         }
-        val attestation = AttestationCheck.check(bundle.attestationPem, bundle.publicKey)
+        // Each certificate is judged as at the moment the record was signed (A1b-017): a chain that has expired since does not
+        // undo a record made while it was good, and one not yet valid then does not vouch for it.
+        val signedAt = runCatching { java.util.Date.from(java.time.Instant.parse(manifest.createdAt)) }.getOrNull()
+        val attestation = AttestationCheck.check(bundle.attestationPem, bundle.publicKey, at = signedAt ?: java.util.Date())
         return EvidenceVerdict(problems, manifest, fingerprint, countersigned, attestation)
     }
 

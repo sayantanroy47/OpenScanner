@@ -16,7 +16,26 @@ data class LensCandidate(
 )
 
 /** A lens the user can switch to; what the viewfinder's lens control lists. */
-data class LensOption(val id: String, val equivalentMm: Float?, val closeFocus: Boolean)
+data class LensOption(val id: String, val equivalentMm: Float?, val closeFocus: Boolean) {
+    /** What kind of lens this is, for the words the lens row says it with (A1b-015). */
+    val kind: LensKind
+        get() = when {
+            equivalentMm == null -> LensKind.UNKNOWN
+            equivalentMm < LensChoice.ULTRA_WIDE_MM -> LensKind.ULTRA_WIDE
+            equivalentMm >= LensChoice.TELEPHOTO_MM -> LensKind.TELEPHOTO
+            else -> LensKind.MAIN
+        }
+}
+
+/** The kinds of back lens a person tells apart: the wide one, the everyday one and the zoomed one. */
+enum class LensKind {
+    ULTRA_WIDE,
+    MAIN,
+    TELEPHOTO,
+
+    /** The camera did not say its focal length. */
+    UNKNOWN,
+}
 
 /**
  * Chooses the back camera to scan with.
@@ -33,6 +52,9 @@ data class LensOption(val id: String, val equivalentMm: Float?, val closeFocus: 
 object LensChoice {
     /** Below this equivalent focal length a lens counts as ultra-wide. */
     const val ULTRA_WIDE_MM = 20f
+
+    /** From this equivalent focal length a lens counts as a telephoto: twice the main lens or more. */
+    const val TELEPHOTO_MM = 50f
 
     /** The id to bind, or null when the platform's default is as good as any (no usable information). */
     fun pick(candidates: List<LensCandidate>): String? {

@@ -116,4 +116,19 @@ class LedgerViewModelTest {
         assertThat(restored.entries.single()).isEqualTo(second)
         assertThat(fixture.expenses.entry(first.id)).isNull()
     }
+
+    @Test
+    fun a_delete_that_cannot_be_written_is_reported_and_can_be_acknowledged() = runTest {
+        val entry = fixture.add(LocalDate.of(2026, 10, 2), 1250)
+        val vm = viewModel()
+        vm.state.first { it.entries.isNotEmpty() }
+        fixture.expenses.delete(entry.id)
+
+        vm.delete(entry)
+        val state = vm.state.first { it.deleteFailed }
+
+        assertThat(state.lastDeleted).isNull()
+        vm.acknowledgeDeleteFailure()
+        assertThat(vm.state.first { !it.deleteFailed }.deleteFailed).isFalse()
+    }
 }

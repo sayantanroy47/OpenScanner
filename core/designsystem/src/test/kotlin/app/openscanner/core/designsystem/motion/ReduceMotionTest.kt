@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -176,7 +177,7 @@ class ReduceMotionTest {
         // the caller there is nothing to draw, and the shutter still fires — `autoCaptureMillis` remains the
         // authority on when. A ring frozen at 100 % would say "about to fire" for ever, which is worse than
         // no ring.
-        var progress: Float? = 1f
+        var progress: State<Float>? = mutableStateOf(1f)
         compose.setContent {
             OpenScannerTheme(
                 themeMode = ThemeMode.LIGHT,
@@ -196,9 +197,9 @@ class ReduceMotionTest {
             "under reduce motion the countdown must report that there is no ring to draw",
         )
         assertEquals(
-            3200,
+            1500,
             DEFAULT_AUTO_CAPTURE_MILLIS,
-            "the auto-capture window is the board's 3.2 s; 1.4-17 makes it a setting rather than changing it",
+            "the auto-capture window is 1.5 s (owner pick A1-011, with the sharpness gate); 1.4-17 makes it a setting",
         )
     }
 

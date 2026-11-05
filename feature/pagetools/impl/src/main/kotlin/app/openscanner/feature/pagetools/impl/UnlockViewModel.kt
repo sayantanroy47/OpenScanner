@@ -4,6 +4,7 @@ package app.openscanner.feature.pagetools.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.DocumentId
 import dev.zacsweers.metro.AppScope
@@ -18,7 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 /** What the unlock screen shows. Removing the password is explicit: the screen offers it once the file has opened. */
 data class UnlockUiState(
@@ -44,6 +45,9 @@ sealed interface UnlockAction {
     /** Writes a copy of the file without its password or restrictions (FR-PDF-007). The original is not changed. */
     data object RemoveRestrictions : UnlockAction
 
+    /** Stops the copy that is being written. Nothing is kept from it (A6b-020). */
+    data object Stop : UnlockAction
+
     data object DismissMessage : UnlockAction
 }
 
@@ -64,6 +68,9 @@ class UnlockViewModel(
     }
 
     private val screen = MutableStateFlow(UnlockUiState())
+
+    /** The write running now, so Stop can cancel it. */
+    private var writing: Job? = null
     val state: StateFlow<UnlockUiState> = screen.asStateFlow()
 
     private var opened: OpenedPdf? = null
@@ -76,13 +83,14 @@ class UnlockViewModel(
         when (action) {
             is UnlockAction.Unlock -> open(action.password)
             UnlockAction.RemoveRestrictions -> removeRestrictions()
+            UnlockAction.Stop -> stop()
             UnlockAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
         }
     }
 
     private fun open(password: String?) {
         screen.update { it.copy(status = OrganizeStatus.LOADING, errorKey = null) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("UnlockViewModel.open") {
             when (val result = tools.openForTool(documentId, password)) {
                 is OpenState.Ready -> {
                     opened = result.opened
@@ -103,12 +111,20 @@ class UnlockViewModel(
         }
     }
 
+    /** Stops the copy that is being written: the write is cancelled and the screen says nothing was changed (A6b-020). */
+    private fun stop() {
+        val job = writing ?: return
+        writing = null
+        job.cancel()
+        screen.update { it.copy(busy = false, progressDone = 0, progressTotal = 0, errorKey = REASON_STOPPED, failedWrite = false) }
+    }
+
     private fun removeRestrictions() {
         val document = opened ?: return
         val current = screen.value
         if (current.busy || current.status != OrganizeStatus.READY) return
         screen.update { it.copy(busy = true, errorKey = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
-        viewModelScope.launch {
+        writing = viewModelScope.launchSafely("UnlockViewModel.removeRestrictions") {
             val result = tools.unlock(documentId, document.password, document.info) { done, total ->
                 screen.update { it.copy(progressDone = done, progressTotal = total) }
             }

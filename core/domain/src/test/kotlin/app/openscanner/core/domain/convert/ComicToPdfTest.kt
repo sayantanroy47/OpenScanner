@@ -201,6 +201,7 @@ class ComicToPdfTest {
             listOf("a.jpeg", "b.PNG", "c.webp", "d.gif", "ComicInfo.xml", "__MACOSX/a.jpg", ".hidden.png", "dir/", "e.bmp"),
         )
 
-        assertThat(pages).containsExactly("a.jpeg", "b.PNG", "c.webp").inOrder()
+        // GIF and BMP pages are read by the picture import, so they are pages too (A5b-024). The system files are still left out.
+        assertThat(pages).containsExactly("a.jpeg", "b.PNG", "c.webp", "d.gif", "e.bmp").inOrder()
     }
 }

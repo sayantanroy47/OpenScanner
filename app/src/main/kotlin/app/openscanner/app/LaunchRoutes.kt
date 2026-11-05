@@ -28,6 +28,12 @@ object LaunchRoutes {
     /** Open the progress of an import that is already running ([EXTRA_WORK_ID]). */
     const val ACTION_IMPORT_PROGRESS = "app.openscanner.action.IMPORT_PROGRESS"
 
+    /**
+     * Open the import on a shared batch some of which is already in the library ([EXTRA_HELD_BATCH]), so the person chooses what to
+     * do with the repeats (X7-012).
+     */
+    const val ACTION_IMPORT_HELD = "app.openscanner.action.IMPORT_HELD"
+
     /** Open a document ([EXTRA_DOCUMENT]); what a tap on the recent-documents widget sends. */
     const val ACTION_OPEN = "app.openscanner.action.OPEN"
 
@@ -43,6 +49,7 @@ object LaunchRoutes {
     const val EXTRA_MODE = "app.openscanner.extra.MODE"
     const val EXTRA_DOCUMENT = "app.openscanner.extra.DOCUMENT"
     const val EXTRA_WORK_ID = "app.openscanner.extra.WORK_ID"
+    const val EXTRA_HELD_BATCH = "app.openscanner.extra.HELD_BATCH"
 
     /** The class name of the optional launcher icon that goes straight to the camera. */
     const val SCAN_ALIAS = "app.openscanner.app.ScanLauncherAlias"
@@ -61,6 +68,8 @@ object LaunchRoutes {
             intent.action == ACTION_OPEN -> intent.getStringExtra(EXTRA_DOCUMENT)?.let { DocumentRoute(it) }
 
             intent.action == ACTION_IMPORT_PROGRESS -> ImportRoute(workId = intent.getStringExtra(EXTRA_WORK_ID))
+
+            intent.action == ACTION_IMPORT_HELD -> intent.getStringExtra(EXTRA_HELD_BATCH)?.let { ImportRoute(held = it) }
 
             intent.action == SendingLaunch.ACTION -> SendingRoute
 

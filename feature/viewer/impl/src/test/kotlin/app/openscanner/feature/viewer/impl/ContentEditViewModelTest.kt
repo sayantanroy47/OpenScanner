@@ -3,7 +3,9 @@ package app.openscanner.feature.viewer.impl
 
 
 
+import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfContentEdit
 import app.openscanner.engine.pdf.PdfContentResult
 import app.openscanner.engine.pdf.PdfOpenResult
@@ -21,6 +23,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import kotlin.time.Instant
 
 /**
  * The content editor's ViewModel (phase 5.5, FR-PDF-012): the page it shows, the taps that choose a line, a picture or a place, the
@@ -143,6 +146,16 @@ class ContentEditViewModelTest {
 
         assertThat(model.state.value.status).isEqualTo(ContentEditStatus.FAILED)
         assertThat(model.state.value.errorKey).isEqualTo("pdf_missing")
+    }
+
+    @Test
+    fun `a scan with no PDF copy is told it needs the copy, not that its file is missing`() {
+        library = UncopiedScan()
+
+        val model = model()
+
+        assertThat(model.state.value.status).isEqualTo(ContentEditStatus.FAILED)
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_needs_copy")
     }
 
     @Test
@@ -361,6 +374,48 @@ class ContentEditViewModelTest {
         model.onAction(ContentEditAction.RemoveQueued(1))
 
         assertThat(model.state.value.queued.map { (it as PendingEdit.AddText).text }).containsExactly("first", "third").inOrder()
+    }
+
+    // ------------------------------------------------------------------ redaction
+
+    @Test
+    fun `a box dragged in redact mode is queued as a redaction, kept on the page, and sent to the tools when saved`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.REDACT))
+
+        model.onAction(ContentEditAction.DrawRedaction(left = 10f, top = 20f, right = 60f, bottom = 50f))
+        model.onAction(ContentEditAction.Save(font))
+
+        val (_, edits) = tools.contentCalls.single()
+        val redaction = edits.single() as PdfContentEdit.Redact
+        assertThat(redaction.pageIndex).isEqualTo(0)
+        assertThat(redaction.left).isEqualTo(10f)
+        assertThat(redaction.right).isEqualTo(60f)
+    }
+
+    @Test
+    fun `a redaction box is clamped to the page, and a sliver or a tap is not queued`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.REDACT))
+
+        model.onAction(ContentEditAction.DrawRedaction(left = -5f, top = 290f, right = 250f, bottom = 400f))
+        model.onAction(ContentEditAction.DrawRedaction(left = 30f, top = 30f, right = 31f, bottom = 90f))
+        model.onAction(ContentEditAction.DrawRedaction(left = 30f, top = 30f, right = 30f, bottom = 30f))
+
+        val queued = model.state.value.queued.single() as PendingEdit.Redact
+        assertThat(queued.left).isEqualTo(0f)
+        assertThat(queued.top).isEqualTo(290f)
+        assertThat(queued.right).isEqualTo(200f)
+        assertThat(queued.bottom).isEqualTo(300f)
+    }
+
+    @Test
+    fun `dragging a box outside redact mode queues nothing`() {
+        val model = model()
+
+        model.onAction(ContentEditAction.DrawRedaction(left = 10f, top = 20f, right = 60f, bottom = 50f))
+
+        assertThat(model.state.value.queued).isEmpty()
     }
 
     // ------------------------------------------------------------------ pictures
@@ -706,5 +761,16 @@ class ContentEditViewModelTest {
             .isEqualTo(R.string.os_feature_viewer_impl_content_edit_error_generic)
         assertThat(contentEditErrorRes("pdf_restore_failed"))
             .isEqualTo(R.string.os_feature_viewer_impl_content_edit_error_restore)
+    }
+
+    /** A scan whose PDF copy has not been made: it has no file yet, and it is still a scan. */
+    private class UncopiedScan : FakeViewerLibrary() {
+        override suspend fun document(id: DocumentId): Document = Document(
+            id = id,
+            kind = DocumentKind.SCAN,
+            title = "Scan",
+            createdAt = Instant.fromEpochMilliseconds(0),
+            updatedAt = Instant.fromEpochMilliseconds(0),
+        )
     }
 }

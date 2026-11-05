@@ -4,8 +4,14 @@ package app.openscanner.feature.viewer.impl
 import app.openscanner.core.data.pdf.PdfReadingState
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfReadingPosition
+import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.annot.AnnotationKind
+import app.openscanner.engine.pdf.annot.PdfAnnotation
+import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
+import app.openscanner.engine.pdf.annot.PdfPoint
+import app.openscanner.engine.pdf.annot.PdfTextQuads
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfLink
@@ -93,7 +99,7 @@ class PdfViewerViewModelTest {
      * PASSWORD_REQUIRED, and with another one WRONG_PASSWORD. Every open is recorded with the password it was given.
      */
     private class FakeEngine(
-        val document: FakeDocument? = FakeDocument(),
+        val document: PdfDocument? = FakeDocument(),
         val refuse: PdfOpenFailure? = null,
         val password: String? = null,
     ) : PdfEngine {
@@ -111,6 +117,62 @@ class PdfViewerViewModelTest {
                 }
             }
             return checkNotNull(document)
+        }
+    }
+
+    /**
+     * A document that can be annotated, over the pages of [FakeDocument]. The annotations written into it are kept in memory; [save]
+     * only clears the unsaved flag, as the native document does once the changes are in the file.
+     */
+    private class AnnotatableDocument(private val pages: FakeDocument = FakeDocument()) :
+        PdfDocument by pages, PdfAnnotationDocument {
+        private val written = mutableListOf<PdfAnnotation>()
+        private var nextId = 10
+        var unsaved = false
+        var saves = 0
+
+        /** Every annotation in the document, in the order they were written. */
+        val all: List<PdfAnnotation> get() = written.toList()
+
+        override suspend fun annotations(page: Int): List<PdfAnnotation> = written.filter { it.page == page }
+
+        override suspend fun add(annotation: PdfAnnotation): PdfAnnotation {
+            val at = annotation.withId(nextId++)
+            written += at
+            unsaved = true
+            return at
+        }
+
+        override suspend fun update(annotation: PdfAnnotation): Boolean {
+            val at = written.indexOfFirst { it.id == annotation.id }
+            if (at < 0) return false
+            written[at] = annotation
+            unsaved = true
+            return true
+        }
+
+        override suspend fun remove(page: Int, id: Int): Boolean {
+            val removed = written.removeAll { it.page == page && it.id == id }
+            if (removed) unsaved = true
+            return removed
+        }
+
+        override suspend fun flatten(): Boolean {
+            if (written.isEmpty()) return false
+            written.clear()
+            unsaved = true
+            return true
+        }
+
+        override suspend fun textQuads(page: Int): PdfTextQuads = PdfTextQuads.EMPTY
+
+        override suspend fun hasUnsavedChanges(): Boolean = unsaved
+
+        override suspend fun save(): Boolean {
+            if (!unsaved) return false
+            saves++
+            unsaved = false
+            return true
         }
     }
 
@@ -215,9 +277,9 @@ class PdfViewerViewModelTest {
             recorded += Triple(uri, displayName, readPersisted)
         }
 
-        override suspend fun addToLibrary(uri: String): Boolean {
+        override suspend fun addToLibrary(uri: String): AddToLibraryResult {
             addedToLibrary += uri
-            return queued
+            return if (queued) AddToLibraryResult.QUEUED else AddToLibraryResult.NOT_QUEUED
         }
     }
 
@@ -244,12 +306,182 @@ class PdfViewerViewModelTest {
         assertThat(model.state.value.failure).isNull()
     }
 
+    @Test
+    fun fit_page_zooms_a_tall_page_to_its_height_and_any_other_zoom_clears_it() {
+        val tall = FakeDocument(sizes = List(3) { PdfSize(612f, 1200f) })
+        val model = viewModel(engine = FakeEngine(tall))
+        dispatcher.scheduler.advanceUntilIdle()
+        model.laidOut()
+
+        model.onAction(PdfViewerAction.FitPage(true))
+        dispatcher.scheduler.advanceUntilIdle()
+        // The viewport is 400 by 700: the page is 612 by 1200 points. Continuous pages keep a 16-pixel gutter on each side at every zoom
+        // (ViewerLayout, A7-010), so fit-width is 400 - 2 * 16 = 368 pixels for the page's 612 points, and its height there is 1200 * 368 / 612.
+        assertThat(model.state.value.fitPage).isTrue()
+        assertThat(model.state.value.zoom).isWithin(0.001f).of(700f / (1200f * 368f / 612f))
+
+        model.onAction(PdfViewerAction.FitPage(false))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertThat(model.state.value.fitPage).isFalse()
+        assertThat(model.state.value.zoom).isEqualTo(1f)
+
+        model.onAction(PdfViewerAction.FitPage(true))
+        model.onAction(PdfViewerAction.Zoom(2f, 200f, 350f))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertThat(model.state.value.fitPage).isFalse()
+    }
+
+    /** Opens an annotatable copy of [file] with [recovery] for its kept copies, which the test may read and write directly. */
+    private fun annotatableViewModel(file: File, recovery: AnnotationRecovery, document: AnnotatableDocument = AnnotatableDocument()) =
+        viewModel(engine = FakeEngine(document), library = FakeLibrary(file = file), recovery = recovery)
+
+    /** A PDF file on disk for the viewer to open, so its version (size and time) is real. */
+    private fun pdfOnDisk(): File = kotlin.io.path.createTempFile("contract", ".pdf").toFile().apply { writeBytes(ByteArray(64)) }
+
+    /** Draws one rectangle on page 0 in annotate mode, as a finger does, and lets the keep run once the person has paused. */
+    private fun PdfViewerViewModel.drawRectangleAndPause() {
+        onAction(PdfViewerAction.Annotate(AnnotateAction.Activate(true)))
+        onAction(PdfViewerAction.Annotate(AnnotateAction.SelectTool(AnnotateTool.RECTANGLE)))
+        onAction(PdfViewerAction.Annotate(AnnotateAction.Press(0, PdfPoint(10f, 10f), 1f, stylus = false)))
+        onAction(PdfViewerAction.Annotate(AnnotateAction.Drag(0, PdfPoint(50f, 50f), 1f)))
+        onAction(PdfViewerAction.Annotate(AnnotateAction.Release(0, PdfPoint(50f, 50f))))
+        dispatcher.scheduler.advanceUntilIdle()
+    }
+
+    @Test
+    fun a_mark_not_yet_saved_is_kept_and_offered_when_the_document_is_opened_again() {
+        val file = pdfOnDisk()
+        val recovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile())
+        val first = annotatableViewModel(file, recovery)
+        dispatcher.scheduler.advanceUntilIdle()
+        first.drawRectangleAndPause()
+        assertThat(first.state.value.annotate.unsaved).isTrue()
+        assertThat(recovery.has(id.value, fileVersionOf(file))).isTrue()
+
+        // The process is killed here: the first viewer is never closed, and nothing is saved. The next open finds the copy.
+        val second = annotatableViewModel(file, recovery)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(second.state.value.unsavedRecovered).isTrue()
+    }
+
+    @Test
+    fun restoring_the_kept_marks_puts_them_back_and_keeps_them_until_a_save_writes_them() {
+        val file = pdfOnDisk()
+        val recovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile())
+        annotatableViewModel(file, recovery).also { dispatcher.scheduler.advanceUntilIdle() }.drawRectangleAndPause()
+        val document = AnnotatableDocument()
+        val second = annotatableViewModel(file, recovery, document)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        second.onAction(PdfViewerAction.RestoreUnsaved)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(second.state.value.unsavedRecovered).isFalse()
+        assertThat(second.state.value.annotate.active).isTrue()
+        assertThat(document.all).hasSize(1)
+        assertThat(document.all.single().kind).isEqualTo(AnnotationKind.RECTANGLE)
+        // Restored marks are not in the file yet, so the copy stays until a save writes them.
+        assertThat(recovery.has(id.value, fileVersionOf(file))).isTrue()
+
+        second.onAction(PdfViewerAction.Annotate(AnnotateAction.Save))
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(document.saves).isEqualTo(1)
+        assertThat(recovery.has(id.value, fileVersionOf(file))).isFalse()
+    }
+
+    @Test
+    fun a_copy_made_against_another_version_of_the_file_is_not_offered() {
+        val file = pdfOnDisk()
+        val recovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile())
+        recovery.write(id.value, "0-0", "<xfdf/>")
+
+        val model = annotatableViewModel(file, recovery)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(model.state.value.unsavedRecovered).isFalse()
+    }
+
+    @Test
+    fun a_save_of_the_file_after_the_copy_was_kept_means_the_copy_is_not_offered() {
+        val file = pdfOnDisk()
+        val recovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile())
+        val first = annotatableViewModel(file, recovery)
+        dispatcher.scheduler.advanceUntilIdle()
+        first.drawRectangleAndPause()
+        // The file is written with the marks (as a save before the process died would do): its version changes.
+        file.writeBytes(ByteArray(96))
+
+        val second = annotatableViewModel(file, recovery)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(second.state.value.unsavedRecovered).isFalse()
+    }
+
+    @Test
+    fun the_file_changing_after_the_offer_means_the_marks_are_not_put_back_and_the_person_is_told() {
+        val file = pdfOnDisk()
+        val recovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile())
+        annotatableViewModel(file, recovery).also { dispatcher.scheduler.advanceUntilIdle() }.drawRectangleAndPause()
+        val document = AnnotatableDocument()
+        val second = annotatableViewModel(file, recovery, document)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertThat(second.state.value.unsavedRecovered).isTrue()
+        file.writeBytes(ByteArray(96))
+
+        second.onAction(PdfViewerAction.RestoreUnsaved)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(document.all).isEmpty()
+        assertThat(second.state.value.unsavedRecovered).isFalse()
+        assertThat(second.state.value.annotationsDiscarded).isTrue()
+        assertThat(recovery.read(id.value, fileVersionOf(file))).isNull()
+    }
+
+    @Test
+    fun discarding_the_offer_forgets_the_kept_marks() {
+        val file = pdfOnDisk()
+        val recovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile())
+        annotatableViewModel(file, recovery).also { dispatcher.scheduler.advanceUntilIdle() }.drawRectangleAndPause()
+        val document = AnnotatableDocument()
+        val second = annotatableViewModel(file, recovery, document)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        second.onAction(PdfViewerAction.DiscardUnsaved)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(second.state.value.unsavedRecovered).isFalse()
+        assertThat(document.all).isEmpty()
+        assertThat(recovery.has(id.value, fileVersionOf(file))).isFalse()
+    }
+
+    @Test
+    fun a_pending_offer_keeps_its_copy_until_the_person_decides() {
+        val file = pdfOnDisk()
+        val recovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile())
+        annotatableViewModel(file, recovery).also { dispatcher.scheduler.advanceUntilIdle() }.drawRectangleAndPause()
+        val before = recovery.read(id.value, fileVersionOf(file))
+        val second = annotatableViewModel(file, recovery)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        // A new mark made while the offer waits is not written over the copy that is being offered.
+        second.drawRectangleAndPause()
+
+        assertThat(second.state.value.unsavedRecovered).isTrue()
+        assertThat(recovery.read(id.value, fileVersionOf(file))).isEqualTo(before)
+    }
+
     private fun viewModel(
         engine: PdfEngine = FakeEngine(),
         library: ViewerLibrary = FakeLibrary(),
         externals: ExternalPdfs = FakeExternals(),
         fills: FillSignLibrary = FakeFillSignLibrary(),
-    ) = PdfViewerViewModel(ViewerSource.Library(id), library, externals, engine, noRecogniserFallback(), fills)
+        recovery: AnnotationRecovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile()),
+    ) = PdfViewerViewModel(
+        ViewerSource.Library(id), library, externals, engine, noRecogniserFallback(), fills,
+        TestDispatchers(scheduler = dispatcher.scheduler), recovery,
+    )
 
     /** Lays the pages out in a 400 by 700 viewport, which is what a phone gives the viewer. */
     private fun PdfViewerViewModel.laidOut() {
@@ -304,6 +536,19 @@ class PdfViewerViewModelTest {
         advanceUntilIdle()
         assertThat(model.state.value.failure).isEqualTo(ViewerFailure.NOT_FOUND)
         assertThat(model.state.value.loading).isFalse()
+    }
+
+    /** An engine whose open fails with something that is not a refusal, as a worker that stopped while opening would. */
+    private class StoppedEngine : PdfEngine {
+        override suspend fun open(source: PdfSource, password: String?): PdfDocument = throw java.io.IOException("the worker stopped")
+    }
+
+    @Test
+    fun an_open_that_stops_for_another_reason_says_the_file_cannot_be_read() = runTest(dispatcher) {
+        val model = viewModel(engine = StoppedEngine())
+        advanceUntilIdle()
+        assertThat(model.state.value.loading).isFalse()
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.UNREADABLE)
     }
 
     @Test
@@ -543,6 +788,24 @@ class PdfViewerViewModelTest {
     }
 
     @Test
+    fun a_find_that_ignores_accents_finds_the_word_written_without_them() = runTest(dispatcher) {
+        val document = FakeDocument(text = mapOf(0 to "a café here"))
+        val model = viewModel(engine = FakeEngine(document))
+        advanceUntilIdle()
+        model.laidOut()
+
+        model.onAction(PdfViewerAction.Search(open = true))
+        model.onAction(PdfViewerAction.SearchText("cafe"))
+        advanceUntilIdle()
+        assertThat(model.state.value.search.hits).isEmpty()
+
+        model.onAction(PdfViewerAction.SearchAccents(true))
+        advanceUntilIdle()
+        assertThat(model.state.value.search.hits.map { it.page }).containsExactly(0)
+        assertThat(model.state.value.search.running).isFalse()
+    }
+
+    @Test
     fun a_search_streams_its_hits_and_next_and_previous_wrap_around() = runTest(dispatcher) {
         val document = FakeDocument(text = mapOf(0 to "cat and cat", 2 to "a cat"))
         val model = viewModel(engine = FakeEngine(document))
@@ -695,7 +958,10 @@ class PdfViewerViewModelTest {
         externals: FakeExternals = FakeExternals(),
         engine: PdfEngine = FakeEngine(),
         library: ViewerLibrary = FakeLibrary(),
-    ) = PdfViewerViewModel(ViewerSource.External(uri), library, externals, engine, noRecogniserFallback(), FakeFillSignLibrary())
+    ) = PdfViewerViewModel(
+        ViewerSource.External(uri), library, externals, engine, noRecogniserFallback(), FakeFillSignLibrary(),
+        TestDispatchers(scheduler = dispatcher.scheduler), FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile()),
+    )
 
     /** The screen point of a point on [page] at the current scroll, as the screen reports a touch there. */
     private fun PdfViewerViewModel.screenAt(page: Int, pointX: Float, pointY: Float): Pair<Float, Float> {
@@ -1004,6 +1270,21 @@ class PdfViewerViewModelTest {
 
         // A file the app can no longer open is told apart from one that is not a PDF: the person opens it again from its app.
         assertThat(model.state.value.failure).isEqualTo(ViewerFailure.NO_ACCESS)
+    }
+
+    @Test
+    fun an_outside_file_that_does_not_queue_says_why_until_it_is_dismissed() = runTest(dispatcher) {
+        val model = externalViewModel(externals = FakeExternals(queued = false))
+        advanceUntilIdle()
+
+        model.onAction(PdfViewerAction.AddToLibrary)
+        advanceUntilIdle()
+
+        assertThat(model.state.value.addedToLibrary).isFalse()
+        assertThat(model.state.value.addNotice).isEqualTo(AddToLibraryResult.NOT_QUEUED)
+
+        model.onAction(PdfViewerAction.DismissAddNotice)
+        assertThat(model.state.value.addNotice).isNull()
     }
 
     @Test

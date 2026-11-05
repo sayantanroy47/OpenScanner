@@ -45,7 +45,10 @@ object GstInvoiceQr {
         val seller = field("SellerGstin")?.uppercase()
         val buyer = field("BuyerGstin")?.uppercase()
         val issued = field("DocDt")?.let { ddMmYyyy(it) }
-        val total = field("TotInvVal")?.let { rupees(it) }
+        // A credit note (`CRN`) gives money back: its value is written as a positive number but read as negative, as an e-invoice
+        // credit note is, so nothing downstream files it as spending.
+        val credit = field("DocTyp")?.equals(CREDIT_NOTE, ignoreCase = true) == true
+        val total = field("TotInvVal")?.let { rupees(it) }?.let { if (credit) -it else it }
 
         val checks = buildList {
             add(ReadCheck(CheckRule.REQUIRED_FIELD, total != null, detail = "grandTotal"))
@@ -100,6 +103,7 @@ object GstInvoiceQr {
     private val IRN = Regex("""[0-9a-f]{64}""")
 
     private const val INR: String = "INR"
+    private const val CREDIT_NOTE: String = "CRN"
     private const val RUPEE_DIGITS: Int = 2
     private const val CERTAIN: Float = 1f
 }

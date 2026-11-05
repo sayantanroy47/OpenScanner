@@ -55,22 +55,27 @@ class VersionSweepWorker(
                 versions()?.let { VersionSweepWorker(context, params, it, retention) }
             }
 
-        /** The daily request: once a day, and only while the phone is idle and its battery is not low. */
+        /**
+         * The daily request: once a day, and only while the battery is not low. It does not wait for the phone to be idle: many phones
+         * are never idle for long, so the sweep then rarely ran and old versions outlived the Keep versions setting (A6-016).
+         */
         fun periodicRequest(): PeriodicWorkRequest = PeriodicWorkRequestBuilder<VersionSweepWorker>(1, TimeUnit.DAYS)
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiresDeviceIdle(true)
                     .setRequiresBatteryNotLow(true)
                     .build(),
             )
             .build()
 
-        /** Enqueues the daily sweep once. Called at every start: an existing job is kept, so its timing is not reset. */
+        /**
+         * Enqueues the daily sweep. Called at every start. UPDATE, not KEEP, so a job scheduled before the idle constraint was dropped
+         * takes the new constraints; the run timing is kept either way.
+         */
         fun schedulePeriodic(context: Context) {
             runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_PERIODIC_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 periodicRequest(),
             )
         }

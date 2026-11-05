@@ -29,8 +29,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -38,8 +40,6 @@ import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.model.ExternalPdf
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
-import java.text.DateFormat
-import java.util.Date
 
 /**
  * The library's menu (Milestone R, R.5): a bottom sheet with the storage line on top, then four tiles (Import, Trash with its count,
@@ -60,6 +60,7 @@ internal fun LibraryMenuSheet(
     onOpenFolder: (FolderId) -> Unit,
     onRenameFolder: (Folder) -> Unit,
     onDeleteFolder: (Folder) -> Unit,
+    onMoveFolder: (Folder) -> Unit,
     onNewFolder: () -> Unit,
     onToggleLayout: () -> Unit,
     onDismiss: () -> Unit,
@@ -119,6 +120,10 @@ internal fun LibraryMenuSheet(
                         icon = OsIcons.Edit,
                         contentDescription = stringResource(R.string.os_feature_library_impl_cd_rename_folder, folder.name),
                         onClick = { onRenameFolder(folder) },
+                    )
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_library_impl_move_action),
+                        onClick = { onMoveFolder(folder) },
                     )
                     OsIconButton(
                         icon = OsIcons.Delete,
@@ -254,9 +259,8 @@ private fun OutsideRow(
     onOpen: (String) -> Unit,
     onForget: (String) -> Unit,
 ) {
-    val opened = remember(file.lastOpened) {
-        DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.lastOpened))
-    }
+    // The day and clock time the library's other lines use ("Oct 26, 4:57 PM"), not the platform's own medium date.
+    val opened = remember(file.lastOpened) { OsDates.dayMonthClock(OsDates.at(file.lastOpened)) }
     val name = outsideDisplayName(file.displayName)
     Row(
         modifier = Modifier
@@ -294,7 +298,7 @@ private fun OutsideRow(
         }
         OsIconButton(
             icon = OsIcons.Close,
-            contentDescription = stringResource(R.string.os_feature_library_impl_outside_remove),
+            contentDescription = stringResource(R.string.os_feature_library_impl_outside_remove_named, name),
             onClick = { onForget(file.uri) },
         )
     }

@@ -38,6 +38,13 @@ internal class OrientedRect(
     /** The same rectangle grown by [by] on every side, which is what DB's "unclip" does to a text box. */
     fun grown(by: Float) = OrientedRect(center, u, v, halfLength + by, halfHeight + by)
 
+    /**
+     * The same rectangle read the other way: [u] and [v] both turned through 180 degrees, so the line is read from its other
+     * end, the strip comes out upside down, and the corners still run top-left, top-right, bottom-right, bottom-left of the text
+     * as it is then read.
+     */
+    fun reversed() = OrientedRect(center, Pt(-u.x, -u.y), Pt(-v.x, -v.y), halfLength, halfHeight)
+
     /** True when [x], [y] lies inside. */
     fun contains(x: Float, y: Float): Boolean {
         val dx = x - center.x
@@ -125,7 +132,14 @@ internal object Hulls {
         return best
     }
 
-    /** Makes the longer side the text's direction, rightwards, with the cross direction pointing down. */
+    /**
+     * Makes the longer side the text's direction, rightwards, with the cross direction pointing down.
+     *
+     * The direction chosen here is only a first guess (`dx >= 0`). The pipeline then makes every line of a page run the same way
+     * ([LineDirection.aligned]) and turns the whole page's lines round when the recogniser reads them better that way (A3-001,
+     * round 3): a page upside down or on its side is read as the right way up. A single line printed upside down inside an upright
+     * page is still read the page's way (A3-013): a per-line orientation model costs time on every line, for a rare case.
+     */
     private fun oriented(center: Pt, ux: Float, uy: Float, halfU: Float, halfV: Float): OrientedRect {
         var dx = ux
         var dy = uy

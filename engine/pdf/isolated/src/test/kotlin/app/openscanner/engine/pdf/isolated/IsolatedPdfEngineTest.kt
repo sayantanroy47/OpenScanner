@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import kotlin.test.assertFailsWith
 
 /**
@@ -42,6 +43,7 @@ class IsolatedPdfEngineTest {
             overrides(request) ?: when (request) {
                 is PdfWorkerRequest.Open -> PdfWorkerReply.Opened(handle = 7L, pageCount = 2)
                 is PdfWorkerRequest.PageSize -> PdfWorkerReply.Size(612f, 792f)
+                is PdfWorkerRequest.PageSizes -> PdfWorkerReply.Sizes(List(request.count) { PdfSize(612f, 792f) })
                 is PdfWorkerRequest.PageLabel -> PdfWorkerReply.Label("iv")
                 is PdfWorkerRequest.Outline -> PdfWorkerReply.OutlineItems(emptyList())
                 is PdfWorkerRequest.Links -> PdfWorkerReply.LinkList(emptyList())
@@ -55,6 +57,15 @@ class IsolatedPdfEngineTest {
 
     private fun engine(factory: FakeLinkFactory, timeouts: PdfWorkerTimeouts = PdfWorkerTimeouts()) =
         IsolatedPdfEngine(factory, timeouts)
+
+    @Test
+    fun `a read that fails at the worker boundary is reported as an unreadable file (A7b-021)`() = runTest {
+        val factory = PdfWorkerLinkFactory { _ -> throw IOException("the worker's channel refused the file") }
+
+        val refused = assertFailsWith<PdfOpenException> { IsolatedPdfEngine(factory).open(source) }
+
+        assertThat(refused.reason).isEqualTo(PdfOpenFailure.UNREADABLE)
+    }
 
     @Test
     fun `an opened document reports the page count the worker sent`() = runTest {
@@ -74,7 +85,21 @@ class IsolatedPdfEngineTest {
         val second = document.pageSize(0)
 
         assertThat(first).isEqualTo(second)
-        assertThat(factory.links.single().sent.count { it is PdfWorkerRequest.PageSize }).isEqualTo(1)
+        assertThat(factory.links.single().sent.count { it is PdfWorkerRequest.PageSizes }).isEqualTo(1)
+    }
+
+    @Test
+    fun `the sizes of a whole window of pages come back in one call (A7-021)`() = runTest {
+        val factory = FakeLinkFactory(worker())
+        val document = engine(factory).open(source)
+
+        // The document has two pages: the first size asks for both, so the second is answered from the window, not the worker.
+        document.pageSize(0)
+        val second = document.pageSize(1)
+
+        assertThat(second).isEqualTo(PdfSize(612f, 792f))
+        val asked = factory.links.single().sent.filterIsInstance<PdfWorkerRequest.PageSizes>()
+        assertThat(asked).containsExactly(PdfWorkerRequest.PageSizes(asked.single().requestId, 7L, 0, 2))
     }
 
     @Test
@@ -189,7 +214,7 @@ class IsolatedPdfEngineTest {
     @Test
     fun `a parser failure on a query makes the document unsafe`() = runTest {
         val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.PageSize) PdfWorkerReply.Failed(PdfWorkerFailure.PARSER_ERROR) else null
+            if (request is PdfWorkerRequest.PageSizes) PdfWorkerReply.Failed(PdfWorkerFailure.PARSER_ERROR) else null
         })
         val document = engine(factory).open(source)
 
@@ -214,7 +239,7 @@ class IsolatedPdfEngineTest {
         val document = engine(factory).open(source)
 
         assertFailsWith<IllegalArgumentException> { document.pageSize(5) }
-        assertThat(factory.links.single().sent.count { it is PdfWorkerRequest.PageSize }).isEqualTo(0)
+        assertThat(factory.links.single().sent.count { it is PdfWorkerRequest.PageSizes }).isEqualTo(0)
     }
 
     @Test
@@ -262,7 +287,7 @@ class IsolatedPdfEngineTest {
 
         assertFailsWith<PdfOpenException> { before.pageSize(0) }
         assertThat(after.pageSize(0)).isEqualTo(PdfSize(612f, 792f))
-        assertThat(factory.links.last().sent.filterIsInstance<PdfWorkerRequest.PageSize>()).hasSize(1)
+        assertThat(factory.links.last().sent.filterIsInstance<PdfWorkerRequest.PageSizes>()).hasSize(1)
     }
 
     @Test

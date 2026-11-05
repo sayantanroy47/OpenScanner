@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -230,7 +230,10 @@ fun OsWorkbench(
     pageDescription: String? = null,
 ) {
     val glass = rememberGlassState()
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // The keyboard lifts the whole bench (a password, a page range), so the field being typed in and the primary action stay above it.
+    // The app draws edge to edge, so the window does not shrink for the keyboard on its own. The padding consumes the keyboard's
+    // height, so the sheet's own navigation-bar padding below adds nothing while the keyboard is up (N1).
+    BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
         // The sheet never takes more than 60 % of the screen, so the page stays in view; past that its options scroll.
         val sheetMax = maxHeight * SHEET_MAX_FRACTION
         Column(Modifier.fillMaxSize()) {
@@ -311,7 +314,9 @@ fun OsWorkbenchListFrame(
     content: @Composable (Modifier) -> Unit,
 ) {
     val glass = rememberGlassState()
-    Column(modifier.fillMaxSize()) {
+    val pinnedPrimary = primaryLabel != null && onPrimary != null
+    // The keyboard lifts the frame, so a field near the foot and the pinned action are never under it (N1).
+    Column(modifier.fillMaxSize().imePadding()) {
         OsWorkbenchHeader(title = title, meta = meta, onBack = onBack, actions = actions)
         if (job !is WorkbenchJob.Ready) {
             Column(Modifier.padding(horizontal = OsSpacing.md, vertical = OsSpacing.xs)) { JobState(job) }
@@ -320,6 +325,10 @@ fun OsWorkbenchListFrame(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                // With no pinned action the list runs to the foot of the screen, so it stops above the system's navigation bar
+                // itself: the last row of History, People, a kit or Trash sat under the back and home buttons (N1). With an
+                // action, the glass bar below pads for the navigation bar instead.
+                .then(if (pinnedPrimary) Modifier else Modifier.navigationBarsPadding())
                 .glassSource(glass),
         ) { content(Modifier.fillMaxSize()) }
         if (primaryLabel != null && onPrimary != null) {
@@ -344,8 +353,9 @@ fun OsWorkbenchListFrame(
 }
 
 /**
- * The one header pattern of a pushed tool screen: the back arrow on the start side, the [title] in the 24 sp title
- * cut, the [meta] line under it, and up to two [actions] at the end. No X: an X belongs to sheets and dialogs only.
+ * The header of a pushed tool screen: the same [PushedHeader] as every [OsScreen] (A13-011), at the workbench size, so the
+ * [title] takes up to two lines in the small title cut, the [meta] line sits under it, and up to two [actions] end the line.
+ * No X: an X belongs to sheets and dialogs only.
  */
 @Composable
 fun OsWorkbenchHeader(
@@ -355,39 +365,17 @@ fun OsWorkbenchHeader(
     meta: String? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 6.dp, end = 6.dp, top = OsSpacing.xs, bottom = OsSpacing.xxs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OsBackButton(onClick = onBack)
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(start = OsSpacing.xxs),
-        ) {
-            Text(
-                text = title,
-                color = OsTheme.colors.ink,
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (meta != null) {
-                Text(
-                    text = meta,
-                    color = OsTheme.colors.inkFaint,
-                    style = AppType.metadata.tabular(),
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (actions != null) Row(verticalAlignment = Alignment.CenterVertically, content = actions)
-    }
+    PushedHeader(
+        title = title,
+        onBack = onBack,
+        titleStyle = MaterialTheme.typography.headlineSmall,
+        titleLines = 2,
+        subtitle = meta,
+        subtitleStyle = AppType.metadata.tabular(),
+        trailing = null,
+        trailingRow = actions,
+        modifier = modifier,
+    )
 }
 
 /** The options sheet's content: heading, the state's part, the primary action at the foot. */

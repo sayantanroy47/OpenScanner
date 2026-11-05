@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -73,6 +74,10 @@ fun ViewerWorkspaceScreen(
     overlays: List<ViewerPageOverlay> = emptyList(),
     /** Opens the screen a page tool goes to. */
     onOpenTool: (NavKey) -> Unit = {},
+    /** The page a search hit is on, for the document's own tab to open on (ViewerRoute.page); null when not from a search. */
+    startPage: Int? = null,
+    /** The words of that search, for the document's own tab to mark (ViewerRoute.query). */
+    startQuery: String? = null,
     /** The viewer for one open document. The app draws the viewer for it; a test may draw any content in its place. */
     pane: (@Composable (DocumentId, Modifier, () -> Unit) -> Unit)? = null,
 ) {
@@ -93,6 +98,9 @@ fun ViewerWorkspaceScreen(
                 overlays = overlays,
                 toolMenu = toolMenu,
                 onOpenTool = onOpenTool,
+                // Only the tab the search hit was opened for opens on its page.
+                startPage = if (id == documentId) startPage else null,
+                startQuery = if (id == documentId) startQuery else null,
             )
         }
         // Without a store of its own (a test's panes) the viewer uses whatever owner is already in scope.
@@ -198,18 +206,23 @@ private fun TabStrip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (id in state.tabs) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TabChip(
-                    text = titleOf(id).ifBlank { stringResource(ViewerR.string.os_feature_viewer_impl_pro_workspace_tabs) },
-                    selected = id == state.active,
-                    onClick = { onSelect(id) },
-                )
-                OsIconButton(
-                    icon = OsIcons.Close,
-                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_workspace_close_tab),
-                    onClick = { onClose(id) },
-                    size = CLOSE_SIZE,
-                )
+            // Keyed by document, so closing a tab does not hand its title and button state to the tab after it.
+            key(id) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val title = titleOf(id).ifBlank { stringResource(ViewerR.string.os_feature_viewer_impl_pro_workspace_tabs) }
+                    val closeLabel = stringResource(ViewerR.string.os_feature_viewer_impl_pro_workspace_close_tab)
+                    TabChip(
+                        text = title,
+                        selected = id == state.active,
+                        onClick = { onSelect(id) },
+                    )
+                    OsIconButton(
+                        icon = OsIcons.Close,
+                        contentDescription = tabCloseLabel(title, closeLabel),
+                        onClick = { onClose(id) },
+                        size = CLOSE_SIZE,
+                    )
+                }
             }
         }
         if (wide && state.tabs.size > 1) {
@@ -235,6 +248,12 @@ private fun TabStrip(
         }
     }
 }
+
+/**
+ * The label of a tab's close button: the tab's own name first, then what the button does, so TalkBack says which tab it closes and not
+ * "Close tab" for every one of them (A7d-022).
+ */
+internal fun tabCloseLabel(title: String, closeLabel: String): String = "$title, $closeLabel"
 
 /**
  * A tab's pill (R.fixB2): the look of [OsChip], with its title on one line that ends in an ellipsis past [TAB_MAX_WIDTH], so the start
@@ -297,7 +316,8 @@ private fun titleOf(library: ViewerLibrary, id: DocumentId): String {
 
 private val STRIP_GUTTER = 16.dp
 private val STRIP_TOP = 8.dp
-private val CLOSE_SIZE = 40.dp
+// The close control is a touch target of its own, so it keeps the 48 dp minimum the tab's pill does not give it.
+private val CLOSE_SIZE = 48.dp
 
 /** A tab's pill is at most this wide, padding included; a longer title ends in an ellipsis (R.fixB2). */
 private val TAB_MAX_WIDTH = 200.dp

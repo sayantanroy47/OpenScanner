@@ -50,6 +50,9 @@ class ViewerEntries(
                 overlays = overlays.toList(),
                 toolMenu = toolMenu,
                 onOpenTool = { destination -> navigator.goTo(destination) },
+                // A search hit opens on its page with its words marked (ViewerRoute.page and query).
+                startPage = route.page,
+                startQuery = route.query,
             )
         }
         entry<PdfFillSignRoute> { route ->

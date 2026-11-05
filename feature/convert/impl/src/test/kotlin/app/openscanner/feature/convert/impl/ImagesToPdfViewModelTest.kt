@@ -144,7 +144,7 @@ class ImagesToPdfViewModelTest {
     }
 
     @Test
-    fun `removing a picture takes it out and deletes its copy`() {
+    fun `removing a picture takes it out and keeps its copy while it can be put back`() {
         val first = staged("a.jpg")
         val vm = viewModel(copies = listOf(first))
         pick(vm)
@@ -152,7 +152,21 @@ class ImagesToPdfViewModelTest {
         vm.onAction(ImagesToPdfAction.Remove(0))
 
         assertThat(vm.uiState.value.plan.images).isEmpty()
-        assertThat(first.file.exists()).isFalse()
+        assertThat(vm.uiState.value.removed?.index).isEqualTo(0)
+        assertThat(first.file.exists()).isTrue()
+    }
+
+    @Test
+    fun `undoing a removal puts the picture back where it was`() {
+        val first = staged("a.jpg")
+        val vm = viewModel(copies = listOf(first))
+        pick(vm)
+        vm.onAction(ImagesToPdfAction.Remove(0))
+
+        vm.onAction(ImagesToPdfAction.UndoRemove)
+
+        assertThat(vm.uiState.value.plan.images.map { it.file }).containsExactly(first.file)
+        assertThat(vm.uiState.value.removed).isNull()
     }
 
     @Test
@@ -270,5 +284,30 @@ class ImagesToPdfViewModelTest {
 
         assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Choosing)
         assertThat(vm.uiState.value.skipped).isEqualTo(0)
+        // The finished PDF took its pictures: their copies are gone, so they are not listed for a second PDF.
+        assertThat(vm.uiState.value.plan.images).isEmpty()
+    }
+
+    @Test
+    fun `reset after a failure keeps the pictures so the PDF can be made again`() {
+        val vm = viewModel(copies = listOf(staged("a.jpg")), readable = setOf("a.jpg"), queue = FakeQueue(result = null))
+        pick(vm)
+        vm.onAction(ImagesToPdfAction.SetPageSize(ImagePageSize.ORIGINAL))
+        vm.onAction(ImagesToPdfAction.Create)
+
+        vm.onAction(ImagesToPdfAction.Reset)
+
+        assertThat(vm.uiState.value.plan.images.map { it.name }).containsExactly("a.jpg")
+    }
+
+    @Test
+    fun `stop does nothing when no PDF is being made`() {
+        val vm = viewModel(copies = listOf(staged("a.jpg")), readable = setOf("a.jpg"))
+        pick(vm)
+
+        vm.onAction(ImagesToPdfAction.Stop)
+
+        assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Choosing)
+        assertThat(vm.uiState.value.plan.images).hasSize(1)
     }
 }

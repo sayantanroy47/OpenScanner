@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.CameraChrome
 import app.openscanner.core.designsystem.component.OrbShutter
@@ -155,11 +156,15 @@ internal fun CameraTopBar(
         }
         // A device without a flash has no light for the button to switch on, so the button is not offered there.
         if ((state.camera as? CameraState.Previewing)?.torchAvailable != false) {
+            val torchOn = state.session?.torchOn == true
             CamCircleButton(
                 icon = OsIcons.Flash,
                 contentDescription = stringResource(R.string.os_feature_camera_impl_torch),
                 onClick = { onAction(CameraAction.ToggleTorch) },
-                selected = state.session?.torchOn == true,
+                selected = torchOn,
+                stateLabel = stringResource(
+                    if (torchOn) R.string.os_feature_camera_impl_state_on else R.string.os_feature_camera_impl_state_off,
+                ),
             )
         }
     }
@@ -171,6 +176,8 @@ private fun CamCircleButton(
     contentDescription: String,
     onClick: () -> Unit,
     selected: Boolean = false,
+    /** For a control that switches something on or off: the state, read after the name, so TalkBack says which it is. */
+    stateLabel: String? = null,
 ) {
     Box(
         Modifier
@@ -178,7 +185,10 @@ private fun CamCircleButton(
             .cameraChrome(CircleShape)
             .then(if (selected) Modifier.background(CameraChrome.ink) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { this.contentDescription = contentDescription },
+            .semantics {
+                this.contentDescription = contentDescription
+                if (stateLabel != null) stateDescription = stateLabel
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -208,6 +218,11 @@ internal fun CameraBottomSheet(
      * it.
      */
     side: Boolean = false,
+    /**
+     * Whether the page is ready for auto-capture, read only by the shutter's countdown (A1b-019): a per-frame value, passed
+     * as a function of a derived state so a frame does not recompose the sheet.
+     */
+    readyToCapture: () -> Boolean = { false },
 ) {
     var trayOpen by remember { mutableStateOf(false) }
     val pages = state.session?.pages.orEmpty()
@@ -284,7 +299,11 @@ internal fun CameraBottomSheet(
                         modifier = Modifier.onGloballyPositioned { onTrayBounds(it.boundsInWindow()) },
                     )
                 }
-                ShutterButton(state = state, onClick = { onAction(CameraAction.Shutter) })
+                ShutterButton(
+                    state = state,
+                    readyToCapture = readyToCapture,
+                    onClick = { onAction(CameraAction.Shutter) },
+                )
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     if (state.canFinish) {
                         DoneButton(onClick = { onAction(CameraAction.Finish) })
@@ -424,23 +443,28 @@ private const val BOOK_RTL_MODE = "book_rtl"
  * ends.
  */
 @Composable
-private fun ShutterButton(state: CameraUiState, onClick: () -> Unit) {
+private fun ShutterButton(state: CameraUiState, readyToCapture: () -> Boolean, onClick: () -> Unit) {
     val countdown = rememberAutoCaptureProgress(
-        active = state.autoCapture && state.guidance.readyToCapture,
+        // Only where a window is waited out: continuous and hands-free take the page without one.
+        active = state.countsDown && readyToCapture(),
         key = state.pageCount,
         autoCaptureMillis = state.autoCaptureMillis,
     )
     val label = stringResource(R.string.os_feature_camera_impl_capture)
     Box(contentAlignment = Alignment.Center) {
         AutoCaptureRing(progress = countdown, size = SHUTTER_RING)
+        val busy = state.capturing || state.busy
+        val busyLabel = stringResource(R.string.os_feature_camera_impl_state_busy)
         OrbShutter(
             onClick = onClick,
             contentDescription = label,
             size = SHUTTER_ORB,
             // The orb keeps its shape while a shot is taken or the session is being joined; the ViewModel refuses the shot.
-            busy = state.capturing || state.busy,
+            busy = busy,
             ringColor = CameraChrome.ink,
-            modifier = Modifier.osSharedElement(SharedKeys.SCAN_ORB),
+            modifier = Modifier
+                .osSharedElement(SharedKeys.SCAN_ORB)
+                .semantics { if (busy) stateDescription = busyLabel },
         )
     }
 }

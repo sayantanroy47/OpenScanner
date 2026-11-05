@@ -83,6 +83,8 @@ class AboutSection(
     override fun Content(modifier: Modifier, highlightEntryId: String?) {
         val context = LocalContext.current
         val version = rememberVersionName(context)
+        // The build's own source address (A11c-020): the repository, or the release page the build names.
+        val sourceUrl = stringResource(R.string.os_feature_settings_impl_source_url)
 
         // The board's rows carry no icons; a chevron marks the ones that go somewhere.
         OsSettingsSectionFrame(title = title(), modifier = modifier, art = PaperCutArt.ABOUT) {
@@ -94,9 +96,9 @@ class AboutSection(
             OsDivider()
             OsListRow(
                 title = stringResource(R.string.os_feature_settings_impl_source_title),
-                subtitle = stringResource(R.string.os_feature_settings_impl_source_subtitle),
+                subtitle = sourceAddressShown(sourceUrl),
                 trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                onClick = { openSourceLink(context) },
+                onClick = { openSourceLink(context, sourceUrl) },
                 modifier = Modifier.settingsRowHighlight("about.source", highlightEntryId),
             )
             OsDivider()
@@ -119,24 +121,24 @@ class AboutSection(
     }
 }
 
+/** The installed version name. A dash when the system will not say, rather than a version the app did not check. */
 @Composable
 private fun rememberVersionName(context: android.content.Context): String =
     androidx.compose.runtime.remember(context) {
         runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
-        }.getOrDefault("1.0.0")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: UNKNOWN_VERSION
+        }.getOrDefault(UNKNOWN_VERSION)
     }
 
-private fun openSourceLink(context: android.content.Context) {
+private const val UNKNOWN_VERSION = "—"
+
+private fun openSourceLink(context: android.content.Context, url: String) {
     runCatching {
         context.startActivity(
             android.content.Intent(
                 android.content.Intent.ACTION_VIEW,
-                SOURCE_URL.toUri(),
+                url.toUri(),
             ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 }
-
-/** The repository the About section links to; the string row shows the same address. */
-private const val SOURCE_URL = "https://github.com/sayantanroy47/OpenScanner"

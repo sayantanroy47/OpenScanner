@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import android.view.SurfaceView
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -33,6 +35,15 @@ class AnnotateWetInkTest {
         val layer = WetInkLayer()
         layer.release()
         layer.release()
+        assertThat(layer.active).isFalse()
+    }
+
+    @Test
+    @Config(sdk = [android.os.Build.VERSION_CODES.O])
+    fun before_android_ten_the_surface_is_refused_and_the_overlay_draws_the_stroke() {
+        val layer = WetInkLayer()
+        val attached = layer.attach(SurfaceView(RuntimeEnvironment.getApplication()))
+        assertThat(attached).isFalse()
         assertThat(layer.active).isFalse()
     }
 

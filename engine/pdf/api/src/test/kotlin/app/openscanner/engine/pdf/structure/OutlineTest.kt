@@ -226,4 +226,13 @@ class OutlineTest {
 
         assertThat(AutoBookmarks.fromHeadings(headings, pageCount = 10)).hasSize(AutoBookmarks.MAX_ENTRIES)
     }
+
+    @Test
+    fun a_long_title_is_never_cut_through_the_middle_of_an_emoji() {
+        val title = "a".repeat(Outline.MAX_TITLE_CHARACTERS - 1) + "📄 rest"
+        val cleaned = Outline.cleanTitle(title)!!
+
+        assertThat(cleaned).isEqualTo("a".repeat(Outline.MAX_TITLE_CHARACTERS - 1))
+        assertThat(Character.isHighSurrogate(cleaned.last())).isFalse()
+    }
 }

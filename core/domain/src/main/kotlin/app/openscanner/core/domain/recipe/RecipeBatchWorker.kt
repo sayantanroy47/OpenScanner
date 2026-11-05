@@ -50,7 +50,11 @@ class RecipeBatchWorker(
             // under the whole run. It is retried a few times, then reported as failed, with what failed in the log.
             val last = runAttemptCount + 1 >= MAX_ATTEMPTS
             OsLog.e(TAG, "recipe run failed, attempt ${runAttemptCount + 1} of $MAX_ATTEMPTS", failure)
-            return if (last) Result.failure() else Result.retry()
+            if (!last) return Result.retry()
+            // Given up: the run is ended, with the documents it had not finished failed, so it does not read as work in progress for ever.
+            runCatching { engine.abandon(runId, RecipeEngine.REASON_STEP_FAILED) }
+                .onFailure { OsLog.w(TAG, "recipe run could not be ended (${it.javaClass.simpleName})") }
+            return Result.failure()
         }
         return if (summary == null) {
             Result.failure()

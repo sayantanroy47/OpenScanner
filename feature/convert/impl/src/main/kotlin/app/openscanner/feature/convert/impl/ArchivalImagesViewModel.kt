@@ -111,10 +111,26 @@ class ArchivalImagesViewModel
                     return@launch
                 }
                 val count = archive.pageCount(staged.file)
-                val phase = if (count > 0) {
-                    ConvertPhase.Choosing
-                } else {
-                    ConvertPhase.Failed(ConversionFailure.NO_PAGES)
+                // Zero pages means the PDF would not open (a password, or damage): that is what the person needs to hear. Such a file is
+                // not kept as the chosen one, so the screen offers no save of it and does not name it as a document of no pages.
+                if (count <= 0) {
+                    val reason = archive.failureOf(staged.file)
+                    val previous = state.getAndUpdate {
+                        it.copy(
+                            source = null,
+                            pageCount = 0,
+                            options = it.options.copy(pages = PageRange.All),
+                            pagesText = "",
+                            pagesValid = true,
+                            phase = ConvertPhase.Failed(reason),
+                            saved = 0,
+                        )
+                    }.source
+                    withContext(dispatchers.io) {
+                        previous?.file?.delete()
+                        staged.file.delete()
+                    }
+                    return@launch
                 }
                 // The file replaced is taken in the same step that installs the new one, so two picks in a row each delete the
                 // file the other one replaced rather than the same old file.
@@ -125,7 +141,7 @@ class ArchivalImagesViewModel
                         options = it.options.copy(pages = PageRange.All),
                         pagesText = "",
                         pagesValid = true,
-                        phase = phase,
+                        phase = ConvertPhase.Choosing,
                         saved = 0,
                     )
                 }.source
@@ -173,6 +189,8 @@ class ArchivalImagesViewModel
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (memory: OutOfMemoryError) {
+                    state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.ARCHIVE_TOO_LARGE)) }
                 } catch (unexpected: Exception) {
                     // Anything else must not leave the screen on Working: it is reported as a failed write.
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.WRITE_FAILED)) }

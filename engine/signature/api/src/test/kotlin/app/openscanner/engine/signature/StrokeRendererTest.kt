@@ -106,4 +106,105 @@ class StrokeRendererTest {
         assertThat(runCatching { InkStroke(emptyList()) }.isFailure).isTrue()
         assertThat(runCatching { StrokeStyle(baseWidthPx = 0f) }.isFailure).isTrue()
     }
+
+    /** The number of inked rows in column [x] of [picture], a pixel counted as ink at half coverage. */
+    private fun inkRowsAt(picture: SignatureBitmap, x: Int): Int = (0 until picture.height).count { y -> picture.alphaAt(x, y) >= 128 }
+
+    @Test
+    fun a_stroke_drawn_at_scale_three_is_three_times_as_wide() {
+        val stroke = line(Triple(10f, 30f, 0.5f), Triple(90f, 30f, 0.5f))
+        val plain = StrokeRenderer.render(listOf(stroke))!!
+        val large = StrokeRenderer.render(listOf(stroke), scale = 3f)!!
+        assertThat(large.width.toFloat() / plain.width).isWithin(0.2f).of(3f)
+        assertThat(runCatching { StrokeRenderer.render(listOf(stroke), scale = 0f) }.isFailure).isTrue()
+    }
+
+    @Test
+    fun a_stroke_starts_and_ends_lighter_than_it_runs() {
+        val stroke = line(Triple(10f, 30f, 0.5f), Triple(90f, 30f, 0.5f), Triple(170f, 30f, 0.5f))
+        val picture = StrokeRenderer.render(listOf(stroke))!!
+        val firstInkColumn = (0 until picture.width).first { x -> inkRowsAt(picture, x) > 0 }
+        assertThat(inkRowsAt(picture, picture.width / 2)).isGreaterThan(inkRowsAt(picture, firstInkColumn + 1))
+    }
+
+    @Test
+    fun the_outline_of_a_pad_stroke_is_wider_where_the_pen_presses_harder() {
+        val light = StrokeRenderer.outline(line(Triple(10f, 30f, 0.05f), Triple(90f, 30f, 0.05f)))
+        val heavy = StrokeRenderer.outline(line(Triple(10f, 30f, 0.95f), Triple(90f, 30f, 0.95f)))
+        assertThat(heavy[heavy.size / 2].width).isGreaterThan(light[light.size / 2].width)
+        assertThat(StrokeRenderer.outline(InkStroke(listOf(StrokePoint(5f, 5f)))).size).isEqualTo(1)
+    }
+
+    @Test
+    fun the_pad_outline_is_as_wide_as_the_saved_mark_is_drawn() {
+        // The pad draws each stretch at the outline's width at scale one; the saved mark is drawn at three times that scale (A12-007).
+        val points = List(40) { StrokePoint(x = 10f + it * 2f, y = 20f, pressure = 0.5f, timeMs = it * 50L) }
+        val stroke = InkStroke(points)
+        val pad = StrokeRenderer.outline(stroke, StrokeStyle())
+        val padWidth = pad[pad.size / 2].width
+        val saved = StrokeRenderer.render(listOf(stroke), StrokeStyle(), scale = 3f)!!
+        val column = saved.width / 2
+        val inkRows = (0 until saved.height).count { saved.alphaAt(column, it) >= 128 }
+        assertThat(inkRows.toFloat()).isWithin(2f).of(padWidth * 3f)
+    }
+
+    /** Whether the point ([x], [y]) of the unit square lies inside [shapes] under the non-zero winding rule. */
+    private fun coveredByShapes(shapes: InkShapes, x: Float, y: Float): Boolean {
+        var winding = 0
+        for (poly in shapes.polygons) {
+            val n = poly.size / 2
+            for (i in 0 until n) {
+                val j = (i + 1) % n
+                val x0 = poly[2 * i]
+                val y0 = poly[2 * i + 1]
+                val x1 = poly[2 * j]
+                val y1 = poly[2 * j + 1]
+                val side = (x1 - x0) * (y - y0) - (x - x0) * (y1 - y0)
+                if (y0 <= y) {
+                    if (y1 > y && side > 0f) winding++
+                } else {
+                    if (y1 <= y && side < 0f) winding--
+                }
+            }
+        }
+        return winding != 0
+    }
+
+    @Test
+    fun shapes_are_null_for_no_strokes_and_a_dot_is_a_shape_inside_the_unit_square() {
+        assertThat(StrokeRenderer.shapes(emptyList())).isNull()
+        val dot = StrokeRenderer.shapes(listOf(InkStroke(listOf(StrokePoint(20f, 20f)))))!!
+        assertThat(coveredByShapes(dot, 0.5f, 0.5f)).isTrue()
+        val rule = StrokeRenderer.shapes(listOf(line(Triple(10f, 30f, 0.5f), Triple(90f, 30f, 0.5f))))!!
+        for (poly in rule.polygons) {
+            for (v in poly) {
+                assertThat(v).isAtLeast(0f)
+                assertThat(v).isAtMost(1f)
+            }
+        }
+        // The margin is clear of ink: the corners of the box are outside every shape.
+        assertThat(coveredByShapes(rule, 0f, 0f)).isFalse()
+        assertThat(coveredByShapes(rule, 1f, 1f)).isFalse()
+        assertThat(coveredByShapes(rule, 0.5f, 0.5f)).isTrue()
+    }
+
+    @Test
+    fun the_shapes_cover_about_the_same_ink_as_the_picture_drawn_from_the_same_strokes() {
+        // The picture is cut to its ink with a margin, and the shapes use the same margin, so the two cover the same box. Their edges
+        // differ by the sample spacing (the picture samples three times as finely), so the test asks for most of the ink to agree.
+        val strokes = listOf(line(Triple(10f, 30f, 0.2f), Triple(40f, 10f, 0.9f), Triple(60f, 45f, 0.5f), Triple(95f, 20f, 0.7f)))
+        val shapes = StrokeRenderer.shapes(strokes)!!
+        val picture = StrokeRenderer.render(strokes, StrokeStyle(), scale = 3f)!!
+        var bothInked = 0
+        var either = 0
+        for (y in 0 until picture.height) {
+            for (x in 0 until picture.width) {
+                val inked = picture.alphaAt(x, y) >= 128
+                val shaped = coveredByShapes(shapes, (x + 0.5f) / picture.width, (y + 0.5f) / picture.height)
+                if (inked && shaped) bothInked++
+                if (inked || shaped) either++
+            }
+        }
+        assertThat(bothInked.toFloat() / either).isAtLeast(0.8f)
+    }
 }

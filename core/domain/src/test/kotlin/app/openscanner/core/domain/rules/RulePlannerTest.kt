@@ -4,6 +4,7 @@ package app.openscanner.core.domain.rules
 import app.openscanner.core.domain.rules.Facts.EXPENSES
 import app.openscanner.core.domain.rules.Facts.OTHER
 import app.openscanner.core.domain.rules.Facts.TAX
+import app.openscanner.core.model.AutomationStep
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.FolderId
@@ -173,5 +174,32 @@ class RulePlannerTest {
         assertThat(steps).hasSize(2)
         assertThat(steps[0]).isEqualTo(PlannedStep.AddTags(listOf(TAX)))
         assertThat(steps[1]).isEqualTo(PlannedStep.SetPinned(false, true))
+    }
+
+    @Test
+    fun `steps are planned on the document as the steps before them leave it (A11e)`() {
+        val steps = RulePlanner.planSteps(
+            listOf(
+                AutomationStep.AddTags(listOf(TAX)),
+                AutomationStep.AddTags(listOf(TAX)),
+                AutomationStep.MoveToFolder(EXPENSES),
+                AutomationStep.MoveToFolder(EXPENSES),
+            ),
+            Facts.doc(),
+            context,
+        )
+        // The second tag and the second move change nothing, as the run finds them already done.
+        assertThat(steps[1]).isEqualTo(PlannedStep.Unchanged(RuleAction.AddTags(listOf(TAX))))
+        assertThat(steps[3]).isEqualTo(PlannedStep.Unchanged(RuleAction.MoveToFolder(EXPENSES)))
+    }
+
+    @Test
+    fun `a tag added and then removed is planned as removed`() {
+        val steps = RulePlanner.planSteps(
+            listOf(AutomationStep.AddTags(listOf(TAX)), AutomationStep.RemoveTags(listOf(TAX))),
+            Facts.doc(),
+            context,
+        )
+        assertThat(steps[1]).isEqualTo(PlannedStep.RemoveTags(listOf(TAX)))
     }
 }

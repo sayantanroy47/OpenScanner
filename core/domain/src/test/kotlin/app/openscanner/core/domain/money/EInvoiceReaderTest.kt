@@ -7,7 +7,6 @@ import app.openscanner.core.model.ReadCheck
 import app.openscanner.engine.pdf.PdfAttachment
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
-import java.time.LocalDate
 
 /** M2 6.2-02, FR-CNV-015, FR-AI-009: e-invoices in both syntaxes, their values, their arithmetic and what is refused. */
 class EInvoiceReaderTest {
@@ -200,13 +199,54 @@ class EInvoiceReaderTest {
     }
 
     @Test
-    fun a_ubl_credit_note_is_read_as_money_given_back_and_gives_no_ledger_draft() {
+    fun a_ubl_credit_note_is_read_as_money_given_back_and_filed_as_a_negative_entry() {
         val credit = ubl.replace("<Invoice xmlns", "<CreditNote xmlns").replace("</Invoice>", "</CreditNote>")
         val read = EInvoiceReader.read(credit.toByteArray())!!
 
         assertThat(read.total?.minor).isEqualTo(-6000L)
         assertThat(read.flagged).isFalse()
-        assertThat(ReadToLedger.draft(read, null, "GBP", "Northwind Ltd", LocalDate.of(2026, 2, 2))).isNull()
+        // A refund nets the period's total, so its draft keeps the sign and the tax comes back with it (A12c-218).
+        val draft = ReadToLedger.draft(read, null, "GBP", "Northwind Ltd")!!
+        assertThat(draft.amountMinor).isEqualTo(-6000L)
+        assertThat(draft.taxMinor).isEqualTo(-1000L)
+    }
+
+    @Test
+    fun a_cii_invoice_that_also_states_its_tax_in_the_accounting_currency_gives_the_tax_in_its_own() {
+        val twoTaxes = cii.replace(
+            """<ram:TaxTotalAmount currencyID="EUR">38.00</ram:TaxTotalAmount>""",
+            """<ram:TaxTotalAmount currencyID="CHF">36.10</ram:TaxTotalAmount><ram:TaxTotalAmount currencyID="EUR">38.00</ram:TaxTotalAmount>""",
+        )
+        val read = EInvoiceReader.read(twoTaxes.toByteArray())!!
+
+        assertThat(read.tax?.minor).isEqualTo(3800L)
+        assertThat(read.flagged).isFalse()
+    }
+
+    @Test
+    fun a_ubl_invoice_that_also_states_its_tax_in_the_accounting_currency_gives_the_tax_and_breakdown_in_its_own() {
+        val twoTaxes = ubl.replace(
+            "<cac:TaxTotal>",
+            """<cac:TaxTotal><cbc:TaxAmount currencyID="EUR">11.50</cbc:TaxAmount></cac:TaxTotal><cac:TaxTotal>""",
+        )
+        val read = EInvoiceReader.read(twoTaxes.toByteArray())!!
+
+        assertThat(read.tax?.minor).isEqualTo(1000L)
+        assertThat(read.taxLines.single().taxMinor).isEqualTo(1000L)
+        assertThat(read.flagged).isFalse()
+    }
+
+    @Test
+    fun a_cii_credit_note_is_read_as_money_given_back_and_filed_as_a_negative_entry() {
+        val credit = cii.replace("<ram:TypeCode>380</ram:TypeCode>", "<ram:TypeCode>381</ram:TypeCode>")
+        val read = EInvoiceReader.read(credit.toByteArray())!!
+
+        assertThat(read.total?.minor).isEqualTo(-23800L)
+        assertThat(read.flagged).isFalse()
+        // A refund nets the period's total, so its draft keeps the sign and the tax comes back with it (A12c-218).
+        val draft = ReadToLedger.draft(read, null, "EUR", "Acme Services GmbH")!!
+        assertThat(draft.amountMinor).isEqualTo(-23800L)
+        assertThat(draft.taxMinor).isEqualTo(-3800L)
     }
 
     @Test

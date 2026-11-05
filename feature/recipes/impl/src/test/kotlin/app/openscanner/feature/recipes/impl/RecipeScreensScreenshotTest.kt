@@ -64,8 +64,8 @@ class RecipeScreensScreenshotTest(
                     stepCount = 2,
                     choosing = true,
                     recent = listOf(
-                        PickableDocument("d1", "Invoice March", isPdf = true),
-                        PickableDocument("d2", "Receipt Lidl", isPdf = false),
+                        PickableDocument("d1", "Invoice March", copyable = true),
+                        PickableDocument("d2", "Receipt Lidl", copyable = false),
                     ),
                     picked = setOf("d1"),
                     chosen = 1,

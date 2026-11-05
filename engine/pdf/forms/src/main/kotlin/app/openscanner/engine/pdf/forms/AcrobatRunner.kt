@@ -48,6 +48,12 @@ object AcrobatRunner {
         }
     }
 
+    /**
+     * The number style of [script]'s `AFNumber_Format` call, or null when the script has no such call. A calculation reads a formatted
+     * field's text with this style, so `1,234` (no decimals, grouped) is 1234 and not the decimal 1.234.
+     */
+    fun numberStyleOf(script: String): NumberStyle? = find(script) { it == "AFNumber_Format" }?.let { numberStyle(it) }
+
     /** True when [script] is in the subset and calls at least one function the app runs. A script that is not is left unrun, and the form says so. */
     fun isSupported(script: String): Boolean =
         AcrobatScript.parse(script)?.any { it.function in FORMAT_FUNCTIONS || it.function in KEYSTROKE_FUNCTIONS || it.function == CALCULATE_FUNCTION } == true

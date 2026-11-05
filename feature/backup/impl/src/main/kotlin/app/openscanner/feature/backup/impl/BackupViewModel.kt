@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -14,10 +15,10 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /** Where the backup or restore screen is. */
 sealed interface BackupStage {
@@ -33,8 +34,11 @@ sealed interface BackupStage {
     /** A backup was saved. */
     data class Saved(val documents: Long, val bytes: Long) : BackupStage
 
-    /** A backup is staged and checked: what it holds, waiting for the person's confirmation. */
-    data class Preview(val manifest: BackupManifest) : BackupStage
+    /**
+     * A backup is staged and checked: what it holds, waiting for the person's confirmation. [removedHere] is how many documents on
+     * this phone the restore would remove (A11a-010), or null when that could not be counted.
+     */
+    data class Preview(val manifest: BackupManifest, val removedHere: Long? = null) : BackupStage
 
     /** Confirmed; the app is restarting into the restored library. */
     data object Restarting : BackupStage
@@ -64,11 +68,14 @@ class BackupViewModel(
         if (_stage.value == BackupStage.Ready) _stage.value = BackupStage.Choose(file = null)
     }
 
+    /** The backup being written, kept so [stopBackup] can cancel it. */
+    private var writing: Job? = null
+
     /** Writes a backup to [target], a document the person just created. */
     fun backUp(target: Uri, passphrase: String) {
         if (PassphraseStrength.of(passphrase) == PassphraseStrength.TOO_SHORT) return
         _stage.value = BackupStage.Working(restoring = false, percent = null)
-        viewModelScope.launch {
+        writing = viewModelScope.launchSafely("BackupViewModel.backUp") {
             try {
                 val output = context.contentResolver.openOutputStream(target, "wt")
                     ?: throw java.io.IOException("The provider would not open the file")
@@ -80,9 +87,20 @@ class BackupViewModel(
                         _stage.value = BackupStage.Working(restoring = false, percent = percent)
                     }
                 }
+                // Read back, and every byte checked against the manifest, before the backup counts as saved: a provider that stored the
+                // file short would otherwise say "saved" for a backup that will not open. A scheduled backup is checked the same way.
+                _stage.value = BackupStage.Working(restoring = false, percent = null)
+                val stored = context.contentResolver.openInputStream(target)
+                    ?: throw java.io.IOException("The provider would not open the file")
+                val checked = maker.verify(stored, passphrase.toCharArray())
+                if (checked.entries != manifest.entries || checked.createdAt != manifest.createdAt) {
+                    throw BackupException(BackupError.VERIFY_FAILED)
+                }
                 _stage.value = BackupStage.Saved(manifest.documents, manifest.totalBytes)
             } catch (cancelled: CancellationException) {
+                // Stopped, by the person or by leaving the screen: the partial file goes, and the form comes back.
                 deleteDocument(target)
+                _stage.value = BackupStage.Ready
                 throw cancelled
             } catch (failure: BackupException) {
                 deleteDocument(target)
@@ -92,6 +110,11 @@ class BackupViewModel(
                 _stage.value = BackupStage.Failed(restoring = false, error = null)
             }
         }
+    }
+
+    /** Stops the backup being written (A11b-021). The half-written file is deleted; nothing is kept. */
+    fun stopBackup() {
+        writing?.cancel()
     }
 
     /** The person chose a backup file to restore. */
@@ -104,7 +127,7 @@ class BackupViewModel(
         val file = (_stage.value as? BackupStage.Choose)?.file ?: return
         if (passphrase.isEmpty()) return
         _stage.value = BackupStage.Working(restoring = true, percent = null)
-        viewModelScope.launch {
+        viewModelScope.launchSafely("BackupViewModel.open") {
             try {
                 val size = sizeOf(file)
                 val input = context.contentResolver.openInputStream(file)
@@ -117,7 +140,7 @@ class BackupViewModel(
                         _stage.value = BackupStage.Working(restoring = true, percent = percent)
                     }
                 }
-                _stage.value = BackupStage.Preview(manifest)
+                _stage.value = BackupStage.Preview(manifest, removedHere = maker.documentsRemovedByStaged())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: BackupException) {
@@ -132,7 +155,7 @@ class BackupViewModel(
     fun confirmRestore() {
         if (_stage.value !is BackupStage.Preview) return
         _stage.value = BackupStage.Restarting
-        viewModelScope.launch {
+        viewModelScope.launchSafely("BackupViewModel.confirmRestore") {
             try {
                 maker.confirmRestore()
                 AppRestart.restart(context)
@@ -146,7 +169,7 @@ class BackupViewModel(
 
     /** Back to the start of the flow, dropping anything staged. */
     fun reset(restoring: Boolean) {
-        viewModelScope.launch { runCatching { maker.discardRestore() } }
+        viewModelScope.launchSafely("BackupViewModel.reset") { runCatching { maker.discardRestore() } }
         _stage.value = if (restoring) BackupStage.Choose(file = null) else BackupStage.Ready
     }
 
@@ -163,7 +186,8 @@ class BackupViewModel(
     }
 
     private fun deleteDocument(target: Uri) {
-        runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+        // A provider's delete can take a while for a large file, so it is not made on the main thread the screen draws on.
+        thread(name = "discard-backup-file") { runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) } }
     }
 
     private fun sizeOf(file: Uri): Long? =

@@ -4,12 +4,9 @@
   library in formats any app can read. The brand names of the other apps are not translated; everything else is.
 -->
 <resources>
-    <string name="os_feature_migration_impl_cd_back">Back</string>
     <string name="os_feature_migration_impl_done">Done</string>
     <string name="os_feature_migration_impl_import_more">Import another</string>
-    <string name="os_feature_migration_impl_try_again">Try again</string>
     <string name="os_feature_migration_impl_running_title">In progress</string>
-    <string name="os_feature_migration_impl_failed_title">Could not continue</string>
     <string name="os_feature_migration_impl_done_title">Finished</string>
 
     <!-- The tools in the Tools hub. -->
@@ -28,12 +25,19 @@
     <!-- The import screen. -->
     <string name="os_feature_migration_impl_import_title">Import from another app</string>
     <string name="os_feature_migration_impl_import_subtitle">Bring in scans exported from CamScanner, Adobe Scan, Genius Scan or Lens.</string>
-    <string name="os_feature_migration_impl_choose_title">Choose what to import</string>
     <string name="os_feature_migration_impl_choose_hint">Pick the folder the scans were saved to, or the ZIP file they came in. PDFs and JPEG, PNG or WebP pictures are read; anything else is left out and listed.</string>
     <string name="os_feature_migration_impl_choose_folder">Choose a folder</string>
     <string name="os_feature_migration_impl_choose_zip">Choose a ZIP file</string>
     <string name="os_feature_migration_impl_scanning">Looking through the files</string>
     <string name="os_feature_migration_impl_problem_generic">The scan could not be completed.</string>
+    <string name="os_feature_migration_impl_resume">Resume</string>
+    <string name="os_feature_migration_impl_discard">Discard the import</string>
+    <string name="os_feature_migration_impl_stopped_access">The app lost access to the folder or ZIP, so the import stopped. Resume tries again. Files already imported are kept.</string>
+    <string name="os_feature_migration_impl_stopped_space">The phone is out of storage, so the import stopped. Free some space, then tap Resume. Files already imported are kept.</string>
+    <string name="os_feature_migration_impl_stopped_generic">The import stopped before it finished. Resume continues from where it stopped.</string>
+    <string name="os_feature_migration_impl_stopped_by_you">You stopped the import. Resume continues from where it stopped, and files already imported are kept.</string>
+    <string name="os_feature_migration_impl_stop">Stop the import</string>
+    <string name="os_feature_migration_impl_stopping">Stopping after the batch in progress. Files already imported are kept.</string>
     <string name="os_feature_migration_impl_problem_unreadable">The folder or ZIP file could not be opened.</string>
     <string name="os_feature_migration_impl_problem_nothing">Nothing in it could be imported: there are no PDFs or pictures.</string>
     <string name="os_feature_migration_impl_problem_too_many">This folder has more files than one import can take.</string>
@@ -42,12 +46,10 @@
     <string name="os_feature_migration_impl_problem_zip_entry_large">One file in this ZIP file is too large to import.</string>
     <string name="os_feature_migration_impl_problem_zip_ratio">This ZIP file is far smaller than what it holds, which is how a ZIP bomb looks. It was not opened.</string>
     <string name="os_feature_migration_impl_problem_no_space">There is not enough free space on this phone to unpack this ZIP file. Free some space, then try again.</string>
-    <string name="os_feature_migration_impl_summary_title">What was found</string>
     <string name="os_feature_migration_impl_summary_app">Exported from %1$s</string>
     <string name="os_feature_migration_impl_summary_apps">Exported from several apps: %1$s</string>
     <string name="os_feature_migration_impl_summary_app_unknown">Not from a known app: the names are used as they are</string>
     <string name="os_feature_migration_impl_summary_size">%1$s in all</string>
-    <string name="os_feature_migration_impl_destination_title">Where it goes</string>
     <string name="os_feature_migration_impl_keep_title">Put them in a new folder</string>
     <string name="os_feature_migration_impl_keep_subtitle">Named %1$s in the library. Turn off to put them at the top level.</string>
     <string name="os_feature_migration_impl_start">Start import</string>
@@ -83,15 +85,12 @@
     <!-- The export screen. -->
     <string name="os_feature_migration_impl_export_title">Share library</string>
     <string name="os_feature_migration_impl_export_subtitle">Save every document where any app can read it, without this one.</string>
-    <string name="os_feature_migration_impl_export_choose_title">Choose a folder</string>
     <string name="os_feature_migration_impl_export_choose_hint">The library is written into the folder you pick, with one folder per document and a library.json, a library.csv and a README.</string>
     <string name="os_feature_migration_impl_export_choose_folder">Choose a folder</string>
     <string name="os_feature_migration_impl_export_choose_other">Choose another folder</string>
-    <string name="os_feature_migration_impl_export_summary_title">Ready to share</string>
     <string name="os_feature_migration_impl_export_what">Each document gets its own folder with its PDF, its page pictures, its text and a document.json. Documents in Trash are not included. Notes, voice notes, links, due dates, amounts, people, kits and signatures are not included either.</string>
     <string name="os_feature_migration_impl_export_start">Share library</string>
     <string name="os_feature_migration_impl_export_progress">%1$d of %2$d documents</string>
-    <string name="os_feature_migration_impl_export_starting">Starting</string>
     <string name="os_feature_migration_impl_export_running">The library is being written. You can leave this screen; the copy goes on in the background.</string>
     <string name="os_feature_migration_impl_export_failed">The copy could not be made. Nothing was deleted; a partial copy can be removed in the folder you chose.</string>
     <plurals name="os_feature_migration_impl_export_summary">

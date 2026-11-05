@@ -123,4 +123,37 @@ class LockViewModelTest {
         vm.onAction(LockAction.BiometricSucceeded)
         eventually { fixture.lock.state.value == AppLockState.Open }
     }
+
+    @Test
+    fun `reset is not offered, and cannot be asked for, while the PIN can be read`() = runBlocking {
+        val vm = lockedScreen()
+        vm.type("000000")
+        vm.onAction(LockAction.Submit)
+        eventually { vm.state.value.message == PinMessage.WrongPin(freeAttemptsLeft = 3) }
+        assertFalse(vm.state.value.resetOffered)
+        vm.onAction(LockAction.AskReset)
+        assertFalse(vm.state.value.confirmingReset)
+        assertTrue(fixture.lock.state.value is AppLockState.Locked)
+    }
+
+    @Test
+    fun `an unreadable PIN offers reset, which waits for confirmation and then opens the lock`() = runBlocking {
+        val vm = lockedScreen()
+        java.io.File(folder.root, "secrets.json")
+            .writeText("{\"${AppLockController.PIN_NAME}\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}")
+        vm.type(pin)
+        vm.onAction(LockAction.Submit)
+        eventually { vm.state.value.message == PinMessage.Unavailable }
+        assertTrue(vm.state.value.resetOffered)
+
+        vm.onAction(LockAction.AskReset)
+        assertTrue(vm.state.value.confirmingReset)
+        vm.onAction(LockAction.CancelReset)
+        assertFalse(vm.state.value.confirmingReset)
+        assertTrue(fixture.lock.state.value is AppLockState.Locked)
+
+        vm.onAction(LockAction.AskReset)
+        vm.onAction(LockAction.ConfirmReset)
+        eventually { fixture.lock.state.value == AppLockState.Open }
+    }
 }

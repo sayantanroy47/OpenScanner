@@ -85,16 +85,18 @@ class RepositoryRuleDocuments(
 
     override suspend fun folders(): Set<FolderId> = folderRepo.observeAll().first().map { it.id }.toSet()
 
+    // The writes below throw when the repository refuses them (a folder deleted since the plan, a database error). The engine then
+    // leaves the entry PENDING, so the log does not claim a change that never happened (A11e).
     override suspend fun setFolder(id: DocumentId, folder: FolderId?) {
-        documentRepo.moveToFolder(listOf(id), folder)
+        documentRepo.moveToFolder(listOf(id), folder).getOrThrow()
     }
 
     override suspend fun setPinned(id: DocumentId, pinned: Boolean) {
-        documentRepo.setPinned(id, pinned)
+        documentRepo.setPinned(id, pinned).getOrThrow()
     }
 
     override suspend fun setColor(id: DocumentId, color: DocumentColor?) {
-        documentRepo.setColor(id, color)
+        documentRepo.setColor(id, color).getOrThrow()
     }
 
     /** A rename the person has locked is refused by the repository, and that refusal is what the engine logs as skipped. */
@@ -103,12 +105,24 @@ class RepositoryRuleDocuments(
         return documentRepo.nameAutomatically(id, title)
     }
 
+    /**
+     * A tag deleted since the automation was saved is not linked: a link to a missing tag would be a dangling row, and it would make
+     * the rest of the step fail. The other tags are added as asked (A11e).
+     */
     override suspend fun addTags(id: DocumentId, tags: List<TagId>) {
-        if (tags.isNotEmpty()) tagRepo.assign(listOf(id), tags)
+        val existing = existingTags(tags)
+        if (existing.isNotEmpty()) tagRepo.assign(listOf(id), existing).getOrThrow()
     }
 
     override suspend fun removeTags(id: DocumentId, tags: List<TagId>) {
-        if (tags.isNotEmpty()) tagRepo.unassign(listOf(id), tags)
+        if (tags.isNotEmpty()) tagRepo.unassign(listOf(id), tags).getOrThrow()
+    }
+
+    /** The tags of [tags] that still exist, in the order asked. */
+    private suspend fun existingTags(tags: List<TagId>): List<TagId> {
+        if (tags.isEmpty()) return emptyList()
+        val known = tagRepo.observeAll().first().map { it.id }.toSet()
+        return tags.filter { it in known }
     }
 
     private companion object {

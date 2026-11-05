@@ -51,8 +51,14 @@ class FolderUploader(
                 .firstOrNull { (it.size == size || it.size < 0) && store.hashOf(it.id) == request.contentHash }
                 ?.let { match ->
                     // A whole copy left under the temporary name by a process that died before its rename takes its name now.
-                    if (match.name == partialName) store.rename(match.id, freeNameOf(request.displayName, taken))
-                    return UploadResult.Stored(remoteId = match.id, remoteSize = size)
+                    var id = match.id
+                    if (match.name == partialName) {
+                        val name = freeNameOf(request.displayName, taken)
+                        // A provider that refuses the rename keeps the copy hidden: the attempt is retried, not reported as kept.
+                        if (!store.rename(match.id, name)) return UploadResult.Retry(REASON_WRITE_FAILED)
+                        id = idAfterRename(store, match.id, name, renamed = true)
+                    }
+                    return UploadResult.Stored(remoteId = id, remoteSize = size)
                 }
             // A temporary file that is not this send's content is what a killed write left: it is removed, so its name is free.
             candidates.filter { it.name == partialName }.forEach { store.delete(it.id) }
@@ -75,9 +81,11 @@ class FolderUploader(
                 store.delete(created.id)
                 return UploadResult.Retry(REASON_VERIFY_FAILED)
             }
-            // A provider that refuses the rename keeps the checked copy under its temporary name, where a retry finds it by its content.
-            store.rename(created.id, name)
-            UploadResult.Stored(remoteId = created.id, remoteSize = size)
+            // A provider that refuses the rename leaves the checked copy under its temporary name. That is not reported as kept: the
+            // attempt is retried, and the next one finds the copy by its content and renames it.
+            val renamed = store.rename(created.id, name)
+            if (!renamed) return UploadResult.Retry(REASON_WRITE_FAILED)
+            UploadResult.Stored(remoteId = idAfterRename(store, created.id, name, renamed), remoteSize = size)
         } catch (permission: SecurityException) {
             // The grant on the folder was revoked, or never given: the person has to choose the folder again.
             UploadResult.Failed(REASON_PERMISSION_LOST)
@@ -100,10 +108,19 @@ class FolderUploader(
             return UploadResult.Retry(REASON_VERIFY_FAILED)
         }
         store.delete(old.id)
-        // A provider that will not rename leaves the copy under its temporary name: it is the send's file all the same, and it is kept.
-        store.rename(created.id, request.displayName)
-        return UploadResult.Stored(remoteId = created.id, remoteSize = size)
+        // A provider that will not rename leaves the copy under its temporary name. The old file is gone, so the attempt is retried:
+        // the next one finds the copy by its content and renames it, rather than reporting a hidden name as the person's file.
+        val renamed = store.rename(created.id, request.displayName)
+        if (!renamed) return UploadResult.Retry(REASON_WRITE_FAILED)
+        return UploadResult.Stored(remoteId = idAfterRename(store, created.id, request.displayName, renamed), remoteSize = size)
     }
+
+    /**
+     * The id the copy has once it is kept. A provider gives a renamed file a new id (the SAF document id is its name), so after a rename
+     * that worked the file is found again by the name it now has. A refused rename keeps the id it was created under.
+     */
+    private fun idAfterRename(store: FolderStore, id: String, name: String, renamed: Boolean): String =
+        if (renamed) store.childrenNamed(name).firstOrNull()?.id ?: id else id
 
     /**
      * Whether the file [id] holds the new content: the size the provider reports when it reports one, else the bytes read back. A

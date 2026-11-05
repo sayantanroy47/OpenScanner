@@ -39,7 +39,10 @@ class WebPagesTest {
         val fetched = WebPages(transport).fetch("https://example.org/articles/post")
 
         assertThat(fetched.html).contains("text")
-        assertThat(fetched.pictures.keys).containsExactly("pics/a.png", "https://cdn.example.org/b.jpg")
+        // The pictures are kept under the keys the page names them by; the addresses they came from are what was fetched.
+        assertThat(fetched.pictures.keys).containsExactly("openscanner-picture-1", "openscanner-picture-2").inOrder()
+        assertThat(fetched.html).contains("src=\"openscanner-picture-1\"")
+        assertThat(fetched.html).contains("src=\"openscanner-picture-2\"")
         assertThat(transport.requested).containsExactly(
             "https://example.org/articles/post",
             "https://example.org/articles/pics/a.png",
@@ -84,7 +87,11 @@ class WebPagesTest {
 
         val fetched = WebPages(transport).fetch("https://example.org/p")
 
-        assertThat(fetched.pictures.keys).containsExactly("good.png")
+        // Only the good picture is kept, under the key the page now names it by; the two that failed keep their own addresses.
+        assertThat(fetched.pictures.keys).containsExactly("openscanner-picture-1")
+        assertThat(fetched.pictures.getValue("openscanner-picture-1").toList()).isEqualTo(listOf<Byte>(1, 2, 3))
+        assertThat(fetched.html).contains("src=\"broken.png\"")
+        assertThat(fetched.html).contains("src=\"text.png\"")
     }
 
     @Test
@@ -99,8 +106,27 @@ class WebPagesTest {
 
         val fetched = WebPages(transport).fetch("https://example.org/p")
 
-        assertThat(fetched.pictures.keys).containsExactly("own.png")
+        assertThat(fetched.pictures.keys).containsExactly("openscanner-picture-1")
+        assertThat(fetched.html).contains("src=\"https://tracker.example.net/t.png\"")
         assertThat(transport.requested).containsExactly("https://example.org/p", "https://example.org/own.png").inOrder()
+    }
+
+    @Test
+    fun a_picture_on_another_site_under_a_shared_hosting_suffix_is_not_fetched() = runTest {
+        // Two people's sites under github.io are two sites: one page cannot fetch from the other's name.
+        val html = """<body><img src="https://bob.github.io/t.png"/><img src="own.png"/></body>"""
+        val transport = FakeTransport(
+            mapOf(
+                "https://alice.github.io/p" to page(html),
+                "https://alice.github.io/own.png" to picture(),
+            ),
+        )
+
+        val fetched = WebPages(transport).fetch("https://alice.github.io/p")
+
+        assertThat(fetched.pictures.keys).containsExactly("openscanner-picture-1")
+        assertThat(fetched.html).contains("src=\"https://bob.github.io/t.png\"")
+        assertThat(transport.requested).containsExactly("https://alice.github.io/p", "https://alice.github.io/own.png").inOrder()
     }
 
     @Test
@@ -132,7 +158,7 @@ class WebPagesTest {
 
         val fetched = WebPages(transport).fetch("https://short.example.org/p")
 
-        assertThat(fetched.pictures.keys).containsExactly("a.png")
+        assertThat(fetched.pictures.keys).containsExactly("openscanner-picture-1")
         assertThat(transport.requested).doesNotContain("https://example.org/b.png")
     }
 
@@ -155,8 +181,16 @@ class WebPagesTest {
 
         val fetched = WebPages(transport, WebLimits(maxPictures = 3)).fetch("https://example.org/p")
 
-        assertThat(fetched.pictures.keys).containsExactly("p1.png", "p2.png", "p3.png").inOrder()
-        assertThat(transport.requested).hasSize(4)
+        assertThat(fetched.pictures.keys)
+            .containsExactly("openscanner-picture-1", "openscanner-picture-2", "openscanner-picture-3")
+            .inOrder()
+        // The page, then the first three pictures in the page's order; the rest are never asked for.
+        assertThat(transport.requested).containsExactly(
+            "https://example.org/p",
+            "https://example.org/p1.png",
+            "https://example.org/p2.png",
+            "https://example.org/p3.png",
+        ).inOrder()
     }
 
     @Test
@@ -212,9 +246,49 @@ class WebPagesTest {
     }
 
     @Test
-    fun picture_sources_are_listed_once_with_the_ampersand_entity_decoded() {
-        val sources = pictureSources("""<img src="a.png?x=1&amp;y=2"/><img src='a.png?x=1&amp;y=2'/><img src="data:image/png;base64,A"/>""")
+    fun a_picture_tag_lists_its_address_with_the_ampersand_entity_decoded_and_no_data_uri() {
+        val tags = pictureTags("""<img src="a.png?x=1&amp;y=2"/><img src="data:image/png;base64,A"/>""")
 
-        assertThat(sources).containsExactly("a.png?x=1&y=2")
+        assertThat(tags.map { it.candidates }).containsExactly(listOf("a.png?x=1&y=2"), emptyList<String>())
+    }
+
+    @Test
+    fun a_lazy_picture_names_its_real_address_in_data_src_and_the_largest_srcset_entry_first() {
+        val tag = pictureTags(
+            """<img src="placeholder.gif" data-src="small.png" srcset="small.png 320w, large.png 1280w">""",
+        ).single()
+
+        assertThat(tag.candidates).containsExactly("large.png", "small.png", "placeholder.gif").inOrder()
+    }
+
+    @Test
+    fun a_lazy_picture_is_fetched_from_its_real_address_and_the_page_names_it_by_a_key() = runTest {
+        val transport = FakeTransport(
+            mapOf(
+                "https://example.org/articles/post" to page("""<p>Text</p><img src="data:image/gif;base64,R0lGOD" data-src="real.png">"""),
+                "https://example.org/articles/real.png" to picture(),
+            ),
+        )
+
+        val fetched = WebPages(transport).fetch("https://example.org/articles/post")
+
+        val key = fetched.pictures.keys.single()
+        assertThat(fetched.pictures.getValue(key).toList()).isEqualTo(listOf<Byte>(1, 2, 3))
+        assertThat(fetched.html).contains("<img src=\"$key\"")
+        assertThat(fetched.picturesSkipped).isEqualTo(0)
+    }
+
+    @Test
+    fun pictures_on_another_site_are_left_out_and_counted_for_the_person() = runTest {
+        val transport = FakeTransport(
+            mapOf(
+                "https://example.org/p" to page("""<img src="https://cdn.other.net/a.png"><img data-src="https://cdn.other.net/b.png">"""),
+            ),
+        )
+
+        val fetched = WebPages(transport).fetch("https://example.org/p")
+
+        assertThat(fetched.pictures).isEmpty()
+        assertThat(fetched.picturesSkipped).isEqualTo(2)
     }
 }

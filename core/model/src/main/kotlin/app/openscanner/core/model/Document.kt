@@ -139,6 +139,16 @@ data class Document(
      * library shows the day and time instead of a name the person never saw.
      */
     val sourceApp: String? = null,
+    /**
+     * For a PDF made from a scan so the PDF tools can work on it (A14-007, schema 29): the scan it was made from. Null for every other
+     * document, and again once that scan is deleted for good. The PDF tools reuse this copy rather than making a new one per tap.
+     */
+    val pdfCopyOf: DocumentId? = null,
+    /**
+     * The size in bytes of the document's last built export (A10-104, schema 29), or null when none was built since its content last
+     * changed. The Files app shows it as the document's size.
+     */
+    val exportSizeBytes: Long? = null,
 ) {
     val isTrashed: Boolean get() = trashedAt != null
 

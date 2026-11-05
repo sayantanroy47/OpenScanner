@@ -64,4 +64,26 @@ class ShortcutDispatcherTest {
         assertFalse(dispatcher.dispatch(OsShortcut.SEARCH))
         assertEquals(0, calls)
     }
+
+    @Test
+    fun a_handler_that_leaves_its_screen_while_it_runs_does_not_break_the_walk() {
+        // A handler that unregisters itself (and a newer one) mid-dispatch: the walk works on a copy, so it does not throw.
+        val dispatcher = ShortcutDispatcher()
+        val seen = mutableListOf<String>()
+        lateinit var removeOlder: () -> Unit
+        lateinit var removeNewer: () -> Unit
+        removeOlder = dispatcher.register {
+            seen += "older"
+            true
+        }
+        removeNewer = dispatcher.register {
+            seen += "newer"
+            removeNewer()
+            false
+        }
+
+        assertTrue(dispatcher.dispatch(OsShortcut.UNDO))
+        assertEquals(listOf("newer", "older"), seen)
+        removeOlder()
+    }
 }

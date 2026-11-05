@@ -37,15 +37,55 @@ class FieldNavigationTest {
     }
 
     @Test
-    fun `buttons, signature fields and read-only fields are never navigated to`() {
+    fun `side-by-side fields with slightly different tops are read left to right, as one row`() {
+        val fields = listOf(
+            field(id = 1, top = 101f, left = 300f),
+            field(id = 2, top = 100f, left = 10f),
+            field(id = 3, top = 200f, left = 10f),
+        )
+        assertThat(FieldNavigation.order(fields).map { it.id }).containsExactly(2, 1, 3).inOrder()
+    }
+
+    @Test
+    fun `a row is not extended by a chain of small steps, so a field well below the first is a new row`() {
+        val fields = listOf(
+            field(id = 1, top = 0f, left = 200f),
+            field(id = 2, top = 3f, left = 100f),
+            field(id = 3, top = 6f, left = 0f),
+        )
+        assertThat(FieldNavigation.order(fields).map { it.id }).containsExactly(2, 1, 3).inOrder()
+    }
+
+    @Test
+    fun `the reading order of all fields keeps buttons and signatures in their place for the designer`() {
+        val fields = listOf(
+            field(id = 1, top = 10f, left = 100f, type = FormFieldType.BUTTON),
+            field(id = 2, top = 11f, left = 0f),
+        )
+        assertThat(FieldNavigation.inReadingOrder(fields).map { it.id }).containsExactly(2, 1).inOrder()
+    }
+
+    @Test
+    fun `buttons and read-only fields are never navigated to`() {
         val fields = listOf(
             field(id = 1),
             field(id = 2, type = FormFieldType.BUTTON),
-            field(id = 3, type = FormFieldType.SIGNATURE),
             field(id = 4, readOnly = true),
             field(id = 5, type = FormFieldType.CHECKBOX),
         )
         assertThat(FieldNavigation.order(fields).map { it.id }).containsExactly(1, 5).inOrder()
+    }
+
+    @Test
+    fun `a signature field is a Sign step in the order, so Next reaches it`() {
+        val fields = listOf(
+            field(id = 1, top = 0f),
+            field(id = 2, top = 40f, type = FormFieldType.SIGNATURE),
+            field(id = 3, top = 80f),
+        )
+        assertThat(FieldNavigation.order(fields).map { it.id }).containsExactly(1, 2, 3).inOrder()
+        assertThat(FieldNavigation.next(fields, current = 1)?.id).isEqualTo(2)
+        assertThat(FieldNavigation.previous(fields, current = 3)?.id).isEqualTo(2)
     }
 
     @Test

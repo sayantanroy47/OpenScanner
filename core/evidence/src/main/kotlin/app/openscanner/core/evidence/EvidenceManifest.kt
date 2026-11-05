@@ -50,6 +50,8 @@ data class EvidenceManifest(
         /** SHA-256 of the page's edit recipe when the manifest was signed. */
         val recipeSha256: String,
         val capturedAt: String,
+        /** True when [capturedAt] is the file's time, because the page was made before the capture time was kept (A8-010). */
+        val timeFromFile: Boolean = false,
     )
 
     companion object {
@@ -67,6 +69,8 @@ class EvidencePageInput(
     val original: File,
     val recipeSha256: String,
     val capturedAt: String,
+    /** See [EvidenceManifest.PageEntry.timeFromFile]. */
+    val timeFromFile: Boolean = false,
 )
 
 /** Making a manifest, and writing and reading its bytes. */
@@ -87,7 +91,8 @@ object EvidenceManifests {
         createdAt = createdAt,
         app = app,
         device = device,
-        location = location,
+        // A position with a number that is not finite would be written as NaN, which is not JSON: the record would not read back.
+        location = location?.takeIf { it.latitude.isFinite() && it.longitude.isFinite() && it.accuracyMeters.isFinite() },
         stamp = stamp,
         pages = pages.map { page ->
             EvidenceManifest.PageEntry(
@@ -97,6 +102,7 @@ object EvidenceManifests {
                 bytes = page.original.length(),
                 recipeSha256 = page.recipeSha256,
                 capturedAt = page.capturedAt,
+                timeFromFile = page.timeFromFile,
             )
         },
     )
@@ -139,7 +145,10 @@ object EvidenceManifests {
             out.append(",\"sha256\":").append(string(page.sha256))
             out.append(",\"bytes\":").append(page.bytes)
             out.append(",\"recipeSha256\":").append(string(page.recipeSha256))
-            out.append(",\"capturedAt\":").append(string(page.capturedAt)).append('}')
+            out.append(",\"capturedAt\":").append(string(page.capturedAt))
+            // Written only when true, so a page with a known capture time is the same bytes as before (A8-010).
+            if (page.timeFromFile) out.append(",\"timeFromFile\":true")
+            out.append('}')
         }
         out.append("]}")
         return out.toString().toByteArray(Charsets.UTF_8)

@@ -194,14 +194,17 @@ class FlowToPdfViewModelTest {
     }
 
     @Test
-    fun a_queue_that_refuses_the_pdf_is_reported_and_the_pdf_is_still_made() {
-        val vm = viewModel(queue = FakeQueue(accept = false), copies = listOf(staged("a.md", "# A".toByteArray())))
+    fun a_queue_that_refuses_the_pdf_is_reported_and_the_pdf_is_removed_from_the_workspace() {
+        val queue = FakeQueue(accept = false)
+        val vm = viewModel(queue = queue, copies = listOf(staged("a.md", "# A".toByteArray())))
         vm.onAction(FlowToPdfAction.Open(FlowKind.MARKDOWN))
         vm.onAction(FlowToPdfAction.Picked(Uri.parse("content://t/a")))
 
         vm.onAction(FlowToPdfAction.Create)
 
         assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Failed(ConversionFailure.QUEUE_FAILED))
+        // Nothing will read the PDF once the queue has refused it, so no copy of it is left behind.
+        assertThat(queue.requests.single().files.single().file.exists()).isFalse()
     }
 
     @Test
@@ -213,6 +216,18 @@ class FlowToPdfViewModelTest {
         vm.onAction(FlowToPdfAction.Create)
 
         assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Failed(ConversionFailure.WEB_UNAVAILABLE))
+    }
+
+    @Test
+    fun an_address_typed_without_its_scheme_is_fetched_as_https() {
+        // The transport is reached only for an https address; it answers Refused, so reaching it shows the scheme was added.
+        val vm = viewModel(web = WebReply.Refused)
+        vm.onAction(FlowToPdfAction.Open(FlowKind.WEB))
+        vm.onAction(FlowToPdfAction.SetUrl("  example.org/a "))
+
+        vm.onAction(FlowToPdfAction.Create)
+
+        assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Failed(ConversionFailure.WEB_REFUSED))
     }
 
     @Test

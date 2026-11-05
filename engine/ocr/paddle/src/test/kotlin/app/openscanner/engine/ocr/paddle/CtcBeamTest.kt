@@ -46,4 +46,18 @@ class CtcBeamTest {
         assertThat(readings.sumOf { it.second.toDouble() }).isWithin(1e-4).of(1.0)
         assertThat(CtcBeam.search(tops(listOf(1 to 1f)), 1, 0, textOf)).isEmpty()
     }
+
+    @Test
+    fun two_classes_that_write_the_same_character_are_one_character_held_over_steps() {
+        // Classes 1 and 2 both write "x" (the dictionary lists it twice). Held across two steps with no blank, it is one "x".
+        val duplicated = mapOf(1 to "x", 2 to "x", 3 to "y")
+        val tops = tops(
+            listOf(1 to 0.6f, 2 to 0.4f),
+            listOf(2 to 0.6f, 1 to 0.4f),
+        )
+
+        val readings = CtcBeam.search(tops, 0, 1, textOf = { duplicated[it] }).map { it.first }
+
+        assertThat(readings).containsExactly("x").inOrder()
+    }
 }

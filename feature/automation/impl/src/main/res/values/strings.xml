@@ -4,6 +4,9 @@
     <!-- The permission an automation app asks for (a dangerous permission the person grants). -->
     <string name="os_feature_automation_impl_permission_label">Automate OpenScanner</string>
     <string name="os_feature_automation_impl_permission_description">Lets an automation app scan, share, upload and search your documents while Automation is on in OpenScanner.</string>
+    <!-- The group the permission is listed under (X2-013): the one prompt a person reads before any app is granted it. -->
+    <string name="os_feature_automation_impl_permission_group_label">Automation with other apps</string>
+    <string name="os_feature_automation_impl_permission_group_description">Apps you allow can scan, share, upload and search your documents while Automation is on.</string>
 
     <!-- The "another app asks" trigger (Milestone R, R.7): its screen, reached from Automations. -->
     <string name="os_feature_automation_impl_other_apps_title">Other apps</string>
@@ -17,10 +20,12 @@
     <string name="os_feature_automation_impl_key_subtitle">Apps you allow can scan and share with this key. Anyone with it can use the commands above, so keep it private.</string>
     <string name="os_feature_automation_impl_key_copy">Copy key</string>
     <string name="os_feature_automation_impl_key_copied">Key copied to the clipboard</string>
+    <string name="os_feature_automation_impl_key_copy_failed">The key could not be copied. Try again.</string>
     <string name="os_feature_automation_impl_key_regenerate">Make a new key</string>
     <string name="os_feature_automation_impl_key_regenerate_note">The old key stops working at once and waits in Trash for 30 days. Putting it back makes it the key again, and the newer key takes its place in Trash.</string>
     <!-- The old key goes to Trash (Milestone R, R.2). Putting it back makes the newer key the one in Trash. -->
     <string name="os_feature_automation_impl_key_in_trash">Old key in Trash. Apps using it stop working until you put it back.</string>
+    <string name="os_feature_automation_impl_change_failed">That change could not be saved. Try again.</string>
     <string name="os_feature_automation_impl_trash_old_key">Old automation key</string>
     <string name="os_feature_automation_impl_trash_kind_key">Automation key</string>
 

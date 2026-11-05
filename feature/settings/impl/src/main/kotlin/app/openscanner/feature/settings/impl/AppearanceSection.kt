@@ -130,7 +130,6 @@ class AppearanceSection : SettingsSection {
                         text = stringResource(R.string.os_feature_settings_impl_family_label),
                         color = OsTheme.colors.ink,
                         style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
                     val dark = OsTheme.isDark
                     Row(
@@ -138,7 +137,7 @@ class AppearanceSection : SettingsSection {
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
                             .selectableGroup()
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                            .padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         ThemeRegistry.all.forEach { family ->
@@ -168,7 +167,7 @@ class AppearanceSection : SettingsSection {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(vertical = 12.dp)
                     .settingsRowHighlight("appearance.theme", highlightEntryId),
             ) {
                 Text(

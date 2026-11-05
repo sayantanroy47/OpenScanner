@@ -78,6 +78,21 @@ internal object NativePdfAnnotator {
         attachmentBytes: ByteArray,
     ): Boolean
 
+    /**
+     * Whether [applyReview] would accept the review part that goes with annotation [id] on page [index]: its [type], the object number
+     * it replies to ([inReplyTo]) and the page a link jumps to ([linkPage], unless [linkUri] is set). It changes nothing. False when the
+     * annotation is not on the page or the review would be refused; [lastError] then says why.
+     */
+    @JvmStatic external fun checkReview(
+        handle: Long,
+        index: Int,
+        id: Int,
+        type: Int,
+        inReplyTo: Int,
+        linkUri: ByteArray,
+        linkPage: Int,
+    ): Boolean
+
     /** Removes annotation [id] from page [index]. */
     @JvmStatic external fun remove(handle: Long, index: Int, id: Int): Boolean
 

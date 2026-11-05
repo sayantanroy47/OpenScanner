@@ -6,6 +6,9 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 /**
  * What the result sheet offers for a barcode (M1 1.7-08).
@@ -56,6 +59,19 @@ internal fun browserHostOf(content: BarcodeContent.Url): String =
     runCatching { java.net.URI(content.url).host }.getOrNull()?.takeIf { it.isNotEmpty() }
         ?: content.host.substringAfterLast('@').substringBefore(':')
 
+/**
+ * The host as the network spells it (`xn--...`), when that is not how it looks (A1c-023): a host with a Cyrillic `a` looks the
+ * same as the Latin one, and browsers show the spelled-out form for exactly that reason. Null for a plain host, or one that
+ * cannot be spelled out.
+ */
+internal fun spelledHostOf(host: String): String? {
+    if (host.all { it.code < ASCII_LIMIT }) return null
+    return runCatching { java.net.IDN.toASCII(host, java.net.IDN.ALLOW_UNASSIGNED) }.getOrNull()
+        ?.takeIf { it.isNotEmpty() && !it.equals(host, ignoreCase = true) }
+}
+
+private const val ASCII_LIMIT = 128
+
 /** The actions for [content], most useful first. */
 internal fun actionsFor(content: BarcodeContent): List<BarcodeAction> {
     val specific: List<BarcodeAction> = when (content) {
@@ -96,6 +112,12 @@ internal fun actionsFor(content: BarcodeContent): List<BarcodeAction> {
  * means; a bare date is the start of that day, for an all-day event.
  */
 internal object IcalTime {
+    /**
+     * The zone a `TZID` parameter names, or null when there is none or this phone does not know it (a Windows name such as
+     * "Eastern Standard Time"): the time is then read in the phone's own zone, as a floating time is (A1c-021).
+     */
+    fun zoneOf(tzid: String?): ZoneId? = tzid?.takeIf { it.isNotBlank() }?.let { runCatching { ZoneId.of(it.trim()) }.getOrNull() }
+
     fun parse(text: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
         val value = text?.trim()?.substringAfterLast(':') ?: return null
         return runCatching {
@@ -129,6 +151,23 @@ internal object IcalTime {
     fun isAllDay(text: String?): Boolean {
         val value = text?.trim()?.substringAfterLast(':') ?: return false
         return value.length == DATE_LENGTH && value.all { it.isDigit() }
+    }
+
+    /**
+     * The time as a person reads it: the date and time in the person's own zone and language, or the date alone for an
+     * all-day event. The code's text is kept when it is not an iCalendar time, so nothing is shown that was not in the code.
+     * [sourceZone] is the zone the code wrote the time in (its `TZID`), the person's own when it named none.
+     */
+    fun display(text: String?, zone: ZoneId = ZoneId.systemDefault(), sourceZone: ZoneId = zone): String? {
+        val value = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val millis = parse(value, sourceZone) ?: return value
+        val local = java.time.Instant.ofEpochMilli(millis).atZone(zone)
+        val format = if (isAllDay(value)) {
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+        } else {
+            DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        }
+        return format.withLocale(Locale.getDefault()).format(local)
     }
 
     private fun date(digits: String) = LocalDate.of(

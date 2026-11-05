@@ -3,6 +3,7 @@ package app.openscanner.feature.provider.impl
 
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import com.google.common.truth.Truth.assertThat
@@ -24,6 +25,19 @@ class ProviderRowsTest {
         updatedAt = updated,
         coverThumbPath = thumbPath,
     )
+
+    @Test
+    fun a_document_row_carries_the_size_of_the_pdf_it_is_opened_as_once_that_is_known() {
+        // A10-104: the export's length when one was built, an imported PDF's own size before that, and nothing for a scan not yet built.
+        assertThat(ProviderRows.document(document().copy(exportSizeBytes = 182_044L)).sizeBytes).isEqualTo(182_044L)
+        assertThat(ProviderRows.document(document().copy(sizeBytes = 9_000_000L)).sizeBytes).isNull()
+        assertThat(ProviderRows.document(document().copy(kind = DocumentKind.PDF, sizeBytes = 51_200L)).sizeBytes).isEqualTo(51_200L)
+        assertThat(
+            ProviderRows.document(document().copy(kind = DocumentKind.PDF, sizeBytes = 51_200L, exportSizeBytes = 50_990L)).sizeBytes,
+        ).isEqualTo(50_990L)
+        assertThat(ProviderRows.folder(Folder(id = FolderId("f1"), name = "Tax", createdAt = created, updatedAt = updated)).sizeBytes)
+            .isNull()
+    }
 
     @Test
     fun parse_reads_the_root_folders_and_documents_and_refuses_anything_else() {
@@ -52,6 +66,13 @@ class ProviderRowsTest {
         assertThat(ProviderIds.pdfName("")).isEqualTo("Document.pdf")
         assertThat(ProviderIds.pdfName("...")).isEqualTo("Document.pdf")
         assertThat(ProviderIds.pdfName("   ")).isEqualTo("Document.pdf")
+    }
+
+    @Test
+    fun a_title_that_already_ends_in_pdf_is_not_given_a_second_extension() {
+        assertThat(ProviderIds.pdfName("Lease.pdf")).isEqualTo("Lease.pdf")
+        assertThat(ProviderIds.pdfName("Lease.PDF")).isEqualTo("Lease.PDF")
+        assertThat(ProviderIds.pdfName("Lease.pdf.")).isEqualTo("Lease.pdf")
     }
 
     @Test

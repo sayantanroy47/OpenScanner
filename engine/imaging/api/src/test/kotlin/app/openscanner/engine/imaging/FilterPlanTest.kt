@@ -71,6 +71,21 @@ class FilterPlanTest {
     }
 
     @Test
+    fun only_the_colour_looks_take_the_shadow_model() {
+        // S6-D01 (SH1): Magic Color and Lighten divide out the model's lighting first; the grey and threshold looks, and a
+        // shadow step switched on from the sliders, keep the classic pass alone.
+        assertThat(plan(FilterIds.MAGIC_COLOR).filterIsInstance<FilterOp.Shadows>().single())
+            .isEqualTo(FilterOp.Shadows(1f, learned = true))
+        assertThat(plan(FilterIds.LIGHTEN).filterIsInstance<FilterOp.Shadows>().single())
+            .isEqualTo(FilterOp.Shadows(0.7f, learned = true))
+        listOf(FilterIds.BLACK_AND_WHITE, FilterIds.WHITEBOARD, FilterIds.RECEIPT).forEach { id ->
+            assertThat(plan(id).filterIsInstance<FilterOp.Shadows>().single().learned).isFalse()
+        }
+        val fromSlider = plan(FilterIds.GRAYSCALE, Adjustments(shadowRemoval = true)).filterIsInstance<FilterOp.Shadows>().single()
+        assertThat(fromSlider.learned).isFalse()
+    }
+
+    @Test
     fun brightness_and_contrast_are_a_linear_pass_that_a_threshold_makes_pointless() {
         val adjust = Adjustments(brightness = 0.2f)
         assertThat(FilterPlan.needsLinear(adjust, plan(FilterIds.MAGIC_COLOR))).isTrue()

@@ -4,6 +4,7 @@ package app.openscanner.feature.migration.impl
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /** Where a library export is (FR-LIB-019). */
 enum class LibraryExportPhase {
@@ -71,12 +71,12 @@ class LibraryExportViewModel(
     private var following: Job? = null
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("LibraryExportViewModel.init") {
             val count = repository.observeLive().first().size
             mutable.update { it.copy(documents = count) }
         }
         // A copy still queued or running when the screen opens is shown, not offered again: the screen was left during it.
-        viewModelScope.launch {
+        viewModelScope.launchSafely("LibraryExportViewModel.init") {
             val current = scheduler.watchExport().first()
             if (current == WorkProgress.Queued || current is WorkProgress.Running) {
                 mutable.update { it.copy(phase = LibraryExportPhase.RUNNING) }
@@ -112,7 +112,7 @@ class LibraryExportViewModel(
     /** Follows the export's unique work until the screen leaves or the copy ends; a second follow replaces the first. */
     private fun follow() {
         following?.cancel()
-        following = viewModelScope.launch {
+        following = viewModelScope.launchSafely("LibraryExportViewModel.follow") {
             scheduler.watchExport().collect { progress ->
                 if (progress != null) mutable.update { current -> current.withExport(progress) }
             }
@@ -125,5 +125,7 @@ class LibraryExportViewModel(
             is WorkProgress.Running -> copy(phase = LibraryExportPhase.RUNNING, done = progress.done, total = progress.total)
             is WorkProgress.Finished -> copy(phase = LibraryExportPhase.DONE, outcome = progress.outcome)
             WorkProgress.Failed -> copy(phase = LibraryExportPhase.FAILED)
+            // An export never stops for a reason it resumes from; if it reports one, it is a failure on the screen.
+            is WorkProgress.Stopped -> copy(phase = LibraryExportPhase.FAILED)
         }
 }

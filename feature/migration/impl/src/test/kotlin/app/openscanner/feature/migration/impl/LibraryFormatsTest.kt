@@ -29,6 +29,13 @@ class LibraryFormatsTest {
     )
 
     @Test
+    fun csvCellsThatASpreadsheetWouldRunAsFormulasAreWrittenAsText() {
+        val risky = record.copy(title = "=HYPERLINK(\"http://x\")")
+        assertThat(LibraryCsv.row(risky)).startsWith("doc1,\"'=HYPERLINK(\"\"http://x\"\")\",")
+        assertThat(LibraryCsv.row(record.copy(tags = listOf("-tag")))).contains(",'-tag,")
+    }
+
+    @Test
     fun csvHeaderNamesTheColumnsInOrder() {
         assertThat(LibraryCsv.HEADER).isEqualTo("id,title,created,updated,folder,tags,color,pages,fields")
     }

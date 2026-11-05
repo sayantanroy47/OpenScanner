@@ -76,6 +76,11 @@ class ScheduledBackup(
             fail(BackupReasons.FOLDER_LOST)
         } catch (_: IOException) {
             fail(BackupReasons.WRITE_FAILED)
+        } catch (unexpected: Exception) {
+            // Not a case this run knows. It is recorded, so Settings does not keep showing the last good backup as the newest state,
+            // and the exception goes on to the worker, which retries it under the backoff.
+            store.recordFailure(System.currentTimeMillis(), BackupReasons.WRITE_FAILED)
+            throw unexpected
         }
     }
 
@@ -87,6 +92,18 @@ class ScheduledBackup(
             maker.write(output, passphrase.toCharArray(), progress)
         } catch (failure: Throwable) {
             // A half-written backup is worse than none: it looks like one and does not open.
+            folder.delete(id)
+            throw failure
+        }
+        // The new file is read back, every byte against its manifest, before any older backup is deleted. A provider that stored it
+        // short would otherwise leave one backup fewer and none good in its place (A11b-018). A file that does not check is removed.
+        try {
+            val stored = folder.open(id) ?: throw BackupException(BackupError.VERIFY_FAILED)
+            val checked = maker.verify(stored, passphrase.toCharArray())
+            if (checked.entries != manifest.entries || checked.createdAt != manifest.createdAt) {
+                throw BackupException(BackupError.VERIFY_FAILED)
+            }
+        } catch (failure: Throwable) {
             folder.delete(id)
             throw failure
         }
@@ -112,9 +129,11 @@ class ScheduledBackup(
         }
 
         // An upload that stopped part way sends the same file again, so its resume token still means something. A file made under
-        // another passphrase is never sent: the cloud copy would open only with a passphrase the person may have forgotten.
+        // another passphrase is never sent: the cloud copy would open only with a passphrase the person may have forgotten. A file
+        // older than a day is built again, so the newest copy in the cloud is not named for a days-old snapshot (A11b-020).
         val kept = current.pendingFile?.let(::File)?.takeIf {
-            it.isFile && current.pendingHash != null && current.pendingPassphraseId == passphraseId
+            it.isFile && current.pendingHash != null && current.pendingPassphraseId == passphraseId &&
+                PendingBackup.isFresh(it.lastModified(), System.currentTimeMillis())
         }
         if (current.pendingFile != null && kept == null) clearPending()
         val file: File

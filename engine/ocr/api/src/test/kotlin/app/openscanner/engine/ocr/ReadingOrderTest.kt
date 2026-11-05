@@ -117,4 +117,42 @@ class ReadingOrderTest {
         assertThat(ReadingOrder.blocks(emptyList())).isEmpty()
         assertThat(ReadingOrder.blocks(listOf(line(0.1f, 0.1f)))).containsExactly(ReadingOrder.Block(listOf(0)))
     }
+
+    @Test
+    fun a_gutter_about_one_line_height_wide_splits_two_justified_columns() {
+        // Justified columns reach their edges, so the band between them is the gutter itself: 0.9 of a line height.
+        val gutter = 0.9f * h
+        val left = column(0.06f, 0.1f, 8, width = 0.4f)
+        val right = column(0.06f + 0.4f + gutter, 0.1f, 8, width = 0.4f)
+        val boxes = (left + right).shuffled(java.util.Random(9))
+
+        val blocks = ReadingOrder.blocks(boxes)
+
+        assertThat(blocks).hasSize(2)
+        // The right column starts at 0.478, so the sides are told apart by a line between the two columns' left edges.
+        assertThat(blocks.map { b -> b.lines.map { boxes[it].left < 0.3f }.distinct() })
+            .containsExactly(listOf(true), listOf(false)).inOrder()
+    }
+
+    @Test
+    fun a_gutter_under_point_eight_of_a_line_height_is_not_a_split_on_its_own() {
+        val gutter = 0.5f * h
+        val left = column(0.06f, 0.1f, 8, width = 0.4f)
+        val right = column(0.06f + 0.4f + gutter, 0.1f, 8, width = 0.4f)
+
+        assertThat(ReadingOrder.blocks(left + right)).hasSize(1)
+    }
+
+    @Test
+    fun the_gutter_threshold_can_be_set_by_a_caller_whose_boxes_are_not_one_unit() {
+        // A 1.2-line-height band is split at the new default and kept whole at 1.5, which is how the layout's fraction
+        // boxes keep the threshold they were tuned with.
+        val gutter = 1.2f * h
+        val left = column(0.06f, 0.1f, 8, width = 0.4f)
+        val right = column(0.06f + 0.4f + gutter, 0.1f, 8, width = 0.4f)
+        val boxes = left + right
+
+        assertThat(ReadingOrder.blocks(boxes)).hasSize(2)
+        assertThat(ReadingOrder.blocks(boxes, minVerticalGap = 1.5f)).hasSize(1)
+    }
 }

@@ -50,6 +50,9 @@ class TableViewModelTest {
         )
     }
 
+    /** When true the reader throws, as a reader that breaks on a page would. */
+    private var readerBroken = false
+
     private val recogniser = object : TextRecognizer {
         override val engine = "scripted"
         override val engineVersion = "1"
@@ -57,6 +60,7 @@ class TableViewModelTest {
         override val supportedLanguages = emptySet<String>()
 
         override suspend fun recognize(request: OcrRequest): OcrOutcome {
+            check(!readerBroken) { "the reader broke" }
             fun word(text: String, x0: Float, row: Int) = OcrWord(
                 text,
                 listOf(
@@ -200,6 +204,17 @@ class TableViewModelTest {
         assertThat(vm.uiState.value.table!!.grid()[0][0]).isEqualTo("Item")
         assertThat(vm.uiState.value.userEdited).isFalse()
         assertThat(tables.tablesOf(repository.page(id)!!)!!.userEdited).isFalse()
+    }
+
+    @Test
+    fun a_page_whose_read_throws_says_it_could_not_be_read_and_the_screen_is_not_ended() = runTest {
+        readerBroken = true
+
+        val (vm, _) = viewModel()
+
+        assertThat(vm.uiState.value.loading).isFalse()
+        assertThat(vm.uiState.value.readFailed).isTrue()
+        assertThat(vm.uiState.value.table).isNull()
     }
 
     @Test

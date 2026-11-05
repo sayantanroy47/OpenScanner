@@ -13,6 +13,7 @@ import app.openscanner.engine.ocr.OcrRequest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,5 +87,20 @@ class PaddleRecognizerDeviceTest {
         val outcome = runBlocking { recogniser.recognize(OcrRequest(byteArrayOf(1, 2, 3), "p4", listOf("en"))) }
 
         assertTrue(outcome is OcrOutcome.Failed)
+    }
+
+    @Test
+    fun a_native_library_that_will_not_load_makes_the_engine_unavailable_not_a_failure_per_page() {
+        // The bundled dictionary cannot be read, as when the native runtime is missing: the page fails and the engine says so.
+        val broken = PaddleRecognizer(
+            runtime = runtime,
+            dispatchers = DefaultAppDispatchers(),
+            readFile = { throw UnsatisfiedLinkError("native runtime missing") },
+        )
+
+        val outcome = runBlocking { broken.recognize(OcrRequest(jpeg("prose_georgia.png"), "p5", listOf("en"))) }
+
+        assertTrue(outcome is OcrOutcome.Failed)
+        assertFalse(broken.isAvailable)
     }
 }

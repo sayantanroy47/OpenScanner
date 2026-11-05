@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -45,11 +46,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.R
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -167,9 +173,13 @@ fun UndoCountdownRing(windowMillis: Long, key: Any?, modifier: Modifier = Modifi
             }
         }
     }
-    // Animated, the number follows the ring itself, so the two can never disagree.
-    val shownMillis = if (animate) (left.value * windowMillis).toLong() else millisLeft
-    val seconds = ceil(shownMillis / MILLIS_PER_SECOND).toInt().coerceAtLeast(0)
+    // Animated, the number follows the ring itself, so the two can never disagree. It is a derived state, so the number's text
+    // recomposes once a second, not on every frame of the eight-second ring (the ring itself reads the animation in its draw).
+    val seconds by remember(key, animate, windowMillis) {
+        derivedStateOf {
+            secondsLeftOf(if (animate) (left.value * windowMillis).toLong() else millisLeft)
+        }
+    }
     Box(
         modifier = modifier
             .size(RING_SIZE)
@@ -212,6 +222,9 @@ private val RING_STROKE = 2.5.dp
 private const val TICK_MILLIS = 1_000L
 private const val MILLIS_PER_SECOND = 1000.0
 
+/** The whole seconds an undo window still has, rounded up, so the number on the ring is never 0 while time is left. Never negative. */
+internal fun secondsLeftOf(millis: Long): Int = ceil(millis / MILLIS_PER_SECOND).toInt().coerceAtLeast(0)
+
 /**
  * Snackbar visuals with the app's own flags (colour comes from the theme, not from the caller).
  *
@@ -225,6 +238,8 @@ data class OsSnackbarVisuals(
     override val withDismissAction: Boolean = false,
     override val duration: SnackbarDuration = SnackbarDuration.Short,
     val countdownMillis: Long? = null,
+    /** The undo this offer carries, so Ctrl+Z can run the one on screen (A13-012). Set only by [UndoHost]. */
+    internal val undoOffer: Any? = null,
 ) : SnackbarVisuals
 
 /**
@@ -246,9 +261,6 @@ class UndoHost(
 
     suspend fun showSuspend(message: String, actionLabel: String? = null): SnackbarResult =
         hostState.showSnackbar(OsSnackbarVisuals(message = message, actionLabel = actionLabel))
-
-    /** The newest undo still on offer: the one Ctrl+Z runs (FR-UX-008). Cleared when its snackbar goes away. */
-    private var newest: UndoOffer? = null
 
     /**
      * How long an undo window lasts on this device: [base], stretched for the accessibility timeout, never shortened, and
@@ -278,32 +290,24 @@ class UndoHost(
         onUndo: suspend () -> Unit,
     ) {
         val offer = UndoOffer(onUndo)
-        newest = offer
         val window = windowMillis(windowMillis)
         val job = scope.launch {
-            try {
-                val result = hostState.showSnackbar(
-                    OsSnackbarVisuals(
-                        message = message,
-                        actionLabel = undoLabel,
-                        duration = SnackbarDuration.Indefinite,
-                        countdownMillis = window,
-                    ),
-                )
-                if (result == SnackbarResult.ActionPerformed && claim(offer)) {
-                    offer.onUndo()
-                } else if (newest === offer) {
-                    newest = null
-                }
-            } catch (cancelled: CancellationException) {
-                if (newest === offer) newest = null
-                throw cancelled
+            val result = hostState.showSnackbar(
+                OsSnackbarVisuals(
+                    message = message,
+                    actionLabel = undoLabel,
+                    duration = SnackbarDuration.Indefinite,
+                    countdownMillis = window,
+                    undoOffer = offer,
+                ),
+            )
+            if (result == SnackbarResult.ActionPerformed && claim(offer)) {
+                offer.onUndo()
             }
         }
         // On completion rather than in a `finally`: a scope cancelled before the offer even started never runs the body,
         // and that offer has closed too.
         job.invokeOnCompletion {
-            if (newest === offer) newest = null
             if (!offer.taken && !offer.closed) {
                 offer.closed = true
                 onClosed?.invoke()
@@ -312,15 +316,16 @@ class UndoHost(
     }
 
     /**
-     * Runs the newest undo still on offer, as its snackbar's Undo would, and dismisses the snackbar on screen. False
-     * when no undo is waiting, so the key goes on to the screen beneath it.
+     * Runs the undo on the snackbar on screen, as its Undo button would, and dismisses that snackbar. An undo still
+     * queued behind it waits for its own snackbar (A13-012): Ctrl+Z never takes an undo the person cannot see. False
+     * when no undo is on screen, so the key goes on to the screen beneath it.
      */
     fun undoLast(): Boolean {
-        val offer = newest ?: return false
-        newest = null
+        val visible = hostState.currentSnackbarData ?: return false
+        val offer = (visible.visuals as? OsSnackbarVisuals)?.undoOffer as? UndoOffer ?: return false
         // Claimed before the snackbar is dismissed, so the dismissal is never read as "closed without an undo".
         if (!claim(offer)) return false
-        hostState.currentSnackbarData?.takeIf { it.visuals.actionLabel != null }?.dismiss()
+        visible.dismiss()
         scope.launch { offer.onUndo() }
         return true
     }
@@ -329,7 +334,6 @@ class UndoHost(
     private fun claim(offer: UndoOffer): Boolean {
         if (offer.taken || offer.closed) return false
         offer.taken = true
-        if (newest === offer) newest = null
         return true
     }
 
@@ -368,11 +372,15 @@ fun rememberUndoHost(hostState: SnackbarHostState): UndoHost {
 /**
  * A banner that appears over content: the processing indicator, the resume card and the
  * "Add pages to last document?" prompt all use this shape (FR-CAP-010, FR-LIB-008).
+ *
+ * A failure banner passes [onDismiss] (A9c-X02): a 48 dp close control at its end. Without it the banner stays until the screen's
+ * next successful action, which is the only way a failure banner went away before.
  */
 @Composable
 fun OsBanner(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    onDismiss: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     AnimatedVisibility(
@@ -386,13 +394,26 @@ fun OsBanner(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .clip(RoundedCornerShape(OsTheme.shape.card))
-                .background(OsTheme.colors.surfaceRaised),
+                .background(OsTheme.colors.surfaceRaised)
+                // TalkBack says a failure banner once, when it appears (a live region), as the cards of the states kit do.
+                .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically,
-            ) { content() }
+            ) {
+                // The message takes the width the close control leaves, so a long message at 200 % text wraps rather than
+                // pushing the close control off the end of the banner.
+                Box(Modifier.weight(1f)) { content() }
+                if (onDismiss != null) {
+                    OsIconButton(
+                        icon = OsIcons.Close,
+                        contentDescription = stringResource(R.string.os_core_designsystem_banner_close),
+                        onClick = onDismiss,
+                    )
+                }
+            }
         }
     }
 }

@@ -309,6 +309,28 @@ private fun ServingBody(serving: TransferPhase.Serving, onAction: (TransferActio
             style = AppType.code,
             color = OsTheme.colors.ink,
         )
+        val fingerprintStart = fingerprintStart(serving.fingerprint)
+        if (fingerprintStart.isNotEmpty()) {
+            // A10-101: the browser warns about a certificate no authority signed; these characters let the person check that the
+            // certificate it shows is this phone's before they go on and type the PIN.
+            Text(
+                text = stringResource(R.string.os_feature_transfer_impl_fingerprint_label),
+                style = MaterialTheme.typography.bodySmall,
+                color = OsTheme.colors.inkMuted,
+            )
+            val fingerprintDescription = stringResource(R.string.os_feature_transfer_impl_fingerprint_description, fingerprintStart)
+            Text(
+                text = fingerprintStart,
+                modifier = Modifier.semantics { contentDescription = fingerprintDescription },
+                style = AppType.code,
+                color = OsTheme.colors.ink,
+            )
+            Text(
+                text = stringResource(R.string.os_feature_transfer_impl_fingerprint_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = OsTheme.colors.inkMuted,
+            )
+        }
         if (code != null) {
             OsCodeGrid(
                 width = code.width,
@@ -355,4 +377,13 @@ private fun endMessage(reason: TransferEnd): Int = when (reason) {
     TransferEnd.START_FAILED -> R.string.os_feature_transfer_impl_end_start_failed
 }
 
+/**
+ * The first [FINGERPRINT_PAIRS] hex pairs of a `3F:9A:...` fingerprint, spaced: "3F 9A 1C 00 42 7E B5 D1". Browsers write the
+ * fingerprint with colons, spaces or nothing between the pairs, so the person compares characters, and 16 of them (64 bits) cannot
+ * be matched by a certificate made up during the session. Empty when there is no fingerprint.
+ */
+internal fun fingerprintStart(fingerprint: String): String =
+    fingerprint.split(':').filter { it.isNotBlank() }.take(FINGERPRINT_PAIRS).joinToString(" ")
+
 private const val PIN_GROUP = 3
+private const val FINGERPRINT_PAIRS = 8

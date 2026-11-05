@@ -24,6 +24,31 @@ class PptxWriterTest {
     private fun textOf(shape: Element): String =
         Fixtures.elements(shape, Fixtures.A_NS, "t").joinToString("\n") { it.textContent }
 
+    @Test
+    fun a_line_that_reads_right_to_left_is_right_aligned_and_marked_so_and_a_latin_line_is_not() {
+        val page = OfficePage(
+            index = 0,
+            widthPt = Fixtures.PAGE_WIDTH,
+            heightPt = Fixtures.PAGE_HEIGHT,
+            layout = PageLayout(
+                0,
+                listOf(
+                    Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("مرحبا بالعالم", 0.1f, 0.1f, 0.6f, 0.12f)),
+                    Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("Hello world", 0.1f, 0.2f, 0.6f, 0.22f)),
+                ),
+                1,
+            ),
+        )
+        val slide = Fixtures.parse(
+            Fixtures.unzip(PptxWriter.write(OfficeDocument("RTL", listOf(page), Fixtures.CREATED))).getValue("ppt/slides/slide1.xml"),
+        )
+
+        val marked = Fixtures.elements(slide, Fixtures.A_NS, "pPr")
+        assertThat(marked).hasSize(1)
+        assertThat(marked.single().getAttribute("rtl")).isEqualTo("1")
+        assertThat(marked.single().getAttribute("algn")).isEqualTo("r")
+    }
+
     // ---- The package -----------------------------------------------------------------------------------------------
 
     @Test
@@ -175,10 +200,31 @@ class PptxWriterTest {
     }
 
     @Test
-    fun a_paragraph_is_one_paragraph_per_line() {
+    fun a_block_is_one_paragraph_whose_lines_join_into_one_sentence() {
         val lead = shapes(1)[1]
-        assertThat(Fixtures.elements(lead, Fixtures.A_NS, "p")).hasSize(2)
-        assertThat(textOf(lead)).isEqualTo("Lead in.\nRegular body text follows.")
+        assertThat(Fixtures.elements(lead, Fixtures.A_NS, "p")).hasSize(1)
+        assertThat(Fixtures.elements(lead, Fixtures.A_NS, "t").joinToString("") { it.textContent })
+            .isEqualTo("Lead in. Regular body text follows.")
+    }
+
+    @Test
+    fun the_slides_language_is_the_document_language_and_its_script_fonts_are_set() {
+        val arabic = OfficeDocument(
+            title = "T",
+            pages = listOf(
+                OfficePage(
+                    index = 0,
+                    widthPt = 595f,
+                    heightPt = 842f,
+                    layout = PageLayout(0, listOf(Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("مرحبا بالعالم", 0.1f, 0.1f, 0.9f, 0.13f))), 1),
+                ),
+            ),
+            created = "2026-10-17T10:00:00Z",
+            language = "ar",
+        )
+        val written = Fixtures.unzip(PptxWriter.write(arabic))
+        assertThat(String(written.getValue("ppt/theme/theme1.xml"), Charsets.UTF_8)).contains("<a:cs typeface=\"Arial\"/>")
+        assertThat(String(written.getValue("ppt/slides/slide1.xml"), Charsets.UTF_8)).contains("lang=\"ar\"")
     }
 
     @Test

@@ -3,6 +3,8 @@ package app.openscanner.feature.rules.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.FailureNotices
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.money.ExpenseRepository
@@ -52,10 +54,13 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -100,8 +105,18 @@ private const val ELLIPSIS = "…"
 /** A file waiting to be written to the place the person picked. [token] changes on every export. */
 data class PendingFile(val token: Long, val fileName: String, val text: String)
 
-/** A short result the list words in a snackbar. */
-enum class AutomationsMessage { IMPORTED, IMPORT_REJECTED, IMPORT_UNREADABLE, EXPORTED, EXPORT_FAILED }
+/** A short result the list words in a snackbar. The `_FAILED` ones are a call that threw, not a file the app refused. */
+enum class AutomationsMessage {
+    IMPORTED,
+    IMPORT_REJECTED,
+    IMPORT_UNREADABLE,
+    IMPORT_FAILED,
+    EXPORTED,
+    EXPORT_FAILED,
+    CHANGE_FAILED,
+    DELETE_FAILED,
+    LOAD_FAILED,
+}
 
 /** What the Automations list shows. Loading never shows the empty state. */
 data class AutomationsUiState(
@@ -170,6 +185,10 @@ class AutomationsViewModel(
             names = sentenceNames,
             inTrash = loaded.inTrash,
         )
+    }.catch { failure ->
+        // A failed read is reported and said, rather than the skeleton staying up for ever, or the failure ending the app (A11c-036).
+        FailureNotices.report("rules.list", failure)
+        emit(AutomationsUiState(loading = false, message = AutomationsMessage.LOAD_FAILED, messageToken = 1L))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MILLIS), AutomationsUiState())
 
     private data class Loaded(val rows: List<AutomationRow>, val otherAppsOn: Boolean, val inTrash: Int)
@@ -182,30 +201,43 @@ class AutomationsViewModel(
     private var token = 0L
 
     fun setEnabled(automation: Automation, enabled: Boolean) {
-        viewModelScope.launch { store.save(automation.copy(enabled = enabled)) }
+        viewModelScope.launchSafely("rules.enabled") {
+            attempt {
+                // Read again before the write: the copy on screen can be older than a scheduled run that has since stamped its last
+                // run, and writing that copy back would make the run due again.
+                val current = store.automation(automation.id) ?: return@attempt
+                store.save(current.copy(enabled = enabled))
+            }.onFailure { say(AutomationsMessage.CHANGE_FAILED) }
+        }
     }
 
     fun setOtherApps(on: Boolean) {
-        viewModelScope.launch { otherApps.setEnabled(on) }
+        viewModelScope.launchSafely("rules.otherApps") {
+            attempt { otherApps.setEnabled(on) }.onFailure { say(AutomationsMessage.CHANGE_FAILED) }
+        }
     }
 
     /** Moves [automation] one place earlier (`-1`) or later (`+1`) in the order automations run. */
     fun move(automation: Automation, direction: Int) {
-        viewModelScope.launch {
-            val ids = store.automations().map { it.id }.toMutableList()
-            val from = ids.indexOf(automation.id)
-            val to = from + direction
-            if (from < 0 || to !in ids.indices) return@launch
-            ids.add(to, ids.removeAt(from))
-            store.reorder(ids)
+        viewModelScope.launchSafely("rules.move") {
+            attempt {
+                val ids = store.automations().map { it.id }.toMutableList()
+                val from = ids.indexOf(automation.id)
+                val to = from + direction
+                if (from < 0 || to !in ids.indices) return@attempt
+                ids.add(to, ids.removeAt(from))
+                store.reorder(ids)
+            }.onFailure { say(AutomationsMessage.CHANGE_FAILED) }
         }
     }
 
     /** Deletes [automation] at once (Y1 + Y2): it goes to Trash, and the snackbar holds Undo for 8 seconds. */
     fun delete(automation: Automation) {
-        viewModelScope.launch {
-            val item = trash.deleteAutomation(store, automation, store.indexOf(automation.id))
-            _trashed.value = TrashedAutomation(item.id, automation.name)
+        viewModelScope.launchSafely("rules.delete") {
+            attempt {
+                val item = trash.deleteAutomation(store, automation, store.indexOf(automation.id))
+                _trashed.value = TrashedAutomation(item.id, automation.name)
+            }.onFailure { say(AutomationsMessage.DELETE_FAILED) }
         }
     }
 
@@ -233,23 +265,26 @@ class AutomationsViewModel(
 
     /** Imports the text of a file the person picked: an automation file or a recipe file. Null when it could not be read. */
     fun import(text: String?) {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("rules.import") {
             if (text == null) {
                 say(AutomationsMessage.IMPORT_UNREADABLE)
-                return@launch
+                return@launchSafely
             }
-            when (val checked = library.check(text)) {
-                is AutomationImport.Imported -> {
-                    library.add(checked.automation)
-                    local.update { it.copy(importProblems = emptyList()) }
-                    say(AutomationsMessage.IMPORTED)
-                }
+            attempt {
+                // Parsing an automation file is kept off the main thread (A11c-047).
+                when (val checked = withContext(Dispatchers.Default) { library.check(text) }) {
+                    is AutomationImport.Imported -> {
+                        library.add(checked.automation)
+                        local.update { it.copy(importProblems = emptyList()) }
+                        say(AutomationsMessage.IMPORTED)
+                    }
 
-                is AutomationImport.Rejected -> {
-                    local.update { it.copy(importProblems = checked.problems) }
-                    say(AutomationsMessage.IMPORT_REJECTED)
+                    is AutomationImport.Rejected -> {
+                        local.update { it.copy(importProblems = checked.problems) }
+                        say(AutomationsMessage.IMPORT_REJECTED)
+                    }
                 }
-            }
+            }.onFailure { say(AutomationsMessage.IMPORT_FAILED) }
         }
     }
 
@@ -257,8 +292,8 @@ class AutomationsViewModel(
 
     /** Share as a file: the automation file, held until the screen has written it where the person chose. */
     fun export(automation: Automation) {
-        viewModelScope.launch {
-            val text = library.export(automation.id.value)
+        viewModelScope.launchSafely("rules.export") {
+            val text = attempt { withContext(Dispatchers.Default) { library.export(automation.id.value) } }.getOrNull()
             if (text == null) {
                 say(AutomationsMessage.EXPORT_FAILED)
             } else {
@@ -271,6 +306,11 @@ class AutomationsViewModel(
     /** The screen has opened the save picker for the pending export [token]. */
     fun exportLaunched(token: Long) {
         local.update { it.copy(launchedExportToken = token) }
+    }
+
+    /** The save picker was closed without a file: nothing is written, and nothing is said (A11c-040). */
+    fun exportCancelled() {
+        local.update { it.copy(pendingExport = null) }
     }
 
     /** The screen has written, or failed to write, the pending export. */
@@ -326,7 +366,12 @@ data class AutomationEditorState(
     val badSettings: List<Int> = emptyList(),
     /** Set while a save is being written, so a second tap on Save does not make a second automation. */
     val saving: Boolean = false,
+    /** The last thing that did not work, said in words until the person changes the draft or tries again. */
+    val failure: AutomationEditorFailure? = null,
 )
+
+/** What the sentence builder could not do. [LOAD] leaves the editor with nothing to edit, so it is shown in place of the draft. */
+enum class AutomationEditorFailure { LOAD, PREVIEW, SAVE, DELETE }
 
 /** Everything the sentence builder can ask for. */
 sealed interface AutomationEditorAction {
@@ -376,20 +421,25 @@ class AutomationEditorViewModel(
     fun start(id: String?, runByHand: Boolean) {
         if (started) return
         started = true
-        viewModelScope.launch {
-            val automation = id?.let { store.automation(AutomationId(it)) }
-            val draft = automation?.let(AutomationDraft::of)
-                ?: AutomationDraft.blank(if (runByHand) AutomationTrigger.Manual else AutomationTrigger.Finished)
-            state.value = state.value.copy(
-                loaded = true,
-                missing = id != null && automation == null,
-                draft = draft,
-                tags = tagRepository.observeAll().first(),
-                folders = folderRepository.observeAll().first(),
-                destinations = engine.offeredDestinations().sorted(),
-                categories = runCatching { expenses.observeCategories().first() }.getOrDefault(emptyList()),
-                profileNames = profiles.all().associate { DestinationIds.profile(it.id) to it.name },
-            )
+        viewModelScope.launchSafely("rules.open") {
+            attempt {
+                val automation = id?.let { store.automation(AutomationId(it)) }
+                val draft = automation?.let(AutomationDraft::of)
+                    ?: AutomationDraft.blank(if (runByHand) AutomationTrigger.Manual else AutomationTrigger.Finished)
+                state.value = state.value.copy(
+                    loaded = true,
+                    missing = id != null && automation == null,
+                    draft = draft,
+                    tags = tagRepository.observeAll().first(),
+                    folders = folderRepository.observeAll().first(),
+                    destinations = engine.offeredDestinations().sorted(),
+                    categories = runCatching { expenses.observeCategories().first() }.getOrDefault(emptyList()),
+                    profileNames = profiles.all().associate { DestinationIds.profile(it.id) to it.name },
+                )
+            }.onFailure {
+                // A draft that could not be read is never shown as a blank one: saving it would make a second automation.
+                state.update { it.copy(loaded = true, missing = false, failure = AutomationEditorFailure.LOAD) }
+            }
         }
     }
 
@@ -415,13 +465,24 @@ class AutomationEditorViewModel(
         }
     }
 
-    /** Plans the draft over the most recent documents. Writes nothing. */
+    /** Plans the draft over the most recent documents. Writes nothing. A failed plan says so, and never stays on Previewing. */
     private fun preview() {
-        state.update { it.copy(previewing = true) }
-        viewModelScope.launch {
-            val recent = documents.observeRecent(PREVIEW_DOCUMENTS).first().map { it.id }
-            val report = engine.dryRun(state.value.draft.toAutomation(now(), fallbackName = ""), recent)
-            state.update { it.copy(preview = report, previewing = false) }
+        val asked = state.value.draft
+        state.update { it.copy(previewing = true, failure = null) }
+        viewModelScope.launchSafely("rules.preview") {
+            val report = attempt {
+                val recent = documents.observeRecent(PREVIEW_DOCUMENTS).first().map { it.id }
+                engine.dryRun(asked.toAutomation(now(), fallbackName = ""), recent)
+            }
+            state.update {
+                // A draft edited while the plan ran is not shown with a plan of the draft it was before (A11c-037).
+                val unchanged = it.draft == asked
+                it.copy(
+                    preview = if (unchanged) report.getOrNull() else null,
+                    previewing = false,
+                    failure = if (unchanged && report.isFailure) AutomationEditorFailure.PREVIEW else null,
+                )
+            }
         }
     }
 
@@ -436,31 +497,42 @@ class AutomationEditorViewModel(
             state.value = current.copy(showProblems = true, badSettings = bad)
             return
         }
-        state.value = current.copy(saving = true)
-        viewModelScope.launch {
-            // A failed write frees the button again, so the person can try once more; a written one leaves the screen.
-            val written = runCatching { store.save(automation) }.isSuccess
+        state.value = current.copy(saving = true, failure = null)
+        viewModelScope.launchSafely("rules.save") {
+            // A failed write frees the button again and says so, so the person can try once more; a written one leaves the screen.
+            val written = attempt {
+                // The stored copy is read now: its run stamp is the one to keep (A11c-038, A11c-039).
+                val stored = current.draft.id?.let { store.automation(it) }
+                store.save(keepingRunStamps(automation, stored, now()))
+            }.isSuccess
             if (written) {
                 navigator.back()
             } else {
-                state.update { it.copy(saving = false) }
+                state.update { it.copy(saving = false, failure = AutomationEditorFailure.SAVE) }
             }
         }
     }
 
     /**
      * Deletes the automation the editor opened to Trash and leaves (Y1 + Y2). [onTrashed] gets its name and Trash item, so the
-     * screen can offer Undo on the way out. A new automation has nothing to delete.
+     * screen can offer Undo on the way out. A new automation has nothing to delete. A failed delete stays on the screen and says so.
      */
     fun delete(onTrashed: (name: String, itemId: TrashItemId) -> Unit = { _, _ -> }) {
         val id = state.value.draft.id ?: return
-        viewModelScope.launch {
-            val automation = store.automation(id)
-            if (automation != null) {
-                val item = trash.deleteAutomation(store, automation, store.indexOf(id))
-                onTrashed(automation.name, item.id)
+        viewModelScope.launchSafely("rules.editorDelete") {
+            state.update { it.copy(failure = null) }
+            val deleted = attempt {
+                val automation = store.automation(id)
+                if (automation != null) {
+                    val item = trash.deleteAutomation(store, automation, store.indexOf(id))
+                    onTrashed(automation.name, item.id)
+                }
             }
-            navigator.back()
+            if (deleted.isSuccess) {
+                navigator.back()
+            } else {
+                state.update { it.copy(failure = AutomationEditorFailure.DELETE) }
+            }
         }
     }
 
@@ -484,9 +556,9 @@ class AutomationEditorViewModel(
         return JsonObject(defaults.toMap<String, JsonPrimitive>())
     }
 
-    /** Applies [change] to the draft. A change clears the preview, which was made from the draft before it. */
+    /** Applies [change] to the draft. A change clears the preview, which was made from the draft before it, and any failure shown. */
     private fun edit(change: AutomationDraft.() -> AutomationDraft) {
-        state.update { it.copy(draft = it.draft.change(), preview = null, badSettings = emptyList()) }
+        state.update { it.copy(draft = it.draft.change(), preview = null, badSettings = emptyList(), failure = null) }
     }
 
     private fun now(): Long = System.currentTimeMillis()
@@ -520,22 +592,50 @@ class AutomationLogViewModel(
     ) { lines, names -> AutomationLogState(loading = false, lines = lines, profileNames = names) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MILLIS), AutomationLogState())
 
-    /** Undoes an applied entry. The result is handed to [onResult] so the screen can say what happened. */
-    fun undo(entry: RuleLogEntry, onResult: (UndoResult) -> Unit = {}) {
-        viewModelScope.launch { onResult(engine.undo(entry.id)) }
+    /**
+     * Undoes an applied entry. The result is handed to [onResult] so the screen can say what happened; a call that throws goes to
+     * [onFailed] instead.
+     */
+    fun undo(entry: RuleLogEntry, onResult: (UndoResult) -> Unit = {}, onFailed: () -> Unit = {}) {
+        if (!inFlight.add(entry.id)) return
+        viewModelScope.launchSafely("rules.undo") {
+            try {
+                attempt { engine.undo(entry.id) }.onSuccess(onResult).onFailure { onFailed() }
+            } finally {
+                inFlight.remove(entry.id)
+            }
+        }
     }
 
-    /** Runs a held entry's steps now. */
-    fun apply(entry: RuleLogEntry) {
-        if (entry.status != RuleLogStatus.HELD) return
-        viewModelScope.launch { engine.applyHeld(entry.id) }
+    /** Runs a held entry's steps now. [onFailed] says it did not run. */
+    fun apply(entry: RuleLogEntry, onFailed: () -> Unit = {}) {
+        if (entry.status != RuleLogStatus.HELD || !inFlight.add(entry.id)) return
+        viewModelScope.launchSafely("rules.apply") {
+            try {
+                attempt { engine.applyHeld(entry.id) }.onFailure { onFailed() }
+            } finally {
+                inFlight.remove(entry.id)
+            }
+        }
     }
 
-    /** Drops a held entry without running it. */
-    fun dismiss(entry: RuleLogEntry) {
-        if (entry.status != RuleLogStatus.HELD) return
-        viewModelScope.launch { engine.dismissHeld(entry.id) }
+    /** Drops a held entry without running it. [onFailed] says it was not dropped. */
+    fun dismiss(entry: RuleLogEntry, onFailed: () -> Unit = {}) {
+        if (entry.status != RuleLogStatus.HELD || !inFlight.add(entry.id)) return
+        viewModelScope.launchSafely("rules.dismiss") {
+            try {
+                attempt { engine.dismissHeld(entry.id) }.onFailure { onFailed() }
+            } finally {
+                inFlight.remove(entry.id)
+            }
+        }
     }
+
+    /**
+     * The entries with a call in flight. A second tap on Undo, Apply or Dismiss for the same entry is ignored, so the engine is not
+     * asked twice (A11c-043). Only the main thread touches it.
+     */
+    private val inFlight = mutableSetOf<Long>()
 
     fun openRun(runId: String) = navigator.goTo(RecipeRunRoute(runId = runId))
 

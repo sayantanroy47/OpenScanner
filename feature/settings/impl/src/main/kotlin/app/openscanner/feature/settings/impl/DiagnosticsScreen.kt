@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.settings.impl
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.CrashReporter
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -33,6 +35,7 @@ import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.diagnostics.DiagnosticsReport
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osViewModel
 import dev.zacsweers.metro.AppScope
@@ -43,7 +46,6 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import java.io.File
 
 /** What the diagnostics screen shows (M1 1.25-02). */
@@ -70,7 +72,7 @@ class DiagnosticsViewModel(
 
     fun refresh() {
         state.value = state.value.copy(loading = true)
-        viewModelScope.launch {
+        viewModelScope.launchSafely("DiagnosticsViewModel.refresh") {
             val result = runCatching { provider.report() }
             state.value = DiagnosticsUiState(loading = false, report = result.getOrNull(), failed = result.isFailure)
         }
@@ -93,12 +95,18 @@ fun DiagnosticsScreen(
     val viewModel = osViewModel<DiagnosticsViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val undoHost = LocalUndoHost.current
+    val shareFailed = stringResource(R.string.os_feature_settings_impl_share_failed)
     val hasCrashReport = remember { CrashReporter.hasReport(context) }
     DiagnosticsContent(
         state = state,
         onBack = onBack,
         onRefresh = viewModel::refresh,
-        onShare = { state.report?.let { shareText(context, it.asText()) } },
+        // A share that could not open says so; before, the tap did nothing and the person could not tell why.
+        onShare = {
+            val report = state.report
+            if (report != null && !shareText(context, report.asText())) undoHost?.show(shareFailed)
+        },
         onOpenCrashReport = onOpenCrashReport.takeIf { hasCrashReport },
         modifier = modifier,
     )
@@ -200,6 +208,9 @@ internal fun shareText(
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
         .putExtra(Intent.EXTRA_STREAM, uri)
+        // The read grant reaches the chosen app through the clip data, as the platform's share helpers do; a grant that rides on
+        // EXTRA_STREAM alone is not carried through the chooser by every receiving app.
+        .apply { clipData = ClipData.newRawUri("", uri) }
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     true

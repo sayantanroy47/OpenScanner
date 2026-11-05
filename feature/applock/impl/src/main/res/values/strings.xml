@@ -30,8 +30,15 @@
         <item quantity="one">Try again in %1$d second.</item>
         <item quantity="other">Try again in %1$d seconds.</item>
     </plurals>
-    <string name="os_feature_applock_impl_pin_unavailable">This PIN cannot be read on this phone. Clearing the app\'s data starts again.</string>
+    <string name="os_feature_applock_impl_pin_unavailable">This PIN cannot be read on this phone.</string>
     <string name="os_feature_applock_impl_pin_mismatch">The two PINs did not match. Start again.</string>
+    <string name="os_feature_applock_impl_reset_failed">The lock could not be turned off. Try again.</string>
+
+    <!-- Turning the lock off when its PIN cannot be read. Documents stay. -->
+    <string name="os_feature_applock_impl_reset_action">Reset lock</string>
+    <string name="os_feature_applock_impl_reset_title">Turn the lock off?</string>
+    <string name="os_feature_applock_impl_reset_body">The lock will be turned off. Your documents stay. Anyone holding this phone could then open the app.</string>
+    <string name="os_feature_applock_impl_reset_confirm">Turn the lock off</string>
 
     <!-- The Privacy and security section. -->
     <string name="os_feature_applock_impl_section_title">Lock and screenshots</string>
@@ -53,6 +60,7 @@
     <string name="os_feature_applock_impl_screenshots_title">Block screenshots</string>
     <string name="os_feature_applock_impl_screenshots_subtitle">Blanks the screen in screenshots, recordings and recent apps.</string>
     <string name="os_feature_applock_impl_recents_note">With the lock on, recent apps shows a blank page instead of your documents.</string>
+    <string name="os_feature_applock_impl_screenshots_on_note">Screenshots are blocked while the lock is on. Switch this off to allow them.</string>
 
     <!-- Confirming a change. -->
     <string name="os_feature_applock_impl_verify_title">Confirm it\'s you</string>

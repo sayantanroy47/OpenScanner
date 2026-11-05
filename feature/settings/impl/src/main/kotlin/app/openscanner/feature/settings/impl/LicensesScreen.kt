@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.designsystem.component.OsDivider
@@ -84,13 +85,19 @@ fun LicensesScreen(
                 }
 
                 else -> {
-                    Text(
-                        text = stringResource(R.string.os_feature_settings_impl_licenses_intro),
-                        color = OsTheme.colors.inkMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                    )
                     LazyColumn(Modifier.fillMaxSize()) {
+                        // Scrolls with the list: held above it, at large text it took a third of the screen.
+                        item {
+                            Text(
+                                text = stringResource(
+                                    R.string.os_feature_settings_impl_licenses_intro,
+                                    sourceAddressShown(stringResource(R.string.os_feature_settings_impl_source_url)),
+                                ),
+                                color = OsTheme.colors.inkMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            )
+                        }
                         items(licenses, key = { it.coordinate }) { entry ->
                             LicenseRow(entry)
                             OsDivider()
@@ -108,6 +115,8 @@ private fun LicenseRow(entry: LicenseEntry) {
     Column(
         Modifier
             .fillMaxWidth()
+            // One focus stop per dependency: TalkBack reads its name, version and licence together, not as three separate lines.
+            .semantics(mergeDescendants = true) {}
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         Text(

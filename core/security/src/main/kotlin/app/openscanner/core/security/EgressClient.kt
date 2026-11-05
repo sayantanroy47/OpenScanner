@@ -2,6 +2,7 @@
 package app.openscanner.core.security
 
 import app.openscanner.core.common.AppDispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,17 +90,30 @@ class EgressClient(
         // The transfer re-reads consent as it moves, so turning downloads off stops one already running, not only the next.
         val meter = EgressMeter { approvedNow || consent().allows(purpose) }
         try {
-            val value = perform(meter)
-            noteEachHost(purpose, host, meter, EgressOutcome.ALLOWED, errorKey = null)
+            val value = try {
+                perform(meter)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // A download the user cancelled or the system stopped is not a failure to report, but the bytes it did move
+                // left the device and belong in the ledger. The write runs uncancellable: a suspending ledger call made from
+                // this cancelled coroutine would throw at once and drop the row.
+                withContext(NonCancellable) {
+                    noteEachHost(purpose, host, meter, EgressOutcome.FAILED, errorKey = "error_egress_cancelled")
+                }
+                throw cancelled
+            } catch (throwable: Throwable) {
+                runCatching { noteEachHost(purpose, host, meter, EgressOutcome.FAILED, errorKey = "error_egress_failed") }
+                return@withContext EgressResult.Failed(throwable)
+            }
+            // The request has happened. A ledger write that fails now is logged and the result stays Sent: reporting it as failed
+            // would make the caller retry a request that already reached the destination (a second upload).
+            try {
+                noteEachHost(purpose, host, meter, EgressOutcome.ALLOWED, errorKey = null)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                app.openscanner.core.common.OsLog.w("Egress", "Ledger write failed: ${failure.javaClass.simpleName}")
+            }
             EgressResult.Sent(value)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            // A download the user cancelled or the system stopped is not a failure to report, but the bytes it did move
-            // left the device and belong in the ledger.
-            noteEachHost(purpose, host, meter, EgressOutcome.FAILED, errorKey = "error_egress_cancelled")
-            throw cancelled
-        } catch (throwable: Throwable) {
-            noteEachHost(purpose, host, meter, EgressOutcome.FAILED, errorKey = "error_egress_failed")
-            EgressResult.Failed(throwable)
         } finally {
             inFlight.update { it - 1 }
         }
@@ -340,6 +354,18 @@ enum class EgressConsent {
         None, DownloadsOnly -> None
         Destinations, DestinationsOnly, DownloadsAndReports -> DestinationsOnly
     }
+
+    /** True when this consent allows some purpose [other] does not: moving from [other] to this one lets more leave the device. */
+    fun widens(other: EgressConsent): Boolean = EgressPurpose.entries.any { allows(it) && !other.allows(it) }
+}
+
+/**
+ * Stores a change to what may leave the device, and says whether it was kept (X7-010). A screen that changes consent calls this, not
+ * a fire-and-forget sink, so a write the disk refused is told to the person ("Could not save. Try again.") and not shown as applied.
+ */
+fun interface EgressConsentWriter {
+    /** Stores [consent]; false when the write was refused and the previous choice still stands (see the app's implementation). */
+    suspend fun write(consent: EgressConsent): Boolean
 }
 
 /** The outcome of a request, which is what the ledger records. */

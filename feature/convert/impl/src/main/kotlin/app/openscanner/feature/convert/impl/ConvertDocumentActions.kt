@@ -14,8 +14,10 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.SingleIn
 
 /*
- * The two PDF conversions on a PDF document's "Do more" sheet (R.6). Their screens take no document: the person picks the file on
- * the screen, as on the Tools hub, so the sheet opens the screen and does not preselect the document.
+ * The two PDF conversions on a PDF document's "Do more" sheet (R.6). Each opens its screen on the document it was started from (A12c-404);
+ * the person can still change the file on the screen. A scanned document is offered them too (A5-018): it has no PDF of its own, so the
+ * screen reads its searchable PDF, exported with its recognised text by the same exporter Share and a drag use (`AppDragExports`), and
+ * converts that. Nothing is added to the library for it.
  */
 
 /** PDF to pictures, one picture per page (FR-CNV-002). */
@@ -26,7 +28,7 @@ object PdfToImagesDocumentAction : DocumentAction {
     override val order: Int = 60
     override val labelRes: Int = R.string.os_feature_convert_impl_tool_pdf_to_images_title
     override val icon: ImageVector get() = OsIcons.Page
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    override fun isAvailable(document: Document): Boolean = convertible(document)
     override fun destination(document: Document): NavKey = PdfToImagesRoute(documentId = document.id.value)
 }
 
@@ -38,6 +40,9 @@ object PdfToOfficeDocumentAction : DocumentAction {
     override val order: Int = 61
     override val labelRes: Int = R.string.os_feature_convert_impl_tool_pdf_to_office_title
     override val icon: ImageVector get() = OsIcons.Page
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    override fun isAvailable(document: Document): Boolean = convertible(document)
     override fun destination(document: Document): NavKey = PdfToOfficeRoute(documentId = document.id.value)
 }
+
+/** A PDF, or a scan with pages to export: a scan is converted through its searchable PDF (A5-018). */
+internal fun convertible(document: Document): Boolean = document.kind == DocumentKind.PDF || document.pageCount > 0

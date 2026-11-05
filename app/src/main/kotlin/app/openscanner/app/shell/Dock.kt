@@ -3,12 +3,14 @@ package app.openscanner.app.shell
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,8 +56,11 @@ import app.openscanner.core.navigation.DockDestination
 /** The bar's height at rest. */
 internal val DOCK_BAR_HEIGHT: Dp = 56.dp
 
-/** The bar's height once a list has scrolled and the dock has slimmed. */
-internal val DOCK_BAR_SLIM_HEIGHT: Dp = 44.dp
+/**
+ * The bar's height once a list has scrolled and the dock has slimmed. 52 dp (owner decision A13c-030): the 60 dp stop slots (icon, label
+ * and dot) fit inside the glass; at 44 dp they overflowed it by about 2.5 dp top and bottom.
+ */
+internal val DOCK_BAR_SLIM_HEIGHT: Dp = 52.dp
 
 /** Below this width (dp) the dock drops its labels and each stop keeps its name for TalkBack. */
 internal const val DOCK_LABEL_MIN_WIDTH_DP: Float = 360f
@@ -166,6 +171,10 @@ internal fun Dock(
 /**
  * The dock as a vertical glass rail on the leading edge of a medium or expanded window (FR-UX-008). It carries the same four stops and
  * the same orb as the bottom dock: the orb sits in a round cut-out in the middle of the bar, two stops above and two below it.
+ *
+ * A phone on its side has about 300 dp between the status bar and the bottom edge, less than the bar's 352. The bar then stops at the
+ * room it has and its stops drop their labels and close up (the names stay with TalkBack), so no stop runs under the status bar or off
+ * the bottom edge; before, the bar overflowed both, and "Settings" was cut at the bottom (device pass D5-040).
  */
 @Composable
 internal fun DockRail(
@@ -182,7 +191,12 @@ internal fun DockRail(
 ) {
     val scanModesLabel = stringResource(R.string.cd_scan_orb_modes)
     val labels = dockLabels()
-    Box(modifier.width(OsWindowLayout.RailWidth), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.width(OsWindowLayout.RailWidth), contentAlignment = Alignment.Center) {
+        // Read here: inside the bar's own box below, BoxWithConstraints' maxHeight is not in reach.
+        val railHeight = maxHeight
+        val short = railHeight < RAIL_BAR_HEIGHT
+        val stopModifier = if (short) Modifier.fillMaxWidth().height(RAIL_STOP_SHORT_HEIGHT) else Modifier.fillMaxWidth()
+        val stopLabels = labelsShown && !short
         // The bar narrows toward the orb and fades as the fan opens. The orb is not in this box.
         Box(
             Modifier.graphicsLayer {
@@ -194,7 +208,8 @@ internal fun DockRail(
                 state = glassState,
                 modifier = Modifier
                     .width(RAIL_BAR_WIDTH)
-                    .height(RAIL_BAR_HEIGHT)
+                    .heightIn(max = RAIL_BAR_HEIGHT)
+                    .height(railHeight)
                     // The same cut-out as the bottom dock: the layer is offscreen so the clear is drawn through the glass.
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
@@ -210,11 +225,11 @@ internal fun DockRail(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    DockStop(DockDestination.LIBRARY, labels, active, onSelect, labelAlpha, labelsShown, Modifier.fillMaxWidth())
-                    DockStop(DockDestination.FIND, labels, active, onSelect, labelAlpha, labelsShown, Modifier.fillMaxWidth())
+                    DockStop(DockDestination.LIBRARY, labels, active, onSelect, labelAlpha, stopLabels, stopModifier)
+                    DockStop(DockDestination.FIND, labels, active, onSelect, labelAlpha, stopLabels, stopModifier)
                     Spacer(Modifier.height(DOCK_ORB_GAP))
-                    DockStop(DockDestination.TOOLS, labels, active, onSelect, labelAlpha, labelsShown, Modifier.fillMaxWidth())
-                    DockStop(DockDestination.SETTINGS, labels, active, onSelect, labelAlpha, labelsShown, Modifier.fillMaxWidth())
+                    DockStop(DockDestination.TOOLS, labels, active, onSelect, labelAlpha, stopLabels, stopModifier)
+                    DockStop(DockDestination.SETTINGS, labels, active, onSelect, labelAlpha, stopLabels, stopModifier)
                 }
             }
         }
@@ -277,6 +292,12 @@ private fun DockStop(
 /** The rail's glass bar: narrower than the rail's column, tall enough for four stops and the orb's cut-out. */
 private val RAIL_BAR_WIDTH = 72.dp
 private val RAIL_BAR_HEIGHT = 352.dp
+
+/**
+ * A stop's height on a rail shorter than [RAIL_BAR_HEIGHT]: the icon and the current dot without the label, still a 48 dp target.
+ * Four of them, the orb's gap and the bar's padding come to 304 dp, which a phone on its side has.
+ */
+private val RAIL_STOP_SHORT_HEIGHT = 48.dp
 
 /** The round cut-out the orb sits in, on both docks. */
 private val DOCK_NOTCH_RADIUS = 47.dp

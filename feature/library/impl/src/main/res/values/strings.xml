@@ -57,6 +57,15 @@
     </plurals>
     <string name="os_feature_library_impl_import_open">Open</string>
     <string name="os_feature_library_impl_import_close">Done</string>
+    <!-- Import: files already in the library (A9-D01). -->
+    <plurals name="os_feature_library_impl_import_already_in_library">
+        <item quantity="one">This file is already in your library</item>
+        <item quantity="other">%1$d of these files are already in your library</item>
+    </plurals>
+    <string name="os_feature_library_impl_import_already_as">%1$s, as “%2$s”</string>
+    <string name="os_feature_library_impl_import_skip_duplicates">Skip them</string>
+    <string name="os_feature_library_impl_import_anyway">Import anyway</string>
+    <string name="os_feature_library_impl_import_nothing_new">Nothing new to import. These files are already in your library.</string>
     <plurals name="os_feature_library_impl_count_line">
         <item quantity="one">%1$d document · %2$s on this phone</item>
         <item quantity="other">%1$d documents · %2$s on this phone</item>
@@ -116,6 +125,7 @@
     <string name="os_feature_library_impl_filter_clear">Clear filters</string>
     <string name="os_feature_library_impl_done_action">Done</string>
     <string name="os_feature_library_impl_nothing_matches">Nothing matches these filters.</string>
+    <string name="os_feature_library_impl_folder_empty">Nothing is in this folder yet. Select documents in the library and move them here.</string>
     <string name="os_feature_library_impl_color_saffron">Saffron</string>
     <string name="os_feature_library_impl_color_clay">Clay</string>
     <string name="os_feature_library_impl_color_sage">Sage</string>
@@ -218,7 +228,7 @@
     <string name="os_feature_library_impl_outside_last_opened">Last opened %1$s</string>
     <string name="os_feature_library_impl_outside_kept">Still available to open</string>
     <string name="os_feature_library_impl_outside_not_kept">Ask the other app to send it again</string>
-    <string name="os_feature_library_impl_outside_remove">Remove from this list</string>
+    <string name="os_feature_library_impl_outside_remove_named">Remove %1$s from this list</string>
     <string name="os_feature_library_impl_recipe_action">Run an automation</string>
     <!-- The desk (Milestone R, R.5): the library as a contact sheet of real pages. -->
     <string name="os_feature_library_impl_menu_title">Library menu</string>
@@ -251,6 +261,7 @@
     <string name="os_feature_library_impl_month_count">Library · %1$d of %2$d</string>
     <string name="os_feature_library_impl_rail_jump">Jump to %1$s</string>
     <string name="os_feature_library_impl_just_scanned">Just scanned · %1$s</string>
+    <string name="os_feature_library_impl_changed_at">Changed · %1$s</string>
     <string name="os_feature_library_impl_from_app">From %1$s</string>
     <string name="os_feature_library_impl_continue_here">Continue</string>
     <!-- The same-name line names the title it is about, so several such lines can sit together. -->
@@ -266,4 +277,5 @@
     <string name="os_feature_library_impl_loading">Loading your library</string>
     <string name="os_feature_library_impl_camera_off">OpenScanner is not allowed to use the camera yet. Allow it in the phone\'s settings to scan, or import photos and files from the Library menu.</string>
     <string name="os_feature_library_impl_camera_settings">Open settings</string>
+    <string name="os_feature_library_impl_notice_folder_moved">Folder moved</string>
 </resources>

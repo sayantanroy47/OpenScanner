@@ -4,6 +4,7 @@ package app.openscanner.feature.tools.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.PdfCopyRoute
@@ -13,6 +14,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * What the Tools screens show (R.6). [jobs] are the five jobs that start from nothing; [sections] are the six groups of every listed
+ * What the Tools screens show (R.6). [jobs] are the six jobs that start from nothing; [sections] are the six groups of every listed
  * tool; [advanced] are the tools that live inside another tool. The screens filter by [query].
  */
 data class ToolsUiState(
@@ -35,8 +37,20 @@ data class ToolsUiState(
     val choosing: ToolDescriptor? = null,
     /** The library's documents, offered when [choosing] is set. */
     val documents: List<Document> = emptyList(),
+    /** True while the library's documents for [choosing] are still being read. */
+    val loadingDocuments: Boolean = false,
+    /**
+     * True when the library could not be read for [choosing]. The chooser then says so and offers a retry, rather than reading as an
+     * empty library (A12b-D03).
+     */
+    val documentsFailed: Boolean = false,
     /** The screen a tool has asked to open. The screen opens it and then sends [ToolsAction.RouteConsumed]. */
     val route: NavKey? = null,
+    /**
+     * The document an All tools sheet was opened from, once it is read. A tool that does not apply to it (its [ToolDescriptor.appliesTo]
+     * is false) is not listed for it (A12c-405). Null when the sheet has no document.
+     */
+    val forDocument: Document? = null,
 )
 
 /** Everything the Tools screens can ask for. */
@@ -49,9 +63,15 @@ sealed interface ToolsAction {
      */
     data class Open(val tool: ToolDescriptor, val documentId: String? = null) : ToolsAction
 
+    /** The All tools sheet was opened from [documentId]: the tools that do not apply to that document are not listed (A12c-405). */
+    data class ForDocument(val documentId: String) : ToolsAction
+
     data class ChooseDocument(val document: Document) : ToolsAction
 
     data object DismissChooser : ToolsAction
+
+    /** Reads the library again for the open chooser, after it could not be read. */
+    data object RetryChooser : ToolsAction
 
     data object RouteConsumed : ToolsAction
 }
@@ -84,9 +104,26 @@ class ToolsViewModel
         val uiState: StateFlow<ToolsUiState> = state.asStateFlow()
 
         init {
-            viewModelScope.launch {
+            guarded("the recent tools failed to load") {
                 recentTools.observe().collect { ids ->
                     state.update { it.copy(recent = ToolsCatalog.recentOf(ids, tools)) }
+                }
+            }
+        }
+
+        /**
+         * Runs [work] on the view model's scope. A store that throws is logged, and [onFailure] lets the screen fall back to what it can
+         * still do; an exception must not leave this scope and end the app (A12d-006).
+         */
+        private fun guarded(tag: String, onFailure: () -> Unit = {}, work: suspend () -> Unit) {
+            viewModelScope.launch {
+                try {
+                    work()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    OsLog.e("Tools", tag, failure)
+                    onFailure()
                 }
             }
         }
@@ -95,25 +132,43 @@ class ToolsViewModel
             when (action) {
                 is ToolsAction.Query -> state.update { it.copy(query = action.text) }
                 is ToolsAction.Open -> open(action.tool, action.documentId)
+                is ToolsAction.ForDocument -> viewDocument(action.documentId)
                 is ToolsAction.ChooseDocument -> chooseDocument(action.document)
-                ToolsAction.DismissChooser -> state.update { it.copy(choosing = null, documents = emptyList()) }
+                ToolsAction.DismissChooser -> state.update {
+                    it.copy(choosing = null, documents = emptyList(), loadingDocuments = false, documentsFailed = false)
+                }
+                ToolsAction.RetryChooser -> state.value.choosing?.let { showChooser(it) }
                 ToolsAction.RouteConsumed -> state.update { it.copy(route = null) }
             }
         }
 
+        private fun viewDocument(documentId: String) {
+            guarded("the document of the tools sheet failed to load") {
+                val document = libraryDocuments.document(documentId)
+                state.update { it.copy(forDocument = document) }
+            }
+        }
+
         private fun open(tool: ToolDescriptor, documentId: String?) {
-            if (!tool.needsDocument) {
+            // A tool that opens on a document when one is given (takesOptionalDocument) is opened on the one the person is looking at,
+            // so it does not open an empty picker (A12c-404). Any other tool that needs no document opens as it is.
+            val onDocument = tool.needsDocument || (tool.takesOptionalDocument && documentId != null)
+            if (!onDocument) {
                 requestRoute(tool, route = tool.routeFor(null))
                 return
             }
             if (documentId != null) {
-                viewModelScope.launch {
+                // A library that cannot be read is no document: the tool then asks for one from the chooser, as it does when none was given.
+                guarded("opening the tool on its document failed", onFailure = { showChooserOrOwnPicker(tool) }) {
                     val document = libraryDocuments.document(documentId)
                     when {
-                        // An unknown document is the tool screen's to explain.
-                        document == null -> requestRoute(tool, tool.routeFor(documentId))
-                        // A PDF-only tool named for a scan asks for a PDF instead of opening on a document it cannot read.
-                        tool.pdfOnly && document.kind != DocumentKind.PDF -> showChooser(tool)
+                        // An unknown document is the tool screen's to explain; a tool that needs none opens without one.
+                        document == null -> requestRoute(tool, tool.routeFor(documentId.takeIf { tool.needsDocument }))
+                        // A PDF-only tool named for a scan asks for a PDF instead of opening on a document it cannot read. A tool
+                        // that needs no document opens its own picker instead.
+                        tool.pdfOnly && document.kind != DocumentKind.PDF -> showChooserOrOwnPicker(tool)
+                        // A tool that does not apply to this document (a check for a document with no record) offers the documents it does.
+                        !tool.appliesTo(document) -> showChooserOrOwnPicker(tool)
                         else -> requestRoute(tool, routeOn(tool, document))
                     }
                 }
@@ -122,11 +177,24 @@ class ToolsViewModel
             showChooser(tool)
         }
 
+        /** The document chooser for a tool that needs a document; a tool that needs none opens its own picker, with no document. */
+        private fun showChooserOrOwnPicker(tool: ToolDescriptor) {
+            if (tool.needsDocument) showChooser(tool) else requestRoute(tool, tool.routeFor(null))
+        }
+
         private fun showChooser(tool: ToolDescriptor) {
-            state.update { it.copy(choosing = tool, documents = emptyList()) }
-            viewModelScope.launch {
-                val live = libraryDocuments.live().filter { !tool.pdfOnly || it.kind == DocumentKind.PDF }
-                state.update { current -> if (current.choosing == tool) current.copy(documents = live) else current }
+            state.update { it.copy(choosing = tool, documents = emptyList(), loadingDocuments = true, documentsFailed = false) }
+            // A library that cannot be listed stops spinning and says so, with a retry, so it is never read as an empty library (A12b-D03).
+            val failed = {
+                state.update { current ->
+                    if (current.choosing == tool) current.copy(loadingDocuments = false, documentsFailed = true) else current
+                }
+            }
+            guarded("listing the documents for a tool failed", onFailure = failed) {
+                val live = libraryDocuments.live().filter { (!tool.pdfOnly || it.kind == DocumentKind.PDF) && tool.appliesTo(it) }
+                state.update { current ->
+                    if (current.choosing == tool) current.copy(documents = live, loadingDocuments = false) else current
+                }
             }
         }
 
@@ -146,7 +214,7 @@ class ToolsViewModel
         /** Asks the screen to open [route] for [tool], and records the use. A tool with no route opens nothing. */
         private fun requestRoute(tool: ToolDescriptor, route: NavKey?) {
             route ?: return
-            state.update { it.copy(route = route, choosing = null, documents = emptyList()) }
-            viewModelScope.launch { recentTools.record(tool.id) }
+            state.update { it.copy(route = route, choosing = null, documents = emptyList(), loadingDocuments = false) }
+            guarded("recording the tool as recent failed") { recentTools.record(tool.id) }
         }
     }

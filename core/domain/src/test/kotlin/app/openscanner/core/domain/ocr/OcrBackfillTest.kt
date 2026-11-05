@@ -212,4 +212,14 @@ class OcrBackfillTest {
 
         assertThat(seen).containsExactly(1 to 3, 2 to 3, 3 to 3).inOrder()
     }
+
+    @Test
+    fun the_prompt_reading_of_imported_files_leaves_old_scan_pages_to_the_catching_up() = runTest {
+        // Without imported PDFs to read, the prompt run reads nothing: old scan pages wait for the catching up and its charger rule
+        // (D3-015); only a file just imported is read at once.
+        pages(2)
+        assertThat(backfill.runFresh()).isEqualTo(0)
+        assertThat(recogniser.reads).isEmpty()
+        assertThat(backfill.pending()).isEqualTo(2)
+    }
 }

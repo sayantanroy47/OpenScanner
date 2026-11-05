@@ -257,6 +257,32 @@ class RuleEngineTest {
     }
 
     @Test
+    fun `a held entry whose send dies part way stays pending, and applying it again does not send`() = runTest {
+        docs.docs[d1] = Facts.doc(typeConfidence = 0.5f)
+        save(rule("unsure", condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f), actions = listOf(RuleAction.SendTo("drive"))))
+        val held = engine.documentFinished(d1).single()
+        var failOnce = true
+        val flaky = object : RuleSender {
+            override suspend fun offered(): Set<String> = sender.offered()
+
+            override suspend fun send(documentId: DocumentId, destinationId: String): Long? {
+                if (failOnce) {
+                    failOnce = false
+                    throw IllegalStateException("killed mid-run")
+                }
+                return sender.send(documentId, destinationId)
+            }
+        }
+        val retrying = RuleEngine(store, docs, flaky, clock = { clock.read() }, locale = { Locale.US })
+
+        runCatching { retrying.applyHeld(held.entryId) }
+        assertThat(retrying.applyHeld(held.entryId)).isNull()
+
+        assertThat(sender.sent).isEmpty()
+        assertThat(store.entry(held.entryId)!!.status).isEqualTo(RuleLogStatus.PENDING)
+    }
+
+    @Test
     fun `an unsure match with holding switched off is left alone and logged nowhere`() = runTest {
         docs.docs[d1] = Facts.doc(typeConfidence = 0.5f)
         save(rule("unsure", hold = false, condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f), actions = listOf(RuleAction.AddTags(listOf(TAX)))))
@@ -415,8 +441,73 @@ class RuleEngineTest {
         clock.now += 10 * DAY_MILLIS
         assertThat(engine.runScheduled()).isEqualTo(0)
 
-        clock.now += 20 * DAY_MILLIS
+        // 35 days after the first run is past the calendar month in any time zone.
+        clock.now += 25 * DAY_MILLIS
         assertThat(engine.runScheduled()).isEqualTo(1)
+    }
+
+    @Test
+    fun `a scheduled run that dies part way does not send the document it died on again, nor the ones it finished`() = runTest {
+        docs.docs[DocumentId("d2")] = Facts.doc(id = "d2")
+        save(rule("monthly", trigger = RuleTrigger.Scheduled(Cadence.MONTHLY), actions = listOf(RuleAction.SendTo("drive"))))
+        // The sender fails once, on the second document, as a process that is killed mid-run would.
+        var failOnce = true
+        val flaky = object : RuleSender {
+            override suspend fun offered(): Set<String> = sender.offered()
+
+            override suspend fun send(documentId: DocumentId, destinationId: String): Long? {
+                if (failOnce && documentId == DocumentId("d2")) {
+                    failOnce = false
+                    throw IllegalStateException("killed mid-run")
+                }
+                return sender.send(documentId, destinationId)
+            }
+        }
+        val retrying = RuleEngine(store, docs, flaky, clock = { clock.read() }, locale = { Locale.US })
+
+        runCatching { retrying.runScheduled() }
+        clock.now += 60_000L
+        retrying.runScheduled()
+
+        assertThat(sender.sent.filter { it.first == d1 }).hasSize(1)
+        // The send that died may have gone, so it is not tried again: the log shows the document as stopped part way.
+        assertThat(sender.sent.filter { it.first == DocumentId("d2") }).isEmpty()
+        assertThat(store.entriesSnapshot.filter { it.documentId == DocumentId("d2") }.map { it.status })
+            .containsExactly(RuleLogStatus.PENDING)
+    }
+
+    @Test
+    fun `a finish that dies part way is logged as stopped part way, and a later finish does not run it again`() = runTest {
+        save(rule("send", actions = listOf(RuleAction.SendTo("drive"))))
+        var failOnce = true
+        val flaky = object : RuleSender {
+            override suspend fun offered(): Set<String> = sender.offered()
+
+            override suspend fun send(documentId: DocumentId, destinationId: String): Long? {
+                if (failOnce) {
+                    failOnce = false
+                    throw IllegalStateException("killed mid-run")
+                }
+                return sender.send(documentId, destinationId)
+            }
+        }
+        val retrying = RuleEngine(store, docs, flaky, clock = { clock.read() }, locale = { Locale.US })
+
+        runCatching { retrying.documentFinished(d1) }
+        val again = retrying.documentFinished(d1)
+
+        assertThat(again).isEmpty()
+        assertThat(sender.sent).isEmpty()
+        assertThat(store.entriesSnapshot.map { it.status }).containsExactly(RuleLogStatus.PENDING)
+    }
+
+    @Test
+    fun `a run that finishes its steps is logged as applied, not as stopped part way`() = runTest {
+        save(receiptRule)
+
+        engine.documentFinished(d1)
+
+        assertThat(store.entriesSnapshot.map { it.status }).containsExactly(RuleLogStatus.APPLIED)
     }
 
     @Test

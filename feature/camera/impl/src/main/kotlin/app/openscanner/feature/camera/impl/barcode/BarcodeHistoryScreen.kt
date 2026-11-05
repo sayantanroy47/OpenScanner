@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.trash.TrashKindHandler
 import app.openscanner.core.data.trash.TrashRepository
@@ -60,7 +61,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -94,12 +94,12 @@ class BarcodeHistoryViewModel(
 
     /** Deletes one entry to Trash. [title] names its Trash row without its text ("Code read 12 Oct"). */
     fun delete(id: String, title: String) {
-        viewModelScope.launch { moveToTrash(listOf(id), ownerRef = id, title = title) { history.delete(id) } }
+        viewModelScope.launchSafely("BarcodeHistoryScreen.delete") { moveToTrash(listOf(id), ownerRef = id, title = title) { history.delete(id) } }
     }
 
     /** Deletes every entry to Trash, as one row that Put back restores whole. */
     fun clear(title: String) {
-        viewModelScope.launch { moveToTrash(null, ownerRef = ALL, title = title) { history.clear() } }
+        viewModelScope.launchSafely("BarcodeHistoryScreen.clear") { moveToTrash(null, ownerRef = ALL, title = title) { history.clear() } }
     }
 
     /** The snackbar's Undo. */
@@ -110,8 +110,12 @@ class BarcodeHistoryViewModel(
     }
 
     private suspend fun moveToTrash(ids: List<String>?, ownerRef: String, title: String, remove: suspend () -> Unit) {
-        val payload = history.trashPayload(ids) ?: return
-        val item = trash.add(kind = TrashKinds.BARCODE_SCAN, ownerRef = ownerRef, title = title, payload = payload)
+        // Sealing and writing to Trash can fail too (a full disk, a row that will not open). Nothing may escape this launch, which
+        // has no handler: a failure leaves the entries where they were.
+        val payload = guardedWrite { history.trashPayload(ids) } ?: return
+        val item = guardedWrite {
+            trash.add(kind = TrashKinds.BARCODE_SCAN, ownerRef = ownerRef, title = title, payload = payload)
+        } ?: return
         // The two writes are in different stores with no transaction between them. A removal that fails takes the Trash
         // row back out, so the entries are not both in the history and in Trash, where Put back would write them twice.
         try {
@@ -119,12 +123,22 @@ class BarcodeHistoryViewModel(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            trash.deleteForever(item.id)
+            guardedWrite { trash.deleteForever(item.id) }
             app.openscanner.core.common.OsLog.w("BarcodeHistory", "not moved to Trash: ${failure::class.simpleName}")
             return
         }
         token++
         _trashed.value = TrashedScans(item.id, history.trashCount(payload), token)
+    }
+
+    /** Runs one write; a failure is logged by its class only (a message can carry a code's text) and gives null. */
+    private suspend fun <T> guardedWrite(write: suspend () -> T): T? = try {
+        write()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        app.openscanner.core.common.OsLog.w("BarcodeHistory", "not moved to Trash: ${failure::class.simpleName}")
+        null
     }
 
     private companion object {
@@ -209,7 +223,8 @@ fun BarcodeHistoryScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.id }) { scan ->
                         // The Trash row is named by when the code was read, never by its text: the text stays sealed.
-                        val trashTitle = stringResource(R.string.os_feature_camera_impl_history_trash_one, whenOf(scan.scannedAtEpochMillis))
+                        val readAt = remember(scan.scannedAtEpochMillis) { whenOf(scan.scannedAtEpochMillis) }
+                        val trashTitle = stringResource(R.string.os_feature_camera_impl_history_trash_one, readAt)
                         HistoryRow(
                             scan = scan,
                             onCopy = { runner.run(BarcodeAction.Copy(scan.text)) },
@@ -278,7 +293,12 @@ private fun summaryOf(scan: BarcodeScan): String {
         BarcodeContentParser.parse(scan.text, symbology)
     }
     return when (content) {
-        is BarcodeContent.WiFi -> stringResource(R.string.os_feature_camera_impl_barcode_wifi, content.ssid)
+        // A secured network kept without its password says so, so the row is not taken for a code that had none (A1c-022).
+        is BarcodeContent.WiFi -> if (content.passwordNotKept()) {
+            stringResource(R.string.os_feature_camera_impl_history_wifi_no_password, content.ssid)
+        } else {
+            stringResource(R.string.os_feature_camera_impl_barcode_wifi, content.ssid)
+        }
         is BarcodeContent.Url -> content.url
         is BarcodeContent.Contact -> content.name ?: stringResource(R.string.os_feature_camera_impl_barcode_contact)
         is BarcodeContent.Payment -> stringResource(R.string.os_feature_camera_impl_barcode_payment)

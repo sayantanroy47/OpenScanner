@@ -24,28 +24,41 @@ object DocxWriter {
     private const val TWIPS_PER_PT = 20
     private const val EMU_PER_PT = 12700L
     private const val FIRST_IMAGE_RELATION = 3
-    private const val BULLET_LIST = 1
-    private const val NUMBERED_LIST = 2
     private const val MAX_COLUMNS = 4
 
     fun write(document: OfficeDocument): ByteArray {
         val pictures = ArrayList<OfficePicture>()
         var drawingId = 0
         val body = StringBuilder()
+        // Each run of numbered items is its own list, which starts at 1: a numbered list that comes after a bullet list, a
+        // paragraph or a figure does not carry on the count of the list before it. The first run is the one the numbering part
+        // defines; each later run gets a number of its own with its count restarted.
+        val numberedLists = ArrayList<Int>()
+        var openNumbered: Int? = null
         document.pages.forEachIndexed { pageIndex, page ->
             val textWidth = twips(page.widthPt - 2 * MARGIN_PT)
             for ((blockIndex, block) in page.contentBlocks) {
+                val numbered = block.kind == BlockKind.LIST_ITEM && OfficeText.isOrdered(block)
+                if (!numbered) openNumbered = null
+                val rtl = block.kind != BlockKind.TABLE && OfficeText.isRightToLeft(OfficeText.plainText(block))
                 when (block.kind) {
                     BlockKind.HEADING -> body.append(
-                        paragraph("Heading${OfficeText.headingLevel(block.level)}", null, OfficeText.runs(block)),
+                        paragraph("Heading${OfficeText.headingLevel(block.level)}", null, OfficeText.runs(block), rtl),
                     )
 
-                    BlockKind.PARAGRAPH -> body.append(paragraph(null, null, OfficeText.runs(block)))
+                    BlockKind.PARAGRAPH -> body.append(paragraph(null, null, OfficeText.runs(block), rtl))
 
                     BlockKind.LIST_ITEM -> {
-                        val list = if (OfficeText.isOrdered(block)) NUMBERED_LIST else BULLET_LIST
+                        val list = if (numbered) {
+                            openNumbered ?: (NUMBERED_LIST_ID + numberedLists.size).also {
+                                numberedLists += it
+                                openNumbered = it
+                            }
+                        } else {
+                            BULLET_LIST_ID
+                        }
                         val level = OfficeText.listLevel(block.level)
-                        body.append(paragraph("ListParagraph", list to level, OfficeText.runs(block)))
+                        body.append(paragraph("ListParagraph", list to level, OfficeText.runs(block), rtl))
                     }
 
                     BlockKind.TABLE -> body.append(table(block.rows, textWidth))
@@ -61,7 +74,7 @@ object DocxWriter {
                         } else {
                             // The picture is missing, so the words that sat on it are kept as a paragraph rather than lost.
                             val runs = OfficeText.runs(block)
-                            if (runs.isNotEmpty()) body.append(paragraph(null, null, runs))
+                            if (runs.isNotEmpty()) body.append(paragraph(null, null, runs, rtl))
                         }
                     }
 
@@ -85,15 +98,16 @@ object DocxWriter {
         entries += OfficeZip.utf8("docProps/app.xml", APP_PROPERTIES)
         entries += OfficeZip.utf8("word/document.xml", documentXml)
         entries += OfficeZip.utf8("word/_rels/document.xml.rels", documentRelationships(pictures.size))
-        entries += OfficeZip.utf8("word/styles.xml", STYLES)
-        entries += OfficeZip.utf8("word/numbering.xml", NUMBERING)
+        entries += OfficeZip.utf8("word/styles.xml", styles(document.language))
+        entries += OfficeZip.utf8("word/numbering.xml", numbering(numberedLists.size))
         pictures.forEachIndexed { i, picture ->
             entries += OfficeZip.Entry("word/media/image${i + 1}.png", picture.png)
         }
         return OfficeZip.write(entries)
     }
 
-    private fun paragraph(style: String?, list: Pair<Int, Int>?, runs: List<TextRun>): String {
+    /** A paragraph. A right-to-left paragraph is marked as one, so Word aligns it to the right and runs its words the other way. */
+    private fun paragraph(style: String?, list: Pair<Int, Int>?, runs: List<TextRun>, rtl: Boolean = false): String {
         val pPr = StringBuilder()
         if (style != null) pPr.append("<w:pStyle w:val=\"").append(style).append("\"/>")
         if (list != null) {
@@ -101,13 +115,17 @@ object DocxWriter {
             pPr.append("<w:numPr><w:ilvl w:val=\"").append(level).append("\"/>")
                 .append("<w:numId w:val=\"").append(numId).append("\"/></w:numPr>")
         }
+        if (rtl) pPr.append("<w:bidi/>")
         val properties = if (pPr.isEmpty()) "" else "<w:pPr>$pPr</w:pPr>"
-        return "<w:p>" + properties + runs.joinToString("") { runXml(it) } + "</w:p>"
+        return "<w:p>" + properties + runs.joinToString("") { runXml(it, rtl) } + "</w:p>"
     }
 
-    private fun runXml(run: TextRun): String {
-        val properties = if (run.bold) "<w:rPr><w:b/></w:rPr>" else ""
-        return "<w:r>" + properties + "<w:t xml:space=\"preserve\">" + Xml.text(run.text) + "</w:t></w:r>"
+    private fun runXml(run: TextRun, rtl: Boolean): String {
+        val properties = StringBuilder()
+        if (run.bold) properties.append("<w:b/>")
+        if (rtl) properties.append("<w:rtl/>")
+        val rPr = if (properties.isEmpty()) "" else "<w:rPr>$properties</w:rPr>"
+        return "<w:r>" + rPr + "<w:t xml:space=\"preserve\">" + Xml.text(run.text) + "</w:t></w:r>"
     }
 
     private fun table(rows: List<List<String>>, textWidth: Int): String {
@@ -129,7 +147,7 @@ object DocxWriter {
                 if (cell.isEmpty()) {
                     out.append("<w:p/>")
                 } else {
-                    out.append(paragraph(null, null, listOf(TextRun(cell, false))))
+                    out.append(paragraph(null, null, listOf(TextRun(cell, false)), OfficeText.isRightToLeft(cell)))
                 }
                 out.append("</w:tc>")
             }
@@ -242,11 +260,26 @@ object DocxWriter {
         "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">" +
         "<Application>OpenScanner</Application></Properties>"
 
+    /**
+     * The default run properties of a document in [language]: Calibri for the Latin script, the complex-script and East Asian fonts the
+     * language needs (A5b-020), and the language tag Word spell-checks and reads aloud with (A5b-019). The bidi language is the document's
+     * own when it reads right to left, else Word's Arabic default, so a right-to-left run is not read with the wrong rules.
+     */
+    private fun runDefaults(language: String): String {
+        val fonts = OfficeLanguage.fontsFor(language)
+        val rFonts = StringBuilder("<w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"")
+            .append(Xml.text(fonts.complex ?: "Calibri")).append('"')
+        fonts.eastAsia?.let { rFonts.append(" w:eastAsia=\"").append(Xml.text(it)).append('"') }
+        rFonts.append("/>")
+        val tag = Xml.text(OfficeLanguage.wordTag(language))
+        val bidi = if (OfficeLanguage.isRightToLeft(language)) tag else "ar-SA"
+        return "<w:rPr>$rFonts<w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/><w:lang w:val=\"$tag\" w:bidi=\"$bidi\"/></w:rPr>"
+    }
+
     /** Normal, the three heading levels, list paragraphs, and the table grid. Names are the built-in ones Word recognises. */
-    private val STYLES: String = Xml.DECLARATION +
+    private fun styles(language: String): String = Xml.DECLARATION +
         "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
-        "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"Calibri\"/>" +
-        "<w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/><w:lang w:val=\"en-US\"/></w:rPr></w:rPrDefault>" +
+        "<w:docDefaults><w:rPrDefault>" + runDefaults(language) + "</w:rPrDefault>" +
         "<w:pPrDefault><w:pPr><w:spacing w:after=\"160\" w:line=\"259\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults>" +
         "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>" +
         headingStyle(1, 32, 240) +
@@ -276,13 +309,24 @@ object DocxWriter {
             "<w:outlineLvl w:val=\"${level - 1}\"/></w:pPr>" +
             "<w:rPr><w:b/><w:sz w:val=\"$halfPoints\"/><w:szCs w:val=\"$halfPoints\"/></w:rPr></w:style>"
 
-    /** A bullet list (numId 1) and a numbered list (numId 2), each nine levels deep, indented 360 twips a level. */
-    private val NUMBERING: String = Xml.DECLARATION +
-        "<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
-        bulletAbstract(0) + numberedAbstract(1) +
-        "<w:num w:numId=\"$BULLET_LIST_ID\"><w:abstractNumId w:val=\"0\"/></w:num>" +
-        "<w:num w:numId=\"$NUMBERED_LIST_ID\"><w:abstractNumId w:val=\"1\"/></w:num>" +
-        "</w:numbering>"
+    /**
+     * The numbering part: a bullet list (numId 1), and a decimal list for each run of numbered items, each nine levels deep and indented
+     * 360 twips a level. The first decimal list is numId 2; every later one shares its definition but restarts its count at 1.
+     */
+    private fun numbering(numberedLists: Int): String {
+        val nums = StringBuilder()
+        nums.append("<w:num w:numId=\"$BULLET_LIST_ID\"><w:abstractNumId w:val=\"0\"/></w:num>")
+        for (i in 0 until maxOf(1, numberedLists)) {
+            val numId = NUMBERED_LIST_ID + i
+            nums.append("<w:num w:numId=\"$numId\"><w:abstractNumId w:val=\"1\"/>")
+            if (i > 0) nums.append("<w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride>")
+            nums.append("</w:num>")
+        }
+        return Xml.DECLARATION +
+            "<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
+            bulletAbstract(0) + numberedAbstract(1) + nums +
+            "</w:numbering>"
+    }
 
     private const val BULLET_LIST_ID = 1
     private const val NUMBERED_LIST_ID = 2

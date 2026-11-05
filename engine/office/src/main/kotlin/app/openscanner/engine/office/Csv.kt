@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.office
 
+import app.openscanner.core.model.CsvCell
+
 /**
  * Comma-separated values as RFC 4180 describes them (M1 1.22-03).
  *
@@ -36,21 +38,12 @@ object CsvWriter {
         return if (bom) BOM + body else body
     }
 
+    /** One field: neutralised against formulas by [CsvCell.safe] (A11b-027), then quoted when its characters need it. */
     private fun field(value: String): String {
-        val safe = if (startsAsFormula(value)) "'$value" else value
+        val safe = CsvCell.safe(value)
         val needsQuotes = safe.any { it == ',' || it == '"' || it == '\r' || it == '\n' }
         return if (needsQuotes) "\"" + safe.replace("\"", "\"\"") + "\"" else safe
     }
-
-    /**
-     * Whether a spreadsheet would read [value] as a formula: it starts with a character that opens one. A signed number is still a
-     * number (a receipt's negative amount), so it is not one.
-     */
-    private fun startsAsFormula(value: String): Boolean =
-        value.isNotEmpty() && value[0] in FORMULA_STARTS && value.toDoubleOrNull() == null
-
-    /** The characters a spreadsheet reads as the start of a formula: `=`, `+`, `-`, `@` and a tab. */
-    private const val FORMULA_STARTS = "=+-@\t"
 }
 
 /** Reads CSV back; for tests and for anything that wants its own export as rows (it accepts what [CsvWriter] writes). */

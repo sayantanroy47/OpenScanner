@@ -3,6 +3,7 @@ package app.openscanner.feature.applock.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.security.secrets.PinPolicy
 import app.openscanner.feature.applock.api.LockTimeout
 import dev.zacsweers.metro.AppScope
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -73,9 +75,6 @@ sealed interface AppLockSettingsAction {
     data object Delete : AppLockSettingsAction
     data object Submit : AppLockSettingsAction
 
-    /** The system biometric prompt, opened for a [SettingsPanel.Verify], succeeded. */
-    data object BiometricSucceeded : AppLockSettingsAction
-
     /** The person backed out of the panel. */
     data object CancelPanel : AppLockSettingsAction
 }
@@ -83,8 +82,9 @@ sealed interface AppLockSettingsAction {
 /**
  * The state and the rules of the "Privacy & security" section (FR-SEC-004, FR-SEC-006).
  *
- * Every change to the lock goes through a [SettingsPanel.Verify] first, which asks for the PIN or the biometric. The
- * controller refuses those changes without the proof as well, so the rule holds even if this screen is wrong.
+ * Every change to the lock goes through a [SettingsPanel.Verify] first, which asks for the PIN, and only the PIN (A11-010: a
+ * biometric is not offered there). The controller refuses those changes without the proof as well, so the rule holds even if
+ * this screen is wrong.
  * Screenshot blocking is not a lock change, and is applied straight away.
  */
 @ViewModelKey
@@ -138,14 +138,13 @@ class AppLockSettingsViewModel(
                 open(SettingsPanel.Verify(SensitiveChange.SetBiometric(action.on)))
             }
 
-            is AppLockSettingsAction.SetBlockScreenshots -> viewModelScope.launch {
+            is AppLockSettingsAction.SetBlockScreenshots -> viewModelScope.launchSafely("applock.screenshots") {
                 lock.setBlockScreenshots(action.on)
             }
 
             is AppLockSettingsAction.Digit -> addDigit(action.digit)
             AppLockSettingsAction.Delete -> deleteDigit()
             AppLockSettingsAction.Submit -> submit()
-            AppLockSettingsAction.BiometricSucceeded -> biometricPassed()
             AppLockSettingsAction.CancelPanel -> open(SettingsPanel.None)
         }
     }
@@ -190,8 +189,17 @@ class AppLockSettingsViewModel(
     private fun submitVerify(verify: SettingsPanel.Verify) {
         if (verify.busy || !PinPolicy.isValid(verify.entry)) return
         panel.value = verify.copy(busy = true)
-        viewModelScope.launch {
-            when (val outcome = lock.verifyPin(verify.entry)) {
+        // The change itself runs in this launch too, after the check: a write that throws is reported as a notice, not a crash (A14).
+        viewModelScope.launchSafely("applock.verify") {
+            // A check that fails outright must not leave the panel busy for good: it is reported as a PIN that cannot be read.
+            val outcome = try {
+                lock.verifyPin(verify.entry)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                PinCheck.Unavailable
+            }
+            when (outcome) {
                 is PinCheck.Accepted -> {
                     open(SettingsPanel.None)
                     carryOut(verify.change, outcome.authorization)
@@ -220,30 +228,30 @@ class AppLockSettingsViewModel(
         val first = choice.first
         when {
             first == null -> panel.value = choice.copy(first = choice.entry, entry = "", message = null)
-            choice.entry == first -> viewModelScope.launch { saveChosenPin(choice, first) }
+            choice.entry == first -> viewModelScope.launchSafely("applock.pin") { saveChosenPin(choice, first) }
             else -> panel.value = choice.copy(first = null, entry = "", message = PinMessage.Mismatch)
         }
     }
 
     private suspend fun saveChosenPin(choice: SettingsPanel.ChoosePin, pin: String) {
-        val saved = if (choice.forChange) {
-            choice.authorization?.let { lock.changePin(it, pin) } ?: false
-        } else {
-            lock.enable(pin, LockTimeout.ONE_MINUTE, biometric = false)
+        val saved = try {
+            if (choice.forChange) {
+                choice.authorization?.let { lock.changePin(it, pin) } ?: false
+            } else {
+                lock.enable(pin, LockTimeout.ONE_MINUTE, biometric = false)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            false
         }
-        if (saved) {
-            open(SettingsPanel.None)
-        } else {
-            panel.value = choice.copy(first = null, entry = "", message = PinMessage.Unavailable)
+        when {
+            saved -> open(SettingsPanel.None)
+            // A change is refused when the check that allowed it has run out. The person proves the old PIN again; they are not told
+            // that the PIN cannot be read, which is not the case.
+            choice.forChange -> open(SettingsPanel.Verify(SensitiveChange.ChangePin))
+            else -> panel.value = choice.copy(first = null, entry = "", message = PinMessage.Unavailable)
         }
-    }
-
-    private fun biometricPassed() {
-        val verify = panel.value as? SettingsPanel.Verify ?: return
-        // The prompt was opened for this panel, so its success is the proof the change needs.
-        val authorization = lock.biometricPassed()
-        open(SettingsPanel.None)
-        viewModelScope.launch { carryOut(verify.change, authorization) }
     }
 
     /** Carries out a change, now that the person has proved it is them. */

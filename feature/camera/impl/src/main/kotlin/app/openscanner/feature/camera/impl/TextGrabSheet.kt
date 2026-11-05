@@ -141,7 +141,8 @@ private fun LineList(lines: List<String>, actions: TextGrabActions) {
                         role = Role.Checkbox
                         selected = picked[index]
                     }
-                    .padding(vertical = 8.dp),
+                    // A one-line row is 48 dp tall, the smallest touch target the app allows.
+                    .padding(vertical = 12.dp),
             )
         }
     }

@@ -44,6 +44,12 @@ each export is its own download with its own licence file.
 | `PP-OCRv5_mobile_rec` | CJK + English recognition | Apache-2.0 | ~16 MB | **Pack** | PaddleOCR |
 | `PP-LCNet_x1_0_textline_ori` | Per-line orientation, higher tier | Apache-2.0 | ~6.7 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_textline_ori) |
 | `page_corners_v3` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 / CC BY 2.0 / MIT / PD, credited | 1.65 MB | **Bundled** (`ec8f21ca…d87b`) | [Run v2c measured](#run-v2c-all-photographs-audited-labels-clutter-2026-10-15-shipped-as-page_corners_v3); credits in `page_corners_v3.credits.tsv` beside it |
+| `face_detection_yunet_2023mar` | Face finding for ID-photo framing: one face is placed on the preset (A12c-315) | **MIT** (publisher LICENSE: Copyright (c) 2020 Shiqi Yu, checked 2026-10-29) | 232,589 bytes (227 KB) | **Bundled** (`8f2383e4…52fa4`) | [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet); credits in `face_detection_yunet_2023mar.credits.tsv` beside it |
+| `corner_refiner_v1` | Page corner refinement, second stage: a narrow crop around each detected corner (FR-CAP-002, S1) | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 (Mendeley corners 769, SmartDoc ch1 855, CORD 279), credited on the Licences screen | 0.61 MB | **Bundled** (`17784261…8ac4f`) | Trained here (seed 0, 30 epochs, CPU). Held out: corner error at 640 px, median 3.19 to 1.21 px, p90 26.8 to 11.4 px |
+| `page_mask_v1` | Page mask that judges a still's first outline (FR-CAP-002, S4-005); stills only, the live preview keeps `page_corners_v3` | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 / CC BY 2.0 / MIT / PD, the same sets as `page_corners_v3` less S1's held-out photographs, credited | 2.32 MB (2,315,729 bytes) | **Bundled** (`6d7c8dfd…1c020`) | [Measured below](#page_mask_v1-the-still-judge-s4-2026-11-05); credits in `page_mask_v1.credits.tsv` beside it |
+| `shadow_light_v1` | The page's lighting, for the colour looks (Magic Color, Lighten): hand, phone and book-gutter shadows are lifted out before the classic lighting pass (S6-D01) | AGPL-3.0-or-later (trained here); training pages CC BY 4.0 / PD (15 detector sets, 2,887 photographs) and 2,500 Open Images photographs CC BY 2.0, credited | 2.14 MB (2,136,776 bytes) | **Bundled** (`e10935e5…095e`) | [Measured below](#shadow_light_v1-the-colour-looks-shadow-model-sh1-2026-11-05); credits in `shadow_light_v1.credits.tsv` beside it |
+| DocShadow / FSENet, SD7K weights (ICCV 2023) | Document shadow removal, whole image to image | **MIT** (code and the release weights; SD7K itself states no separate licence) | 118 MB (FP32 ONNX, fabio-sim export) | **Excluded** | 7-8 s per megapixel on a desktop CPU, 15 to 50 times the budget; fails on a hard sunlit shadow (p130). [Below](#shadow_light_v1-the-colour-looks-shadow-model-sh1-2026-11-05) |
+| BGShadowNet (CVPR 2023), RDD dataset | Document shadow removal | **No licence** in either repository (all rights reserved) | - | **Excluded** | [GitHub](https://github.com/hyyh1314/BGShadowNet) |
 | `page_corners_v2` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here) | 1.65 MB | **Superseded** 2026-10-15 (`db9b99a6…4eeb`, in git history) | [v2a and v2b measured](#retrained-on-real-photographs-v2a-and-v2b-2026-10-15-v2b-shipped-as-page_corners_v2) |
 | `page_corners_v1` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here) | 1.65 MB | **Superseded** 2026-10-15 (`d912cda9…bb9d`, in git history) | [Why it was trained here](#the-page-corner-detector-chosen-and-why-it-is-not-one-of-the-published-ones) |
 | DocQuadNet256 (MakeACopy) | Document boundary (FR-CAP-002) | Apache-2.0 (per its README; dataset terms not checked) | 13.4 MB (`.ort`, FP32) | **Excluded** | [Measured 2026-10-14](#docquadnet256-measured-against-page_corners_v1-2026-10-14) |
@@ -270,6 +276,44 @@ wild outline that reaches to the magazine or the desk edge (IoU 0.35-0.46). Not 
 **Shipped:** as `page_corners_v3` (`ec8f21ca…d87b`) in `PageCornerModel`; credits regenerated (36 sets on the Licences
 screen, `page_corners_v3.credits.tsv` beside the model). Host tests and the on-device `MlDocumentDetectorDeviceTest` pass.
 
+## page_mask_v1: the still judge (S4, 2026-11-05)
+
+**What it is.** A page-mask network (`tools/train/page_mask/segmodel.py`, `SegNet(256)`): v3's inverted-residual backbone with one
+more block in each deep stage, an LR-ASPP-style global gate, an FPN, a 64 x 64 corner-heatmap head (soft-argmax, as v3) and a
+128 x 128 page-mask head. Input `luma` [1,1,256,256], `(y/255-0.5)/0.5`, the picture squashed square; outputs `coords` [1,8],
+`presence` [1,1] (logit), `mask` [1,1,128,128] (logits). 579 k parameters, 240 M multiply-adds (v3: 78 M), opset 17.
+
+**How the app uses it** (`MlPageMask`, `MlStillJudge`, `MaskQuad`; `MlDocumentDetector.detectStill`). Only for the *first* outline
+of a still (a camera still or an import), never in the preview and never in the re-detection or rescue looks inside the still:
+the mask's own outline (biggest piece, zero crossings, hull cut to four sides, refit), the mask model's corner head and
+`page_corners_v3`'s answer are each drawn on the mask, and the one with the best soft Dice is taken. Without the file, or if it
+fails, the still is found by `page_corners_v3` alone. Each judged still logs one line under the `OpenScannerDetector` tag
+(mask time, total time, which outline won).
+
+**Training** (`segtrain.py`, seed 0, RTX 2080, 22,000 steps at batch 64, AdamW one-cycle 2e-3, AMP): S2's fair pool
+(`pool_s2_256`, 294,912 frames; S1's held-out photographs never in it), masks drawn from the corner labels, a second pool page
+slid *under* 30 % of pages (turned up to 40 degrees, scaled 0.6-1.3; the label stays the top page). Loss 8 L1 + 0.05 KL (corners),
+0.5 BCE (presence), 2 BCE + 1 Dice (mask). The last checkpoint is exported; no checkpoint was chosen on the test photographs.
+
+**Measured** through the whole still chain (re-detect, corner_refiner_v1, narrow fit, rescue) on S1's held-out photographs, paired
+bootstrap CIs, a no-page counted as a failure; with the app's box shrink (`s4chain.py`, `kbox|firstonly`):
+
+| Regressor in the judge | Set | Tilt > 4 degrees | Outline > 8 % off |
+|---|---|---|---|
+| S2 fair 192 (never saw these photos) | Mendeley (309) | 26.9 -> 23.0 % (CI -7.1...-0.7) | 25.6 -> 21.0 % (CI -7.4...-1.6) |
+| S2 fair 192 | SmartDoc (216) | 3.7 -> 2.3 % (CI -3.7...+0.5) | 3.2 -> 2.3 % (CI -2.8...+0.9) |
+| page_corners_v3 (trained on these photos) | Mendeley | 19.4 -> 20.7 % (CI -1.3...+4.2) | 18.8 -> 18.1 % (CI -2.9...+1.6) |
+| page_corners_v3 | SmartDoc | 1.9 -> 2.3 % (one page) | 1.4 -> 1.9 % (one page) |
+
+With OpenCV's area resize instead of the app's box shrink (the run the decision was taken on): fair Mendeley tilt > 4 degrees
+-4.3 points (CI -7.1...-1.3), wrong -4.9 (CI -7.8...-2.3); SmartDoc unchanged. **Caveats:** the model trained on 769 of
+Mendeley's 1,078 photos (v3 trained on all of them, so v3's own numbers on these photos are optimistic by about 7 points, and the
+second table compares a judge that has seen them with one that partly has: there Mendeley tilt > 2 degrees goes 29.4 -> 32.4 %,
+CI -0.3...+5.8, which is the one direction to watch on the device); about 1
+in 8 Mendeley misses are label errors; none of this is measured on the owner's phone. Time: 13.2 ms on the desktop (one thread;
+v3 2.8 ms), so roughly 100-150 ms on a mid phone, once per still. A 192-pixel version at v3's cost (`lite_a`) was trained and
+measured and did not reach the same gain (`audit3/S4.md`).
+
 ## OCR measurements (`PP-OCRv5` mobile detector + Latin recogniser, M1 1.8)
 
 Both files are PaddlePaddle's own ONNX exports, bundled unmodified and hash-checked when loaded
@@ -307,10 +351,103 @@ Europe, Turkish, Vietnamese and others; Cyrillic, Greek, Arabic, Indic, Thai, Ko
 | Measure | Result |
 |---|---|
 | Correct turn, 64 rendered test pages (16 pages x 4 turns, several type styles) | 61 / 64 (95 %) |
-| Plan target | >= 98 % on the eval corpus - **not met, and not measured on photographs** |
+| Correct turn, photographed pages told in all four turns (`tools/train/corner_refiner/S3.md`, held out) | Mendeley 73 %, SmartDoc 82 % |
+| Plan target | >= 98 % on the eval corpus - **not met** |
 
-The model's confidence gates the decision (`OrientationStage.minConfidence`): a page it is unsure of is left as it is.
-A person's rotation always wins (`RotationSource.USER`).
+The model finds the axis and loses the way up: 0/180 and 90/270 make up most of its errors, and it called 19 % of upright
+photographed pages upside down. Its answers stop at about 0.94, so the number is no probability.
+
+The model's confidence gates the decision (`OrientationStage.minConfidence`): a page it is unsure of is left as it is. A half
+turn has its own bar (`OrientationStage.HALF_TURN_CONFIDENCE`) and needs the mean of nine closer crops to agree
+(`PageOrientationClassifier.confirmsHalfTurn`). A person's rotation always wins (`RotationSource.USER`).
+
+## shadow_light_v1: the colour looks' shadow model (SH1, 2026-11-05)
+
+**Why.** The classic lighting pass (`filters.cpp removeShadows`) divides the page by a grey closing of itself, floored at 55 % of
+the paper so that dark printed designs are not bleached. Any shadow deeper than that floor stayed as a grey patch (S6-D01:
+paper flatness 27 with a hand or gutter shadow against 0.5 without). A lower floor (S6's option B) washed dark printed designs out.
+A shadow and a dark printed area look the same to a closing; telling them apart needs to see the page.
+
+**Published models first.** None fits. DocShadow (FSENet, SD7K weights, MIT) is 118 MB and takes 7-8 s per megapixel on a
+desktop CPU (4 threads); on the real pages it removes a soft hand shadow but not a hard sunlit one (p130). BGShadowNet and its RDD
+dataset carry no licence; BEDSR-Net has only an unlicensed unofficial port; ShaDocNet and ShaDocFormer have no public code;
+LP-IOANet (Samsung, mobile, ICASSP 2023) released no code. The Kligler, Jung and OSR benchmark sets state no licence. So the
+model is trained here.
+
+**What it is.** `tools/train/shadow_light/net.py` `LightNet`: a 6-level U-Net (16-96 channels, a global-context gate, a cheap
+full-size branch), 530 k parameters, 0.85 G multiply-adds, opset 17. Input `page` [1,3,384,384]: the page squashed square, each
+cell the mean of the pixels it covers (`NativeFilters.lightingInput`), 0-1. Output `lighting` [1,3,384,384]: the light falling on
+the page, 1 = the best-lit paper; the exported graph gives the three channels one value, the luminance of the network's answer.
+
+**How the app uses it** (`MlShadowLight`, `PageLighting`, `AndroidImageOps.relight`; `FilterOp.Shadows.learned`). Magic Color
+and Lighten only. At their shadow step the page is squashed and the model answers. If the darkest 2 % of the answer is at least
+0.75 (`NO_SHADOW_FLOOR`) the page has no shadow and the classic pass runs alone, byte for byte as before. Otherwise
+`NativeFilters.relight` lifts the page by the answer, drawn up to full size, and the classic pass then evens out what is left
+without lifting anything above the paper (`removeShadows(afterRelight = true)`). The lift (round 2, after the first version
+tinted shadows and made colour speckle and rims):
+- luminance takes the full lift, at most 4x (deeper than that is mostly sensor and JPEG noise);
+- colour is lifted at most 1.8x (what the classic pass could do) and only from a 4-pixel smoothed colour, so colour noise is not
+  multiplied into speckle;
+- a lifted pixel that is nearly grey (smoothed colour under 15-35 % of its luminance) takes the colour of the evenly lit paper,
+  so a shadow's own tint (blue skylight, warm bounce light) does not become a patch; stamps, pen and photos keep their colour;
+- lifted wiggles smaller than 1.5 levels of the original are dropped and edges over 5 levels kept (noise out, print in).
+No file, a file that fails its hash, or five failed runs: the classic pass alone. Renders are made again once: `filters-6`.
+
+SH2 (`filters-7`): the classic pass after it reads a clearly coloured area by its brightest channel (a red cover is not a shadow), and whiten leaves a page whose paper is a strong colour unstretched and stretches coloured areas without the ink gamma; a red cover no longer turns pink. Pale coloured paper (a pink form) is still made white by Magic Color's white balance, by decision (SH2-D01, option A).
+
+**Training** (`gen.py`, `pregen.py`, `train.py`, RTX 2080). Synthetic pages: real page photographs from the detector sets (warped
+by their labelled corners, light evened out, only well-lit ones; every 20th held out) or drawn pages (text, tables, stamps,
+highlighter, Open Images photographs, dark printed blocks and full-bleed dark covers), lit by gradients, hand / phone / head /
+arm / blob shadows (edges from hard to very soft, 15-85 % light, tinted) and book gutters, then shot (exposure, cast, blur,
+noise, JPEG). Target: the lighting itself. 20,000 pages, 16 epochs (r3); then 8,000 hard negatives (dark printed cards,
+coupons and covers, 60 % of them under even light) and 12 more epochs on all 28,000, with errors that darken the lighting
+weighted twice (r5, shipped): r3 had washed out a dark coupon (p430) and a navy card (p031).
+
+**Measured.** Look = Magic Color through the host build of `filters.cpp` (`audit3/SH1-work`, `eval_cast.py`, `rim.py`). Synthetic:
+40 held-out pages (other content, other seeds) plus S6's four, each also shot under even light with the same camera noise; the
+reference is the same look, without its shadow step, on the evenly lit shot. CIE76 delta-E to the reference; paper flatness =
+std of the output's luminance on bare paper (the reference's own: 2.2); paper colour = mean |a*| and |b*| on paper; blob = the
+98th percentile of the colour of 32-pixel paper blocks; glow = paper luminance 3-30 px beside a dark object minus 60-150 px away.
+
+| Synthetic, Magic Color (44 pages) | Today | First version (round 1) | Shipped (round 2) |
+|---|---|---|---|
+| Delta-E, whole page | 10.0 | 6.0 | 5.6 |
+| Delta-E inside the shadow | 18.2 | 6.5 | 5.8 |
+| Paper flatness (std) | 25.0 | 5.3 | 4.0 |
+| Paper colour, mean abs a*, b* | 0.96, 1.87 | 1.06, 1.74 | 0.83, 1.42 |
+| Colour blobs (98th percentile of block colour) | 7.6 | 7.0 | 5.7 |
+| Grain on paper in the shadow (std of fine detail) | 4.5 | 4.6 | 3.1 |
+| Glow beside dark objects, worst page (design_shadow_02) | 13.5 | 40.4 | 3.8 (the same 3.8 as today, on a page with no shadow) |
+| Delta-E on the ring along the shadow's edge (halo) | 6.5 | 6.5 | 6.5 |
+| Delta-E inside dark printed areas | 8.6 | 9.3 | 8.9 |
+| Delta-E on stamps, highlighter, pen and photos | 20.4 | 19.9 | 20.1 |
+| Pages with no shadow (dark designs 10, text 6) | | identical | identical |
+
+Still worse than today: on book-gutter pages, dark print and colour inside the gutter come out lighter (delta-E 10.2 to 13.7 and
+23.2 to 27.0), because they are now lit like the rest of the page.
+
+Real pages: S6's 110 labelled photographs (no ground truth), Auto's look. The model runs on 36 of them; on the others it finds no
+shadow and the output is unchanged.
+
+| Real pages where the model runs | Today | First version | Shipped |
+|---|---|---|---|
+| 8 shadowed (hand, person, phone, low light): paper flatness | 15.0 | 5.3 | 5.0 |
+| Same 8: paper colour, mean abs a*, b*; blobs | 1.31, 2.74; 11.6 | 1.25, 3.05; 12.6 | 0.67, 1.28; 6.0 |
+| p130 (person's shadow in sunlight): paper colour a*, b*; blobs | 2.7, 7.1; 19.8 | 2.4, 8.8; 25.2 | 0.2, 0.4; 2.5 |
+| p518 (a hand's shadow and the hand itself): paper colour; blobs | 3.3, 8.6; 34.6 | 2.7, 9.2; 46.2 | 1.5, 4.7; 22.5 |
+| 28 others without a real shadow: paper colour; blobs | 1.70, 3.25; 16.4 | 1.73, 3.32; 16.7 | 1.47, 2.64; 13.9 |
+| Dark printed designs p430, p420 | | unchanged (no shadow found) | unchanged |
+
+Pages that came out slightly worse than today on paper colour: p040 (a person's shadow over glossy paper that reflects a window:
+mean a*, b* 0.6, 0.6 to 1.3, 1.7; the reflection, which is not a shadow, is lifted with the page) and p000 (blobs 50 to 55, a
+finger at the edge of a colour page). Contact sheets for the owner: `audit3/SH1-work/shadow_before_after_v2.jpg` (original,
+today's Auto, new Auto); round 1's is `shadow_before_after.jpg`.
+
+**Speed** (desktop CPU, host build): the model 30 ms on one thread, 11 ms on four; the squash 10 ms; the lift 277 ms on an A4 page
+at 300 dpi and 381 ms on 12 MP. Not yet measured on a phone.
+
+**Not yet known.** No phone timing; no owner photographs (the real set is the detector sets' pages). Whiteboard, Receipt and B&W
+keep the classic pass. Lighten was measured with the first version only (whole page 11.1 to 6.0 delta-E).
 
 ## Running ONNX Runtime on the host on Windows
 

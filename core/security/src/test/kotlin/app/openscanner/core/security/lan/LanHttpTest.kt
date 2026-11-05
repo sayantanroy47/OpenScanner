@@ -26,6 +26,14 @@ class LanHttpTest {
     }
 
     @Test
+    fun `a session cookie is still found when the browser sends a second Cookie header`() {
+        val request = read("GET / HTTP/1.1\r\nHost: h\r\nCookie: theme=dark\r\nCookie: os_session=f00d\r\n\r\n")
+
+        assertThat(request.cookie("os_session")).isEqualTo("f00d")
+        assertThat(request.cookie("theme")).isEqualTo("dark")
+    }
+
+    @Test
     fun `the PIN form is decoded`() {
         val body = "pin=12%203+4&other=x"
         val request = read(

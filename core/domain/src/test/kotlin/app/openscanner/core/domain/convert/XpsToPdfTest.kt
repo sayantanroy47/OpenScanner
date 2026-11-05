@@ -47,6 +47,22 @@ class XpsToPdfTest {
     }
 
     @Test
+    fun `a conversion the engine fails leaves no file at the destination`() = runTest {
+        val partial = object : PdfDocumentConverter {
+            override suspend fun convert(source: String, format: String, destination: String, title: String): PdfConversionResult {
+                File(destination).writeBytes(byteArrayOf(1, 2, 3))
+                return PdfConversionResult.Failed("broken")
+            }
+        }
+        val source = File(temp.root, "broken.xps").apply { writeBytes(byteArrayOf(0x50, 0x4B)) }
+        val destination = File(temp.root, "out/broken.pdf")
+
+        assertFailsWith<ConversionException> { XpsToPdf(partial, dispatchers).convert(source, "broken", destination) }
+
+        assertThat(destination.exists()).isFalse()
+    }
+
+    @Test
     fun `an OXPS file is read with the OXPS format`() = runTest {
         val converter = RecordingConverter(PdfConversionResult.Converted("/out/b.pdf", 1))
         val source = File(temp.root, "scan.oxps").apply { writeBytes(byteArrayOf(0x50, 0x4B)) }

@@ -40,6 +40,10 @@ class FakeTrashItemDao : TrashItemDao {
 
     override fun observeTotalBytes(): Flow<Long> = rows.map { all -> all.values.sumOf { it.sizeBytes } }
 
+    override fun observeKindCount(kind: String): Flow<Int> = rows.map { all -> all.values.count { it.kind == kind } }
+
+    override fun observeCount(): Flow<Int> = rows.map { it.size }
+
     override suspend fun upsert(item: TrashItemEntity) {
         rows.update { it + (item.id to item) }
     }

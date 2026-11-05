@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.rememberUpdatedState
+import app.openscanner.core.designsystem.component.TextFieldFocus
 
 /*
  * Hardware keyboard shortcuts (FR-UX-008: ChromeOS, DeX, a keyboard on a tablet).
@@ -14,8 +15,8 @@ import androidx.compose.runtime.rememberUpdatedState
  * flags, so the mapping is unit-tested without a window. The shell turns a key event into a shortcut, and whichever
  * screen is on top may claim the ones that act on its content (Delete on a selection, for instance).
  *
- * Text fields are not affected: a focused field consumes the characters, Backspace and Delete it edits, and so a
- * shortcut never fires while someone is typing.
+ * A focused text field keeps the keys that edit its text: while one holds focus, Undo, Delete and Escape are not routed
+ * (A13b-041), so Ctrl+Z in a field never undoes an unseen delete elsewhere. The navigation chords still answer.
  */
 
 /** The shortcuts the app answers. */
@@ -45,10 +46,8 @@ enum class OsShortcut {
 /** Maps a key chord to the shortcut it means, or null when the chord is not one of the app's. */
 object OsShortcutMap {
     /**
-      * The shortcut for [keyCode] held with the given modifiers, or null. Shortcuts take exactly the modifiers they
-      * name:
-      * Ctrl+Shift+F is not Ctrl+F, and Ctrl+Alt+N is not Ctrl+N, so a chord the app does not own goes to the focused
-      * view.
+     * The shortcut for [keyCode] held with the given modifiers, or null. Shortcuts take exactly the modifiers they name:
+     * Ctrl+Shift+F is not Ctrl+F, and Ctrl+Alt+N is not Ctrl+N, so a chord the app does not own goes to the focused view.
      */
     fun resolve(
         keyCode: Int,
@@ -79,14 +78,20 @@ object OsShortcutMap {
 class ShortcutDispatcher {
     private val handlers = ArrayList<(OsShortcut) -> Boolean>()
 
+    /** How many text fields hold focus; the router reads it so a focused field keeps its own keys (A13b-041). */
+    val textFieldFocus: TextFieldFocus = TextFieldFocus()
+
     /** Registers [handler]; call the returned function to remove it. */
     fun register(handler: (OsShortcut) -> Boolean): () -> Unit {
         handlers += handler
         return { handlers.remove(handler) }
     }
 
-    /** Offers [shortcut] to the handlers, newest first. True when one of them took it. */
-    fun dispatch(shortcut: OsShortcut): Boolean = handlers.asReversed().any { it(shortcut) }
+    /**
+     * Offers [shortcut] to the handlers, newest first. True when one of them took it. The list is copied first: a handler
+     * may leave its screen while it runs, and removing from the live list mid-walk would throw.
+     */
+    fun dispatch(shortcut: OsShortcut): Boolean = handlers.toList().asReversed().any { it(shortcut) }
 }
 
 /** The dispatcher the shell provides; null outside the shell, where no shortcut is claimed. */
@@ -102,6 +107,9 @@ fun OnShortcut(shortcut: OsShortcut, handler: () -> Boolean) {
         onDispose { remove?.invoke() }
     }
 }
+
+/** The chords a focused text field keeps for its own editing: undo of its text, deleting a character, and leaving the field (A13b-041). */
+private val TEXT_FIELD_KEEPS = setOf(OsShortcut.UNDO, OsShortcut.DELETE, OsShortcut.BACK)
 
 /**
  * Answers the hardware keys an activity's focused views did not use (FR-UX-008). An activity forwards its `onKeyDown`
@@ -129,8 +137,12 @@ class ShortcutRouter(
         return handle(shortcut)
     }
 
-    /** Answers [shortcut]: Escape goes back when there is somewhere to go, and anything else goes to the claims. */
+    /**
+     * Answers [shortcut]: Escape goes back when there is somewhere to go, and anything else goes to the claims. While a text field
+     * holds focus, Undo, Delete and Escape are not answered at all: they belong to the field (A13b-041).
+     */
     fun handle(shortcut: OsShortcut): Boolean {
+        if (shortcut in TEXT_FIELD_KEEPS && dispatcher.textFieldFocus.active) return false
         if (shortcut != OsShortcut.BACK) return dispatcher.dispatch(shortcut)
         if (!canGoBack()) return false
         back()

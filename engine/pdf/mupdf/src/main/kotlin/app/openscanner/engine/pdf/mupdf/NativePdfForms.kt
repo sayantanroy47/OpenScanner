@@ -43,6 +43,9 @@ internal object NativePdfForms {
     /** The field names of the form's calculation order (`/CO`), in that order. */
     @JvmStatic external fun calculationOrder(handle: Long): Array<Any?>
 
+    /** True when the form is a dynamic XFA form, which only Adobe's XFA engine lays out and fills (A12a-017). */
+    @JvmStatic external fun dynamicXfa(handle: Long): Boolean
+
     /** Clears every field to its default and regenerates every page's appearance. */
     @JvmStatic external fun reset(handle: Long): Boolean
 

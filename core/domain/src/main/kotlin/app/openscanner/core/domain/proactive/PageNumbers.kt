@@ -98,11 +98,11 @@ object PageNumbers {
     }
 
     private val LABELLED_OF = Regex(
-        """(?i)(?<!\p{L})(?:page|pg\.?|p\.|seite|s\.|pagina|página|pag\.?|strona|side|sida|blz\.?)\s*(\d{1,3})\s*""" +
+        """(?iu)(?<!\p{L})(?:page|pg\.?|p\.|seite|s\.|pagina|página|pag\.?|strona|side|sida|blz\.?)\s*(\d{1,3})\s*""" +
             """(?:of|von|/|de|sur|di|van|av|z)\s*(\d{1,3})(?!\d)""",
     )
 
-    private val LABELLED = Regex("""(?i)(?<!\p{L})(?:page|seite|pagina|página|strona|side)\s*(\d{1,3})(?!\d)""")
+    private val LABELLED = Regex("""(?iu)(?<!\p{L})(?:page|seite|pagina|página|strona|side)\s*(\d{1,3})(?!\d)""")
 
     private val FOOTER = Regex("""(\d{1,3})\s*/\s*(\d{1,3})""")
 }

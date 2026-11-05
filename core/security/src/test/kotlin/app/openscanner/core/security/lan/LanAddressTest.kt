@@ -42,12 +42,26 @@ class LanAddressTest {
         assertThat(home.sameSubnet(ip(10, 0, 0, 1))).isFalse()
         assertThat(home.sameSubnet(ByteArray(16))).isFalse()
 
-        val wide = LanAddress.lanOrNull(ip(10, 1, 2, 3), 8)!!
-        assertThat(wide.sameSubnet(ip(10, 200, 0, 1))).isTrue()
-
         val single = LanAddress.lanOrNull(ip(10, 1, 2, 3), 32)!!
         assertThat(single.sameSubnet(ip(10, 1, 2, 3))).isTrue()
         assertThat(single.sameSubnet(ip(10, 1, 2, 4))).isFalse()
+    }
+
+    @Test
+    fun `a network wider than a slash 16 is answered only within the phone's slash 16`() {
+        // A corporate /8 and a carrier's /10 still serve, but only the computers near the phone's own address (A11c-024).
+        val corporate = LanAddress.lanOrNull(ip(10, 1, 2, 3), 8)!!
+        assertThat(corporate.prefixLength).isEqualTo(8)
+        assertThat(corporate.answeredPrefix).isEqualTo(16)
+        assertThat(corporate.sameSubnet(ip(10, 1, 200, 9))).isTrue()
+        assertThat(corporate.sameSubnet(ip(10, 200, 0, 1))).isFalse()
+
+        val carrier = LanAddress.lanOrNull(ip(100, 64, 7, 9), 10)!!
+        assertThat(carrier.sameSubnet(ip(100, 64, 250, 1))).isTrue()
+        assertThat(carrier.sameSubnet(ip(100, 65, 0, 1))).isFalse()
+
+        val home = LanAddress.lanOrNull(ip(192, 168, 1, 23), 24)!!
+        assertThat(home.answeredPrefix).isEqualTo(24)
     }
 
     @Test

@@ -12,7 +12,7 @@
     <string name="os_feature_history_impl_row_title">%1$s, %2$s</string>
 
     <string name="os_feature_history_impl_empty_title">No earlier versions yet</string>
-    <string name="os_feature_history_impl_empty_message">A version is kept each time pages are edited, made smaller or signed, so you can go back to it.</string>
+    <string name="os_feature_history_impl_empty_message">A version is kept each time pages are edited, made smaller, signed, annotated or deleted, so you can go back to it.</string>
     <string name="os_feature_history_impl_missing_title">This document is no longer here</string>
     <string name="os_feature_history_impl_missing_message">Its versions went with it, so there is nothing to show.</string>
 
@@ -55,6 +55,7 @@
     <string name="os_feature_history_impl_keep_heading">Keep versions</string>
     <string name="os_feature_history_impl_keep_count">Last %1$d</string>
     <string name="os_feature_history_impl_keep_all">All</string>
+    <string name="os_feature_history_impl_keep_save_failed">That choice could not be saved. The previous one is still in place.</string>
     <string name="os_feature_history_impl_age_title">Older than %1$d days are removed</string>
     <string name="os_feature_history_impl_age_subtitle">The newest version of each document is always kept.</string>
     <!-- Milestone R, R.13: the Library and naming room's status line. -->

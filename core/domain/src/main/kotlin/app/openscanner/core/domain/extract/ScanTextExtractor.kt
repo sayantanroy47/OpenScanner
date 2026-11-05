@@ -176,7 +176,7 @@ object ScanTextExtractor {
 
     /** A `Name:` label, with the word before it when there is one (`Last name:` gives `Last`). Group 1 is that word, 2 the label, 3 the value. */
     private val NAME_LABEL = Regex(
-        """(?i)^(?:.*?\b(\w+)\s+)?(surname|family\s+name|first\s+name|given\s+name|last\s+name|full\s+name|name)\s*[:\-]\s*(.+)$""",
+        """(?iu)^(?:.*?\b(\w+)\s+)?(surname|family\s+name|first\s+name|given\s+name|last\s+name|full\s+name|name)\s*[:\-]\s*(.+)$""",
     )
     private val NAME_VALUE = Regex("""\p{L}[\p{L}.'\-]*(?: [\p{L}.'\-]+){0,4}""")
     private val GENERIC_NAME_PREFIXES = setOf(
@@ -188,22 +188,22 @@ object ScanTextExtractor {
     private val NAME_TITLES = setOf("mr", "mrs", "ms", "miss", "dr", "prof", "sir", "mx")
 
     private val DOB_LABEL = Regex(
-        """(?i)^.*?\b(?:date\s+of\s+birth|birth\s*date|date\s+born|born\s+on|d\.?\s?o\.?\s?b\.?|born)\b\s*[:\-]?\s*(.*)$""",
+        """(?iu)^.*?\b(?:date\s+of\s+birth|birth\s*date|date\s+born|born\s+on|d\.?\s?o\.?\s?b\.?|born)\b\s*[:\-]?\s*(.*)$""",
     )
     private val DATE_VALUE = Regex(
-        """(?i)\b(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{1,2}\s+[a-z]{3,9}\.?,?\s+\d{4}|[a-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})\b""",
+        """(?iu)\b(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{1,2}\s+[a-z]{3,9}\.?,?\s+\d{4}|[a-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})\b""",
     )
     private val NUMERIC_DATE = Regex("""(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,4})""")
-    private val MONTH_NAME = Regex("""(?i)[a-z]{3,9}""")
+    private val MONTH_NAME = Regex("""(?iu)[a-z]{3,9}""")
     private val MONTHS = setOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
     private val POSTCODE_LABEL = Regex(
-        """(?i)^.*?\b(?:post\s*code|postal\s+code|zip(?:\s+code)?|pin\s*code)\b\s*[:\-]?\s*(.+)$""",
+        """(?iu)^.*?\b(?:post\s*code|postal\s+code|zip(?:\s+code)?|pin\s*code)\b\s*[:\-]?\s*(.+)$""",
     )
     private val UK_START = Regex("""^([A-Za-z]{1,2}\d[A-Za-z\d]?)\s?(\d[A-Za-z]{2})\b""")
     private val UK_POSTCODE = Regex("""\b([A-Z]{1,2}\d[A-Z\d]?)\s?(\d[A-Z]{2})\b""")
 
-    private val ADDRESS_LABEL = Regex("""(?i)^(?:.*?\b(\w+)\s+)?address\s*[:\-]\s*(.*)$""")
+    private val ADDRESS_LABEL = Regex("""(?iu)^(?:.*?\b(\w+)\s+)?address\s*[:\-]\s*(.*)$""")
     private val NOT_AN_ADDRESS = setOf(
         "email", "e-mail", "mail", "ip", "mac", "web", "url", "memo", "bank", "account", "wallet", "server", "website",
     )

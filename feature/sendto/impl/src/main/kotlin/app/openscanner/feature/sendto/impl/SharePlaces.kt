@@ -6,6 +6,7 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.model.DestinationProfile
 import app.openscanner.core.model.DocumentType
+import app.openscanner.feature.sendto.api.DestinationIds
 
 /**
  * What a saved place sends by default (Milestone R, R.9): its format, and the size preset its file is made to.
@@ -43,11 +44,15 @@ object SharePlaces {
     }
 
     /**
-     * The size ceiling a place's [presetId] names, when it names one of the Size row's ceilings and the format is one a ceiling applies to
-     * (a PDF or a picture): the queue builds the file to fit under it. Null for every other id.
+     * The size ceiling a place's [presetId] names, for a format a ceiling applies to (a PDF or a picture): the queue builds the file to fit
+     * under it. A Size row ceiling is kept by its own id. The built-in caps "Fits email" and "Smallest" are PDF presets, but the share
+     * sheet offers both for a picture too, so a picture place that keeps one keeps its cap here (A10b-203). Null for every other id.
      */
-    fun ceilingOf(presetId: String?, format: ExportFormat): Long? =
-        presetId?.let { SIZE_CEILINGS[it] }?.takeIf { format == ExportFormat.PDF || format == ExportFormat.JPG }
+    fun ceilingOf(presetId: String?, format: ExportFormat): Long? {
+        if (presetId == null || (format != ExportFormat.PDF && format != ExportFormat.JPG)) return null
+        SIZE_CEILINGS[presetId]?.let { return it }
+        return if (format == ExportFormat.JPG) ExportPresets.builtIn().firstOrNull { it.id == presetId }?.maxBytes else null
+    }
 
     /**
      * The preset or Size row ceiling whose cap is exactly [sizeTargetBytes], or null when none is: a place keeps only the presets it can
@@ -62,10 +67,31 @@ object SharePlaces {
     fun ofProfile(profile: DestinationProfile): PlaceDefault =
         PlaceDefault(ProfileStore.formatOf(profile), profile.compressionPresetId)
 
-    /** The default of a destination that is not a profile, from the send settings; a place never set sends [SendQueue.sendFormat]. */
+    /**
+     * The entry a place that the person set to Original keeps in the send settings. An email place defaults to "Fits email", so Original
+     * cannot be stored as the absence of an entry there: this empty id stands for it instead (X3-005).
+     */
+    const val ORIGINAL_MARK = ""
+
+    /** The two email destinations open on "Fits email" until the person picks another size (X3-005). */
+    private fun defaultsToFitsEmail(destinationId: String): Boolean =
+        destinationId == DestinationIds.EMAIL || destinationId == DestinationIds.EMAIL_SELF
+
+    /** What the send settings keep for [destinationId] when its preset is [presetId] (null is Original); null keeps no entry. */
+    fun storedPresetFor(destinationId: String, presetId: String?): String? =
+        presetId ?: if (defaultsToFitsEmail(destinationId)) ORIGINAL_MARK else null
+
+    /**
+     * The default of a destination that is not a profile, from the send settings; a place never set sends [SendQueue.sendFormat], and an
+     * email place that was never set sends at "Fits email" (X3-005).
+     */
     fun ofDestination(settings: SendToSettings, destinationId: String): PlaceDefault = PlaceDefault(
         format = settings.placeFormats[destinationId]?.let { ExportFormat.fromId(it) } ?: SendQueue.sendFormat(settings),
-        presetId = settings.placePresets[destinationId],
+        presetId = when (val stored = settings.placePresets[destinationId]) {
+            null -> "email_10mb".takeIf { defaultsToFitsEmail(destinationId) }
+            ORIGINAL_MARK -> null
+            else -> stored
+        },
     )
 
     /**

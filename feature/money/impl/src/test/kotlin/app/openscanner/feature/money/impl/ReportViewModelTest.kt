@@ -30,6 +30,7 @@ class ReportViewModelTest {
         purchased = "Purchased", months = "Months", expires = "Expires", status = "Status", statusActive = "Active",
         statusSoon = "Soon", statusExpired = "Expired", item = "Item", detail = "Detail", receipt = "Receipt", photo = "Photo",
         linked = "Linked", notLinked = "Not linked", generated = "Made on", receipts = "Receipts",
+        tax = "Tax", currency = "Currency", note = "Note",
     )
 
     private fun names(category: ExpenseCategory) = category.name

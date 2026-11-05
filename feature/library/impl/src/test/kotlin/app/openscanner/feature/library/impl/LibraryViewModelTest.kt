@@ -19,6 +19,7 @@ import app.openscanner.core.domain.export.PageSource
 import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Ids
@@ -113,7 +114,7 @@ class LibraryViewModelTest {
             )
         }
 
-    private suspend fun TestScope.viewModel(): LibraryViewModel {
+    private suspend fun TestScope.viewModel(viewSettings: TypedSettingsStore<LibraryViewSettings> = settings): LibraryViewModel {
         val suggestStore = FakeSuggestStore()
         val viewModel = LibraryViewModel(
             repository,
@@ -122,7 +123,7 @@ class LibraryViewModelTest {
             folders,
             tags,
             organize,
-            settings,
+            viewSettings,
             OutsidePdfFixtures.repository(),
             TrashRepository(FakeTrashItemDao(), repository, emptySet(), dispatchers),
             SuggestionRepository(suggestStore.suggestions, suggestStore.history, dispatchers),
@@ -130,6 +131,28 @@ class LibraryViewModelTest {
         backgroundScope.launch { viewModel.state.collect { } }
         yield()
         return viewModel
+    }
+
+    @Test
+    fun a_selection_with_a_pdf_opens_the_merge_in_the_order_chosen_and_moves_no_pages() = runTest {
+        val a = document("A", 1)
+        val b = repository.create(title = "B", kind = DocumentKind.PDF).id
+        val viewModel = viewModel()
+
+        listOf(b, a).forEach { viewModel.onAction(LibraryAction.ToggleSelected(it)) }
+        yield()
+        viewModel.onAction(LibraryAction.MergeSelected)
+        yield()
+
+        assertThat(viewModel.state.value.pdfMerge).containsExactly(b, a).inOrder()
+        assertThat(viewModel.state.value.selected).isEmpty()
+        assertThat(repository.document(a)!!.isTrashed).isFalse()
+        assertThat(repository.pages(a)).hasSize(1)
+
+        viewModel.onAction(LibraryAction.PdfMergeOpened)
+        yield()
+
+        assertThat(viewModel.state.value.pdfMerge).isNull()
     }
 
     @Test
@@ -243,6 +266,19 @@ class LibraryViewModelTest {
         viewModel.onAction(LibraryAction.ChangeSort(LibrarySort(SortKey.SIZE, descending = true)))
         yield()
         assertThat(viewModel.state.value.documents.map { it.title }).containsExactly("Alpha", "beta").inOrder()
+    }
+
+    @Test
+    fun a_settings_write_that_throws_is_said_as_a_failed_notice_and_the_library_stays_up() = runTest {
+        // The disk refuses with a failure the settings store does not catch (only IO errors are caught there), so the ViewModel's guard
+        // must catch it: without it the launch throws and the app ends.
+        val viewModel = viewModel(viewSettings = TypedSettingsStore(BrokenDataStore(LibraryViewSettings.Default), LibraryViewSettings.Default))
+
+        viewModel.onAction(LibraryAction.ChangeLayout(LibraryLayout.LIST))
+        yield()
+
+        assertThat(viewModel.state.value.notice?.kind).isEqualTo(NoticeKind.FAILED)
+        assertThat(viewModel.state.value.notice?.undoable).isFalse()
     }
 
     @Test
@@ -476,16 +512,31 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun a_share_that_cannot_export_says_so_and_changes_nothing() = runTest {
-        row("A")
+    fun a_folder_moves_under_another_and_the_move_can_be_undone() = runTest {
+        val work = folders.create("Work", parent = null).getOrNull()!!
+        val receipts = folders.create("Receipts", parent = null).getOrNull()!!
         val viewModel = viewModel()
-        viewModel.onAction(LibraryAction.ToggleSelected(DocumentId("A")))
+        viewModel.onAction(LibraryAction.MoveFolder(receipts.id, work.id))
         yield()
 
-        viewModel.onAction(LibraryAction.ShareSelection)
+        assertThat(store.folders.all().single { it.name == "Receipts" }.parentId).isEqualTo(work.id.value)
+        assertThat(viewModel.state.value.notice?.kind).isEqualTo(NoticeKind.FOLDER_MOVED)
+
+        viewModel.onAction(LibraryAction.UndoNotice(viewModel.state.value.notice!!.token))
+        yield()
+        assertThat(store.folders.all().single { it.name == "Receipts" }.parentId).isNull()
+    }
+
+    @Test
+    fun a_folder_cannot_move_into_itself_or_into_one_of_its_own_subfolders() = runTest {
+        val work = folders.create("Work", parent = null).getOrNull()!!
+        val inner = folders.create("Inner", parent = work.id).getOrNull()!!
+        val viewModel = viewModel()
+
+        viewModel.onAction(LibraryAction.MoveFolder(work.id, inner.id))
         yield()
 
-        assertThat(viewModel.state.value.shareRequest).isNull()
+        assertThat(store.folders.all().single { it.name == "Work" }.parentId).isNull()
         assertThat(viewModel.state.value.notice?.kind).isEqualTo(NoticeKind.FAILED)
         assertThat(viewModel.state.value.notice?.undoable).isFalse()
     }
@@ -621,4 +672,12 @@ class LibraryViewModelTest {
 
         assertThat(viewModel.state.value.sort).isEqualTo(LibrarySort(SortKey.PAGES, descending = false))
     }
+}
+
+/** A settings file whose every write fails with an error the settings store does not treat as an IO failure: a test's stand-in for a broken disk. */
+private class BrokenDataStore<T>(initial: T) : androidx.datastore.core.DataStore<T> {
+    private val value = kotlinx.coroutines.flow.MutableStateFlow(initial)
+    override val data: kotlinx.coroutines.flow.Flow<T> get() = value
+
+    override suspend fun updateData(transform: suspend (t: T) -> T): T = error("the settings file cannot be written")
 }

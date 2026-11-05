@@ -54,6 +54,18 @@
     <string name="os_feature_rules_impl_import_unreadable">That file could not be read</string>
     <string name="os_feature_rules_impl_exported">Automation saved as a file</string>
     <string name="os_feature_rules_impl_export_failed">The file could not be saved</string>
+    <string name="os_feature_rules_impl_import_failed">The file could not be added. Try again.</string>
+    <string name="os_feature_rules_impl_change_failed">The automation could not be changed. Try again.</string>
+    <string name="os_feature_rules_impl_delete_failed">The automation could not be deleted. Try again.</string>
+    <string name="os_feature_rules_impl_load_failed_title">This automation could not be opened</string>
+    <string name="os_feature_rules_impl_load_failed_message">Go back and try again.</string>
+    <string name="os_feature_rules_impl_list_load_failed">Automations could not be read. Try again.</string>
+    <string name="os_feature_rules_impl_save_failed">The automation could not be saved. Try again.</string>
+    <string name="os_feature_rules_impl_preview_failed">The preview could not run. Try again.</string>
+    <string name="os_feature_rules_impl_undo_failed">This change could not be undone.</string>
+    <string name="os_feature_rules_impl_apply_failed">The held match could not be run. Try again.</string>
+    <string name="os_feature_rules_impl_dismiss_failed">The held match could not be dismissed. Try again.</string>
+    <string name="os_feature_rules_impl_skip_unknown">it could not be done</string>
     <string name="os_feature_rules_impl_import_problems">What is wrong with the file</string>
     <string name="os_feature_rules_impl_import_problems_done">Done</string>
     <string name="os_feature_rules_impl_import_not_file">It is not an automation or a recipe file.</string>
@@ -84,6 +96,14 @@
     <string name="os_feature_rules_impl_or_middle">%1$s, %2$s</string>
     <string name="os_feature_rules_impl_or_end">%1$s or %2$s</string>
     <string name="os_feature_rules_impl_cond_mentions">it mentions %1$s</string>
+    <string name="os_feature_rules_impl_cond_mentions_title">its name mentions %1$s</string>
+    <string name="os_feature_rules_impl_cond_mentions_issuer">who sent it mentions %1$s</string>
+    <string name="os_feature_rules_impl_cond_match_how">%1$s (%2$s)</string>
+    <string name="os_feature_rules_impl_match_how_any">any of the words</string>
+    <string name="os_feature_rules_impl_match_how_all">all of the words</string>
+    <string name="os_feature_rules_impl_match_how_phrase">an exact phrase</string>
+    <string name="os_feature_rules_impl_match_how_regex">a pattern</string>
+    <string name="os_feature_rules_impl_match_how_fuzzy">typos allowed</string>
     <string name="os_feature_rules_impl_cond_is_type">it is %1$s</string>
     <string name="os_feature_rules_impl_cond_tagged">it is tagged %1$s</string>
     <string name="os_feature_rules_impl_cond_not_tagged">it is not tagged %1$s</string>
@@ -92,7 +112,7 @@
     <string name="os_feature_rules_impl_cond_pages">its pages are %1$s %2$s</string>
     <string name="os_feature_rules_impl_cond_field">its %1$s is %2$s %3$s</string>
     <string name="os_feature_rules_impl_cond_group">%1$s more conditions match</string>
-    <string name="os_feature_rules_impl_say_rename">give it a new name</string>
+    <string name="os_feature_rules_impl_say_rename">rename it %1$s</string>
     <string name="os_feature_rules_impl_say_move">file it in %1$s</string>
     <string name="os_feature_rules_impl_say_move_top">take it out of its folder</string>
     <string name="os_feature_rules_impl_say_add_tags">tag it %1$s</string>
@@ -390,6 +410,7 @@
     <string name="os_feature_rules_impl_skip_money">Expenses is not in this version</string>
     <string name="os_feature_rules_impl_skip_nothing_read">no total was found</string>
     <string name="os_feature_rules_impl_skip_no_total">there was no total to add</string>
+    <string name="os_feature_rules_impl_skip_no_date">the receipt shows no date, so it was not added</string>
 
     <!-- The one log -->
     <string name="os_feature_rules_impl_log_title">Log</string>
@@ -401,6 +422,7 @@
     <string name="os_feature_rules_impl_log_status_held">Waiting for you</string>
     <string name="os_feature_rules_impl_log_status_dismissed">Dismissed</string>
     <string name="os_feature_rules_impl_log_status_undone">Undone</string>
+    <string name="os_feature_rules_impl_log_status_pending">Stopped part way</string>
     <string name="os_feature_rules_impl_log_undo">Undo</string>
     <string name="os_feature_rules_impl_log_apply">Apply</string>
     <string name="os_feature_rules_impl_log_dismiss">Dismiss</string>

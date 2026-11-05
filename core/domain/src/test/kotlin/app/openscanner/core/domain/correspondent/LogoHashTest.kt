@@ -133,6 +133,17 @@ class LogoHashTest {
     }
 
     @Test
+    fun `a blank top band, such as whitened paper, has no hash, so two blank pages never match`() {
+        val blank = PixelImage(90, 100, ByteArray(90 * 100 * PixelImage.CHANNELS) { 0xFF.toByte() })
+        assertThat(LogoHash.bandHash(blank, bandRows = 20)).isNull()
+    }
+
+    @Test
+    fun `a band with a printed mark has a hash`() {
+        assertThat(LogoHash.bandHash(ramp(90, 100), bandRows = 20)).isEqualTo(0L)
+    }
+
+    @Test
     fun `the threshold and the band fraction are the values the phase settled on`() {
         assertThat(LogoHash.MAX_DISTANCE).isEqualTo(10)
         assertThat(LogoHash.BAND_FRACTION).isEqualTo(0.2f)

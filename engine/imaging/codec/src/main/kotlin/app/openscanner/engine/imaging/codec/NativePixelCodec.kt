@@ -2,6 +2,7 @@
 package app.openscanner.engine.imaging.codec
 
 import androidx.exifinterface.media.ExifInterface
+import app.openscanner.core.common.UprightBitmap
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
 import java.io.ByteArrayInputStream
@@ -19,6 +20,35 @@ object NativePixelCodec : PixelCodec {
         val image =
             JpegCodec.decode(jpeg).getOrNull()?.let { PixelImage(it.width, it.height, it.pixels) } ?: return null
         return oriented(image, orientationOf(jpeg))
+    }
+
+    /**
+     * [jpeg] decoded at no more than [maxLongEdgePx] on its long side (A12c-316): the platform decoder samples while it reads,
+     * so the full-size picture never exists, and the result is upright and in sRGB like every other decode in the app
+     * ([UprightBitmap]). Read into RGB a row at a time. A picture that decoder refuses goes through the full decode instead.
+     */
+    override fun decode(jpeg: ByteArray, maxLongEdgePx: Int): PixelImage? {
+        if (maxLongEdgePx <= 0) return decode(jpeg)
+        val bitmap = UprightBitmap.decode(jpeg, maxLongEdgePx) ?: return decode(jpeg)?.scaledToLongEdge(maxLongEdgePx)
+        try {
+            val width = bitmap.width
+            val height = bitmap.height
+            val rgb = ByteArray(width * height * PixelImage.CHANNELS)
+            val row = IntArray(width)
+            for (y in 0 until height) {
+                bitmap.getPixels(row, 0, width, 0, y, width, 1)
+                var at = y * width * PixelImage.CHANNELS
+                for (pixel in row) {
+                    rgb[at] = (pixel shr RED_SHIFT).toByte()
+                    rgb[at + 1] = (pixel shr GREEN_SHIFT).toByte()
+                    rgb[at + 2] = pixel.toByte()
+                    at += PixelImage.CHANNELS
+                }
+            }
+            return PixelImage(width, height, rgb)
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     /** The EXIF orientation tag of [jpeg], or ORIENTATION_NORMAL when it cannot be read. */
@@ -101,4 +131,6 @@ object NativePixelCodec : PixelCodec {
     }
 
     private const val QUARTER = 90
+    private const val RED_SHIFT = 16
+    private const val GREEN_SHIFT = 8
 }

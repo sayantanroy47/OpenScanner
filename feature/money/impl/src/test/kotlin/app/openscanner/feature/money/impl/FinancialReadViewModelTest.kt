@@ -39,7 +39,6 @@ class FinancialReadViewModelTest {
         expenses = fixture.expenses,
         documentList = flowOf(emptyList()),
         defaultCurrency = "EUR",
-        today = { fixture.today },
     )
 
     @Test
@@ -72,7 +71,6 @@ class FinancialReadViewModelTest {
             documentList = flowOf(emptyList()),
             defaultCurrency = "EUR",
             pagesOf = { pages },
-            today = { fixture.today },
         )
 
         val state = vm.state.first { it.read != null }
@@ -153,5 +151,45 @@ class FinancialReadViewModelTest {
         val state = vm.state.first { it.choosing }
 
         assertThat(state.read).isNull()
+    }
+
+    @Test
+    fun a_refund_is_filed_as_a_negative_entry_that_nets_the_total() = runTest {
+        fake.documentRead = sample.copy(total = ReadAmount(-500, 0.85f))
+        val vm = viewModel(document = "doc")
+        vm.state.first { it.read != null }
+
+        vm.file()
+        val state = vm.state.first { it.filed != null }
+
+        assertThat(state.filed!!.amountMinor).isEqualTo(-500L)
+    }
+
+    @Test
+    fun a_receipt_with_no_date_is_not_filed_until_the_person_enters_one() = runTest {
+        fake.documentRead = sample.copy(date = null)
+        val vm = viewModel(document = "doc")
+        vm.state.first { it.read != null }
+
+        vm.file()
+        val state = vm.state.first { it.problem == ReadProblem.NO_DATE }
+
+        assertThat(state.filed).isNull()
+        assertThat(fixture.expenses.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31))).isEmpty()
+    }
+
+    @Test
+    fun an_undo_of_a_filing_that_is_already_gone_clears_it_without_an_error() = runTest {
+        fake.documentRead = sample
+        val vm = viewModel(document = "doc")
+        vm.state.first { it.read != null }
+        vm.file()
+        val filed = vm.state.first { it.filed != null }.filed!!
+        fixture.expenses.delete(filed.id)
+
+        vm.undoFiling()
+        val state = vm.state.first { it.filed == null }
+
+        assertThat(state.problem).isNull()
     }
 }

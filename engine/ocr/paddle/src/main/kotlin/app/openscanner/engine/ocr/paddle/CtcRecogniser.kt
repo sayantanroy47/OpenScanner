@@ -196,13 +196,19 @@ internal class CtcRecogniser(
             }
             keepTops(flat, row, classes, topClasses[t], topProbabilities[t])
             current = argmax
-            if (current != previous) {
+            // Two classes that write the same character (the dictionary lists some twice) are one character held over the steps:
+            // without this a single glyph the model splits between them reads as a doubled letter.
+            val sameCharacter = current != previous && current != BLANK && previous != BLANK &&
+                textOf(current) != null && textOf(current) == textOf(previous)
+            if (current == previous || sameCharacter) {
+                if (top > best) {
+                    best = top
+                    bestStep = t
+                }
+            } else {
                 flush(t - 1)
                 previous = current
                 start = t
-                best = top
-                bestStep = t
-            } else if (top > best) {
                 best = top
                 bestStep = t
             }
@@ -231,12 +237,14 @@ internal class CtcRecogniser(
     /** The next best characters in the row of probabilities at [row], other than [chosen], the blank and the space. */
     private fun alternativesAt(flat: FloatArray, row: Int, classes: Int, chosen: Int): List<Pair<String, Float>> {
         val found = ArrayList<Pair<String, Float>>(ALTERNATIVES)
+        val chosenText = textOf(chosen)
         for (c in 1 until classes) {
             if (c == chosen) continue
             val p = flat[row + c]
             if (p < MIN_ALTERNATIVE) continue
             val text = textOf(c) ?: continue
-            if (text == " ") continue
+            // A duplicate class of the chosen character is the same reading, not an alternative to it.
+            if (text == " " || text == chosenText) continue
             found.add(text to p)
         }
         return found.sortedByDescending { it.second }.take(ALTERNATIVES)

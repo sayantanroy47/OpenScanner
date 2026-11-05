@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.convert.impl
 
+import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.ArchivalImagesRoute
 import app.openscanner.core.navigation.FlowKind
 import app.openscanner.core.navigation.FlowToPdfRoute
 import app.openscanner.core.navigation.ImagesToPdfRoute
 import app.openscanner.core.navigation.PdfToImagesRoute
+import app.openscanner.core.navigation.PdfToOfficeRoute
 import app.openscanner.core.navigation.ToolGroup
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
+import kotlin.time.Instant
 
 /** The two conversion tools as the Tools hub lists them. */
 class ConvertToolsTest {
@@ -84,5 +89,21 @@ class ConvertToolsTest {
         assertThat(archival.id).isNotEqualTo(PdfToImagesTool().id)
         assertThat(archival.id).isNotEqualTo(ImagesToPdfTool().id)
         assertThat(archival.order).isGreaterThan(PdfToImagesTool().order)
+    }
+
+    @Test
+    fun `a scan is offered the PDF conversions, through its searchable PDF, but an empty scan is not`() {
+        // A5-018: only PDFs could be converted, so a scan could never become a Word file or pictures.
+        val epoch = Instant.fromEpochMilliseconds(0)
+        fun document(kind: DocumentKind, pages: Int) =
+            Document(DocumentId("d"), kind, title = "Lease", pageCount = pages, createdAt = epoch, updatedAt = epoch)
+        val scan = document(DocumentKind.SCAN, pages = 3)
+        assertThat(PdfToOfficeDocumentAction.isAvailable(scan)).isTrue()
+        assertThat(PdfToImagesDocumentAction.isAvailable(scan)).isTrue()
+        assertThat(PdfToOfficeDocumentAction.isAvailable(document(DocumentKind.SCAN, pages = 0))).isFalse()
+        assertThat(PdfToOfficeDocumentAction.isAvailable(document(DocumentKind.PDF, pages = 0))).isTrue()
+        assertThat(PdfToOfficeTool().pdfOnly).isFalse()
+        assertThat(PdfToImagesTool().pdfOnly).isFalse()
+        assertThat(PdfToOfficeTool().routeFor("d")).isEqualTo(PdfToOfficeRoute(documentId = "d"))
     }
 }

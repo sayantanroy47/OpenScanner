@@ -4,11 +4,13 @@ package app.openscanner.core.database
 import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Entity
+import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.PrimaryKey
 import androidx.room3.Query
+import androidx.room3.Transaction
 import androidx.room3.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -25,8 +27,19 @@ import kotlinx.coroutines.flow.Flow
 @Entity(
     tableName = "upload_job",
     indices = [
+        // Its leading column also serves the foreign key below, so a document's delete finds its rows without a scan.
         Index(value = ["documentId", "destinationId"], unique = true),
         Index(value = ["state"]),
+    ],
+    foreignKeys = [
+        // A document deleted for good takes its sends with it (schema 29, X3-006): a queue row for a document that is gone could
+        // only fail, and stayed in the Sending list for good.
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
     ],
 )
 data class UploadJobEntity(
@@ -112,6 +125,43 @@ interface UploadJobDao {
 
     @Update
     suspend fun update(job: UploadJobEntity)
+
+    /**
+     * Re-queues a job for new content, in one transaction, and only while the row is still the one the caller read: the same content
+     * hash and state. A cancel, a worker's result or another enqueue that landed after that read makes it return false, and the caller
+     * reads the row again rather than writing its older copy over the newer one (A14b-013). Returns true when the row was re-queued.
+     */
+    @Transaction
+    suspend fun resetIf(
+        id: Long,
+        oldHash: String,
+        oldState: String,
+        contentHash: String,
+        displayName: String,
+        inboxRemove: Boolean,
+        now: Long,
+    ): Boolean {
+        val row = byId(id) ?: return false
+        if (row.contentHash != oldHash || row.state != oldState) return false
+        update(
+            row.copy(
+                contentHash = contentHash,
+                displayName = displayName,
+                inboxRemove = inboxRemove,
+                state = UploadJobState.QUEUED.name,
+                attempts = 0,
+                remoteId = null,
+                remoteSize = null,
+                resumeToken = null,
+                bytesDone = 0,
+                bytesTotal = 0,
+                reasonKey = null,
+                nextAttemptAt = null,
+                updatedAt = now,
+            ),
+        )
+        return true
+    }
 
     /**
      * Marks a job running and counts the attempt, in one statement: only while it is still about [contentHash] and is not sent or

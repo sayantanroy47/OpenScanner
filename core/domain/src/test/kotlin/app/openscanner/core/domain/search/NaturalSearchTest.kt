@@ -261,6 +261,121 @@ class NaturalSearchTest {
         assertThat(result.errorOrNull()?.messageKey).isEqualTo("error_search_failed")
     }
 
+    @Test
+    fun `a question that is only filters lists a PDF document by its own search row`() = runTest {
+        // A PDF document has no page rows; it used to be left out of every filter-only answer.
+        store.documents.insert(
+            DocumentEntity(
+                id = "pdf1",
+                kind = "PDF",
+                title = "Contract",
+                docType = "receipt",
+                typeConfidence = null,
+                pageCount = 3,
+                sizeBytes = 1L,
+                pinned = false,
+                color = null,
+                sourceMode = "import",
+                processingState = "IDLE",
+                createdAt = millis(LocalDate.of(2025, 6, 2)),
+                updatedAt = millis(LocalDate.of(2025, 6, 2)),
+                trashedAt = null,
+                isDraft = false,
+            ),
+        )
+
+        val results = search.ask("receipts in 2025").getOrNull()!!
+
+        assertThat(results.hits.map { it.pageId }).containsExactly("pdf:pdf1")
+    }
+
+    @Test
+    fun `a word question reads only the documents its hits name`() = runTest {
+        // X7-019: the live check of a word question asks for its candidates' rows, not the whole library; the result is the same.
+        libraryOfSix()
+        repeat(50) { index ->
+            add("d${10 + index}", "Unrelated $index", "receipt", LocalDate.of(2025, 1, 1), "Nothing to see here.")
+        }
+
+        val results = search.ask("IKEA").getOrNull()!!
+
+        assertThat(results.hits.map { it.documentId }).containsExactly("d1", "d2", "d3", "d4")
+    }
+
+    @Test
+    fun `a word left out with without, not or a minus sign drops the documents that hold it`() = runTest {
+        libraryOfSix()
+
+        val results = search.ask("IKEA without desk").getOrNull()!!
+        assertThat(results.parsed.filters.map { it.source }).containsExactly("without desk")
+        assertThat(results.hits.map { it.pageId }).containsExactly("p1", "p2", "p4").inOrder()
+
+        assertThat(search.ask("IKEA not desk").getOrNull()!!.hits.map { it.pageId })
+            .containsExactly("p1", "p2", "p4").inOrder()
+        assertThat(search.ask("IKEA -desk").getOrNull()!!.hits.map { it.pageId })
+            .containsExactly("p1", "p2", "p4").inOrder()
+    }
+
+    @Test
+    fun `a question that only leaves a word out lists the live documents without it`() = runTest {
+        libraryOfSix()
+
+        val results = search.ask("without desk").getOrNull()!!
+
+        assertThat(results.hits.map { it.pageId }).containsExactly("p1", "p2", "p4")
+        assertThat(results.hits.all { it.source == SearchSource.FILTER }).isTrue()
+        assertThat(results.answer).isNull()
+    }
+
+    @Test
+    fun `a left-out word is looked for in the title as well as the text`() = runTest {
+        libraryOfSix()
+
+        // "IKEA shelf" is the title of d4 and the first words of its text.
+        assertThat(search.ask("IKEA without shelf").getOrNull()!!.hits.map { it.pageId })
+            .containsExactly("p1", "p2", "p3").inOrder()
+    }
+
+    @Test
+    fun `one long document takes no more than three places before the other documents, and its other pages follow`() = runTest {
+        add("d1", "Lease contract", "document", LocalDate.of(2025, 6, 2), "contract alpha")
+        addExtraPage("d1", "Lease contract", "p1a", 1, "contract alpha")
+        addExtraPage("d1", "Lease contract", "p1b", 2, "contract alpha")
+        addExtraPage("d1", "Lease contract", "p1c", 3, "contract alpha")
+        addExtraPage("d1", "Lease contract", "p1d", 4, "contract alpha")
+        add("d2", "Other contract", "document", LocalDate.of(2025, 6, 2), "contract beta")
+
+        // Four places: the second document is among them, not behind the first document's four pages.
+        assertThat(search.ask("contract", limit = 4).getOrNull()!!.hits.map { it.pageId })
+            .containsExactly("p1", "p1a", "p1b", "p2").inOrder()
+        assertThat(search.ask("contract").getOrNull()!!.hits.map { it.pageId })
+            .containsExactly("p1", "p1a", "p1b", "p2", "p1c", "p1d").inOrder()
+    }
+
+    @Test
+    fun `spreadByDocument keeps the first three pages of each document in front, and the rest after them, in rank order`() {
+        fun hit(page: String, document: String) = SearchHit(
+            pageId = page,
+            documentId = document,
+            title = "t",
+            snippet = "",
+            rank = 0.0,
+            matchedInTitle = false,
+            source = SearchSource.WORD,
+        )
+        val ranked = listOf(hit("a1", "A"), hit("a2", "A"), hit("a3", "A"), hit("a4", "A"), hit("b1", "B"), hit("c1", "C"))
+
+        assertThat(spreadByDocument(ranked, 10).map { it.pageId })
+            .containsExactly("a1", "a2", "a3", "b1", "c1", "a4").inOrder()
+        assertThat(spreadByDocument(ranked, 3).map { it.pageId }).containsExactly("a1", "a2", "a3").inOrder()
+    }
+
+    /** Adds one more page of text to a document already added, indexed the way [add] indexes its page. */
+    private suspend fun addExtraPage(documentId: String, title: String, pageId: String, pageIndex: Int, text: String) {
+        words.addPage(pageId, documentId, text, title, 0L)
+        semanticDao.addPage(pageId, documentId, text, pageIndex)
+    }
+
     companion object {
         val TODAY: LocalDate = LocalDate.of(2026, 10, 17)
     }

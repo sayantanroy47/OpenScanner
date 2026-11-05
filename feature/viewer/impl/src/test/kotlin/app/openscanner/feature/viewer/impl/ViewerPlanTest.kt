@@ -5,6 +5,7 @@ import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.tiles.RenderLevels
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.SearchHit
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -117,5 +118,18 @@ class ViewerPlanTest {
 
         assertThat(RenderLevels.scaleOf(level) * letter.height).isAtMost(ViewerPlan.THUMBNAIL_EDGE_PX.toFloat())
         assertThat(level).isLessThan(ViewerPlan.previewLevel(letter, ViewerPlan.PREVIEW_EDGE_PX))
+    }
+
+    @Test
+    fun the_hits_of_a_page_are_found_from_the_first_one_on_it() {
+        val hits = listOf(0, 0, 2, 2, 2, 5).map { page -> SearchHit(page = page, rects = emptyList(), excerpt = "x") }
+
+        assertThat(ViewerPlan.firstHitOn(hits, 0)).isEqualTo(0)
+        assertThat(ViewerPlan.firstHitOn(hits, 2)).isEqualTo(2)
+        assertThat(ViewerPlan.firstHitOn(hits, 5)).isEqualTo(5)
+        // A page with no hit gives the first hit after it, and a page past the last gives the end of the list.
+        assertThat(ViewerPlan.firstHitOn(hits, 3)).isEqualTo(5)
+        assertThat(ViewerPlan.firstHitOn(hits, 9)).isEqualTo(hits.size)
+        assertThat(ViewerPlan.firstHitOn(emptyList(), 0)).isEqualTo(0)
     }
 }

@@ -7,6 +7,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,12 +23,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,12 +43,19 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsChip
@@ -70,6 +81,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * Maps a pointer to the page it is on and where, in page points. Null when it is not over a page. A trimmed page is laid out from the
@@ -111,19 +123,54 @@ private fun frameOf(state: PdfViewerState, page: Int): PageFrame? {
         .firstOrNull { it.page == page }
 }
 
-/** A page point on the screen, for the frame [frame]. */
+/**
+ * A page point on the screen, for the frame [frame]. A trimmed page is laid out from its crop's corner, so that corner is taken off the
+ * point first: the inverse of [pageHit], which adds it back. Without it the overlay drew each stroke, handle and outline the crop's
+ * width off from the pen, and the stroke jumped when the page was drawn again (A7b-001).
+ */
 private fun screenOf(state: PdfViewerState, frame: PageFrame, point: PdfPoint): Offset {
     val scale = state.layout?.pixelsPerPoint ?: 1f
-    return Offset(frame.left + point.x * scale - state.scroll.x, frame.top + point.y * scale - state.scroll.y)
+    val origin = AnnotateGeometry.drawnOrigin(state.cropOf(frame.page))
+    return Offset(
+        frame.left + (point.x - origin.x) * scale - state.scroll.x,
+        frame.top + (point.y - origin.y) * scale - state.scroll.y,
+    )
+}
+
+/**
+ * Chooses the note tool and taps it at the middle of the page being read, so a note is started there as a tap would start it. False when
+ * the page has no size yet.
+ */
+private fun addNoteAtCentre(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit): Boolean {
+    val page = state.currentPage
+    val size = state.layoutSize(page) ?: return false
+    // The middle of the drawn area, in the page's own points: a trimmed page's size is its content box, so its crop is added back.
+    val centre = AnnotateGeometry.centreOf(size.width, size.height, state.cropOf(page))
+    onAction(PdfViewerAction.Annotate(AnnotateAction.SelectTool(AnnotateTool.NOTE)))
+    onAction(PdfViewerAction.Annotate(AnnotateAction.Press(page, centre, pressure = 1f, stylus = false)))
+    onAction(PdfViewerAction.Annotate(AnnotateAction.Release(page, centre)))
+    return true
 }
 
 /** Whether a pointer of [type] draws: a stylus always does; a finger only when the person has chosen to draw with it. */
 internal fun drawsWith(type: PointerType, fingerDraws: Boolean): Boolean = type != PointerType.Touch || fingerDraws
 
+/** Whether [type] is a pen: its first touch turns finger drawing off, for palm rejection (D3-017). A mouse is not a pen. */
+internal fun isPen(type: PointerType): Boolean = type == PointerType.Stylus || type == PointerType.Eraser
+
+/**
+ * Whether a drawing gesture becomes a scroll: a finger stroke that a second finger joins is a two-finger scroll or zoom, as in Acrobat
+ * and Xodo (D3-017). A pen stroke stays a stroke whatever else touches the screen.
+ */
+internal fun becomesScroll(downType: PointerType, pressedPointers: Int): Boolean = downType == PointerType.Touch && pressedPointers > 1
+
 /**
  * The layer annotate mode draws on and takes its pointer input from (M3 3.3, FR-ANN-002): the gesture in progress, the selection
- * and its handle, and the press, drag and release it sends to the session. A finger scrolls the pages unless the person has
- * chosen to draw with it; a stylus always draws. The annotations already on the pages are drawn by the page itself.
+ * and its handle, and the press, drag and release it sends to the session. A stylus always draws; one finger draws while finger
+ * drawing is on, and two fingers scroll and zoom. The annotations already on the pages are drawn by the page itself.
+ *
+ * The layer lies over the pages, and of two overlapping layers only the topmost takes a touch, so the pages under it see none while
+ * annotate mode is on. A touch that does not draw is therefore scrolled and zoomed here, with the actions the pages send (D3-017).
  */
 @Composable
 internal fun AnnotateOverlay(
@@ -134,21 +181,42 @@ internal fun AnnotateOverlay(
     val latest by rememberUpdatedState(state)
     val ui = state.annotate
     val description = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_area)
+    val addNote = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_add_note)
     val wet = remember { WetInkLayer() }
     val accent = OsTheme.colors.accent
+    val flingScope = rememberCoroutineScope()
+    val fling = remember { FlingState() }
     Box(modifier = modifier.fillMaxSize()) {
         WetInkSurface(layer = wet, modifier = Modifier.fillMaxSize())
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .semantics { contentDescription = description }
-                .pointerInput(ui.active, ui.fingerDraws) {
+                .semantics {
+                    contentDescription = description
+                    // A touch drag cannot be made by a screen reader, so the note tool places one at the middle of the page instead.
+                    customActions = listOf(CustomAccessibilityAction(addNote) { addNoteAtCentre(latest, onAction) })
+                }
+                // Keyed on the mode only: finger drawing is read from the latest state, so the first stylus touch, which turns it
+                // off, does not restart the input and cut the stroke it began.
+                .pointerInput(ui.active) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        if (!latest.annotate.active || !drawsWith(down.type, latest.annotate.fingerDraws)) {
+                        if (!latest.annotate.active) return@awaitEachGesture
+                        fling.stop()
+                        if (isPen(down.type) && !latest.annotate.stylusSeen) {
+                            onAction(PdfViewerAction.Annotate(AnnotateAction.StylusSeen))
+                        }
+                        // A finger that does not draw, or a touch off the pages, scrolls and zooms them.
+                        val hit = if (drawsWith(down.type, latest.annotate.fingerDraws)) {
+                            pageHit(latest, down.position.x, down.position.y)
+                        } else {
+                            null
+                        }
+                        if (hit == null) {
+                            scrollPages(onAction) { velocity -> flingPages(fling, flingScope, velocity, onAction) }
                             return@awaitEachGesture
                         }
-                        val (page, first) = pageHit(latest, down.position.x, down.position.y) ?: return@awaitEachGesture
+                        val (page, first) = hit
                         down.consume()
                         val stylus = down.type != PointerType.Touch
                         onAction(PdfViewerAction.Annotate(AnnotateAction.Press(page, first, down.pressure, stylus)))
@@ -163,8 +231,13 @@ internal fun AnnotateOverlay(
                         // The pressures the stroke has had so far, averaged as the stored stroke's are when it is released.
                         var pressureSum = down.pressure
                         var pressureCount = 1
+                        var scrolled = false
                         while (true) {
                             val event = awaitPointerEvent()
+                            if (becomesScroll(down.type, event.changes.count { it.pressed })) {
+                                scrolled = true
+                                break
+                            }
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (change.positionChanged() || change.historical.isNotEmpty()) {
                                 for (past in change.historical) {
@@ -191,6 +264,12 @@ internal fun AnnotateOverlay(
                             if (!change.pressed) break
                         }
                         if (wetStyle != null) wet.clear()
+                        if (scrolled) {
+                            // A second finger joined: the stroke so far is dropped, and the rest of the touch scrolls and zooms.
+                            onAction(PdfViewerAction.Annotate(AnnotateAction.CancelGesture))
+                            scrollPages(onAction) { velocity -> flingPages(fling, flingScope, velocity, onAction) }
+                            return@awaitEachGesture
+                        }
                         onAction(PdfViewerAction.Annotate(AnnotateAction.Release(page, last)))
                     }
                 },
@@ -392,7 +471,8 @@ private fun DrawScope.drawMarkup(
                 lineTo(ll.x, ll.y)
                 close()
             }
-            drawPath(path = path, color = color.copy(alpha = HIGHLIGHT_ALPHA))
+            // The highlight is drawn at the opacity the person chose, as it is stored, not at the tool's default (A7b-013).
+            drawPath(path = path, color = color.copy(alpha = state.annotate.opacity))
         }
         AnnotationKind.UNDERLINE -> drawLine(color, ll, lr, strokeWidth = DRAFT_STROKE_PX)
         AnnotationKind.STRIKE_OUT -> {
@@ -443,6 +523,36 @@ private fun DrawScope.drawHandle(
     drawCircle(color = accent, radius = HANDLE_RADIUS_PX, center = corner)
 }
 
+/**
+ * Scrolls and zooms the pages for the rest of the touch, until the last finger lifts: pinches zoom about their centre and drags pan,
+ * as the pages do outside annotate mode. [onRelease] is given the velocity at the lift, for the fling.
+ */
+private suspend fun AwaitPointerEventScope.scrollPages(onAction: (PdfViewerAction) -> Unit, onRelease: (Offset) -> Unit) {
+    val tracker = VelocityTracker()
+    do {
+        val event = awaitPointerEvent()
+        val zoom = event.calculateZoom()
+        val pan = event.calculatePan()
+        if (zoom != 1f) {
+            val centroid = event.calculateCentroid(useCurrent = true)
+            onAction(PdfViewerAction.ZoomBy(zoom, centroid.x, centroid.y))
+        }
+        // The finger moves the content with it, so the scroll moves the other way.
+        if (pan != Offset.Zero) onAction(PdfViewerAction.Moved(dx = -pan.x, dy = -pan.y))
+        event.changes.forEach { change ->
+            tracker.addPosition(change.uptimeMillis, change.position)
+            if (change.positionChanged()) change.consume()
+        }
+    } while (event.changes.any { it.pressed })
+    val velocity = tracker.calculateVelocity()
+    onRelease(Offset(velocity.x, velocity.y))
+}
+
+/** Keeps the pages moving after a scroll in annotate mode, as they do outside it. */
+private fun flingPages(fling: FlingState, scope: CoroutineScope, velocity: Offset, onAction: (PdfViewerAction) -> Unit) {
+    fling.start(scope, velocity) { delta -> onAction(PdfViewerAction.Moved(dx = -delta.x, dy = -delta.y)) }
+}
+
 /** A colour as Compose draws it. */
 internal fun PdfColor.toColor(): Color = Color(red = red, green = green, blue = blue)
 
@@ -468,6 +578,13 @@ internal fun AnnotateToolbar(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // First in the row, where it is seen: at the end of the tools it was off the screen (D3-017).
+                OsChip(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_finger),
+                    selected = ui.fingerDraws,
+                    onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.ToggleFingerDraws)) },
+                    modifier = Modifier.padding(end = 6.dp),
+                )
                 for (tool in AnnotateTool.entries) {
                     OsChip(
                         text = stringResource(toolLabel(tool)),
@@ -476,11 +593,6 @@ internal fun AnnotateToolbar(
                         modifier = Modifier.padding(end = 6.dp),
                     )
                 }
-                OsChip(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_finger),
-                    selected = ui.fingerDraws,
-                    onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.ToggleFingerDraws)) },
-                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -657,7 +769,14 @@ internal fun AnnotatePendingPanel(
             OsTextField(
                 value = pending.text,
                 onValueChange = { onAction(PdfViewerAction.Annotate(AnnotateAction.TextChanged(it))) },
-                label = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_text_hint),
+                // A link box asks for the address it opens; a note or text box asks for its words (A7b-005).
+                label = stringResource(
+                    if (pending.kind == AnnotationKind.LINK) {
+                        ViewerR.string.os_feature_viewer_impl_annotate_link_hint
+                    } else {
+                        ViewerR.string.os_feature_viewer_impl_annotate_text_hint
+                    },
+                ),
                 singleLine = false,
             )
             Row(
@@ -696,6 +815,7 @@ internal fun AnnotateMessageBar(
             AnnotateMessage.NOTHING_TO_SAVE -> ViewerR.string.os_feature_viewer_impl_annotate_message_nothing
             AnnotateMessage.STAMP_NOT_REMOVABLE -> ViewerR.string.os_feature_viewer_impl_annotate_message_stamp_kept
             AnnotateMessage.LINK_ADDRESS_INVALID -> ViewerR.string.os_feature_viewer_impl_annotate_link_invalid
+            AnnotateMessage.COMMENT_SCRIPT_NOT_DRAWABLE -> ViewerR.string.os_feature_viewer_impl_annotate_script_not_drawable
             AnnotateMessage.PICTURE_UNREADABLE -> ViewerR.string.os_feature_viewer_impl_annotate_message_picture
             AnnotateMessage.NO_LINKS_FOUND -> ViewerR.string.os_feature_viewer_impl_annotate_message_no_links
             AnnotateMessage.NOTHING_TO_REMOVE ->
@@ -706,6 +826,8 @@ internal fun AnnotateMessageBar(
             AnnotateMessage.FLATTENED -> ViewerR.string.os_feature_viewer_impl_annotate_message_flattened
             AnnotateMessage.FLATTEN_REFUSED -> ViewerR.string.os_feature_viewer_impl_annotate_message_flatten_refused
             AnnotateMessage.VOICE_EMPTY -> ViewerR.string.os_feature_viewer_impl_annotate_message_voice_empty
+            AnnotateMessage.NO_TEXT_TO_MARK -> ViewerR.string.os_feature_viewer_impl_annotate_message_no_text
+            AnnotateMessage.NOTHING_TO_FLATTEN -> ViewerR.string.os_feature_viewer_impl_annotate_message_nothing_to_flatten
         },
     )
     GlassSurface(
@@ -719,7 +841,8 @@ internal fun AnnotateMessageBar(
             text = text,
             style = AppType.pageCounter,
             color = OsTheme.colors.ink,
-            modifier = Modifier.padding(16.dp),
+            // Read out as it appears: a saved note or a refused change is otherwise silent to TalkBack.
+            modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
 }
@@ -753,7 +876,11 @@ private fun WidthDot(width: Float, selected: Boolean, label: String, onClick: ()
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(TOUCH_TARGET)
-            .semantics { contentDescription = label }
+            // The chosen width is said as chosen, as the colour swatches say theirs (the dots look alike to TalkBack otherwise).
+            .semantics {
+                contentDescription = label
+                this.selected = selected
+            }
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Box(
@@ -832,7 +959,6 @@ private val BAR_SHAPE = RoundedCornerShape(28.dp)
 private val BAR_INSET = 12.dp
 private val TOUCH_TARGET = 48.dp
 private val SWATCH_SIZE = 24.dp
-private const val HIGHLIGHT_ALPHA = 0.4f
 private const val TEXT_BOX_ALPHA = 0.6f
 private const val DRAFT_STROKE_PX = 2f
 private const val SELECTION_STROKE_PX = 2f

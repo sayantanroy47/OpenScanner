@@ -60,7 +60,7 @@ interface CardDao {
         """
         SELECT * FROM document
         WHERE trashedAt IS NULL AND isDraft = 0 AND sourceMode IN (:sourceModes)
-        ORDER BY title COLLATE NOCASE ASC, id ASC
+        ORDER BY sortTitle ASC, title ASC, id ASC
         """,
     )
     fun observeShelf(sourceModes: List<String>): Flow<List<DocumentEntity>>
@@ -122,7 +122,7 @@ interface LinkDao {
         FROM linked_document l
         JOIN document d ON d.id = l.linkedId
         WHERE l.documentId = :documentId AND d.trashedAt IS NULL AND d.isDraft = 0
-        ORDER BY d.title COLLATE NOCASE ASC, d.id ASC
+        ORDER BY d.sortTitle ASC, d.title ASC, d.id ASC
         """,
     )
     fun observeLinked(documentId: String): Flow<List<LinkedDocumentRow>>
@@ -133,6 +133,16 @@ interface LinkDao {
 
     @Query("DELETE FROM linked_document WHERE documentId = :documentId AND linkedId = :linkedId")
     suspend fun unlink(documentId: String, linkedId: String)
+
+    /**
+     * Removes the link between two documents in both directions, in one transaction: a process that dies between the two deletes
+     * would otherwise leave a link that only one document can see (A14b-012).
+     */
+    @Transaction
+    suspend fun unlinkBoth(first: String, second: String) {
+        unlink(first, second)
+        unlink(second, first)
+    }
 
     @Query("SELECT COUNT(*) FROM linked_document WHERE documentId = :documentId AND linkedId = :linkedId")
     suspend fun countOf(documentId: String, linkedId: String): Int
@@ -149,7 +159,7 @@ interface PersonDao {
                (SELECT COUNT(*) FROM document_person dp JOIN document d ON d.id = dp.documentId
                 WHERE dp.personId = p.id AND d.trashedAt IS NULL AND d.isDraft = 0) AS documentCount
         FROM person p
-        ORDER BY p.name COLLATE NOCASE ASC, p.id ASC
+        ORDER BY p.sortKey ASC, p.name ASC, p.id ASC
         """,
     )
     fun observeAll(): Flow<List<PersonRow>>
@@ -163,7 +173,7 @@ interface PersonDao {
         FROM person p
         JOIN document_person link ON link.personId = p.id
         WHERE link.documentId = :documentId
-        ORDER BY p.name COLLATE NOCASE ASC, p.id ASC
+        ORDER BY p.sortKey ASC, p.name ASC, p.id ASC
         """,
     )
     fun observeOfDocument(documentId: String): Flow<List<PersonRow>>
@@ -181,7 +191,7 @@ interface PersonDao {
         FROM document d
         JOIN document_person dp ON dp.documentId = d.id
         WHERE dp.personId = :personId AND d.trashedAt IS NULL AND d.isDraft = 0
-        ORDER BY dp.expiresAt IS NULL ASC, dp.expiresAt ASC, d.title COLLATE NOCASE ASC, d.id ASC
+        ORDER BY dp.expiresAt IS NULL ASC, dp.expiresAt ASC, d.sortTitle ASC, d.title ASC, d.id ASC
         """,
     )
     fun observeDocuments(personId: String): Flow<List<PersonDocumentRow>>
@@ -242,7 +252,7 @@ interface KitDao {
                (SELECT COUNT(*) FROM kit_item i JOIN document d ON d.id = i.documentId
                 WHERE i.kitId = k.id AND d.trashedAt IS NULL AND d.isDraft = 0) AS filledCount
         FROM kit k
-        ORDER BY k.name COLLATE NOCASE ASC, k.id ASC
+        ORDER BY k.sortKey ASC, k.name ASC, k.id ASC
         """,
     )
     fun observeAll(): Flow<List<KitRow>>

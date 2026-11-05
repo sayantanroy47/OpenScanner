@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -20,6 +21,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.theme.OsTheme
 
 /**
@@ -53,11 +56,9 @@ enum class DetectionPhase {
 /**
  * The edge-search light: dashes that travel while the detector is looking, then a solid edge when it locks.
  *
- * **Under reduce motion, [DetectionPhase.SEARCHING] draws nothing moving.** The travelling dashes are the
- * purest example of decoration in this app — they carry no information a static hint does not — so with
- * motion off the screen shows the locked edge or nothing, and the guidance text (FR-CAP-003) is what tells
- * the user to keep moving. That is the honest reading of "renders its resting end state": the rest state of a
- * search is *not searching*.
+ * **Under reduce motion, [DetectionPhase.SEARCHING] keeps its dashes but they do not travel.** The moving dashes are the
+ * purest example of decoration in this app: the dashes at rest still say "searching", the solid edge says "locked", and the
+ * guidance text (FR-CAP-003) tells the user to keep moving. The dash cycle is only animated while motion is on.
  *
  * @param phase what the detector currently reports.
  * @param path the edge to emphasise, as a list of points in the overlay's own coordinates. Empty draws
@@ -72,29 +73,34 @@ fun Modifier.detectionLight(
     val accent = OsTheme.colors.accent
     if (phase == DetectionPhase.IDLE || path.isEmpty()) return this
 
+    // The dash cycle is animated in pixels, because the dash path effect takes pixels. One full period in pixels is what
+    // makes the restart seamless, so the target is converted from the same dp values the pattern is drawn with.
+    val periodPx = with(LocalDensity.current) { DASH_PERIOD.dp.toPx() }
     // The dashes only move while searching, and only when motion is allowed.
-    val dashOffset = if (phase == DetectionPhase.SEARCHING && motion.animationsEnabled) {
+    // A state, read in the draw below: the dashes travel by redrawing the edge, not by recomposing the screen every frame.
+    val dashOffset: State<Float>? = if (phase == DetectionPhase.SEARCHING && motion.animationsEnabled) {
         val transition = rememberInfiniteTransition(label = "detectionLight")
-        val animated by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
-            targetValue = DASH_PERIOD,
+            targetValue = periodPx,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = DASH_CYCLE_MILLIS, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "detectionDashOffset",
         )
-        animated
     } else {
         // Locked, or motion is off: dashes at rest. A locked edge is solid, which is drawn below.
-        0f
+        null
     }
 
     return this.drawWithContent {
         drawContent()
-        val width = if (phase == DetectionPhase.LOCKED) LOCKED_STROKE else SEARCHING_STROKE
+        // Strokes and dashes are dp, so the light is the same thickness on every screen. They were pixels, which made the
+        // edge a hairline on a 3x phone.
+        val width = (if (phase == DetectionPhase.LOCKED) LOCKED_STROKE else SEARCHING_STROKE).dp.toPx()
         val effect = if (phase == DetectionPhase.SEARCHING) {
-            PathEffect.dashPathEffect(floatArrayOf(DASH_LENGTH, DASH_GAP), dashOffset)
+            PathEffect.dashPathEffect(floatArrayOf(DASH_LENGTH.dp.toPx(), DASH_GAP.dp.toPx()), dashOffset?.value ?: 0f)
         } else {
             null
         }

@@ -86,11 +86,20 @@ fun OsBeforeAfter(
         modifier
             .fillMaxSize()
             .pointerInput(rtl) {
-                detectHorizontalDragGestures { pointer, dx ->
+                // The drag is measured from where it started, not from the split as the last composition saw it: touch events
+                // can arrive several times a frame, and each one would otherwise start from the same stale value and lose the others.
+                var startValue = 0f
+                var travelled = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        startValue = current
+                        travelled = 0f
+                    },
+                ) { pointer, dx ->
                     pointer.consume()
                     val width = size.width.toFloat().coerceAtLeast(1f)
-                    val delta = (if (rtl) -dx else dx) / width
-                    change((current + delta).coerceIn(0f, 1f))
+                    travelled += if (rtl) -dx else dx
+                    change((startValue + travelled / width).coerceIn(0f, 1f))
                 }
             }
             .semantics {

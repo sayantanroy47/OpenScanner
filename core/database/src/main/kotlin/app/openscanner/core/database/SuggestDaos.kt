@@ -144,7 +144,7 @@ interface CorrespondentDao {
         SELECT c.id AS id, c.name AS name, c.taxId AS taxId, c.iban AS iban,
                (SELECT COUNT(*) FROM document d WHERE d.correspondentId = c.id AND d.trashedAt IS NULL AND d.isDraft = 0) AS documentCount
         FROM correspondent c
-        ORDER BY c.name COLLATE NOCASE ASC, c.id ASC
+        ORDER BY c.sortKey ASC, c.name ASC, c.id ASC
         """,
     )
     fun observeAll(): Flow<List<CorrespondentRow>>
@@ -221,10 +221,10 @@ interface CorrespondentDao {
 /** Custom typed fields per document type, and their values per document (M6 6.1-05, FR-AI-007). */
 @Dao
 interface CustomFieldDao {
-    @Query("SELECT * FROM custom_field_def WHERE docType = :docType ORDER BY sortOrder ASC, name COLLATE NOCASE ASC, id ASC")
+    @Query("SELECT * FROM custom_field_def WHERE docType = :docType ORDER BY sortOrder ASC, sortKey ASC, name ASC, id ASC")
     fun observeDefs(docType: String): Flow<List<CustomFieldDefEntity>>
 
-    @Query("SELECT * FROM custom_field_def WHERE docType = :docType ORDER BY sortOrder ASC, name COLLATE NOCASE ASC, id ASC")
+    @Query("SELECT * FROM custom_field_def WHERE docType = :docType ORDER BY sortOrder ASC, sortKey ASC, name ASC, id ASC")
     suspend fun defsFor(docType: String): List<CustomFieldDefEntity>
 
     @Query("SELECT * FROM custom_field_def WHERE id = :id")

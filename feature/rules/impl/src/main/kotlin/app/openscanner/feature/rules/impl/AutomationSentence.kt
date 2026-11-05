@@ -14,6 +14,8 @@ import app.openscanner.core.model.RuleCondition
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.StepKind
 import app.openscanner.core.model.TagId
+import app.openscanner.core.model.TextMatcher
+import app.openscanner.core.model.TextSubject
 
 /*
  * The automation written as a sentence (Milestone R, R.7, pick A2): "When a receipt is scanned, read its totals, add it to
@@ -50,6 +52,9 @@ enum class SentenceKey {
     OR_MIDDLE,
     OR_END,
     COND_MENTIONS,
+    COND_MENTIONS_TITLE,
+    COND_MENTIONS_ISSUER,
+    COND_MATCH_HOW,
     COND_IS_TYPE,
     COND_TAGGED,
     COND_NOT_TAGGED,
@@ -88,6 +93,9 @@ interface SentenceWords {
     /** "a receipt": a document of a type, as a sentence names it. */
     fun typeNoun(type: DocumentType): String
 
+    /** The name a Rename step gives, in words ("Date · Issuer"): the tokens of its template, never braces. */
+    fun renameTemplate(template: String): String
+
     /** "day", "week", "month". */
     fun cadence(cadence: Cadence): String
 
@@ -96,6 +104,9 @@ interface SentenceWords {
 
     /** One tag's name. */
     fun tag(id: TagId): String
+
+    /** How a text condition matches, in words that follow "(" and ")": "all of the words", "a pattern" (A11e). */
+    fun matcher(matcher: TextMatcher): String
 
     /** A destination's or profile's name. */
     fun destination(id: String): String
@@ -199,8 +210,23 @@ object AutomationSentence {
 
     /** One condition: "it mentions Lidl, Aldi". */
     fun condition(condition: RuleCondition, words: SentenceWords): List<Span> = when (condition) {
-        is RuleCondition.TextContains ->
-            SentenceFormat.format(words.template(SentenceKey.COND_MENTIONS), listOf(bold(condition.terms.trim())))
+        is RuleCondition.TextContains -> {
+            // The sentence says where the words are looked for and how they match, so it is what the condition does (A11e).
+            val key = when (condition.subject) {
+                TextSubject.TEXT -> SentenceKey.COND_MENTIONS
+                TextSubject.TITLE -> SentenceKey.COND_MENTIONS_TITLE
+                TextSubject.ISSUER -> SentenceKey.COND_MENTIONS_ISSUER
+            }
+            val mentions = SentenceFormat.format(words.template(key), listOf(bold(condition.terms.trim())))
+            if (condition.matcher == TextMatcher.ANY_WORD) {
+                mentions
+            } else {
+                SentenceFormat.format(
+                    words.template(SentenceKey.COND_MATCH_HOW),
+                    listOf(mentions, plain(words.matcher(condition.matcher))),
+                )
+            }
+        }
         is RuleCondition.DocumentTypeIs ->
             SentenceFormat.format(words.template(SentenceKey.COND_IS_TYPE), listOf(bold(words.typeNoun(condition.type))))
         is RuleCondition.HasTag -> SentenceFormat.format(
@@ -225,7 +251,10 @@ object AutomationSentence {
 
     /** One step: "file it in Receipts 2026". */
     fun step(step: AutomationStep, words: SentenceWords): List<Span> = when (step) {
-        is AutomationStep.Rename -> SentenceFormat.format(words.template(SentenceKey.STEP_RENAME), emptyList())
+        is AutomationStep.Rename -> SentenceFormat.format(
+            words.template(SentenceKey.STEP_RENAME),
+            listOf(bold(words.renameTemplate(step.template))),
+        )
         is AutomationStep.MoveToFolder -> when (val folder = step.folder) {
             null -> SentenceFormat.format(words.template(SentenceKey.STEP_MOVE_TOP), emptyList())
             else -> SentenceFormat.format(words.template(SentenceKey.STEP_MOVE), listOf(bold(words.folder(folder))))

@@ -121,7 +121,11 @@ internal fun isComicPage(name: String): Boolean {
     return extension in PICTURE_EXTENSIONS
 }
 
-private val PICTURE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
+/**
+ * The pictures a comic page can be made from: the formats the picture import reads (A5b-024), so a GIF, bitmap or HEIC page is not
+ * dropped without a word.
+ */
+private val PICTURE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
 
 /**
  * Orders two names so that runs of digits compare by their value and everything else by its text. Case is ignored so `Page` and

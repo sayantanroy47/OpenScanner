@@ -6,6 +6,7 @@ import androidx.room3.Entity
 import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
+import app.openscanner.core.model.NameSortKey
 
 /**
  * The document table (ARD 7.2 DOCUMENT).
@@ -24,6 +25,21 @@ import androidx.room3.PrimaryKey
         Index(value = ["folderId"]),
         // The "all documents from this correspondent" view (schema 18).
         Index(value = ["correspondentId"]),
+        // The PDF copy of a scan is found by the scan (schema 29, A14-007); the index also serves the foreign key's SET NULL.
+        Index(value = ["pdfCopyOf"]),
+        // "Already in your library" is a lookup by the imported file's hash (schema 29, A9-D01).
+        Index(value = ["contentSha256"]),
+    ],
+    foreignKeys = [
+        // A PDF copy outlives its scan as a PDF of its own: deleting the scan for good only clears the link (schema 29, A14-007).
+        // Added to the existing table with `ALTER TABLE ... ADD COLUMN ... REFERENCES`, which SQLite allows for a column whose
+        // default is NULL, so the table is not rebuilt (see MigrationSchema29).
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["pdfCopyOf"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
     ],
 )
 data class DocumentEntity(
@@ -88,7 +104,35 @@ data class DocumentEntity(
     @ColumnInfo(name = "first_line", defaultValue = "NULL") val firstLine: String? = null,
     /** The label of the app a document was shared in from, or null for one made here (schema 27, Milestone R R.5). */
     @ColumnInfo(name = "source_app", defaultValue = "NULL") val sourceApp: String? = null,
-)
+    /**
+     * For a PDF made from a scan for the PDF tools, the scan's id (schema 29, A14-007); null for every other document. A foreign key
+     * with SET NULL: the copy stays a PDF of its own once the scan is deleted for good.
+     */
+    @ColumnInfo(name = "pdfCopyOf", defaultValue = "NULL") val pdfCopyOf: String? = null,
+    /**
+     * The scan's `updatedAt` when this copy was last built from it (schema 29). The copy is current while the scan has not changed
+     * since; a newer scan means the copy is built again, as a new version of the same document.
+     */
+    @ColumnInfo(name = "pdfCopySourceAt", defaultValue = "NULL") val pdfCopySourceAt: Long? = null,
+    /**
+     * The SHA-256 (lower-case hex) of the file this document was imported from (schema 29, A9-D01), so importing the same file again
+     * warns. Null for a document that was not imported from one file, and for an older PDF import until it is hashed on demand.
+     */
+    @ColumnInfo(name = "contentSha256", defaultValue = "NULL") val contentSha256: String? = null,
+    /**
+     * The size of the last export built from this document (schema 29, A10-104), for the Files app's size column. Cleared when the
+     * content changes, because an export of the old content no longer says how large the document is.
+     */
+    @ColumnInfo(name = "exportSizeBytes", defaultValue = "NULL") val exportSizeBytes: Long? = null,
+) {
+    /**
+     * The title's sort key ([NameSortKey], schema 29, A14b-006): what the library's Name sort orders by. A property of the class
+     * body, computed from [title], so every row built or copied with a new title carries the matching key without a caller having to
+     * remember it; a row read back gets the stored key, which is the same. The two `UPDATE ... SET title` queries write it too.
+     */
+    @ColumnInfo(name = "sortTitle", defaultValue = "''")
+    var sortTitle: String = NameSortKey.of(title)
+}
 
 /**
  * A folder in the library's tree (FR-LIB-002, schema 11).
@@ -117,7 +161,11 @@ data class FolderEntity(
     @ColumnInfo(name = "sortOrder", defaultValue = "0") val sortOrder: Int = 0,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
-)
+) {
+    /** The name's sort key ([NameSortKey], schema 29, A14b-006), kept with the name the same way as `document.sortTitle`. */
+    @ColumnInfo(name = "sortKey", defaultValue = "''")
+    var sortKey: String = NameSortKey.of(name)
+}
 
 /**
  * A tag (FR-LIB-002, schema 11). The name is unique; the repository compares names without regard to case before it writes,
@@ -131,7 +179,11 @@ data class TagEntity(
     @PrimaryKey @ColumnInfo(name = "id") val id: String,
     @ColumnInfo(name = "name") val name: String,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
-)
+) {
+    /** The name's sort key ([NameSortKey], schema 29, A14b-006), kept with the name the same way as `document.sortTitle`. */
+    @ColumnInfo(name = "sortKey", defaultValue = "''")
+    var sortKey: String = NameSortKey.of(name)
+}
 
 /**
  * The tags a document carries (FR-LIB-002, schema 11). A row goes with either end: deleting a document or a tag removes it.
@@ -199,6 +251,8 @@ data class PageEntity(
     @ColumnInfo(name = "qualityFlags", defaultValue = "0") val qualityFlags: Int = 0,
     /** True once the user dismissed the retake suggestion for this page (schema 3). */
     @ColumnInfo(name = "qualityDismissed", defaultValue = "0") val qualityDismissed: Boolean = false,
+    /** When the page was taken, epoch milliseconds; null for a page made before this was kept (schema 30, A8-010). */
+    @ColumnInfo(name = "capturedAt") val capturedAt: Long? = null,
 )
 
 /**

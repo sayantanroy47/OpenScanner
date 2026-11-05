@@ -11,6 +11,14 @@ class LensChoiceTest {
     private val fixed = LensCandidate("4", minFocusDiopters = 0f, equivalentMm = 26f)
 
     @Test
+    fun each_lens_is_named_by_its_kind_for_the_lens_row() {
+        assertThat(LensOption("2", 13f, true).kind).isEqualTo(LensKind.ULTRA_WIDE)
+        assertThat(LensOption("0", 24f, true).kind).isEqualTo(LensKind.MAIN)
+        assertThat(LensOption("3", 70f, false).kind).isEqualTo(LensKind.TELEPHOTO)
+        assertThat(LensOption("5", null, false).kind).isEqualTo(LensKind.UNKNOWN)
+    }
+
+    @Test
     fun the_closest_focusing_lens_wins() {
         assertThat(LensChoice.pick(listOf(telephoto, main))).isEqualTo("0")
     }

@@ -31,7 +31,6 @@ object WatermarkImages {
         return sample
     }
 
-    /** The picture at [uri] as a JPEG with its size, or null when it cannot be read as an image. */
     /**
      * The bytes of the picture at [uri], or null when they cannot be read: the file may have gone, or the app may no longer be
      * allowed to open it. That is a picture that cannot be used, not a crash.
@@ -44,6 +43,7 @@ object WatermarkImages {
         null
     }
 
+    /** The picture at [uri] as a JPEG with its pixel size, or null when it cannot be read as an image. */
     fun load(context: Context, uri: Uri): WatermarkImageSource? {
         // The bytes are read once: a camera photo carries its rotation in an EXIF tag, which only UprightBitmap reads, so the
         // picture is turned upright from them. A picture that is not a camera photo has no tag and decodes as it is stored.

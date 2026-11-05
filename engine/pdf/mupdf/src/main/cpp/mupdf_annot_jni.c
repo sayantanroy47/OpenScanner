@@ -19,6 +19,7 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
+#include "jni_text.h"
 #include "mupdf_reader.h"
 
 // The values of one annotation in the array `annotations` returns, in this order. The Kotlin side reads the same indices.
@@ -149,8 +150,10 @@ typedef struct {
     unsigned char *attachment_bytes;
 } ReviewWrite;
 
+// Keeps the caught error's message and marks the error handled (fz_catch does not, and the next throw would log the old
+// error as unhandled).
 static void annot_remember_error(PdfReader *r) {
-    const char *message = fz_caught_message(r->ctx);
+    const char *message = fz_convert_error(r->ctx, NULL);
     strncpy(r->error, message ? message : "unknown error", sizeof(r->error) - 1);
     r->error[sizeof(r->error) - 1] = '\0';
 }
@@ -395,6 +398,7 @@ static void annot_read_review(fz_context *ctx, AnnotPage *p, pdf_annot *annot, A
         }
         fz_catch(ctx) {
             // The audio is left out, and the comment stays with its place and text.
+            fz_report_error(ctx);
             v->attachment_length = 0;
         }
     }
@@ -502,7 +506,7 @@ static void annot_read(fz_context *ctx, AnnotPage *p, pdf_annot *annot, AnnotVal
         annot_read_review(ctx, p, annot, v);
     }
     fz_catch(ctx) {
-        (void)0;
+        fz_report_error(ctx);
     }
 }
 
@@ -571,6 +575,12 @@ static unsigned char *bytes_of(JNIEnv *env, jbyteArray array, int *length) {
 static void annot_apply(fz_context *ctx, AnnotPage *p, pdf_annot *annot, const AnnotWrite *w) {
     enum pdf_annot_type type = pdf_annot_type(ctx, annot);
     if ((int)type != w->type) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation type does not match the write");
+    // A free-text comment is drawn with the standard Helvetica (/Helv below). Text in a script it has no glyphs for would be stored
+    // while its appearance showed missing glyphs, so it is refused before anything changes, as a form field's is (A4e-D1). The
+    // caller removes a comment it has just created when the write is refused.
+    if (type == PDF_ANNOT_FREE_TEXT && w->contents != NULL && !os_standard_font_drawable(w->contents)) {
+        fz_throw(ctx, FZ_ERROR_ARGUMENT, "this text uses a script a comment cannot draw yet");
+    }
 
     pdf_set_annot_contents(ctx, annot, w->contents ? w->contents : "");
     pdf_set_annot_opacity(ctx, annot, w->opacity);
@@ -627,7 +637,14 @@ static void annot_apply(fz_context *ctx, AnnotPage *p, pdf_annot *annot, const A
         fz_point *points = (fz_point *)fz_malloc(ctx, sizeof(fz_point) * (size_t)(w->npoints > 0 ? w->npoints : 1));
         int i, total = 0;
         fz_try(ctx) {
-            for (i = 0; i < w->nstrokes; i++) total += w->strokes[i];
+            // Each count is checked on its own as it is added: a negative count (or one past the points) could otherwise still
+            // sum to the total, and MuPDF would read the points past their end for the stroke that claims too many (M2-002).
+            for (i = 0; i < w->nstrokes; i++) {
+                if (w->strokes[i] < 0 || w->strokes[i] > w->npoints - total) {
+                    fz_throw(ctx, FZ_ERROR_ARGUMENT, "an ink stroke claims more points than the ink has");
+                }
+                total += w->strokes[i];
+            }
             if (total != w->npoints) fz_throw(ctx, FZ_ERROR_ARGUMENT, "ink strokes do not add up to its points");
             for (i = 0; i < w->npoints; i++) points[i] = point_to_page(p, w->points[2 * i], w->points[2 * i + 1]);
             pdf_set_annot_ink_list(ctx, annot, w->nstrokes, w->strokes, points);
@@ -665,6 +682,8 @@ static void annot_apply(fz_context *ctx, AnnotPage *p, pdf_annot *annot, const A
     }
     if (type == PDF_ANNOT_TEXT) pdf_set_annot_icon_name(ctx, annot, "Note");
 
+    // Every write is a change, so it is dated now (A7b-X01): without /M a reader's comments list shows no date for the comment.
+    pdf_set_annot_modification_date(ctx, annot, (int64_t)time(NULL));
     annot_rect_set(ctx, p, annot, rect_to_page(p, w->rect));
 }
 
@@ -822,6 +841,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAn
                 annot_read(ctx, &p, annot, &values[i]);
             }
             fz_catch(ctx) {
+                fz_report_error(ctx);
                 annot_values_free(&values[i]);
                 values[i].id = 0;
             }
@@ -840,7 +860,11 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAn
     {
         int i;
         for (i = 0; i < count && values != NULL; i++) {
-            if (values[i].id != 0) annot_store(env, &values[i], result, i * ANNOT_STRIDE);
+            // A failed allocation leaves the exception pending, and no JNI call but a release may follow it (M2-004); the C
+            // copies are still released.
+            if (values[i].id != 0 && result != NULL && !(*env)->ExceptionCheck(env)) {
+                annot_store(env, &values[i], result, i * ANNOT_STRIDE);
+            }
             annot_values_free(&values[i]);
         }
     }
@@ -857,18 +881,26 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     fz_context *ctx = r->ctx;
     AnnotPage p;
+    // pdf_create_annot hands back a reference the caller owns (MuPDF 1.18 on); it is dropped below, before the page it
+    // points at is, so neither the annotation nor its object outlives the call (M2-001).
+    pdf_annot *annot = NULL;
     int id = 0;
 
     memset(&p, 0, sizeof(p));
     fz_var(id);
+    fz_var(annot);
     fz_try(ctx) {
-        pdf_annot *annot;
         if (!is_creatable(type)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "this annotation type is not created by the app");
         annot_page_open(ctx, r, index, &p);
         annot = pdf_create_annot(ctx, p.pdf, (enum pdf_annot_type)type);
+        // A new comment is dated when it is made (A7b-X01); its later writes move the modification date (annot_apply).
+        int64_t now = (int64_t)time(NULL);
+        pdf_set_annot_creation_date(ctx, annot, now);
+        pdf_set_annot_modification_date(ctx, annot, now);
         id = pdf_to_num(ctx, pdf_annot_obj(ctx, annot));
     }
     fz_always(ctx) {
+        pdf_drop_annot(ctx, annot);
         annot_page_close(ctx, &p);
     }
     fz_catch(ctx) {
@@ -891,9 +923,8 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     fz_context *ctx = r->ctx;
     AnnotPage p;
     AnnotWrite w;
-    float *rect_copy, *color_copy, *interior_copy, *quads_copy, *points_copy;
+    float *rect_copy, *color_copy, *interior_copy;
     int nrect = 0, ncolor = 0, ninterior = 0, nquads = 0, npoints = 0, nstrokes = 0;
-    int *strokes_copy;
     jboolean ok = JNI_FALSE;
 
     memset(&p, 0, sizeof(p));
@@ -901,9 +932,11 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     rect_copy = floats_of(env, rect, &nrect);
     color_copy = floats_of(env, color, &ncolor);
     interior_copy = floats_of(env, interior, &ninterior);
-    quads_copy = floats_of(env, quads, &nquads);
-    points_copy = floats_of(env, points, &npoints);
-    strokes_copy = ints_of(env, strokes, &nstrokes);
+    // The geometry copies belong to the write from here on, so annot_write_free is the one place that frees them. They were
+    // also freed by name after it, a double free that Android's allocator aborts on: every ink stroke closed the app (D5-009).
+    w.quads = floats_of(env, quads, &nquads);
+    w.points = floats_of(env, points, &npoints);
+    w.strokes = ints_of(env, strokes, &nstrokes);
     w.contents = text_of(env, contents);
     w.image = bytes_of(env, image, &w.image_length);
 
@@ -911,8 +944,8 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     fz_try(ctx) {
         pdf_annot *annot;
         int i;
-        if (rect_copy == NULL || color_copy == NULL || interior_copy == NULL || quads_copy == NULL ||
-            points_copy == NULL || strokes_copy == NULL || w.contents == NULL || w.image == NULL) {
+        if (rect_copy == NULL || color_copy == NULL || interior_copy == NULL || w.quads == NULL ||
+            w.points == NULL || w.strokes == NULL || w.contents == NULL || w.image == NULL) {
             fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
         }
         if (nrect != 4) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a rectangle has four values");
@@ -925,11 +958,8 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
         w.ninterior = ninterior > 4 ? 4 : ninterior;
         for (i = 0; i < w.ninterior; i++) w.interior[i] = interior_copy[i];
         w.nquads = nquads / 8;
-        w.quads = quads_copy;
         w.npoints = npoints / 2;
-        w.points = points_copy;
         w.nstrokes = nstrokes;
-        w.strokes = strokes_copy;
         w.line_end = lineEnd;
         w.font_size = fontSize;
 
@@ -946,9 +976,6 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
         free(rect_copy);
         free(color_copy);
         free(interior_copy);
-        free(quads_copy);
-        free(points_copy);
-        free(strokes_copy);
     }
     fz_catch(ctx) {
         annot_remember_error(r);
@@ -1008,6 +1035,10 @@ static void review_apply(fz_context *ctx, AnnotPage *p, pdf_document *doc, pdf_a
 
     // A reply names its parent by an indirect reference to it; a comment that is not a reply has none.
     if (w->in_reply_to > 0) {
+        // A number past the end of the file's objects would write a reference to nothing, which readers drop with the reply.
+        if (w->in_reply_to >= pdf_xref_len(ctx, doc)) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not in the document", w->in_reply_to);
+        }
         pdf_dict_puts_drop(ctx, obj, "IRT", pdf_new_indirect(ctx, doc, w->in_reply_to, 0));
     } else {
         pdf_dict_dels(ctx, obj, "IRT");
@@ -1077,6 +1108,20 @@ static void review_apply(fz_context *ctx, AnnotPage *p, pdf_document *doc, pdf_a
     }
 }
 
+// Throws the refusals review_apply makes, before anything is changed: the annotation's type, a reply to an object the file does not
+// have, and a link to a page the file does not have. The caller runs it before the geometry is stated, so a review that would be
+// refused leaves the annotation where it was (A7b-X02). It changes nothing.
+static void review_check(fz_context *ctx, pdf_document *doc, pdf_annot *annot, int type, int in_reply_to, const char *link_uri,
+    int link_page) {
+    if ((int)pdf_annot_type(ctx, annot) != type) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation type does not match the review write");
+    if (in_reply_to > 0 && in_reply_to >= pdf_xref_len(ctx, doc)) {
+        fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not in the document", in_reply_to);
+    }
+    if (type == PDF_ANNOT_LINK && (link_uri == NULL || link_uri[0] == '\0') && link_page >= pdf_count_pages(ctx, doc)) {
+        fz_throw(ctx, FZ_ERROR_ARGUMENT, "page %d is not in the document", link_page);
+    }
+}
+
 // States the review part of annotation `id` on page `index`, after apply. Returns false when MuPDF refuses the write; the document
 // is then unchanged for the review properties not yet applied, and the app reads the page again.
 JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_applyReview(
@@ -1128,6 +1173,42 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     fz_always(ctx) {
         annot_page_close(ctx, &p);
         review_write_free(&w);
+    }
+    fz_catch(ctx) {
+        annot_remember_error(r);
+        ok = JNI_FALSE;
+    }
+    return ok;
+}
+
+// Whether applyReview would accept the review part of annotation `id` on page `index`, with this type, reply and link. It changes
+// nothing: the caller asks before it states the geometry, so a review MuPDF refuses leaves the annotation where it was (A7b-X02).
+// False, with the reason in lastError(), when the annotation is not on the page or the review would be refused.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_checkReview(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jint type, jint inReplyTo, jbyteArray linkUri, jint linkPage) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    AnnotPage p;
+    char *link = NULL;
+    jboolean ok = JNI_FALSE;
+
+    memset(&p, 0, sizeof(p));
+    link = text_of(env, linkUri);
+
+    fz_var(ok);
+    fz_try(ctx) {
+        pdf_annot *annot;
+        if (link == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        annot_page_open(ctx, r, index, &p);
+        annot = annot_find(ctx, &p, id);
+        if (annot == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
+        review_check(ctx, p.doc, annot, type, inReplyTo, link, linkPage);
+        ok = JNI_TRUE;
+    }
+    fz_always(ctx) {
+        annot_page_close(ctx, &p);
+        free(link);
     }
     fz_catch(ctx) {
         annot_remember_error(r);
@@ -1229,7 +1310,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     (void)clazz;
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     fz_context *ctx = r->ctx;
-    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    char *file = os_utf8_of(env, path);  // standard UTF-8, as MuPDF and rename() take it (see jni_text.h)
     jboolean ok = JNI_FALSE;
     char *temp = NULL;
 
@@ -1260,7 +1341,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
         }
     }
     fz_always(ctx) {
-        if (file != NULL) (*env)->ReleaseStringUTFChars(env, path, file);
+        free(file);
         if (temp != NULL) {
             // A rewrite that did not reach the rename is removed, so a failed save leaves nothing beside the file.
             if (!ok) remove(temp);
@@ -1341,6 +1422,9 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAn
     memset(&origin, 0, sizeof(origin));
     fz_var(page);
     fz_var(text);
+    // Grown (realloc'd) inside the try and freed after it: without fz_var a throw could leave a stale copy of its pointers in
+    // registers, and the block realloc had already moved would be freed a second time (M2-003).
+    fz_var(buffer);
     fz_try(ctx) {
         fz_rect bounds;
         fz_stext_options options;
@@ -1381,7 +1465,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAn
         buffer.count = 0;
     }
     result = (*env)->NewObjectArray(env, 2, object_class, NULL);
-    {
+    if (result != NULL) {
         jintArray codes = (*env)->NewIntArray(env, buffer.count);
         jfloatArray quads = (*env)->NewFloatArray(env, 8 * buffer.count);
         if (buffer.count > 0) {

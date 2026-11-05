@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.imaging
 
+import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.FilterIds
+import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.Page
 import app.openscanner.core.testing.FakeDocumentStore
@@ -80,5 +83,44 @@ class FilterSwatchesTest {
         File(page.originalPath).delete()
 
         assertThat(swatches.make(page, specs)).isEmpty()
+    }
+
+    @Test
+    fun the_swatches_of_one_crop_are_one_set_whatever_the_look() = runTest {
+        val page = page()
+        val receipt = page.copy(recipe = page.recipe.copy(filter = FilterRef(FilterIds.RECEIPT), adjust = Adjustments(brightness = 0.3f)))
+        val turned = page.copy(recipe = page.recipe.copy(rotation = 90))
+
+        assertThat(swatches.swatchKey(receipt)).isEqualTo(swatches.swatchKey(page))
+        assertThat(swatches.swatchKey(turned)).isNotEqualTo(swatches.swatchKey(page))
+    }
+
+    @Test
+    fun the_swatches_are_made_from_the_straightened_picture_the_screen_already_has() = runTest {
+        var warps = 0
+        val warp = object : PipelineStep {
+            override val id = "warp"
+
+            override suspend fun process(input: StepInput): OsResult<StepOutput> {
+                warps++
+                return OsResult.success(StepOutput(input.jpeg + byteArrayOf(1), 10, 20))
+            }
+        }
+        val look = object : PipelineStep {
+            override val id = "filter"
+
+            override suspend fun process(input: StepInput): OsResult<StepOutput> =
+                OsResult.success(StepOutput(input.jpeg, 10, 20))
+        }
+        val drawing = PageRenderer(temp.store, RenderPipeline(listOf(warp, look)), dispatchers)
+        val page = page()
+        val screen = StraightenedCache()
+        drawing.render(page.copy(recipe = page.recipe.copy(filter = FilterRef(FilterIds.RECEIPT))), straightened = screen)
+        val warpsBefore = warps
+
+        val made = FilterSwatches(drawing, ops, temp.store, dispatchers).make(page, specs, straightened = screen)
+
+        assertThat(made).hasSize(specs.size)
+        assertThat(warps).isEqualTo(warpsBefore)
     }
 }

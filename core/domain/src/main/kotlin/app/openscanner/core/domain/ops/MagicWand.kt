@@ -64,7 +64,10 @@ object MagicWand {
             val index = queue[head++]
             val x = index % width
             val y = index / width
-            for ((nx, ny) in arrayOf(x - 1 to y, x + 1 to y, x to y - 1, x to y + 1)) {
+            // Left, right, up, down. Written out, so the fill makes no pair of coordinates for each pixel it reaches.
+            for (direction in 0 until 4) {
+                val nx = if (direction == 0) x - 1 else if (direction == 1) x + 1 else x
+                val ny = if (direction == 2) y - 1 else if (direction == 3) y + 1 else y
                 if (nx !in 0 until width || ny !in 0 until height) continue
                 val next = ny * width + nx
                 if (selected[next] || !near(argb[next], seed, tolerance)) continue

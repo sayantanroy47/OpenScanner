@@ -162,6 +162,13 @@ class PiiDetectorTest {
     }
 
     @Test
+    fun a_thirteen_digit_product_barcode_that_passes_luhn_is_not_a_card() {
+        // About one EAN-13 in ten passes Luhn by chance (measured over valid codes, A12d-002).
+        assertThat(kindsOf("EAN 4000000000006")).isEmpty()
+        assertThat(kindsOf("Item 4000000000006 2.50")).isEmpty()
+    }
+
+    @Test
     fun a_card_number_with_no_known_prefix_is_not_reported_even_if_luhn_holds() {
         assertThat(kindsOf("Serial 9999 0000 1111 2222")).isEmpty()
     }
@@ -218,6 +225,59 @@ class PiiDetectorTest {
     fun a_reference_number_is_not_a_phone_or_a_card() {
         assertThat(kindsOf("Reference 1234 5678 9012 3456 7890")).isEmpty()
         assertThat(kindsOf("Ref 123456789012")).isEmpty()
+    }
+
+    // ---------------------------------------------------------------- postal addresses (A3-015)
+
+    @Test
+    fun a_street_with_its_house_number_is_a_postal_address() {
+        assertThat(kindsOf("Ship to 221B Baker Street")).containsExactly(PiiKind.POSTAL_ADDRESS)
+        assertThat(kindsOf("Lieferadresse Hauptstraße 5")).containsExactly(PiiKind.POSTAL_ADDRESS)
+    }
+
+    @Test
+    fun postcodes_in_their_own_country_shape_are_found_alone() {
+        assertThat(kindsOf("London SW1A 1AA")).containsExactly(PiiKind.POSTAL_ADDRESS)
+        assertThat(kindsOf("Manchester M1 1AE")).containsExactly(PiiKind.POSTAL_ADDRESS)
+        assertThat(kindsOf("Ottawa ON K1A 0B1")).containsExactly(PiiKind.POSTAL_ADDRESS)
+        assertThat(kindsOf("Austin, TX 78701-1234")).containsExactly(PiiKind.POSTAL_ADDRESS)
+        assertThat(kindsOf("1012 AB Amsterdam")).containsExactly(PiiKind.POSTAL_ADDRESS)
+    }
+
+    @Test
+    fun a_postal_address_is_masked_where_it_is_written() {
+        val finding = detect("Ship to 221B Baker Street").single()
+
+        // The mask starts at the house number and ends with the street word: "Ship to" stays readable.
+        val region = finding.regions.single()
+        assertThat(region.left).isGreaterThan(0.05f + 2 * WORD_STEP - 0.01f)
+        assertThat(finding.last4).isEmpty()
+    }
+
+    @Test
+    fun a_town_after_digits_is_an_address_only_beside_a_street() {
+        assertThat(kindsOf("10115 Berlin")).isEmpty()
+        assertThat(kindsOf("2024 Annual Report")).isEmpty()
+        assertThat(kindsOf("Hauptstraße 5", "10115 Berlin")).containsExactly(PiiKind.POSTAL_ADDRESS, PiiKind.POSTAL_ADDRESS)
+    }
+
+    @Test
+    fun numbers_and_codes_that_only_look_like_postcodes_are_left_alone() {
+        // Each of these has a shape a weaker pattern would take: an ID beside a state code, a model number, money, a table cell.
+        assertThat(kindsOf("Customer ID 12345")).isEmpty()
+        assertThat(kindsOf("ID 83702")).isEmpty()
+        assertThat(kindsOf("Model A1 2000")).isEmpty()
+        assertThat(kindsOf("Total 1250 EUR")).isEmpty()
+        assertThat(kindsOf("Send 2 via post")).isEmpty()
+        assertThat(kindsOf("Order 12345 Shipped")).isEmpty()
+        assertThat(kindsOf("Room 4 Floor 2")).isEmpty()
+        assertThat(kindsOf("IBAN GB82 WEST 1234 5698 7654 32")).containsExactly(PiiKind.IBAN)
+    }
+
+    @Test
+    fun a_number_another_kind_claims_is_not_also_an_address() {
+        // A phone number with a town after it is the phone number; the address kind is last in priority.
+        assertThat(kindsOf("Tel +44 20 7946 0958")).containsExactly(PiiKind.PHONE)
     }
 
     // ---------------------------------------------------------------- behaviour
@@ -391,6 +451,14 @@ class PiiDetectorTest {
             c(listOf("Total 1,250.00 EUR on 14/08/2024")),
             c(listOf("Card 4111 1111 1111 1111", "IBAN GB82 WEST 1234 5698 7654 32"), PiiKind.CARD_NUMBER, PiiKind.IBAN),
             c(listOf("Page 3 of 12")),
+            // Postal addresses (A3-015)
+            c(listOf("Ship to 221B Baker Street"), PiiKind.POSTAL_ADDRESS),
+            c(listOf("Anna Smith", "14 Elm Road", "London NW1 6XE"), PiiKind.POSTAL_ADDRESS, PiiKind.POSTAL_ADDRESS),
+            c(listOf("Hauptstraße 5", "10115 Berlin"), PiiKind.POSTAL_ADDRESS, PiiKind.POSTAL_ADDRESS),
+            c(listOf("Springfield, IL 62701"), PiiKind.POSTAL_ADDRESS),
+            c(listOf("10115 Berlin")),
+            c(listOf("Customer ID 12345")),
+            c(listOf("Send 2 via post")),
         )
 
         fun boxAt(left: Float, top: Float): List<Point> = listOf(
@@ -420,5 +488,15 @@ class PiiDetectorTest {
             }
             return OcrLine(words = words)
         }
+    }
+
+    @Test
+    fun a_date_beside_a_phone_label_is_not_a_phone_number() {
+        assertThat(kindsOf("Phone appointment 15.03.2026 at noon")).isEmpty()
+    }
+
+    @Test
+    fun a_phone_number_beside_a_phone_label_is_still_found() {
+        assertThat(kindsOf("Tel 030 1234567")).containsExactly(PiiKind.PHONE)
     }
 }

@@ -10,6 +10,7 @@ import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
+import app.openscanner.engine.imaging.PixelImagePixels
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -148,6 +149,8 @@ class OpRegistry(handlers: List<RecipeOpHandler>) {
  * - An operation that fails (it throws, or returns a picture of a different shape than it is allowed to) is skipped, and
  *   the render carries on. One bad operation does not make a page unrenderable.
  * - With no operation to run, the picture is not decoded and not re-encoded: the step costs nothing.
+ * - The picture an operation makes is handed on as pixels ([PixelImagePixels]), not encoded: the render's last step encodes it once,
+ *   like every other step (A2-D05).
  *
  * Each operation's [RecipeOpHandler.engineVersion] is part of the render key ([versionsFor]), so improving an operation
  * re-renders only the pages that use it.
@@ -155,7 +158,6 @@ class OpRegistry(handlers: List<RecipeOpHandler>) {
 class RecipeOpStep(
     private val registry: OpRegistry,
     private val codec: PixelCodec,
-    private val quality: Int = DEFAULT_QUALITY,
     private val stage: OpStage = OpStage.EARLY,
 ) : PipelineStep {
     override val id: String = if (stage == OpStage.EARLY) ID else LATE_ID
@@ -172,12 +174,14 @@ class RecipeOpStep(
 
     override suspend fun process(input: StepInput): OsResult<StepOutput> {
         val toRun = runnable(input.recipe)
-        if (toRun.isEmpty()) return OsResult.success(StepOutput(input.jpeg, 0, 0))
-        var image = codec.decode(input.jpeg) ?: run {
+        if (toRun.isEmpty()) return OsResult.success(StepOutput(input.pixels, 0, 0))
+        // A picture an earlier step left as pixels is read as it is; an encoded one is decoded. Either way nothing is encoded here:
+        // the operations' picture goes on as pixels, and the render's last step is the one encode (A2-D05).
+        var image = input.pixels.toPixelImage() ?: codec.decode(input.jpeg) ?: run {
             // The page's edits cannot be shown on a picture the codec cannot read (a CMYK JPEG kept as it was imported). The
             // page renders as it is; the log says why its edits are missing, rather than nothing saying anything.
             OsLog.w(TAG, "page picture could not be decoded; ${toRun.size} recipe operations not applied")
-            return OsResult.success(StepOutput(input.jpeg, 0, 0))
+            return OsResult.success(StepOutput(input.pixels, 0, 0))
         }
         val context = OpContext(input.preview)
         val ran = LinkedHashMap<String, String>()
@@ -192,16 +196,14 @@ class RecipeOpStep(
             image = result
             ran["$KEY_PREFIX${op.op}"] = handler.engineVersion
         }
-        if (ran.isEmpty()) return OsResult.success(StepOutput(input.jpeg, 0, 0))
-        val encoded = codec.encode(image, quality) ?: return OsResult.success(StepOutput(input.jpeg, 0, 0))
-        return OsResult.success(StepOutput(encoded, image.width, image.height, ran))
+        if (ran.isEmpty()) return OsResult.success(StepOutput(input.pixels, 0, 0))
+        return OsResult.success(StepOutput(PixelImagePixels(image, codec), image.width, image.height, ran))
     }
 
     companion object {
         const val ID = "ops"
         const val LATE_ID = "ops_late"
         const val KEY_PREFIX = "op:"
-        const val DEFAULT_QUALITY = 92
         private const val TAG = "RecipeOps"
     }
 }

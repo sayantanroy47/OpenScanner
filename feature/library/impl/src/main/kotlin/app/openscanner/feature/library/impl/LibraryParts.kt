@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,7 +40,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
@@ -53,17 +49,12 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.pressScale
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
-import app.openscanner.core.domain.export.ExportArtifact
-import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.LibrarySort
 import app.openscanner.core.ui.PageThumbnail
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * The line of folders above the grid: the library, then each folder down to the one being shown (FR-LIB-002). Each crumb is a
@@ -72,10 +63,10 @@ import java.io.File
 @Composable
 internal fun Breadcrumb(crumbs: List<Folder>, onOpen: (FolderId?) -> Unit) {
     val rootLabel = stringResource(R.string.os_feature_library_impl_breadcrumb_root)
+    // No label on the row itself: a row label read as the root name, which hid the path from a screen reader. Each crumb speaks for itself.
     Row(
         Modifier
             .fillMaxWidth()
-            .semantics { contentDescription = rootLabel }
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -177,6 +168,8 @@ private fun PinnedCard(document: Document, selected: Boolean, onClick: () -> Uni
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
             )
+            // Drawn over the cover, since a background under it would be hidden by the picture.
+            if (selected) SelectionTint(Modifier.fillMaxSize())
         }
         Text(
             text = document.title,
@@ -228,8 +221,7 @@ internal fun DocumentListRow(
             Modifier
                 .size(width = 52.dp, height = 66.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(OsTheme.colors.paper)
-                .then(if (selected) Modifier.background(OsTheme.colors.ink.copy(alpha = 0.18f)) else Modifier),
+                .background(OsTheme.colors.paper),
         ) {
             PageThumbnail(
                 path = document.coverThumbPath,
@@ -238,6 +230,8 @@ internal fun DocumentListRow(
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
             )
+            // Drawn over the cover: a tint under it was hidden by the picture, so a chosen row looked unchosen in the list layout.
+            if (selected) SelectionTint(Modifier.fillMaxSize())
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -257,6 +251,12 @@ internal fun DocumentListRow(
             )
         }
     }
+}
+
+/** The tint that marks a chosen cover (FR-LIB-004). It is drawn above the picture, so the mark shows on a cover of any colour. */
+@Composable
+private fun SelectionTint(modifier: Modifier) {
+    Box(modifier.background(OsTheme.colors.ink.copy(alpha = 0.18f)))
 }
 
 /**
@@ -381,84 +381,5 @@ internal fun SelectionBar(
                 }
             }
         }
-    }
-}
-
-/**
- * The share intent for exported files (FR-LIB-004): one file as a plain share, several as a multi-share, each through the app's
- * `FileProvider` with a read grant for that file only. The same rule the send-to feature keeps: a `file://` path is never shared.
- */
-internal fun shareIntentFor(context: Context, artifacts: List<ExportArtifact>): Intent {
-    val uris = artifacts.map { artifact ->
-        FileProvider.getUriForFile(context, context.packageName + FILE_PROVIDER_SUFFIX, File(artifact.path))
-    }
-    val intent = if (uris.size == 1) {
-        Intent(Intent.ACTION_SEND).apply {
-            type = artifacts.first().mimeType
-            putExtra(Intent.EXTRA_STREAM, uris.first())
-        }
-    } else {
-        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "application/pdf"
-            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-        }
-    }
-    return intent.apply {
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-}
-
-private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
-
-/**
- * The folder, under the export cache the file provider serves, where a share's files are named for the people who receive them.
- */
-private const val SHARE_FOLDER = "export/share"
-
-/**
- * The copies a share offers, each under the name the person reads (Milestone R, R.5 fix). The share sheet shows the name the file has
- * on disk, and the export cache keeps storage names, so each file is copied into [SHARE_FOLDER] as its document's title. A folder of
- * parts (a PDF cut to fit a size) contributes its parts, which are already named. Runs off the main thread: a copy is the file's size.
- */
-internal fun stagedForShare(context: Context, artifacts: List<ExportArtifact>): List<ExportArtifact> {
-    val folder = File(context.cacheDir, SHARE_FOLDER).apply {
-        deleteRecursively()
-        mkdirs()
-    }
-    val sources = artifacts.flatMap { artifact ->
-        val source = File(artifact.path)
-        if (source.isDirectory) {
-            source.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }.map { it.name to it }
-        } else {
-            listOf(artifact.displayName to source)
-        }
-    }
-    val names = shareFileNames(sources.map { it.first }, ExportFormat.PDF)
-    return sources.zip(names) { (_, source), name ->
-        val target = File(folder, name)
-        source.copyTo(target, overwrite = true)
-        ExportArtifact(
-            path = target.absolutePath,
-            format = ExportFormat.PDF,
-            mimeType = ExportFormat.PDF.mimeType,
-            sizeBytes = target.length(),
-            displayName = name,
-        )
-    }
-}
-
-/**
- * The share sheet itself, for an intent [shareIntentFor] built. Started from the screen's own context: the copies are made on the IO
- * dispatcher, then the sheet opens on the caller's (the screen's) coroutine.
- */
-@Composable
-internal fun rememberShareStarter(): suspend (List<ExportArtifact>) -> Unit {
-    val context = LocalContext.current
-    return remember(context) {
-        val starter: suspend (List<ExportArtifact>) -> Unit = { artifacts ->
-            val files = withContext(Dispatchers.IO) { stagedForShare(context, artifacts) }
-            context.startActivity(Intent.createChooser(shareIntentFor(context, files), null))
-        }
-        starter
     }
 }

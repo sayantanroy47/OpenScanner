@@ -144,9 +144,11 @@ class RegistrationTest {
                         // The head is where a supertype can appear. Confining the search to it is what keeps
                         // `DockDestination(val route: NavKey, ...)` — a constructor *property* — and
                         // `override fun EntryProviderScope<NavKey>.install()` from reading as supertypes;
-                        // both were false positives before the search was scoped this way.
-                        Regex(""":\s*$interfaceName\s*[{(,]""").containsMatchIn(match.value) ||
-                            Regex(""":\s*$interfaceName\s*$""", RegexOption.MULTILINE).containsMatchIn(match.value)
+                        // both were false positives before the search was scoped this way. The primary constructor is in the head
+                        // too, so only what follows it is searched.
+                        val supertypes = match.value.substringAfterLast(')')
+                        Regex(""":\s*$interfaceName\s*[{(,]""").containsMatchIn(supertypes) ||
+                            Regex(""":\s*$interfaceName\s*$""", RegexOption.MULTILINE).containsMatchIn(supertypes)
                     }
                     .map { match -> match.groupValues[1] }
                     .toList()

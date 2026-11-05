@@ -16,6 +16,7 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.SendingRoute
 import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.EgressConsentWriter
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.feature.sendto.api.DestinationIds
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +71,10 @@ class DestinationsSettingsViewModelTest {
             policy = DestinationPolicy.ALLOW_ALL,
             profiles = profileStore(),
             folders = noFolders(),
-            setConsent = { consentChanges += it },
+            consentWriter = EgressConsentWriter { consent ->
+                consentChanges += consent
+                true
+            },
         )
 
     @Test

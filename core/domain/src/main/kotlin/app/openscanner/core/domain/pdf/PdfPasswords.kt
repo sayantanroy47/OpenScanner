@@ -2,6 +2,8 @@
 package app.openscanner.core.domain.pdf
 
 import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * The rules for passwords on a PDF written by this app (FR-PDF-007).
@@ -38,12 +40,30 @@ object PdfPasswords {
         else -> userPassword
     }
 
+    /**
+     * The owner password of a file the send path protects (A10-202): an HMAC of the user password under the install's [key], so a
+     * retry writes the same owner password and the person never has to know it. It is a different string from the user password,
+     * so whoever can open the file cannot lift its restrictions by reusing that password. The send path calls this rather than
+     * keeping its own digest, so the rule is written once.
+     */
+    fun keyedOwner(key: ByteArray, userPassword: String): String {
+        require(key.isNotEmpty()) { "an owner password needs a key" }
+        val mac = Mac.getInstance(HMAC).apply { init(SecretKeySpec(key, HMAC)) }
+        return mac.doFinal((KEYED_OWNER_LABEL + userPassword).toByteArray(Charsets.UTF_8)).toHex()
+    }
+
     /** 32 random bytes as 64 hex digits: inside [MAX_BYTES], and ASCII, so every writer encodes it the same way. */
     private fun randomOwner(): String {
         val bytes = ByteArray(RANDOM_OWNER_BYTES).also { SecureRandom().nextBytes(it) }
-        return bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        return bytes.toHex()
     }
 
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+    /** Prefixed to the user password before it is keyed, so the owner password is a different digest from any other keyed value. */
+    const val KEYED_OWNER_LABEL = "owner:"
+
+    private const val HMAC = "HmacSHA256"
     private const val RANDOM_OWNER_BYTES = 32
 
     private fun bytesOf(text: String): Int = text.toByteArray(Charsets.UTF_8).size

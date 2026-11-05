@@ -7,6 +7,7 @@
     <!-- The line under the share sheet's title: the format in words and the size of the file (Milestone R, R.9 fix). -->
     <string name="os_feature_sendto_impl_format_and_size">%1$s, %2$s</string>
     <string name="os_feature_sendto_impl_format_jpg">Pictures</string>
+    <string name="os_feature_sendto_impl_format_png">PNG</string>
     <string name="os_feature_sendto_impl_format_zip">ZIP</string>
     <string name="os_feature_sendto_impl_format_txt">Text</string>
     <string name="os_feature_sendto_impl_format_xlsx">Spreadsheet</string>
@@ -97,8 +98,8 @@
     <string name="os_feature_sendto_impl_reason_format">This format cannot be sent as one file. Choose a single-file format in Destinations.</string>
     <string name="os_feature_sendto_impl_reason_sign_in">Sign in again in Settings, then try again.</string>
     <string name="os_feature_sendto_impl_reason_gave_up">It failed again and again, so it was stopped. Try again when the connection is better.</string>
-    <string name="os_feature_sendto_impl_reason_no_folder">Choose a folder in Settings, Destinations.</string>
-    <string name="os_feature_sendto_impl_reason_folder_permission">The app no longer has access to the folder. Choose it again in Settings, Destinations.</string>
+    <string name="os_feature_sendto_impl_reason_no_folder">Choose a folder in Settings, Sending and backup, Folder.</string>
+    <string name="os_feature_sendto_impl_reason_folder_permission">The app no longer has access to the folder. Choose it again in Settings, Sending and backup, Folder.</string>
     <string name="os_feature_sendto_impl_reason_folder_write">The folder could not be written. It will be tried again.</string>
     <string name="os_feature_sendto_impl_reason_blocked">Sending to a cloud account is off. Turn it on in Settings, Privacy.</string>
     <string name="os_feature_sendto_impl_reason_generic">The file could not be sent.</string>
@@ -108,6 +109,11 @@
     <string name="os_feature_sendto_impl_send_queued">Queued. It will show in Sending until it has gone.</string>
     <string name="os_feature_sendto_impl_send_already_sent">This version is already there. Nothing was sent again.</string>
     <string name="os_feature_sendto_impl_send_no_destination">That destination is not available in this app.</string>
+    <!-- A send to the folder with no folder chosen (F2): the words say what to do, not that there is no destination. -->
+    <string name="os_feature_sendto_impl_send_no_folder">No folder is chosen for saves. Choose one in Settings, Sending and backup, Folder, then try again.</string>
+    <!-- The confirmation after a save: where the file went, with the place the provider names, or with the file's name (F2). -->
+    <string name="os_feature_sendto_impl_saved_to_path">Saved to %1$s.</string>
+    <string name="os_feature_sendto_impl_saved_as_name">Saved as %1$s.</string>
 
     <!-- Settings → Destinations (FR-SND-003, FR-SND-005, FR-SND-006, FR-SND-007). -->
     <string name="os_feature_sendto_impl_settings_title">Destinations</string>
@@ -116,8 +122,9 @@
     <string name="os_feature_sendto_impl_auto_export_title">Share finished documents</string>
     <string name="os_feature_sendto_impl_auto_export_subtitle">Each document is copied to the folder when it is finished. Documents already in your library are not sent.</string>
     <string name="os_feature_sendto_impl_folder_title">Folder</string>
-    <string name="os_feature_sendto_impl_folder_none">Not chosen. Share automatically and Save to phone both need one.</string>
-    <string name="os_feature_sendto_impl_folder_chosen">Chosen. Share automatically and Save to phone use it. Tap to change it.</string>
+    <!-- The folder setting's help: what works. Android does not let an app take the whole Download folder, so the folder is one inside it. -->
+    <string name="os_feature_sendto_impl_folder_none">Not chosen. Share automatically needs one. Until you choose one, Save to phone asks where each file goes. To keep saves in one place, choose or create a folder inside Download, such as OpenScanner. The whole Download folder cannot be chosen.</string>
+    <string name="os_feature_sendto_impl_folder_chosen">Chosen. Share automatically and Save to phone write into it. Tap to change it. To pick another, choose or create a folder inside Download, such as OpenScanner.</string>
     <string name="os_feature_sendto_impl_inbox_title">Move to a folder after sending</string>
     <string name="os_feature_sendto_impl_inbox_subtitle">Once the copy is in the device folder and checked, the document moves to a library folder you choose. Nothing goes to Trash.</string>
     <string name="os_feature_sendto_impl_inbox_folder_title">Folder for sent documents</string>
@@ -187,6 +194,9 @@
     <string name="os_feature_sendto_impl_share_safe_kind_email">Email address</string>
     <string name="os_feature_sendto_impl_share_safe_kind_phone">Phone number</string>
     <string name="os_feature_sendto_impl_share_safe_kind_birth">Date of birth</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_address">Postal address</string>
+    <string name="os_feature_sendto_impl_share_safe_kind_other">Personal detail</string>
+    <string name="os_feature_sendto_impl_share_safe_scope">Looks for card, bank, ID and phone numbers, email addresses, dates of birth and postal addresses. Names are not looked for.</string>
 
     <!-- Destination profiles (M7 phase 7.1, FR-SND-008) -->
     <string name="os_feature_sendto_impl_profiles_title">Profiles</string>
@@ -210,6 +220,8 @@
     <string name="os_feature_sendto_impl_profile_password_hint">The PDF needs this password to open. It is kept in the app\'s secure store, not in the profile.</string>
     <string name="os_feature_sendto_impl_profile_password_saved">A password is saved. Type a new one to replace it.</string>
     <string name="os_feature_sendto_impl_profile_password_remove">Remove the saved password</string>
+    <string name="os_feature_sendto_impl_profile_password_kept">The saved password is kept for PDFs. Only a PDF is protected, so this format sends without it.</string>
+    <string name="os_feature_sendto_impl_profile_password_lost">This profile had a password, but it is not on this phone any more (a backup does not carry passwords). Type it again, or remove it. Until then, PDFs to this profile are not sent.</string>
     <string name="os_feature_sendto_impl_profile_conflict">If a file with the same name is already there</string>
     <string name="os_feature_sendto_impl_profile_conflict_keep">Keep both</string>
     <string name="os_feature_sendto_impl_profile_conflict_replace">Replace it</string>
@@ -268,12 +280,27 @@
     <string name="os_feature_sendto_impl_change">Change</string>
     <string name="os_feature_sendto_impl_place_format">Format</string>
     <string name="os_feature_sendto_impl_share_pdf">Share PDF</string>
+
+    <!-- A password for one share (A10b-103): PDF only, never saved. -->
+    <string name="os_feature_sendto_impl_protect_title">Protect with a password</string>
+    <string name="os_feature_sendto_impl_protect_subtitle">The PDF opens only with the password. It is not saved.</string>
+    <string name="os_feature_sendto_impl_protect_password">Password</string>
+    <string name="os_feature_sendto_impl_protect_confirm">Type it again</string>
+    <string name="os_feature_sendto_impl_protect_weak">Easy to guess. Use at least 8 characters, or a few words.</string>
+    <string name="os_feature_sendto_impl_protect_fair">Fair. A longer password, or a few words, is harder to guess.</string>
+    <string name="os_feature_sendto_impl_protect_strong">Hard to guess.</string>
+    <string name="os_feature_sendto_impl_protect_empty">Type a password, or turn this off.</string>
+    <string name="os_feature_sendto_impl_protect_mismatch">The two passwords are not the same.</string>
+    <string name="os_feature_sendto_impl_protect_too_long">The password is too long for a PDF.</string>
+    <string name="os_feature_sendto_impl_protect_note">Tell the person the password another way, not in the same message. The app does not keep it, so it cannot show it again.</string>
+    <string name="os_feature_sendto_impl_protect_failed">The PDF could not be protected with the password. Nothing was shared.</string>
+    <string name="os_feature_sendto_impl_protect_parts">A PDF cut into parts cannot be protected with a password. Choose a larger size, or turn the password off.</string>
     <string name="os_feature_sendto_impl_share_pictures">Share pictures</string>
     <string name="os_feature_sendto_impl_share_text">Share text</string>
     <string name="os_feature_sendto_impl_share_format">Share %1$s</string>
     <string name="os_feature_sendto_impl_share_to_place">Share to %1$s</string>
     <string name="os_feature_sendto_impl_share_safe_none">None found, checked on this phone</string>
-    <string name="os_feature_sendto_impl_share_safe_queue_note">Personal numbers were found. A saved place gets the pages as they are. To hide the numbers first, go back and share to an app.</string>
+    <string name="os_feature_sendto_impl_share_safe_queue_note">Personal numbers were found. A saved place gets the pages as they are. To hide the numbers first, go back and use Share with More apps.</string>
     <string name="os_feature_sendto_impl_size_fits_email">Fits email</string>
     <string name="os_feature_sendto_impl_size_under_bytes">Under %1$s</string>
     <string name="os_feature_sendto_impl_more_formats">More formats and options</string>
@@ -295,4 +322,34 @@
     <string name="os_feature_sendto_impl_clear_recent_subtitle">Forget the apps you shared to most recently.</string>
     <string name="os_feature_sendto_impl_automation_apps_title">Automation apps</string>
     <string name="os_feature_sendto_impl_automation_apps_subtitle">Let Tasker, MacroDroid or Automate scan and share your documents</string>
+
+    <!-- Saving the settings or the profile did not reach storage: the sheet or the editor says so, and stays open. -->
+    <string name="os_feature_sendto_impl_preset_save_failed">These settings could not be saved as a preset. Try again.</string>
+    <string name="os_feature_sendto_impl_profile_save_failed">The profile could not be saved. Check that the phone has free space, then try again.</string>
+
+    <!-- A page that could not be drawn fails the copy by name: Retry, or the copy again without those pages (A4c-010). -->
+    <plurals name="os_feature_sendto_impl_pages_not_drawn">
+        <item quantity="one">Page %1$s could not be drawn.</item>
+        <item quantity="other">Pages %1$s could not be drawn.</item>
+    </plurals>
+    <string name="os_feature_sendto_impl_retry_export">Retry</string>
+    <plurals name="os_feature_sendto_impl_export_without_pages">
+        <item quantity="one">Export without page %1$s</item>
+        <item quantity="other">Export without pages %1$s</item>
+    </plurals>
+    <!-- A PDF cannot have pages taken out, or be made smaller, when it is protected or the copy has no writer for it (A4-D3). -->
+    <string name="os_feature_sendto_impl_pdf_protected_range">This PDF is protected, so pages cannot be taken out of it or made smaller. Share the whole file.</string>
+    <string name="os_feature_sendto_impl_pdf_range_unavailable">Pages cannot be taken out of this PDF here. Share the whole file.</string>
+    <!-- A blacked-out copy is only made as a PDF, pictures, a ZIP of pictures or a long picture (A4a-015, export_masked_format). -->
+    <string name="os_feature_sendto_impl_masked_format">A blacked-out copy can only be a PDF or pictures.</string>
+    <!-- A PDF is shared as its own pages and text, so the paper and the text layer do not change it. -->
+    <string name="os_feature_sendto_impl_pdf_keeps_pages_and_text">A PDF keeps its own pages and text.</string>
+    <string name="os_feature_sendto_impl_consent_not_saved">Could not save. Try again.</string>
+    <string name="os_feature_sendto_impl_combine_title">Documents</string>
+    <string name="os_feature_sendto_impl_combine_one">One PDF</string>
+    <string name="os_feature_sendto_impl_combine_separate">Separate files</string>
+    <string name="os_feature_sendto_impl_more_words">" and %d more"</string>
+    <string name="os_feature_sendto_impl_choose_first">Choose masked or original first.</string>
+    <string name="os_feature_sendto_impl_save_to_phone">Save to phone</string>
+    <string name="os_feature_sendto_impl_save_copy_failed">The file could not be saved. Try again from Share.</string>
 </resources>

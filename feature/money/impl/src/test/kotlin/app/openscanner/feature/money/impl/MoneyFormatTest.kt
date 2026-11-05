@@ -38,8 +38,25 @@ class MoneyFormatTest {
 
     @Test
     fun the_field_shows_the_amount_with_the_digits_its_currency_has() {
-        assertThat(MoneyFormat.editable(1250, "EUR")).isEqualTo("12.50")
-        assertThat(MoneyFormat.editable(1250, "JPY")).isEqualTo("1250")
+        assertThat(MoneyFormat.editable(1250, "EUR", Locale.US)).isEqualTo("12.50")
+        assertThat(MoneyFormat.editable(1250, "JPY", Locale.US)).isEqualTo("1250")
+    }
+
+    @Test
+    fun the_field_shows_the_locale_decimal_mark_and_reads_it_back() {
+        assertThat(MoneyFormat.editable(1250, "EUR", Locale.GERMANY)).isEqualTo("12,50")
+        assertThat(MoneyFormat.parse(MoneyFormat.editable(1250, "EUR", Locale.GERMANY), "EUR")).isEqualTo(1250L)
+    }
+
+    @Test
+    fun a_typed_date_is_read_in_the_locale_order_and_shown_back_in_it() {
+        assertThat(MoneyFormat.parseDate("05.03.2026", Locale.GERMANY)).isEqualTo(LocalDate.of(2026, 3, 5))
+        assertThat(MoneyFormat.parseDate("03/04/2026", Locale.US)).isEqualTo(LocalDate.of(2026, 3, 4))
+        assertThat(MoneyFormat.parseDate("03/04/2026", Locale.UK)).isEqualTo(LocalDate.of(2026, 4, 3))
+        assertThat(MoneyFormat.parseDate("2026-10-03", Locale.GERMANY)).isEqualTo(LocalDate.of(2026, 10, 3))
+        assertThat(MoneyFormat.parseDate("31.02.2026", Locale.GERMANY)).isNull()
+        val shown = MoneyFormat.dateText(LocalDate.of(2026, 3, 5), Locale.GERMANY)
+        assertThat(MoneyFormat.parseDate(shown, Locale.GERMANY)).isEqualTo(LocalDate.of(2026, 3, 5))
     }
 
     @Test
@@ -68,8 +85,11 @@ class MoneyFormatTest {
     }
 
     @Test
-    fun a_locale_currency_is_its_iso_code_and_a_missing_one_is_euro() {
+    fun a_locale_currency_is_its_region_currency_and_a_region_less_locale_is_assumed_dollars() {
         assertThat(localeCurrency(Locale.forLanguageTag("en-US"))).isEqualTo("USD")
-        assertThat(localeCurrency(Locale.forLanguageTag("und"))).isNotEmpty()
+        assertThat(localeCurrency(Locale.GERMANY)).isEqualTo("EUR")
+        assertThat(localeCurrency(Locale.UK)).isEqualTo("GBP")
+        assertThat(localeCurrency(Locale.forLanguageTag("und"))).isEqualTo(FALLBACK_CURRENCY)
+        assertThat(localeCurrency(Locale.forLanguageTag("en"))).isEqualTo(FALLBACK_CURRENCY)
     }
 }

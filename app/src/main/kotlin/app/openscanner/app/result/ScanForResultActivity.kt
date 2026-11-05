@@ -14,14 +14,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.app.OpenScannerApplication
 import app.openscanner.app.rememberGlassPolicy
 import app.openscanner.app.shell.OpenScannerShell
+import app.openscanner.app.systemAnimatorScale
 import app.openscanner.core.datastore.appearance.AppearanceSettings
 import app.openscanner.core.designsystem.theme.LocalHapticsEnabled
+import app.openscanner.core.designsystem.theme.MotionTokens
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
@@ -89,6 +92,8 @@ class ScanForResultActivity : ComponentActivity() {
         setContent {
             val backStack = rememberAppBackStack(CameraRoute(modeId = asked.mode, oneDocument = true))
             val settings by appearance.flow.collectAsStateWithLifecycle(initialValue = AppearanceSettings.Default)
+            // The system's "Remove animations" counts as reduce motion here too, as it does in MainActivity (WCAG 2.3.3).
+            val animatorScale = remember { systemAnimatorScale(this@ScanForResultActivity) }
             // The scan is a picture of the person's documents, so this window keeps the lock's screenshot rules and an
             // organisation's secure-screen requirement, as MainActivity's does (FR-SEC-004, FR-SEC-006, M7 7.6).
             val security by container.appLockController.securitySettings.collectAsStateWithLifecycle()
@@ -101,7 +106,7 @@ class ScanForResultActivity : ComponentActivity() {
                     preference = settings.glassTier,
                     liteTier = container.tierPolicy.frostedGlassOnly,
                 ).resolve(),
-                reduceMotion = settings.reduceMotion,
+                reduceMotion = MotionTokens.reduceMotionRequested(settings.reduceMotion, animatorScale),
             ) {
                 // The bar icons follow the app's theme, as MainActivity's do: a person who picked Dark on a light phone would
                 // otherwise get dark icons on the dark paper, and the clock would disappear.

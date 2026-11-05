@@ -154,4 +154,17 @@ class UprightBitmapTest {
         }
         file.delete()
     }
+
+    @Test
+    fun a_region_asked_for_at_no_pixels_still_decodes_instead_of_looping() {
+        // A zero target once doubled the sample size until it overflowed to zero and the division threw (A14-003).
+        val cache = ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
+        val file = File.createTempFile("region0", ".jpg", cache)
+        file.writeBytes(taggedJpeg(ExifInterface.ORIENTATION_NORMAL))
+        UprightRegion.open(file.absolutePath)!!.use { region ->
+            val whole = region.decode(0f, 0f, 1f, 1f, targetPx = 0)
+            assert(whole != null && whole.width > 0) { "a zero target should decode the region at its smallest, not fail" }
+        }
+        file.delete()
+    }
 }

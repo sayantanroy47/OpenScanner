@@ -35,7 +35,6 @@ class PiiValidatorsTest {
     @Test
     fun a_card_prefix_must_belong_to_a_known_network_and_length() {
         assertThat(PiiValidators.cardNetworkPlausible("4111111111111111")).isTrue()
-        assertThat(PiiValidators.cardNetworkPlausible("4111111111111")).isTrue()
         assertThat(PiiValidators.cardNetworkPlausible("5555555555554444")).isTrue()
         assertThat(PiiValidators.cardNetworkPlausible("378282246310005")).isTrue()
         assertThat(PiiValidators.cardNetworkPlausible("6011111111111117")).isTrue()
@@ -46,8 +45,12 @@ class PiiValidatorsTest {
     fun a_number_with_no_card_prefix_or_the_wrong_length_is_not_a_card() {
         // An order reference: starts with 1, which no network issues.
         assertThat(PiiValidators.cardNetworkPlausible("1234567890123456")).isFalse()
-        // Visa must be 13, 16 or 19 digits; 15 is not a Visa length.
+        // Visa must be 16 or 19 digits; 15 is not a Visa length.
         assertThat(PiiValidators.cardNetworkPlausible("411111111111111")).isFalse()
+        // A 13-digit run is a product barcode (EAN-13) far more often than a card, so it is not a card (A12d-002).
+        assertThat(PiiValidators.cardNetworkPlausible("4111111111111")).isFalse()
+        assertThat(PiiValidators.cardNetworkPlausible("4000000000006")).isFalse()
+        assertThat(PiiValidators.cardNetworkPlausible("5000000000008")).isFalse()
         // American Express is always fifteen digits.
         assertThat(PiiValidators.cardNetworkPlausible("3782822463100050")).isFalse()
         assertThat(PiiValidators.cardNetworkPlausible("41111a1111111111")).isFalse()

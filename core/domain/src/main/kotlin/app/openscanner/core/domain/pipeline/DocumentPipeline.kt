@@ -26,6 +26,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
@@ -156,7 +159,9 @@ class DocumentPipeline(
         val stage = text ?: return outcome to null
         val textError = try {
             val fresh = repository.page(page.id) ?: return outcome to null
-            stage.run(fresh).errorOrNull()
+            val error = stage.run(fresh).errorOrNull()
+            val after = repository.page(page.id)
+            if (after != null && turnedForText(fresh, after)) rereadTurned(after, stage) else error
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -166,8 +171,26 @@ class DocumentPipeline(
         return outcome to textError
     }
 
-    private suspend fun processPage(original: Page): PageOutcome {
-        val page = settleOrientation(original)
+    /** True when reading [before]'s text turned the page upright ([OcrPageTextStage]'s `onTurned`, A3-003), so [after] needs a new render. */
+    private fun turnedForText(before: Page, after: Page): Boolean =
+        !before.recipe.textTurnChecked && after.recipe.textTurnChecked && after.recipe.rotation != before.recipe.rotation
+
+    /**
+     * The page as its text turned it: rendered and thumbnailed again, and read again, so the picture, the thumbnail and the word
+     * boxes all show the upright page. It happens once at most: the recogniser turns a page only while it has not turned it before.
+     */
+    private suspend fun rereadTurned(turned: Page, stage: PageTextStage): OsError? {
+        OsLog.i("Pipeline", "page turned ${turned.recipe.rotation} for its text; rendered again")
+        val outcome = processPage(turned)
+        if (outcome is PageOutcome.Failed) return outcome.error
+        val upright = repository.page(turned.id) ?: return null
+        return stage.run(upright).errorOrNull()
+    }
+
+    private suspend fun processPage(original: Page): PageOutcome = drawPage(settleOrientation(original))
+
+    /** The page's render and thumbnail for its recipe under this build's engines, unless it already has them. */
+    private suspend fun drawPage(page: Page): PageOutcome {
         val key = renderer.renderKey(page, page.recipe)
         // The page already carries this render's key in its engine version and has a thumbnail: nothing to do.
         val current = page.engineVersion == versionFor(key) && page.thumbPath != null
@@ -178,6 +201,28 @@ class DocumentPipeline(
         val thumbnail = thumbnails.write(page, rendered.path)
         if (thumbnail == null) return PageOutcome.Failed(OsError.Failed("error_thumbnail_failed"))
         return PageOutcome.Worked
+    }
+
+    /**
+     * Draws again every render and thumbnail an earlier build made (D6): after an update that changes how pages are drawn (a new
+     * look, a better straightening), the pages and the library's cards showed the old drawing until something touched each page,
+     * while a share or an export, which renders afresh, already showed the new one. Only the drawing is redone: no text is read
+     * again and no document is renamed, so a document reads and is called as it was. A document being processed is left to its own
+     * run, and the documents in the trash are left as they are.
+     *
+     * @return how many pages were drawn again.
+     */
+    suspend fun refreshRenders(): Int {
+        var drawn = 0
+        for (document in repository.observeLive().first()) {
+            if (document.processingState == ProcessingState.PROCESSING) continue
+            for (page in repository.pages(document.id)) {
+                currentCoroutineContext().ensureActive()
+                if (drawPage(page) is PageOutcome.Worked) drawn++
+            }
+        }
+        if (drawn > 0) OsLog.i("Pipeline", "drew $drawn pages again for this build's engines")
+        return drawn
     }
 
     /**
@@ -201,14 +246,14 @@ class DocumentPipeline(
         val stage = orientation
         val recipe = page.recipe
         val mine = recipe.rotationSource == RotationSource.AUTO && !recipe.orientationChecked
-        // A classifier that cannot run still leaves the deskew to do: the stage then only levels the text lines, and the
-        // quarter turn stays as it was. Skipping the whole stage left every page with the tilt the camera gave it.
         if (stage == null || !mine) return page
+        // With no classifier there is nothing to judge (the automatic deskew is off, A2-D01): the page is not rendered for it.
+        if (!stage.isAvailable) return page
         // A photograph has no lines of text to level and no "upright" a page model can judge: it is left as it was taken.
         if (repository.document(page.documentId)?.docType == DocumentType.PHOTO) {
             return page.copy(recipe = writeOrientation(page) { it.copy(orientationChecked = true) })
         }
-        val flat = renderer.render(page.copy(recipe = recipe.copy(rotation = 0))).getOrNull() ?: return page
+        val flat = renderer.render(page.copy(recipe = recipe.copy(rotation = 0)), current = false).getOrNull() ?: return page
         val bytes = runCatching { java.io.File(flat.path).readBytes() }.getOrNull() ?: return page
         val decision = stage.decide(bytes)
         return page.copy(

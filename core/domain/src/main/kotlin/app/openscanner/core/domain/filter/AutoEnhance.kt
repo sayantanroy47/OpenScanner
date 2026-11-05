@@ -61,6 +61,18 @@ object AutoEnhance {
          * whitening" - a rule firing on the absence of a measurement.
          */
         val measurable: Boolean = true,
+        /**
+         * The share of the page that is ink *against its own lighting*: darker than 0.6 of the paper around it. Unlike
+         * [inkFraction] it does not depend on exposure, so a page shot in a dim room and the same page in daylight measure the
+         * same. 0 when not measured.
+         */
+        val litInk: Float = 0f,
+        /**
+         * The share of the page between ink and paper against its own lighting (0.6 to 0.88 of the paper around it): pictures,
+         * tints and grey fills. Printed text on plain paper has almost none. 1 when not measured, so no rule that needs a page
+         * of plain print fires on a guess.
+         */
+        val litMid: Float = 1f,
     ) {
         /** The spread between the darkest and lightest fifths: how flat the page is. */
         val contrast: Float get() = (p95 - p05).coerceAtLeast(0f)
@@ -175,6 +187,7 @@ object AutoEnhance {
         if (count == 0) return EMPTY_STATS
         val mean = (sum.toFloat() / count)
         val inkFraction = fractionBelow(histogram, count, INK_LEVEL)
+        val (litInk, litMid) = litShares(width, height, luminance)
         return Stats(
             mean = mean,
             p05 = percentile(histogram, count, 0.05f),
@@ -183,7 +196,79 @@ object AutoEnhance {
             paperFraction = fractionAbove(histogram, count, PAPER_LEVEL),
             midToneFraction = fractionBetween(histogram, count, INK_LEVEL, PAPER_LEVEL),
             inkPixels = (inkFraction * count).roundToInt(),
+            litInk = litInk,
+            litMid = litMid,
         )
+    }
+
+    /**
+     * [Stats.litInk] and [Stats.litMid]: each pixel divided by the page's own lighting, which is the plane with the ink taken
+     * out (a grey closing, the largest neighbour then the smallest, a fortieth of the short side across) and softened by a box
+     * blur of the same size. The same idea as the shadow filter, at the analysis size.
+     */
+    private fun litShares(width: Int, height: Int, luminance: ByteArray): Pair<Float, Float> {
+        val size = width * height
+        val radius = max(1, min(width, height) / LIGHT_DIVISOR / 2)
+        val plane = FloatArray(size) { (luminance[it].toInt() and 0xFF).toFloat() }
+        val light = plane.copyOf()
+        val scratch = FloatArray(size)
+        extreme(light, scratch, width, height, radius, larger = true)
+        extreme(light, scratch, width, height, radius, larger = false)
+        boxBlur(light, scratch, width, height, radius)
+        var ink = 0
+        var mid = 0
+        for (index in 0 until size) {
+            val ratio = plane[index] / max(light[index], 1f)
+            if (ratio < LIT_INK) ink++ else if (ratio < LIT_PAPER) mid++
+        }
+        return ink.toFloat() / size to mid.toFloat() / size
+    }
+
+    /** A separable square max ([larger]) or min filter of [radius], edges clamped, in place. */
+    private fun extreme(plane: FloatArray, scratch: FloatArray, width: Int, height: Int, radius: Int, larger: Boolean) {
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) {
+                var best = plane[row + x]
+                for (k in max(0, x - radius)..min(width - 1, x + radius)) {
+                    val v = plane[row + k]
+                    if (if (larger) v > best else v < best) best = v
+                }
+                scratch[row + x] = best
+            }
+        }
+        for (x in 0 until width) {
+            for (y in 0 until height) {
+                var best = scratch[y * width + x]
+                for (k in max(0, y - radius)..min(height - 1, y + radius)) {
+                    val v = scratch[k * width + x]
+                    if (if (larger) v > best else v < best) best = v
+                }
+                plane[y * width + x] = best
+            }
+        }
+    }
+
+    /** A separable box mean of [radius], edges clamped, in place. */
+    private fun boxBlur(plane: FloatArray, scratch: FloatArray, width: Int, height: Int, radius: Int) {
+        val span = (2 * radius + 1).toFloat()
+        for (y in 0 until height) {
+            val row = y * width
+            var sum = 0f
+            for (k in -radius..radius) sum += plane[row + k.coerceIn(0, width - 1)]
+            for (x in 0 until width) {
+                scratch[row + x] = sum / span
+                sum += plane[row + min(x + radius + 1, width - 1)] - plane[row + max(x - radius, 0)]
+            }
+        }
+        for (x in 0 until width) {
+            var sum = 0f
+            for (k in -radius..radius) sum += scratch[k.coerceIn(0, height - 1) * width + x]
+            for (y in 0 until height) {
+                plane[y * width + x] = sum / span
+                sum += scratch[min(y + radius + 1, height - 1) * width + x] - scratch[max(y - radius, 0) * width + x]
+            }
+        }
     }
 
     /** The luminance at [fraction] of the cumulative distribution. */
@@ -221,8 +306,18 @@ object AutoEnhance {
      * The order matters and is deliberate: black-and-white is chosen only when the page is *already*
      * near-binary, because thresholding a page that is not near-binary destroys a photograph or a
      * coloured diagram that happens to be on it.
+     *
+     * [colourful] is the page's colour test ([isColourful]): a page with colour never gets a look that throws it away.
+     * [strip] says the page has a receipt's shape. Unknown shape is not a receipt: Receipt is the one look that must only ever
+     * be chosen for a receipt.
+     *
+     * Measured on 119 labelled pages (2026-11-05, audit3 S6): 52 documents, 30 flyers and magazines, 24 receipts, 5 cards,
+     * 8 synthetic whiteboards. The earlier rule (dark and flat means receipt) chose Receipt for 21 of 52 documents and 3 of
+     * 30 flyers, among them the flowchart and the conference flyer of the 2026-10-31 device pass; this one chooses it for no
+     * page that is not a receipt, and Whiteboard for no page that is not a whiteboard (the earlier rule: 4 receipts and a
+     * magazine page).
      */
-    fun filterFor(stats: Stats): String = when {
+    fun filterFor(stats: Stats, colourful: Boolean = false, strip: Boolean = false): String = when {
         // Almost no mid-tones and real contrast: the page is already text on white, so a threshold
         // costs nothing. The mid-tone term is what rejects a noisy photograph, which has plenty of
         // contrast and no empty middle - the probe showed one being thresholded without it.
@@ -232,14 +327,29 @@ object AutoEnhance {
             FilterIds.BLACK_AND_WHITE
         }
 
-        // Dark and low-contrast: a receipt or a faded print.
-        stats.mean < DARK_PAGE_MEAN && stats.contrast < FLAT_PAGE_CONTRAST -> {
+        // A strip of plain print with no colour: a receipt. The shape is the evidence, not the brightness: a receipt is often
+        // the brightest thing in the photo, and a dim flyer or a flowchart shot in a dim room measured exactly like the old
+        // "dark and flat" receipt test.
+        strip && !colourful && stats.litMid < RECEIPT_MAX_LIT_MID && stats.litInk < RECEIPT_MAX_LIT_INK -> {
             FilterIds.RECEIPT
         }
 
-        // Bright but flat: a whiteboard or a glossy page.
-        stats.mean > BRIGHT_PAGE_MEAN && stats.contrast < FLAT_PAGE_CONTRAST -> {
+        // A bright, flat, nearly empty surface with a few strokes and no print or picture in between: a whiteboard. A page of
+        // print has grey between its letters at the analysis size; a board has bare surface. A faint page with almost no ink
+        // stays a page.
+        !colourful && !strip &&
+            stats.mean > WHITEBOARD_MIN_MEAN &&
+            stats.contrast < WHITEBOARD_MAX_CONTRAST &&
+            stats.litMid < WHITEBOARD_MAX_LIT_MID &&
+            stats.litInk >= WHITEBOARD_MIN_LIT_INK && stats.litInk < WHITEBOARD_MAX_LIT_INK -> {
             FilterIds.WHITEBOARD
+        }
+
+        // Bright and flat with its colour in a picture (a card, a photograph lit to look like paper): ID card keeps the colour as
+        // it is, where the paper looks would lift and saturate it (a photo-ID measured 2.3 times its own chroma under Whiteboard
+        // and 0.98 under ID card).
+        stats.mean > BRIGHT_PAGE_MEAN && stats.contrast < FLAT_PAGE_CONTRAST && colourful && stats.litMid > PICTURE_MIN_LIT_MID -> {
+            FilterIds.ID_CARD
         }
 
         else -> {
@@ -248,8 +358,11 @@ object AutoEnhance {
     }
 
     /** The filter and adjustments a page should carry, as one value. */
-    fun enhanceFor(stats: Stats): Enhancement =
-        Enhancement(filterId = filterFor(stats), adjustments = adjustmentsFor(stats))
+    fun enhanceFor(stats: Stats, colourful: Boolean = false, strip: Boolean = false): Enhancement =
+        Enhancement(filterId = filterFor(stats, colourful, strip), adjustments = adjustmentsFor(stats))
+
+    /** True when a page of [width] by [height] is longer than any sheet of paper: legal paper is 1.65 times as long as it is wide. */
+    fun isStrip(width: Int, height: Int): Boolean = max(width, height) >= RECEIPT_SHAPE * min(width, height)
 
     data class Enhancement(val filterId: String, val adjustments: Adjustments) {
         fun asFilterRef(strength: Float = 1f): FilterRef = FilterRef(id = filterId, strength = strength)
@@ -294,6 +407,7 @@ object AutoEnhance {
         return (ln(target / stats.mean) / ln(2f)).coerceIn(-2f, 2f)
     }
 
+    private const val RECEIPT_SHAPE = 1.8f
     private const val DARK_PAGE_MEAN = 150f
     private const val DARK_PAGE_RANGE = 120f
     private const val MAX_BRIGHTNESS = 0.35f
@@ -304,9 +418,6 @@ object AutoEnhance {
     private const val DETAIL_FOR_FLAT_PAGE = 0.25f
     private const val MIN_PAPER_FRACTION = 0.08f
 
-    /** The brightest mean at which whitening still makes sense. */
-    private const val WHITENING_MAX_MEAN = 190f
-    private const val MIN_INK_FRACTION = 0.01f
     private const val SHADOW_P05 = 90f
     private const val INK_LEVEL = 100
     private const val PAPER_LEVEL = 190
@@ -319,6 +430,31 @@ object AutoEnhance {
     /** The tonal range a page needs before a shadow pass is worth doing. */
     private const val SHADOW_MIN_RANGE = 60f
     private const val BRIGHT_PAGE_MEAN = 190f
+
+    /** The lighting plane of [litShares] is a closing this fraction of the short side across. */
+    private const val LIGHT_DIVISOR = 40
+
+    /** Below this share of its lighting a pixel is ink; above [LIT_PAPER] it is paper. */
+    private const val LIT_INK = 0.6f
+    private const val LIT_PAPER = 0.88f
+
+    /** A receipt is plain print: little between ink and paper, and not a solid block of ink. */
+    private const val RECEIPT_MAX_LIT_MID = 0.12f
+    private const val RECEIPT_MAX_LIT_INK = 0.12f
+
+    /**
+     * A whiteboard: bright, flat, almost no mid-tones, and some strokes but not a page of them. Every real document and receipt
+     * of the labelled set failed at least one of these; a faint book page (0.3 % ink, A2-D08) fails the ink minimum.
+     */
+    private const val WHITEBOARD_MIN_MEAN = 175f
+    private const val WHITEBOARD_MAX_CONTRAST = 80f
+    private const val WHITEBOARD_MAX_LIT_MID = 0.02f
+    private const val WHITEBOARD_MIN_LIT_INK = 0.008f
+    private const val WHITEBOARD_MAX_LIT_INK = 0.04f
+
+    /** A bright page with this much in the mid-tones and some colour carries a picture, and keeps it as ID card does. */
+    private const val PICTURE_MIN_LIT_MID = 0.15f
+
     /**
      * How far a pixel's chroma must be from neutral to count as coloured. Paper under a lamp carries a faint warm cast of a few
      * levels, and that must not make a page colourful; a red or blue stamp is well past this.

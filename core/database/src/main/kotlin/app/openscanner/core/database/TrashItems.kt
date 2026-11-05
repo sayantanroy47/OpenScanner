@@ -46,6 +46,14 @@ interface TrashItemDao {
     @Query("SELECT * FROM trash_item WHERE kind = :kind ORDER BY deletedAt DESC, id")
     fun observeKind(kind: String): Flow<List<TrashItemEntity>>
 
+    /** How many rows of one kind there are, without reading them: the owning screens' counts. */
+    @Query("SELECT COUNT(*) FROM trash_item WHERE kind = :kind")
+    fun observeKindCount(kind: String): Flow<Int>
+
+    /** How many generic items are in Trash, without reading them: the Library's Trash count reads this on every change. */
+    @Query("SELECT COUNT(*) FROM trash_item")
+    fun observeCount(): Flow<Int>
+
     @Query("SELECT * FROM trash_item WHERE kind = :kind ORDER BY deletedAt DESC, id")
     suspend fun ofKind(kind: String): List<TrashItemEntity>
 

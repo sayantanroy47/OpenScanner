@@ -34,7 +34,6 @@ class AppLockSettingsScreenshotTest(
             AppLockSettingsContent(
                 state = AppLockSettingsUiState(lockEnabled = false, blockScreenshots = false),
                 onAction = {},
-                onBiometric = {},
             )
         }
         screenshot.capture("app_lock_settings_off")
@@ -52,7 +51,6 @@ class AppLockSettingsScreenshotTest(
                     blockScreenshots = true,
                 ),
                 onAction = {},
-                onBiometric = {},
             )
         }
         screenshot.capture("app_lock_settings_on")
@@ -68,7 +66,6 @@ class AppLockSettingsScreenshotTest(
                     panel = SettingsPanel.Verify(SensitiveChange.TurnOff, entry = "12"),
                 ),
                 onAction = {},
-                onBiometric = {},
             )
         }
         screenshot.capture("app_lock_settings_confirm")
@@ -80,7 +77,6 @@ class AppLockSettingsScreenshotTest(
             AppLockSettingsContent(
                 state = AppLockSettingsUiState(panel = SettingsPanel.ChoosePin(forChange = false, entry = "8462")),
                 onAction = {},
-                onBiometric = {},
             )
         }
         screenshot.capture("app_lock_settings_choose_pin")
@@ -99,7 +95,6 @@ class AppLockSettingsScreenshotTest(
                     ),
                 ),
                 onAction = {},
-                onBiometric = {},
             )
         }
         screenshot.capture("app_lock_settings_mismatch")

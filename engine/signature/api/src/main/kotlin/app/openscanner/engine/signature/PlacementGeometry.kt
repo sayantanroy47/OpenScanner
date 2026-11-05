@@ -106,9 +106,10 @@ object PlacementGeometry {
         aspect: Float,
         pageWidthPt: Float,
         pageHeightPt: Float,
+        maxWidthPt: Float = MAX_START_WIDTH_PT,
     ): SignaturePlacement {
         require(aspect > 0f) { "The picture has a shape" }
-        val width = min(pageWidthPt * START_WIDTH_FRACTION, MAX_START_WIDTH_PT).coerceAtLeast(MIN_SIZE_PT)
+        val width = min(pageWidthPt * START_WIDTH_FRACTION, maxWidthPt).coerceAtLeast(MIN_SIZE_PT)
         val height = (width / aspect).coerceAtLeast(MIN_SIZE_PT)
         val placement = SignaturePlacement(
             id = id,

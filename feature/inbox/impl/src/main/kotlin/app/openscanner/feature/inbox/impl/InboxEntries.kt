@@ -9,8 +9,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.rules.RuleStore
+import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.domain.suggest.RuleMatchSuggestions
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
@@ -52,6 +55,8 @@ class InboxEntries(
     private val fields: CustomFieldRepository,
     private val documents: DocumentRepository,
     private val rules: RuleStore,
+    private val folders: FolderRepository,
+    private val tags: TagRepository,
 ) : EntryInstaller {
     override val order: Int = 45
 
@@ -66,6 +71,10 @@ class InboxEntries(
                     fields = fields,
                     // The rules' held matches wait in the inbox beside the suggestions (M6 6.5 integration).
                     heldMatches = rules.observeEntries(HELD_LOOKBACK).map { RuleMatchSuggestions.from(it) },
+                    // A history row names a folder or a tag rather than showing its id (A9e-021).
+                    folderAndTagNames = combine(folders.observeAll(), tags.observeAll()) { folderList, tagList ->
+                        folderList.associate { it.id.value to it.name } + tagList.associate { it.id.value to it.name }
+                    },
                 )
             }
             InboxScreen(

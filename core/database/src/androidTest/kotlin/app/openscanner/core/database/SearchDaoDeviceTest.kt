@@ -136,6 +136,16 @@ class SearchDaoDeviceTest {
     }
 
     @Test
+    fun aBracketInATitleIsNotTakenForATitleMatch() = runTest {
+        add("body", "d1", "[Draft] Notes", "the invoice is attached to this page")
+
+        val hit = words("invoice").single()
+
+        assertEquals("body", hit.pageId)
+        assertFalse(hit.titleMatched)
+    }
+
+    @Test
     fun aNumberIsFoundInsideALongerOneByTheTrigramIndex() = runTest {
         add("p1", "d1", "Statement", "account 55512345678 balance")
         add("p2", "d2", "Statement", "account 99999 balance")
@@ -257,6 +267,36 @@ class SearchDaoDeviceTest {
 
         add("pa", "d1", "Doc", "now indexed")
         assertEquals(listOf("pb"), dao.unindexed("", 10).map { it.pageId })
+    }
+
+    @Test
+    fun anEmptyRowStopsAPageWithNoTextBeingReadAgainButIsNotCountedAsText() = runTest {
+        database.documentDao().upsert(
+            DocumentEntity(
+                id = "d1", kind = "SCAN", title = "Doc", docType = "document", typeConfidence = null, pageCount = 1,
+                sizeBytes = 0, pinned = false, color = null, sourceMode = "document", processingState = "IDLE",
+                createdAt = 1, updatedAt = 1, trashedAt = null, isDraft = false,
+            ),
+        )
+        database.pageDao().upsert(
+            PageEntity(
+                id = "pa", documentId = "d1", pageIndex = 0, originalPath = "/o", recipeJson = "{}",
+                recipeVersion = 1, engineVersion = "t", renderPath = null, thumbPath = null, width = 1, height = 1,
+                originalHash = "h",
+            ),
+        )
+        database.ocrResultDao().upsert(OcrResultEntity("pa", "e", "1", "en", "/ocr/pa.json", 0.9f, false, 1L))
+        assertEquals(listOf("pa"), dao.unindexed("", 10).map { it.pageId })
+
+        // The reindexer's empty row for a blank page: the page is not read again, and it is not a page with text.
+        add("pa", "d1", "Doc", "")
+        assertTrue(dao.unindexed("", 10).isEmpty())
+        assertEquals(0, dao.indexedPageCount())
+        assertEquals(0, dao.indexedDocumentCount())
+
+        // The text is written again (the writer unindexes the page first): the page is listed for indexing once more.
+        dao.unindexPage("pa")
+        assertEquals(listOf("pa"), dao.unindexed("", 10).map { it.pageId })
     }
 
     @Test

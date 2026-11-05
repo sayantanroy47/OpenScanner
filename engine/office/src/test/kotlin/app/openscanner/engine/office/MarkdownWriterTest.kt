@@ -91,12 +91,43 @@ class MarkdownWriterTest {
 
     @Test
     fun lists_are_bullets_and_numbers_nested_by_level() {
-        assertThat(note).contains("- first item\n- second item\n  1. step one\n  1. step two\n")
+        assertThat(note).contains("- first item\n- second item\n    1. step one\n    1. step two\n")
     }
 
     @Test
     fun a_list_ends_with_a_blank_line_before_the_next_block() {
-        assertThat(note).contains("  1. step two\n\n")
+        assertThat(note).contains("    1. step two\n\n")
+    }
+
+    @Test
+    fun a_nested_item_is_indented_past_the_text_of_an_ordered_parent() {
+        // "1. " puts the parent's text three columns in, so a nested item needs more than two spaces to be read inside it.
+        val nested = MarkdownWriter.write(
+            single(
+                Fixtures.block(BlockKind.LIST_ITEM, Fixtures.line("1. Parent", 0.1f, 0.1f, 0.6f, 0.12f), level = 0),
+                Fixtures.block(BlockKind.LIST_ITEM, Fixtures.line("• Child", 0.1f, 0.2f, 0.6f, 0.22f), level = 1),
+            ),
+        )
+        assertThat(nested).contains("1. Parent\n    - Child\n")
+    }
+
+    @Test
+    fun a_paragraph_that_starts_like_a_numbered_item_keeps_its_number_as_text() {
+        val note = MarkdownWriter.write(
+            single(Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("2019. A year of change", 0.1f, 0.1f, 0.6f, 0.12f))),
+        )
+        // The page's last block is trimmed of its trailing blank line, so the paragraph ends with one line break.
+        assertThat(note).contains("<!-- page 1 -->\n\n2019\\. A year of change\n")
+        assertThat(note).doesNotContain("\n2019. A year")
+    }
+
+    @Test
+    fun control_characters_in_the_title_become_spaces_in_the_frontmatter() {
+        val titled = single(
+            Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("Body", 0.1f, 0.1f, 0.6f, 0.12f)),
+            title = "Line one\nLine\ttwo\u0007",
+        )
+        assertThat(MarkdownWriter.write(titled)).contains("title: \"Line one Line two \"\n")
     }
 
     @Test

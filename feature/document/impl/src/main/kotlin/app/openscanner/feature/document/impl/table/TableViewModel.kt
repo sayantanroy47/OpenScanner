@@ -4,6 +4,9 @@ package app.openscanner.feature.document.impl.table
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsLog
+import app.openscanner.core.common.launchSafely
+import app.openscanner.core.common.safeLaunchHandler
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.table.DocumentTablesStage
 import app.openscanner.core.model.DocumentId
@@ -20,6 +23,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +50,15 @@ data class TableUiState(
     val editing: CellRef? = null,
     /** True when the page has no text to build a table from, or none that reads as one. */
     val empty: Boolean = false,
+    /** True when a read again found no table: the table on the screen is kept, and the screen says so (A8b-022). */
+    val rereadEmpty: Boolean = false,
+    /**
+     * True when the page could not be read (the read threw): with no table on the screen it says so in place of "no table"; with one,
+     * the table is kept and the screen says the read again did not finish.
+     */
+    val readFailed: Boolean = false,
+    /** True when the last change could not be written to the phone; the next change that is written clears it. */
+    val saveFailed: Boolean = false,
 ) {
     val table: Table? get() = tables.getOrNull(tableIndex)
 }
@@ -103,6 +116,7 @@ class TableViewModel(
     companion object {
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
         val PAGE_ID: CreationExtras.Key<PageId> = object : CreationExtras.Key<PageId> {}
+        private const val TAG = "TableViewModel"
     }
 
     private val state = MutableStateFlow(TableUiState())
@@ -113,20 +127,50 @@ class TableViewModel(
     /** Held by each table save while it writes, so the saves land in the order of the edits. */
     private val saves = Mutex()
 
+    /** A read of the page: its record, or [failed] when the read threw (a failed read must not end the screen's coroutine). */
+    private class Read(val record: TableDocument?, val failed: Boolean)
+
+    private suspend fun read(block: suspend () -> TableDocument?): Read = try {
+        Read(block(), failed = false)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        OsLog.w(TAG, "table read failed (${failure::class.simpleName})")
+        Read(null, failed = true)
+    }
+
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("TableViewModel.load") {
             val loaded = repository.page(pageId)
             page = loaded
             if (loaded == null) {
                 state.update { it.copy(loading = false, empty = true) }
-                return@launch
+                return@launchSafely
             }
-            val record = tables.tablesOf(loaded) ?: tables.recognize(loaded, force = false)
-            show(record)
+            val result = read { tables.tablesOf(loaded) ?: tables.recognize(loaded, force = false) }
+            show(result.record, readFailed = result.failed)
         }
     }
 
-    private fun show(record: TableDocument?) {
+    /**
+     * Reads the page's tables again. A read that finds none keeps the table on the screen, corrections and all, and says so: it does
+     * not replace the table with nothing (A8b-022). A read that fails keeps it too, and says the read did not finish.
+     */
+    private suspend fun readAgain(current: Page) {
+        val result = read { tables.recognize(current, force = true) }
+        if (result.failed) {
+            state.update { it.copy(reading = false, readFailed = true) }
+            return
+        }
+        val record = result.record
+        if (record == null || record.tables.isEmpty()) {
+            state.update { it.copy(reading = false, rereadEmpty = true) }
+            return
+        }
+        show(record)
+    }
+
+    private fun show(record: TableDocument?, readFailed: Boolean = false) {
         val all = record?.tables.orEmpty()
         val table = all.firstOrNull()
         state.update {
@@ -139,11 +183,16 @@ class TableViewModel(
                 empty = table == null,
                 selected = table?.let { _ -> CellRef(0, 0) },
                 editing = null,
+                readFailed = readFailed,
             )
         }
     }
 
     fun onAction(action: TableAction) {
+        // The notes about a read that found nothing or failed last until the next thing the person does.
+        if (action != TableAction.ReadAgain) {
+            state.update { if (it.rereadEmpty || it.readFailed) it.copy(rereadEmpty = false, readFailed = false) else it }
+        }
         when (action) {
             is TableAction.Select -> {
                 // Another cell closes the editor: its text was typed for the cell the editor was opened on.
@@ -191,7 +240,7 @@ class TableViewModel(
             TableAction.ReadAgain -> {
                 val current = page ?: return
                 state.update { it.copy(reading = true) }
-                viewModelScope.launch { show(tables.recognize(current, force = true)) }
+                viewModelScope.launchSafely("TableViewModel.readAgain") { readAgain(current) }
             }
         }
     }
@@ -212,12 +261,20 @@ class TableViewModel(
         val target = page ?: return
         // Not cancelled when the person leaves the screen straight after an edit: the in-memory copy is gone with it.
         // UNDISPATCHED takes the place in [saves] now, in the order of the edits; a dispatched launch could queue its turn later.
-        viewModelScope.launch(NonCancellable, start = CoroutineStart.UNDISPATCHED) {
+        viewModelScope.launch(NonCancellable + safeLaunchHandler("TableViewModel.save"), start = CoroutineStart.UNDISPATCHED) {
             // One save at a time, begun in the order of the edits: two writes in flight can finish in either order, and the older
-            // table would then be the one left on disk.
+            // table would then be the one left on disk. A write that throws is logged, not allowed to end the app's scope.
             saves.withLock {
-                tables.save(target, TableDocument(pageId = target.id.value, tables = all, userEdited = true))
+                // The write's result is read: a change that did not reach the phone is said on the screen, until a later one does.
+                val saved = try {
+                    tables.save(target, TableDocument(pageId = target.id.value, tables = all, userEdited = true)).isSuccess
+                } catch (failure: Exception) {
+                    OsLog.w(TAG, "table save failed (${failure::class.simpleName})")
+                    false
+                }
+                state.update { it.copy(saveFailed = !saved) }
             }
         }
     }
+
 }

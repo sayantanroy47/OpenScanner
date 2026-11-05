@@ -29,12 +29,19 @@ class UprightRegion private constructor(
     /** The raw picture's size, which is the upright size swapped when the turn is a quarter. */
     private val rawWidth = decoder.width
     private val rawHeight = decoder.height
+    private val lock = Any()
+    private var closed = false
 
     /**
      * The region [left]..[bottom] (fractions of the upright picture), decoded so that it is about [targetPx] wide.
      * The result may be a little larger than asked: the decoder only subsamples by powers of two.
      */
-    fun decode(left: Float, top: Float, right: Float, bottom: Float, targetPx: Int): Bitmap? {
+    fun decode(left: Float, top: Float, right: Float, bottom: Float, targetPx: Int): Bitmap? = synchronized(lock) {
+        // A region read after close() is a read from recycled native memory, so it is refused rather than attempted.
+        if (closed) null else decodeOpen(left, top, right, bottom, targetPx)
+    }
+
+    private fun decodeOpen(left: Float, top: Float, right: Float, bottom: Float, targetPx: Int): Bitmap? {
         val raw = toRaw(left, top, right, bottom)
         val rect = Rect(
             (raw[0] * rawWidth).toInt().coerceIn(0, rawWidth - 1),
@@ -45,8 +52,11 @@ class UprightRegion private constructor(
         if (rect.width() <= 0 || rect.height() <= 0) return null
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
+            // A target below one pixel is asked for as one pixel, and the doubling stops at the largest sample the decoder takes (an
+            // unbounded doubling overflowed to zero, and the division by it threw, on a zero or negative target).
+            val target = maxOf(1, targetPx)
             var sample = 1
-            while (rect.width() / (sample * 2) >= targetPx) sample *= 2
+            while (sample < MAX_SAMPLE && rect.width() / (sample * 2) >= target) sample *= 2
             inSampleSize = sample
         }
         val bitmap = runCatching { decoder.decodeRegion(rect, options) }.getOrNull() ?: return null
@@ -79,9 +89,24 @@ class UprightRegion private constructor(
         else -> floatArrayOf(l, t, r, b)
     }
 
-    override fun close() = decoder.recycle()
+    /**
+     * Frees the decoder. The loupe closes its region on the main thread while a decode may still run on its worker, and a
+     * recycle under a running decode is a read from freed native memory. So the close waits for the decode in flight (at most
+     * one region, a few milliseconds) and every later read is refused.
+     */
+    override fun close() {
+        synchronized(lock) {
+            if (!closed) {
+                closed = true
+                decoder.recycle()
+            }
+        }
+    }
 
     companion object {
+        /** The largest sample size a region decode asks for: far beyond any picture, and well inside an Int. */
+        private const val MAX_SAMPLE = 1 shl 15
+
         /** Opens [path] for region reads, or null if it is not a decodable image. */
         fun open(path: String): UprightRegion? {
             val file = File(path)

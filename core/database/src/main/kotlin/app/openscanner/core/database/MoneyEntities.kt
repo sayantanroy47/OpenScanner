@@ -6,6 +6,7 @@ import androidx.room3.Entity
 import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
+import app.openscanner.core.model.NameSortKey
 
 /**
  * A category of the expense ledger (M2 6.2-03, FR-AI-012, schema 18).
@@ -23,7 +24,11 @@ data class ExpenseCategoryEntity(
     @ColumnInfo(name = "name") val name: String,
     @ColumnInfo(name = "sortOrder", defaultValue = "0") val sortOrder: Int = 0,
     @ColumnInfo(name = "createdAt") val createdAt: Long,
-)
+) {
+    /** The name's sort key ([NameSortKey], schema 29, A14b-006), kept with the name the same way as `document.sortTitle`. */
+    @ColumnInfo(name = "sortKey", defaultValue = "''")
+    var sortKey: String = NameSortKey.of(name)
+}
 
 /**
  * One line of the expense ledger (M2 6.2-03, FR-AI-012, schema 18).

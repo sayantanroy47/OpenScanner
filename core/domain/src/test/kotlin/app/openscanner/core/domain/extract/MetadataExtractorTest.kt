@@ -185,6 +185,27 @@ class MetadataExtractorTest {
     }
 
     @Test
+    fun `an unsure first line is passed over for the first line the recogniser was sure of`() {
+        // A3-004: junk lines from a photographed flyer reached a mean confidence of 0.876.
+        fun line(text: String, confidence: Float) =
+            ocrLine(text, 0.02f).let { it.copy(words = it.words.map { word -> word.copy(confidence = confidence) }) }
+        val page = ExtractionPage(
+            "p0",
+            0,
+            OcrPageResult(
+                "p0",
+                listOf(line("tha Kaa Amaha fuion", 0.87f), line("I", 0.99f), line("Harbour Services", 0.93f)),
+                "en",
+                "test",
+                "1",
+            ),
+        )
+        assertThat(extract(page).firstLine).isEqualTo("Harbour Services")
+        assertThat(trustedLineText(line("Tenancy agreement", 0.85f))).isNull()
+        assertThat(trustedLineText(line("Tenancy agreement", 0.9f))).isEqualTo("Tenancy agreement")
+    }
+
+    @Test
     fun `a document with no text gives no values and no first line`() {
         val result = extract(page())
         assertThat(result.fields).isEmpty()

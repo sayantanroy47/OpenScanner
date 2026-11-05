@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -13,10 +15,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.datastore.versions.VersionSettings
 import app.openscanner.core.designsystem.component.ChipTone
+import app.openscanner.core.designsystem.component.OsBanner
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.PaperCutArt
+import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingEntry
 import app.openscanner.core.ui.SettingKind
@@ -83,6 +87,18 @@ class VersionRetentionSection : SettingsSection {
         val settings = state.settings
 
         OsSettingsSectionFrame(title = title(), modifier = modifier, art = PaperCutArt.PAGE) {
+            // A change the disk refused: the row still shows the previous choice, and the note says so (A9c-X01).
+            OsBanner(
+                visible = state.saveFailed,
+                modifier = Modifier.padding(bottom = 8.dp),
+                onDismiss = { viewModel.onAction(VersionRetentionAction.DismissSaveFailure) },
+            ) {
+                Text(
+                    text = stringResource(R.string.os_feature_history_impl_keep_save_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.ink,
+                )
+            }
             OsSectionHeader(text = stringResource(R.string.os_feature_history_impl_keep_heading))
             FlowRow(
                 Modifier

@@ -81,6 +81,14 @@ class GoogleContentTest {
     }
 
     @Test
+    fun `a cell that would run as a formula in the Sheet goes in as text, and a negative amount stays a number`() {
+        // A10b-013: recognised text such as =IMPORTDATA(...) must not become a formula in the person's Google Sheet.
+        val csv = GoogleSheetBody.csv(listOf(listOf(listOf("=IMPORTDATA(\"x\")", "@SUM(A1)", "+1 cmd", "-12.50"))))
+
+        assertThat(CsvReader.parse(csv)).containsExactly(listOf("'=IMPORTDATA(\"x\")", "'@SUM(A1)", "'+1 cmd", "-12.50"))
+    }
+
+    @Test
     fun `the hash is the SHA-256 of the bytes in lower-case hex`() {
         assertThat(sha256Hex("abc".toByteArray())).isEqualTo(
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",

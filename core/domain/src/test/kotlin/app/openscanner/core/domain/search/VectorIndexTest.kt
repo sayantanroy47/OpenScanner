@@ -49,11 +49,34 @@ class VectorMathTest {
 }
 
 class VectorIndexTest {
+    @Test
+    fun `a vector with a value that is not a number is refused, so no score becomes NaN`() {
+        val index = VectorIndex(2)
+
+        assertThat(index.add(1L, "p1", floatArrayOf(1f, Float.NaN))).isFalse()
+        assertThat(index.add(2L, "p2", floatArrayOf(Float.POSITIVE_INFINITY, 0f))).isFalse()
+        assertThat(index.count).isEqualTo(0)
+        assertThat(index.add(3L, "p3", floatArrayOf(1f, 0f))).isTrue()
+        assertThat(index.topK(floatArrayOf(1f, 0f), 5).map { it.chunkId }).containsExactly(3L)
+    }
+
     private fun unit(vararg values: Float) = values
 
     @Test
     fun `an empty index finds nothing`() {
         assertThat(VectorIndex(2).topK(floatArrayOf(1f, 0f), 5)).isEmpty()
+    }
+
+    @Test
+    fun `a chunk of a document that is not accepted takes no place in the best k`() {
+        val index = VectorIndex(2)
+        index.add(1, "a", unit(1f, 0f), documentId = "trashed")
+        index.add(2, "b", unit(0.9f, 0.1f), documentId = "live")
+        index.add(3, "c", unit(0f, 1f), documentId = "live")
+
+        val hits = index.topK(floatArrayOf(1f, 0f), 1) { it == "live" }
+
+        assertThat(hits.map { it.chunkId }).containsExactly(2L)
     }
 
     @Test

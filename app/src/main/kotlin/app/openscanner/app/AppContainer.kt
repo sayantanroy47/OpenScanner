@@ -100,6 +100,7 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.JpegExporter
 import app.openscanner.core.domain.export.LongImageExporter
+import app.openscanner.core.domain.export.PngExporter
 import app.openscanner.core.domain.export.PdfDocumentExporter
 import app.openscanner.core.domain.export.MaskingPageSource
 import app.openscanner.core.domain.export.PresetRepository
@@ -111,6 +112,8 @@ import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.extract.ExpiryReader
 import app.openscanner.core.domain.filter.FilterRegistry
+import app.openscanner.core.domain.idphoto.Face
+import app.openscanner.core.domain.idphoto.FaceFinder
 import app.openscanner.core.domain.idphoto.IdPhotoExporter
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
 import app.openscanner.core.domain.imaging.ComposeStep
@@ -200,6 +203,7 @@ import app.openscanner.core.domain.pipeline.OcrPageTextStage
 import app.openscanner.core.domain.pipeline.OrientationStage
 import app.openscanner.core.domain.pipeline.PipelineScheduler
 import app.openscanner.core.domain.pipeline.PipelineWorker
+import app.openscanner.core.domain.pipeline.RenderRefreshWorker
 import app.openscanner.core.domain.proactive.DueReminderWorker
 import app.openscanner.core.domain.proactive.ProactiveInsights
 import app.openscanner.core.domain.proactive.ProactiveStage
@@ -269,9 +273,13 @@ import app.openscanner.engine.imaging.TrackedDetector
 import app.openscanner.engine.imaging.codec.AndroidImageImporter
 import app.openscanner.engine.imaging.codec.JpegStreamWriter
 import app.openscanner.engine.imaging.codec.NativePixelCodec
+import app.openscanner.engine.imaging.ml.CornerRefinerModel
+import app.openscanner.engine.imaging.ml.MlCornerRefiner
 import app.openscanner.engine.imaging.ml.MlDocumentDetector
 import app.openscanner.engine.imaging.ml.MlOrientationClassifier
 import app.openscanner.engine.imaging.ml.PageCornerModel
+import app.openscanner.engine.imaging.ml.YuNetFaceDetector
+import app.openscanner.engine.imaging.ml.YuNetModel
 import app.openscanner.engine.imaging.native.AndroidImageOps
 import app.openscanner.engine.imaging.native.ClassicDocumentDetector
 import app.openscanner.engine.ml.onnx.ModelSpec
@@ -305,7 +313,6 @@ import app.openscanner.engine.pdf.edit.PdfEditEngine
 import app.openscanner.core.domain.pdf.GarbledPageFallback
 import app.openscanner.core.domain.pdf.PdfStructureActions
 import app.openscanner.engine.pdf.mupdf.MuPdfExporter
-import app.openscanner.engine.pdf.mupdf.MuPdfRasterizer
 import app.openscanner.feature.applock.api.AppLockConfirmation
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.BiometricAppLockConfirmation
@@ -506,6 +513,8 @@ class AppContainer(
             suggestions = database.suggestionDao(),
             history = database.aiChangeDao(),
             dispatchers = dispatchers,
+            // The managed "Turn off on-device AI" setting (A11d-026): read on every call, so a policy change applies at once.
+            aiAllowed = { enterprisePolicy.value.aiAllowed },
         )
     }
 
@@ -595,6 +604,7 @@ class AppContainer(
                 CustomFieldSuggestions(fields = customFieldRepository),
             ),
             letterhead = ::letterheadHashOf,
+            aiAllowed = { enterprisePolicy.value.aiAllowed },
         )
     }
 
@@ -744,7 +754,17 @@ class AppContainer(
             fileStore = fileStore,
             dispatchers = dispatchers,
             processing = pipelineScheduler,
+            faceFinder = FaceFinder { picture ->
+                faceDetector.detect(picture)?.map { f ->
+                    Face(f.left, f.top, f.right, f.bottom, f.leftEyeX, f.leftEyeY, f.rightEyeX, f.rightEyeY)
+                }
+            },
         )
+    }
+
+    /** The ID photo maker's face detector (YuNet, docs/models.md); one instance so its model session is reused. */
+    private val faceDetector: YuNetFaceDetector by lazy {
+        YuNetFaceDetector(ortRuntime, { application.assets.open(YuNetModel.ASSET_PATH).use { it.readBytes() } })
     }
 
     val documentActions: DocumentActions by lazy {
@@ -765,7 +785,13 @@ class AppContainer(
      * and then adopted by the library, so an interrupted tool leaves nothing in the library.
      */
     val pdfToolActions: PdfToolActions by lazy {
-        PdfToolActions(documentRepository, pdfEditor, dispatchers, File(application.cacheDir, "pdf-work"), documentVersions)
+        PdfToolActions(
+            documentRepository,
+            pdfEditor,
+            dispatchers,
+            File(application.cacheDir, "pdf-work"),
+            documentVersions,
+        )
     }
 
     /** The one versioning service (phase 5.5, FR-LIB-012), owned by the document repository so every snapshot goes through it. */
@@ -795,6 +821,7 @@ class AppContainer(
         store = RoomRecipeRunStore(database.recipeDao(), dispatchers),
         files = RecipeFilesOnDisk(documentRepository, pdfEditor, File(application.cacheDir, "recipe-work")),
         library = ruleDocuments,
+        sources = runSourcePdfs,
     )
 
     /** The PDF composer on MuPDF (phase 5.1): the engine the page workbench draws its pages through. */
@@ -848,7 +875,12 @@ class AppContainer(
             renderer = pageRenderer,
             thumbnails = PlatformThumbnailWriter(documentRepository),
             orientation = OrientationStage(imageOps::analyse, orientationClassifier),
-            text = OcrPageTextStage(ocrJob),
+            // A page the orientation model left turned reads clearly better the right way up: the recogniser turns it once,
+            // never over a person's own turn, and the pipeline renders and reads it again (A3-003, round 3).
+            text = OcrPageTextStage(
+                job = ocrJob,
+                onTurned = { page, clockwise -> pageOperations.turnUprightForText(page.id, clockwise) },
+            ),
             fields = documentFieldsStage,
             naming = documentNamingStage,
             suggestions = suggestionStage,
@@ -875,7 +907,7 @@ class AppContainer(
      * by similar words asks the full-text index, so it costs a search and not a scan of the library.
      */
     val proactiveInsights: ProactiveInsights by lazy {
-        ProactiveInsights(proactiveStore) { words ->
+        ProactiveInsights(proactiveStore, dispatchers) { words ->
             // Fifty hits is enough to rank a "See also" list of five; the search is asked for the words, not for the library.
             val hits = searchProvider.search(words, limit = 50).getOrNull().orEmpty()
             hits.mapTo(HashSet()) { DocumentId(it.documentId) }
@@ -1044,6 +1076,7 @@ class AppContainer(
                     },
                 ),
                 JpegExporter(dispatchers),
+                PngExporter(dispatchers),
                 ZipExporter(dispatchers),
                 // Stitched in bands by the native encoder, so a long document is not limited by one bitmap (M1 1.11-12).
                 LongImageExporter(dispatchers) { file, width, height, quality ->
@@ -1085,7 +1118,7 @@ class AppContainer(
 
     /** A PDF's pages as a Word, PowerPoint, HTML, Markdown, JSON or EPUB file (M5 5.3, FR-CNV-006, 008, 009, 010). */
     val pdfToOffice: PdfToOffice by lazy {
-        PdfToOffice(documentRasterizer, isolatedPdfEngine, officeDocumentBuilder, dispatchers)
+        PdfToOffice(documentRasterizer, isolatedPdfEngine, officeDocumentBuilder, recognizerRegistry, dispatchers)
     }
 
     private suspend fun tablesOfPage(document: Document, index: Int): List<Table> =
@@ -1220,6 +1253,20 @@ class AppContainer(
     /** Copies the pictures or PDF a conversion tool was given into the app, as the import does (FR-CNV-001, FR-CNV-002). */
     val pickedFiles: PickedFiles by lazy { StagerPickedFiles(importStager) }
 
+    /** PDF to document's remembered "check scanned text" choice (C4), in its own settings file. */
+    val scannedTextChecks: app.openscanner.feature.convert.impl.ScannedTextChecks by lazy {
+        val store = settingsStoreFactory.create(
+            app.openscanner.core.datastore.convert.ConvertSettings.STORE,
+            app.openscanner.core.datastore.convert.ConvertSettings.serializer(),
+            app.openscanner.core.datastore.convert.ConvertSettings.Default,
+        )
+        object : app.openscanner.feature.convert.impl.ScannedTextChecks {
+            override suspend fun wanted(): Boolean = store.get().checkScannedText
+
+            override suspend fun setWanted(wanted: Boolean): Boolean = store.tryUpdate { it.copy(checkScannedText = wanted) }
+        }
+    }
+
     /** Queues the import that adds a converted PDF to the library (FR-CNV-001). */
     val importQueue: ImportQueue by lazy { SchedulerImportQueue(importScheduler) }
 
@@ -1230,7 +1277,7 @@ class AppContainer(
     val pdfToImages: PdfToImages by lazy { PdfToImages(documentRasterizer, pageRasterizer, dispatchers) }
 
     /** A PDF's pages as raw pixels, for the archival exports, which must not pass through a JPEG (FR-CNV-013). */
-    val pageRasterizer: RgbPageRasterizer by lazy { MuPdfRasterizer(dispatchers) }
+    val pageRasterizer: RgbPageRasterizer by lazy { IsolatedDocumentRasterizer(isolatedPdfEngine) }
 
     /** A PDF's pages as lossless PNG files or one multi-page TIFF (FR-CNV-013). */
     val archivalImages: ArchivalImages by lazy {
@@ -1279,11 +1326,61 @@ class AppContainer(
             tier = { deviceTier },
             detector = stillDetector,
             pictureTitlePrefix = application.getString(R.string.import_picture_title_prefix),
+            pdfText = pdfTextIndex,
         )
+    }
+
+    /**
+     * A PDF document's own text in the search index, and its name read from it (A9-D02). The text is read in the isolated parser, as
+     * an imported file is; pages without text wait for the background reading, which asks the person's charging rule.
+     */
+    val pdfTextIndex: app.openscanner.core.domain.importing.PdfTextIndex by lazy {
+        app.openscanner.core.domain.importing.PdfTextIndex(
+            repository = documentRepository,
+            engine = isolatedPdfEngine,
+            dispatchers = dispatchers,
+            naming = { id, pages, mayRename -> documentNamingStage.runOnText(id, pages, mayRename) },
+            // A file just read with pages that have no text is read now, not when the phone is next charging (D3-015).
+            onOcrNeeded = { applicationScope.launch { runCatching { askForFreshReading() } } },
+            rasterizer = documentRasterizer,
+            recognizers = recognizerRegistry,
+            languages = { ocrJob.languages() },
+        )
+    }
+
+    /** Queues the background reading when it is on and has pages to read, under the person's charging rule (M1 1.21-03). */
+    private suspend fun askForBackfill() {
+        val settings = settingsStoreFactory
+            .create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
+            .get()
+        if (settings.enabled && settings.backfill && ocrBackfill.pending() > 0) {
+            ocrBackfillScheduler.enqueue(whileCharging = settings.backfillWhileCharging)
+        }
+    }
+
+    /**
+     * Queues the prompt reading of imported PDF pages without text when text recognition is on (D3-015). The charging rule and the
+     * background switch are for catching up on old pages; a new file is read at once, as a new scan is.
+     */
+    private suspend fun askForFreshReading() {
+        val settings = settingsStoreFactory
+            .create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
+            .get()
+        if (settings.enabled) ocrBackfillScheduler.enqueueFresh()
     }
 
     /** A scan's PDF copy, for the PDF tools a scan is offered (critique 2026-10-26). */
     val makePdfCopy: MakePdfCopy by lazy { MakePdfCopy(exportDocument, documentRepository, dispatchers) }
+
+    /** The PDF a recipe or automation run reads: a PDF document's file, or a scan exported for the run and kept until it ends (X7-011). */
+    val runSourcePdfs: app.openscanner.core.domain.export.RunSourcePdfs by lazy {
+        app.openscanner.core.domain.export.RunSourcePdfs(
+            documents = documentRepository,
+            export = exportDocument,
+            folder = File(application.cacheDir, "run-sources"),
+            dispatchers = dispatchers,
+        )
+    }
 
     /** The person's export presets and the built-in ones (M1 1.11-09). */
     val presetRepository: PresetRepository by lazy { PresetRepository(database.exportPresetDao(), dispatchers) }
@@ -1310,6 +1407,8 @@ class AppContainer(
                 imageOps = imageOps,
             ),
             dispatchers = dispatchers,
+            pdfEditor = pdfEditor,
+            documents = documentRepository,
         )
     }
 
@@ -1322,6 +1421,18 @@ class AppContainer(
             dispatchers,
             maxWarpPixels = tierPolicy.maxRenderPixels,
             pixelParallelism = tierPolicy.workerParallelism,
+            decodeLongEdgePx = tierPolicy.decodeLongEdgePx,
+            // S6-D01 (SH1): the colour looks divide out hand and book shadows with the shadow model first.
+            // The runtime is asked for on the first render, on a worker thread, never while the pipeline is built (DF1).
+            pageLighting = app.openscanner.engine.imaging.ml.MlShadowLight(
+                runtime = { ortRuntime },
+                modelBytes = {
+                    application.assets.open(app.openscanner.engine.imaging.ml.ShadowLightModel.ASSET_PATH).use { it.readBytes() }
+                },
+                onUnavailable = { reason ->
+                    android.util.Log.w("OpenScannerFilters", "Shadow model unavailable, colour looks use the classic pass: $reason")
+                },
+            ),
         )
     }
 
@@ -1355,6 +1466,9 @@ class AppContainer(
                 // What was erased by hand is painted last, on the finished picture (M1 1.19).
                 RecipeOpStep(recipeOps, NativePixelCodec, stage = OpStage.LATE),
             ),
+            // A render holds its page's picture from the first step that changes it to the encode, so no more renders than the
+            // imaging engine's own pixel bound are let in at once (A2-D05).
+            rendersAtOnce = tierPolicy.workerParallelism,
         )
     }
 
@@ -1363,6 +1477,12 @@ class AppContainer(
 
     /** The barcode reader on zxing-cpp (M1 1.7-07); one instance, because it holds no state worth recreating. */
     val barcodeDecoder: BarcodeDecoder by lazy { ZxingBarcodeDecoder(dispatchers) }
+
+    /**
+     * The barcode reader for stored pages: the split at separator sheets reads a still, where the zxing comments say the
+     * thorough search belongs. The live reader above stays quick for each camera frame (A1c-026).
+     */
+    val thoroughBarcodeDecoder: BarcodeDecoder by lazy { ZxingBarcodeDecoder(dispatchers, tryHarder = true) }
 
     /** The log of what the barcode mode read (M1 1.7-09). */
     val barcodeHistory: BarcodeHistory by lazy { BarcodeHistory(database.barcodeScanDao(), dispatchers, SealedText(secretAead)) }
@@ -1393,6 +1513,21 @@ class AppContainer(
                     "Learned page detector unavailable, using the classic one: $reason",
                 )
             },
+            corners = MlCornerRefiner(
+                runtime = ortRuntime,
+                modelBytes = { application.assets.open(CornerRefinerModel.ASSET_PATH).use { it.readBytes() } },
+            ),
+            // S4-005: a still's first outline is judged by the page mask; the live preview keeps page_corners_v3 alone.
+            stillPages = app.openscanner.engine.imaging.ml.MlPageMask(
+                runtime = ortRuntime,
+                modelBytes = {
+                    application.assets.open(app.openscanner.engine.imaging.ml.PageMaskModel.ASSET_PATH).use { it.readBytes() }
+                },
+                onUnavailable = { reason ->
+                    android.util.Log.w("OpenScannerDetector", "Page mask unavailable, stills use the corner detector: $reason")
+                },
+            ),
+            onStillTiming = { line -> android.util.Log.i("OpenScannerDetector", line) },
         )
         DetectorRegistry(
             detectors = listOf(TrackedDetector(learned, LkQuadTracker()), ClassicDocumentDetector()),
@@ -1433,11 +1568,38 @@ class AppContainer(
         EgressClient(egressAuditLog, dispatchers) { if (BuildConfig.OFFLINE) EgressConsent.None else egressConsent.value }
     }
 
-    /** Changes what may leave the device, which only the privacy screen calls; the choice is stored. */
+    /**
+     * Changes what may leave the device and stores it, returning whether it was stored (X7-010). The write is a `tryUpdate`, so a disk
+     * that refuses it is an answer here rather than an exception lost in a launched job. On a refusal, a consent that would let more
+     * leave the device is taken back to the one before, so nothing is sent on a choice that was not kept; a narrower one holds for
+     * this run, because refusing more is always safe, and the stored one returns at the next start.
+     */
+    suspend fun trySetEgressConsent(consent: EgressConsent): Boolean {
+        val before = egressConsent.value
+        egressConsent.value = consent
+        // Not cancellable: a screen that closes while the write is under way must not leave the memory and the disk disagreeing.
+        val saved = withContext(kotlinx.coroutines.NonCancellable) {
+            privacyStore.tryUpdate { it.copy(consent = consent.name) }
+        }
+        if (!saved) {
+            OsLog.w("Privacy", "the consent change was not saved")
+            if (consent.widens(before)) egressConsent.value = before
+        }
+        return saved
+    }
+
+    /**
+     * [trySetEgressConsent] for a caller that cannot wait: the change applies now and the write follows. A refused write is still
+     * logged and a wider consent still taken back; a screen that must tell the person uses [egressConsentWriter] instead.
+     */
     fun setEgressConsent(consent: EgressConsent) {
         egressConsent.value = consent
-        applicationScope.launch { privacyStore.update { it.copy(consent = consent.name) } }
+        applicationScope.launch { trySetEgressConsent(consent) }
     }
+
+    /** The consent write that reports a refused write (X7-010), for the screens that change consent. */
+    val egressConsentWriter: app.openscanner.core.security.EgressConsentWriter =
+        app.openscanner.core.security.EgressConsentWriter { consent -> trySetEgressConsent(consent) }
 
     /** Whether a pack may be downloaded over mobile data (Settings, Languages). */
     val privacySettings: TypedSettingsStore<PrivacySettings> get() = privacyStore
@@ -1474,12 +1636,12 @@ class AppContainer(
         )
     }
 
-    /** How the library is laid out and ordered (M2 2.1, FR-LIB-003); kept per install, not in the database. */
     /** The document screen's remembered layout, pages or grid (R.8, D9). */
     val documentViewSettings: TypedSettingsStore<DocumentViewSettings> by lazy {
         settingsStoreFactory.create("document_view", DocumentViewSettings.serializer(), DocumentViewSettings.Default)
     }
 
+    /** How the library is laid out and ordered (M2 2.1, FR-LIB-003); kept per install, not in the database. */
     val libraryViewSettings: TypedSettingsStore<LibraryViewSettings> by lazy {
         settingsStoreFactory.create("library_view", LibraryViewSettings.serializer(), LibraryViewSettings.Default)
     }
@@ -1562,7 +1724,9 @@ class AppContainer(
      * Chunks are written as the text is indexed, by [ocrStore] and by the reindexer. No embedder is installed in this build,
      * so the chunks carry no vectors and the vector search finds nothing; see [SemanticIndex].
      */
-    val semanticIndex: SemanticIndex by lazy { SemanticIndex(database.semanticDao(), dispatchers) }
+    val semanticIndex: SemanticIndex by lazy {
+        SemanticIndex(database.semanticDao(), dispatchers, aiAllowed = { enterprisePolicy.value.aiAllowed })
+    }
 
     /** Saved searches (FR-LIB-010): the query is stored, and the library is searched again each time it is opened. */
     val smartFolders: SmartFolders by lazy { SmartFolders(database.semanticDao(), dispatchers) }
@@ -1632,6 +1796,10 @@ class AppContainer(
         Workers.register(
             PipelineWorker::class.java,
             PipelineWorker.resolver { app?.graphOrNull()?.documentPipelineAccessor },
+        )
+        Workers.register(
+            RenderRefreshWorker::class.java,
+            RenderRefreshWorker.resolver { app?.graphOrNull()?.documentPipelineAccessor },
         )
         Workers.register(
             RuleScheduleWorker::class.java,
@@ -1721,7 +1889,7 @@ class AppContainer(
     }
 
     /** Reads the pages whose text is missing, old or in the wrong language, in the background (M1 1.21-03). */
-    val ocrBackfill: OcrBackfill by lazy { OcrBackfill(documentRepository, ocrJob, dispatchers) }
+    val ocrBackfill: OcrBackfill by lazy { OcrBackfill(documentRepository, ocrJob, dispatchers, pdfs = pdfTextIndex) }
 
     val ocrBackfillScheduler: OcrBackfillScheduler by lazy { OcrBackfillScheduler(application) }
 
@@ -1766,6 +1934,9 @@ class AppContainer(
             RuleScheduleWorker.schedulePeriodic(application)
             // The version sweep applies the "Keep versions" choice once a day, when the phone is idle (FR-LIB-012).
             VersionSweepWorker.schedulePeriodic(application)
+            // Pages an earlier build drew are drawn again once, in the background, so the library and the viewer show what an
+            // export would (D6). A start with nothing stale costs a read of the pages' keys.
+            runCatching { RenderRefreshWorker.schedule(application) }
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }
@@ -1774,6 +1945,8 @@ class AppContainer(
             // Staged import copies whose work never ran (a death between staging and queueing) are not reclaimed by anything
             // else, so a day-old batch goes here.
             runCatching { importStager.sweepStale() }
+            // A scan's PDF kept for an automation or recipe run whose end was never reported goes after a week (X7-011).
+            runCatching { runSourcePdfs.sweep() }
             // PDF documents made before their titles were indexed get their search row (a no-op once every one has it).
             runCatching { documentRepository.indexPdfTitles() }
         }
@@ -1819,14 +1992,10 @@ class AppContainer(
         // (M1 1.21-03). Asked at every start: the question is one query, and it is what makes an update's better engine
         // reach the scans that were made before it.
         applicationScope.launch {
-            runCatching {
-                val settings = settingsStoreFactory
-                    .create("recognition", RecognitionSettings.serializer(), RecognitionSettings.Default)
-                    .get()
-                if (settings.enabled && settings.backfill && ocrBackfill.pending() > 0) {
-                    ocrBackfillScheduler.enqueue(whileCharging = settings.backfillWhileCharging)
-                }
-            }
+            // PDF documents whose text was never read (imported before A9-D02), or whose file a tool rewrote, are read first, so their
+            // pages without text are counted in what the background reading has to do.
+            runCatching { pdfTextIndex.catchUp() }.onFailure { OsLog.w("PdfText", "catching up stopped") }
+            runCatching { askForBackfill() }
         }
         // The camera provider is warmed in the background so the first tap on Scan finds it ready (spike S12).
         applicationScope.launch(kotlinx.coroutines.Dispatchers.Default) {

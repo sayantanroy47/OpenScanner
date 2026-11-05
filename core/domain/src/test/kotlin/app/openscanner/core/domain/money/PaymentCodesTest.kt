@@ -123,6 +123,23 @@ class PaymentCodesTest {
         assertThat(PaymentCodes.read("BCD\n001\n1\nSCT\nBIC")).isNull()
     }
 
+    @Test
+    fun an_epc_code_that_ends_at_its_last_filled_element_is_read() {
+        val endsAtAmount = PaymentCodes.read("BCD\n002\n1\nSCT\n\nJoe Doe\n$germanIban\nEUR12.50")!!
+        val endsAtIban = PaymentCodes.read("BCD\n002\n1\nSCT\n\nJoe Doe\n$germanIban")!!
+
+        assertThat(endsAtAmount.total?.minor).isEqualTo(1250L)
+        assertThat(endsAtAmount.number).isNull()
+        assertThat(endsAtIban.payeeAccount?.value).isEqualTo(germanIban)
+        assertThat(endsAtIban.total).isNull()
+    }
+
+    @Test
+    fun an_epc_code_in_any_of_the_standards_character_sets_is_read_and_an_unknown_one_is_refused() {
+        assertThat(PaymentCodes.read(epc().replaceFirst("002\n1\n", "002\n2\n"))?.total?.minor).isEqualTo(1250L)
+        assertThat(PaymentCodes.read(epc().replaceFirst("002\n1\n", "002\n9\n"))).isNull()
+    }
+
     // ------------------------------------------------------------------ Swiss QR-bill
 
     private fun swiss(

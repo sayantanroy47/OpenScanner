@@ -5,10 +5,13 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.engine.pdf.PdfImageOverlay
 import app.openscanner.engine.pdf.PdfOverlay
 import app.openscanner.engine.pdf.PdfOverlayWriter
+import app.openscanner.engine.pdf.PdfPathOverlay
 import app.openscanner.engine.pdf.PdfTextOverlay
 import app.openscanner.engine.pdf.PdfWriteException
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -38,7 +41,12 @@ class MuPdfOverlayWriter(
                     if (full != null) throw PdfWriteException("The pictures could not be written: $full")
                     complete
                 }
-                Files.move(finished.toPath(), source.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                // The file is on storage before it replaces the document, as in the other writers (FR-PDF-008).
+                RandomAccessFile(finished, "rw").use { it.fd.sync() }
+                Files.move(finished.toPath(), source.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (io: IOException) {
+                // A copy or a rename that the storage refused is reported as a write failure, not as a raw I/O error.
+                throw PdfWriteException("The pictures could not be written: ${io.message ?: io::class.java.simpleName}")
             } finally {
                 staging.delete()
                 complete.delete()
@@ -75,6 +83,18 @@ class MuPdfOverlayWriter(
                         height = rect.height,
                         degrees = overlay.rotationDegrees,
                     )
+                    is PdfPathOverlay -> NativePdfEditor.addPaths(
+                        handle = handle,
+                        pageIndex = overlay.pageIndex,
+                        points = pathPoints(overlay.polygons),
+                        counts = IntArray(overlay.polygons.size) { overlay.polygons[it].size / 2 },
+                        x0 = rect.left,
+                        y0 = rect.top,
+                        width = rect.width,
+                        height = rect.height,
+                        degrees = overlay.rotationDegrees,
+                        rgb = overlay.rgb,
+                    )
                     is PdfTextOverlay -> NativePdfEditor.addText(
                         handle = handle,
                         pageIndex = overlay.pageIndex,
@@ -96,5 +116,16 @@ class MuPdfOverlayWriter(
         } finally {
             NativePdfEditor.close(handle)
         }
+    }
+
+    /** Every shape's points in turn, two floats each, as the native side reads them. */
+    private fun pathPoints(polygons: List<FloatArray>): FloatArray {
+        val out = FloatArray(polygons.sumOf { it.size })
+        var at = 0
+        for (polygon in polygons) {
+            polygon.copyInto(out, at)
+            at += polygon.size
+        }
+        return out
     }
 }

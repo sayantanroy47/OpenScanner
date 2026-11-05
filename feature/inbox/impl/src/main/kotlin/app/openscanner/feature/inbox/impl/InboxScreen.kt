@@ -21,10 +21,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +56,7 @@ import app.openscanner.core.domain.suggest.SuggestionPicker
 import app.openscanner.core.domain.suggest.Suggestion
 import app.openscanner.core.domain.suggest.SuggestionKinds
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -108,6 +111,19 @@ fun InboxContent(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
 ) {
+    val undoHost = LocalUndoHost.current
+    val acceptedText = stringResource(R.string.os_feature_inbox_impl_taken_accepted)
+    val rejectedText = stringResource(R.string.os_feature_inbox_impl_taken_rejected)
+    val undoText = stringResource(R.string.os_feature_inbox_impl_action_undo)
+    // An accept or a reject is offered with Undo on a snackbar (A9e-019); the offer is shown once, and closing it ends the offer.
+    LaunchedEffect(state.taken) {
+        val offer = state.taken ?: return@LaunchedEffect
+        undoHost?.offerUndo(
+            message = if (offer.rejected) rejectedText else acceptedText,
+            undoLabel = undoText,
+            onClosed = { onAction(InboxAction.TakenClosed(offer)) },
+        ) { onAction(InboxAction.UndoTaken(offer)) }
+    }
     Column(modifier = modifier.fillMaxWidth()) {
         if (subtitle != null) {
             Text(
@@ -130,13 +146,15 @@ fun InboxContent(
                 )
             }
         }
-        state.notice?.let { notice ->
+        // While the Undo snackbar is up, it says an accept or a reject, so the inline line for those two waits (A9e-019).
+        state.notice?.takeUnless { state.taken != null && (it == InboxNotice.ACCEPTED || it == InboxNotice.REJECTED) }?.let { notice ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(noticeText(notice)),
                     color = OsTheme.colors.ink,
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth(fraction = 0.8f),
+                    // Takes the room the button does not need, so at 200 % font the text wraps instead of pushing the button off the edge.
+                    modifier = Modifier.weight(1f),
                 )
                 OsTextButton(
                     text = stringResource(R.string.os_feature_inbox_impl_notice_dismiss),
@@ -146,7 +164,7 @@ fun InboxContent(
         }
         when (state.tab) {
             InboxTab.REVIEW -> ReviewList(state, onAction, pageImage)
-            InboxTab.HISTORY -> HistoryList(state.history, onAction)
+            InboxTab.HISTORY -> HistoryList(state.history, state.names, onAction)
             InboxTab.PEOPLE -> PeopleList(state, onAction)
             InboxTab.FIELDS -> FieldsEditor(state, onAction)
         }
@@ -182,6 +200,7 @@ private fun ReviewList(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SuggestionCard(
     suggestion: Suggestion,
@@ -192,32 +211,46 @@ private fun SuggestionCard(
     onAction: (InboxAction) -> Unit,
     pageImage: suspend (String) -> PageImage?,
 ) {
-    var draft by remember(suggestion.id) { mutableStateOf(suggestion.value) }
+    // Kept across a rotation, so a half-typed correction is not lost.
+    var draft by rememberSaveable(suggestion.id) { mutableStateOf(suggestion.value) }
+    // A rule match is always 50 %, and it is held because the rule was not sure: "Likely" would contradict that, so none is shown.
+    val isRule = suggestion.kind == SuggestionKinds.RULE
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(
-            text = stringResource(kindLabel(suggestion.kind)),
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.labelLarge,
-        )
-        Text(
-            text = suggestion.value,
-            color = OsTheme.colors.ink,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        Text(
-            text = stringResource(confidenceLabelRes(suggestion.confidence)),
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Text(
-            text = reasonText(suggestion.reason),
-            color = OsTheme.colors.ink,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 4.dp),
-        )
+        // The kind, value, confidence and reason are read as one item by TalkBack; the buttons below stay separate.
+        Column(Modifier.semantics(mergeDescendants = true) {}) {
+            Text(
+                text = stringResource(kindLabel(suggestion.kind)),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Text(
+                text = displayValue(suggestion.kind, suggestion.value),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (!isRule) {
+                Text(
+                    text = stringResource(confidenceLabelRes(suggestion.confidence)),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            Text(
+                text = reasonText(suggestion.reason),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         suggestion.evidence?.let { evidence -> SourceCrop(evidence, pageImage) }
         if (editing) {
+            Text(
+                text = stringResource(R.string.os_feature_inbox_impl_edit_title),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 8.dp),
+            )
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
@@ -225,7 +258,12 @@ private fun SuggestionCard(
                 label = { Text(stringResource(R.string.os_feature_inbox_impl_edit_value)) },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A FlowRow, not a Row: at 200 % font the buttons wrap to a second line instead of running off the card.
+            FlowRow(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OsPrimaryButton(
                     text = stringResource(R.string.os_feature_inbox_impl_action_save),
                     onClick = { onAction(InboxAction.AcceptEdited(suggestion.id, draft)) },
@@ -237,8 +275,11 @@ private fun SuggestionCard(
             }
         } else {
             // A rule match is applied or dismissed, not accepted or rejected: its actions run in the rules engine.
-            val isRule = suggestion.kind == SuggestionKinds.RULE
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OsPrimaryButton(
                     text = stringResource(
                         if (isRule) R.string.os_feature_inbox_impl_action_apply else R.string.os_feature_inbox_impl_action_accept,
@@ -289,7 +330,10 @@ private fun PickerRow(
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 alternatives.forEach { choice ->
-                    OsChip(text = choice.label, onClick = { onAction(InboxAction.AcceptChoice(suggestion.id, choice)) })
+                    OsChip(
+                        text = displayValue(suggestion.kind, choice.label),
+                        onClick = { onAction(InboxAction.AcceptChoice(suggestion.id, choice)) },
+                    )
                 }
             }
         }
@@ -300,7 +344,10 @@ private fun PickerRow(
     } else {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             pickerOptions.forEach { choice ->
-                OsChip(text = choice.label, onClick = { onAction(InboxAction.AcceptChoice(suggestion.id, choice)) })
+                OsChip(
+                    text = displayValue(suggestion.kind, choice.label),
+                    onClick = { onAction(InboxAction.AcceptChoice(suggestion.id, choice)) },
+                )
             }
         }
         OsTextButton(
@@ -353,7 +400,7 @@ private suspend fun cropPage(page: PageImage, box: PageBox): ImageBitmap? = with
 private const val CROP_MAX_PX = 1024
 
 @Composable
-private fun HistoryList(history: List<AiChange>, onAction: (InboxAction) -> Unit) {
+private fun HistoryList(history: List<AiChange>, names: Map<String, String>, onAction: (InboxAction) -> Unit) {
     if (history.isEmpty()) {
         OsEmptyState(
             title = stringResource(R.string.os_feature_inbox_impl_history_empty_title),
@@ -373,7 +420,11 @@ private fun HistoryList(history: List<AiChange>, onAction: (InboxAction) -> Unit
                     text = if (change.oldValue.isEmpty()) {
                         stringResource(R.string.os_feature_inbox_impl_history_change_empty)
                     } else {
-                        stringResource(R.string.os_feature_inbox_impl_history_change, change.oldValue, change.newValue)
+                        stringResource(
+                            R.string.os_feature_inbox_impl_history_change,
+                            historyValue(change.kind, change.oldValue, names),
+                            historyValue(change.kind, change.newValue, names),
+                        )
                     },
                     color = OsTheme.colors.ink,
                     style = MaterialTheme.typography.bodyLarge,
@@ -459,9 +510,14 @@ private fun PeopleList(state: InboxState, onAction: (InboxAction) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FieldsEditor(state: InboxState, onAction: (InboxAction) -> Unit) {
-    var name by remember(state.docType) { mutableStateOf("") }
-    var kind by remember(state.docType) { mutableStateOf(FieldKind.TEXT) }
-    var choices by remember(state.docType) { mutableStateOf("") }
+    // Kept across a rotation as well: a name the inbox refuses stays in the box, as the comment below says, and the kind is saved by name.
+    var name by rememberSaveable(state.docType) { mutableStateOf("") }
+    var kindName by rememberSaveable(state.docType) { mutableStateOf(FieldKind.TEXT.name) }
+    val kind = FieldKind.valueOf(kindName)
+    var choices by rememberSaveable(state.docType) { mutableStateOf("") }
+    // Cleared only when the field list changes, which is when one was really added. A name the inbox refuses (a duplicate, say)
+    // stays in the box, so the person can correct it rather than type it again.
+    LaunchedEffect(state.fieldDefs) { name = "" }
     LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         item {
             Text(
@@ -509,7 +565,7 @@ private fun FieldsEditor(state: InboxState, onAction: (InboxAction) -> Unit) {
                     OsChip(
                         text = stringResource(fieldKindLabel(option)),
                         selected = kind == option,
-                        onClick = { kind = option },
+                        onClick = { kindName = option.name },
                     )
                 }
             }
@@ -523,10 +579,7 @@ private fun FieldsEditor(state: InboxState, onAction: (InboxAction) -> Unit) {
             }
             OsPrimaryButton(
                 text = stringResource(R.string.os_feature_inbox_impl_fields_add),
-                onClick = {
-                    onAction(InboxAction.AddField(name, kind, choices.split('\n')))
-                    name = ""
-                },
+                onClick = { onAction(InboxAction.AddField(name, kind, choices.split('\n'))) },
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
@@ -611,6 +664,31 @@ private fun typeLabelRes(type: DocumentType): Int = when (type) {
     DocumentType.TABLE -> R.string.os_feature_inbox_impl_type_table
     DocumentType.EVIDENCE -> R.string.os_feature_inbox_impl_type_evidence
 }
+
+/** What a suggestion's value reads as on screen: a type's name for a type, and the value itself for every other kind. */
+@Composable
+private fun displayValue(kind: String, raw: String): String =
+    if (kind == SuggestionKinds.TYPE) stringResource(typeLabelRes(DocumentType.fromId(raw))) else raw
+
+/**
+ * A history value as the row shows it: the stored value of a change, with its type name where it is a type, and the name where the
+ * stored value is the id of a folder, a tag or a correspondent (A9e-021). An id that is not in [names] (a deleted folder) shows as stored.
+ */
+@Composable
+private fun historyValue(kind: String, raw: String, names: Map<String, String>): String =
+    displayValue(kind, plainHistoryValue(kind, if (kind in NAMED_HISTORY_KINDS) names[raw] ?: raw else raw))
+
+/** The kinds whose history value is an id, which a row names (A9e-021). */
+private val NAMED_HISTORY_KINDS = setOf(SuggestionKinds.FOLDER, SuggestionKinds.TAG, SuggestionKinds.CORRESPONDENT)
+
+/**
+ * The part of a stored history value a person reads. A date's value is kept with its confidence after a unit separator (the domain
+ * writes it that way, so an undo can restore both); the row shows only the date.
+ */
+internal fun plainHistoryValue(kind: String, raw: String): String =
+    if (kind == SuggestionKinds.DATE) raw.substringBefore(DATE_STATE_SEPARATOR) else raw
+
+private const val DATE_STATE_SEPARATOR = '\u001F'
 
 private fun fieldKindLabel(kind: FieldKind): Int = when (kind) {
     FieldKind.TEXT -> R.string.os_feature_inbox_impl_kind_text

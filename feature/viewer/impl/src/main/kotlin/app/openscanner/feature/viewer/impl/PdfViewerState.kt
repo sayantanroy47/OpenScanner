@@ -40,6 +40,8 @@ data class SearchUi(
     val query: String = "",
     val caseSensitive: Boolean = false,
     val wholeWord: Boolean = false,
+    /** A find that treats `é` as `e` and `ö` as `o`, on both sides (A7a-D03). Off by default: it reads every page as a pattern. */
+    val ignoreAccents: Boolean = false,
     /** Every hit found so far, in document order. Grows while [running]. */
     val hits: List<SearchHit> = emptyList(),
     /** The index of the hit being shown, or -1 before the first step. */
@@ -91,6 +93,8 @@ data class PdfViewerState(
     val failure: ViewerFailure? = null,
     val pageCount: Int = 0,
     val viewMode: PdfViewMode = PdfViewMode.DEFAULT,
+    /** In spread, the first page sits alone on the right, as a book's cover does. Off, the pages pair up from the first. */
+    val coverAlone: Boolean = false,
     /** The size of each page read so far, in points. Pages not in here are drawn at the first page's size. */
     val sizes: Map<Int, PdfSize> = emptyMap(),
     val layout: ViewerLayout? = null,
@@ -98,6 +102,8 @@ data class PdfViewerState(
     val viewportHeight: Float = 0f,
     /** Zoom as a factor of fit-width: 1 is 100 %. */
     val zoom: Float = 1f,
+    /** True when the zoom was set to fit a whole page (A7a-D01); any other zoom clears it. */
+    val fitPage: Boolean = false,
     val scroll: Scroll = Scroll(0f, 0f),
     /** The page the person is reading: the one nearest the middle of the viewport. */
     val currentPage: Int = 0,
@@ -142,11 +148,22 @@ data class PdfViewerState(
     val external: Boolean = false,
     /** True once an outside file has been queued to be copied into the library. The copy itself may still fail after this. */
     val addedToLibrary: Boolean = false,
+    /** Why an outside file was not queued, until the person dismisses it (A7b-018). Null when there is nothing to say. */
+    val addNotice: AddToLibraryResult? = null,
+    /** The text of the pages on the screen, for a screen reader (A7-012). A page not in here has not been read yet. */
+    val pageText: Map<Int, String> = emptyMap(),
+    /** True when annotations kept from a save that failed on the last close are waiting to be restored or discarded (A7-011). */
+    val unsavedRecovered: Boolean = false,
     /**
      * True after the file changed under the viewer while annotations were unsaved: they went with the old copy, and the screen says so
      * until the person dismisses it.
      */
     val annotationsDiscarded: Boolean = false,
+    /**
+     * True when the file carries a signature that is already signed. The app does not check such a signature, so the screen says so until
+     * the person dismisses it (A12a-012).
+     */
+    val signedSignatures: Boolean = false,
     /** The colours the pages are drawn in (M3 3.2, FR-VWR-006). */
     val theme: PdfReadingTheme = PdfReadingTheme.DEFAULT,
     /** True while the screen is kept on (M3 3.2, FR-VWR-006). */
@@ -193,6 +210,9 @@ sealed interface PdfViewerAction {
     /** A double tap at ([x], [y]) on screen: toggles between fit-width and a reading size. */
     data class DoubleTap(val x: Float, val y: Float) : PdfViewerAction
 
+    /** Fit page on: the page being read is zoomed to be whole in the viewport. Off returns to fit-width (A7a-D01). */
+    data class FitPage(val on: Boolean) : PdfViewerAction
+
     /** A single tap at ([x], [y]) on screen: follows a link under it, or shows and hides the chrome. */
     data class Tap(val x: Float, val y: Float) : PdfViewerAction
 
@@ -212,6 +232,9 @@ sealed interface PdfViewerAction {
 
     data class ViewMode(val mode: PdfViewMode) : PdfViewerAction
 
+    /** In spread, puts the cover on its own (true) or pairs the pages from the first (false). */
+    data class CoverAlone(val on: Boolean) : PdfViewerAction
+
     /** Opens [panel], or closes the open one when null. */
     data class ShowPanel(val panel: ViewerPanel?) : PdfViewerAction
 
@@ -227,6 +250,9 @@ sealed interface PdfViewerAction {
     data class SearchText(val text: String) : PdfViewerAction
 
     data class SearchOption(val caseSensitive: Boolean, val wholeWord: Boolean) : PdfViewerAction
+
+    /** The find ignores accents when [on] (A7a-D03). */
+    data class SearchAccents(val on: Boolean) : PdfViewerAction
 
     /** Shows the next hit ([delta] = 1) or the previous one (-1). */
     data class SearchStep(val delta: Int) : PdfViewerAction
@@ -280,6 +306,18 @@ sealed interface PdfViewerAction {
 
     /** The notice that unsaved annotations were discarded when the file changed is dismissed. */
     data object DismissDiscardNotice : PdfViewerAction
+
+    /** The notice that the file's signatures are not checked is dismissed (A12a-012). */
+    data object DismissSignedNotice : PdfViewerAction
+
+    /** The person has read why an outside file was not queued (A7b-018). */
+    data object DismissAddNotice : PdfViewerAction
+
+    /** Puts back the annotations kept from a save that failed on close, into annotate mode (A7-011). */
+    data object RestoreUnsaved : PdfViewerAction
+
+    /** Throws away the annotations kept from a save that failed on close (A7-011). */
+    data object DiscardUnsaved : PdfViewerAction
 
     /** The password typed for a protected PDF; [remember] keeps it, sealed, for the next time. */
     data class SubmitPassword(val password: String, val remember: Boolean) : PdfViewerAction

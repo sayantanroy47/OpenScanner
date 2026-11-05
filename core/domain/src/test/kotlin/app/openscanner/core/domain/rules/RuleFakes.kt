@@ -78,6 +78,10 @@ class FakeRuleStore : RuleStore {
         if (index >= 0) log[index] = entry
     }
 
+    override suspend fun removeEntry(id: Long) {
+        log.removeAll { it.id == id }
+    }
+
     override suspend fun entry(id: Long): RuleLogEntry? = log.firstOrNull { it.id == id }
 
     override suspend fun entries(limit: Int): List<RuleLogEntry> = log.asReversed().take(limit)

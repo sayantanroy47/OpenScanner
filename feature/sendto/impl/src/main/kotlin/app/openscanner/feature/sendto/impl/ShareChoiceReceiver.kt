@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.IntentCompat
 import app.openscanner.core.common.OsLog
+import app.openscanner.core.ui.share.SaveToPhone
 import app.openscanner.feature.sendto.api.RecentShareControl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,8 @@ interface RecentShareHost {
 class ShareChoiceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val component = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_CHOSEN_COMPONENT, ComponentName::class.java) ?: return
+        // "Save to phone" is this app's own target, not an app the person shares with, so it is not kept under Recent (DF1-024).
+        if (component.className == SaveToPhone.ACTIVITY_CLASS_NAME) return
         val pending = goAsync()
         val recorder = (context.applicationContext as? RecentShareHost)?.recentShares
         if (recorder == null) {

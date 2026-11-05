@@ -119,6 +119,23 @@ class FillLoupeTest {
         assertThat(tile.width).isEqualTo(120)
     }
 
+    // ---- placement -------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun `the loupe hangs above the finger, centred on it`() {
+        assertThat(loupeOrigin(fingerX = 100f, fingerY = 400f, diameterPx = 120, gapPx = 16)).isEqualTo(40 to 264)
+    }
+
+    @Test
+    fun `a finger near the top of the screen puts the loupe below it, so the loupe is not cut off`() {
+        assertThat(loupeOrigin(fingerX = 100f, fingerY = 50f, diameterPx = 120, gapPx = 16)).isEqualTo(40 to 66)
+    }
+
+    @Test
+    fun `a loupe that just fits above the finger stays above it`() {
+        assertThat(loupeOrigin(fingerX = 100f, fingerY = 136f, diameterPx = 120, gapPx = 16)).isEqualTo(40 to 0)
+    }
+
     @Test
     fun `a bigger screen scale draws the region at a bigger render scale`() {
         val tile = LoupeRegion.tileFor(0, pointX = 100f, pointY = 100f, pageWidthPt = 612f, pageHeightPt = 792f, pixelsPerPoint = 2f, diameterPx = 100)

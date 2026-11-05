@@ -7,6 +7,7 @@ import app.openscanner.engine.office.OfficePicture
 import app.openscanner.engine.ocr.layout.BlockKind
 import app.openscanner.engine.ocr.layout.HeuristicLayoutEngine
 import app.openscanner.engine.ocr.layout.LayoutBox
+import app.openscanner.engine.ocr.layout.LayoutLine
 import app.openscanner.engine.ocr.layout.LayoutPage
 import app.openscanner.engine.ocr.layout.PageLayout
 
@@ -48,7 +49,9 @@ class OfficeDocumentBuilder(private val cropper: FigureCropper) {
         tags: List<String>,
         pages: List<OfficeSourcePage>,
     ): OfficeDocument {
-        val layouts = HeuristicLayoutEngine.analyze(pages.map { it.lines }).pages
+        // A scanned page whose text layer was added by recognition is one picture under all its words: that picture is the page itself,
+        // not a figure, so it is left out and the words are written as text rather than lost under a picture of the page.
+        val layouts = HeuristicLayoutEngine.analyze(pages.map { withoutPageBackground(it.lines) }).pages
         val officePages = pages.mapIndexed { index, source ->
             val layout = layouts[index]
             OfficePage(
@@ -86,3 +89,34 @@ class OfficeDocumentBuilder(private val cropper: FigureCropper) {
         return pictures
     }
 }
+
+/**
+ * [page] without the pictures that are the page's own background: a picture that covers at least [BACKGROUND_AREA] of the page and
+ * carries at least half of the page's lines (and [BACKGROUND_MIN_LINES] or more). That is a scan with a recognised text layer over it,
+ * as every searchable scan is made. Kept as a figure, every word of the page became the figure's caption and a Word or PowerPoint file
+ * held only a picture of the page. A real figure (a chart, a photo with a caption) covers part of the page or holds few of its lines,
+ * and stays.
+ */
+internal fun withoutPageBackground(page: LayoutPage): LayoutPage {
+    if (page.figures.isEmpty() || page.lines.size < BACKGROUND_MIN_LINES) return page
+    val kept = page.figures.filterNot { isPageBackground(it, page.lines) }
+    return if (kept.size == page.figures.size) page else page.copy(figures = kept)
+}
+
+private fun isPageBackground(box: LayoutBox, lines: List<LayoutLine>): Boolean {
+    val width = box.right.coerceIn(0f, 1f) - box.left.coerceIn(0f, 1f)
+    val height = box.bottom.coerceIn(0f, 1f) - box.top.coerceIn(0f, 1f)
+    if (width <= 0f || height <= 0f || width * height < BACKGROUND_AREA) return false
+    val on = lines.count { line ->
+        val x = (line.left + line.right) / 2f
+        val y = (line.top + line.bottom) / 2f
+        x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+    }
+    return on >= BACKGROUND_MIN_LINES && on * 2 >= lines.size
+}
+
+/** The share of the page a picture covers, from which it can be the page's background (a scan) rather than a figure on it. */
+private const val BACKGROUND_AREA = 0.5f
+
+/** The lines a background picture must carry: a photo with a two-line caption is a figure, a page of text is not. */
+private const val BACKGROUND_MIN_LINES = 3

@@ -58,16 +58,20 @@ class LanguagePackManager(
         // of the map could lose the other pack's row.
         inProgress.update { it + (packId to 0f) }
         failed.update { it - packId }
+        // Whatever happens, the row leaves the downloading state: a failure that escapes the installer must not leave the pack
+        // "downloading" for good, with no way to retry it.
         val result = try {
             installer.install(pack) { fraction ->
                 reportProgress(packId, fraction)
                 onProgress(fraction)
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            inProgress.update { it - packId }
             throw cancelled
+        } catch (failure: Exception) {
+            PackDownloadResult.Failed("error_download_failed")
+        } finally {
+            inProgress.update { it - packId }
         }
-        inProgress.update { it - packId }
         when (result) {
             is PackDownloadResult.Installed -> installed.update { it + packId }
             PackDownloadResult.BlockedByConsent -> Unit
@@ -97,6 +101,10 @@ class LanguagePackManager(
         if (catalogue.firstOrNull { it.id == packId }?.bundled == true) {
             return@withContext OsResult.failure(OsError.Failed("error_pack_bundled"))
         }
+        // A pack being downloaded is not removed under its own download: the download would finish and install it again.
+        if (packId in inProgress.value) {
+            return@withContext OsResult.failure(OsError.Failed("error_pack_remove_failed"))
+        }
         if (store.remove(packId)) {
             installed.update { it - packId }
             failed.update { it - packId }
@@ -110,6 +118,8 @@ class LanguagePackManager(
     suspend fun sideload(files: List<PackSideloader.Offered>): PackSideloader.Outcome {
         val outcome = sideloader.install(catalogue, files)
         installed.value = store.installedIds(catalogue)
+        // A pack that failed to download and was then brought in as files is installed, not still marked failed.
+        failed.update { it - outcome.installed.toSet() }
         return outcome
     }
 

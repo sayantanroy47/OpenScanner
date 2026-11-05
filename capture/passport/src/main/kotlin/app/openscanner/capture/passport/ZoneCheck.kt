@@ -47,11 +47,12 @@ object ZoneCheck {
         for (b in image.luminance) histogram[b.toInt() and 0xFF]++
         val total = image.luminance.size
         var seen = 0
-        var dark = 0
+        // -1 until the first level that holds the darkest share is found: a picture whose darkest level is 0 must not be read as 1.
+        var dark = -1
         var paper = 255
         for (v in 0..255) {
             seen += histogram[v]
-            if (seen >= total * DARK_SHARE && dark == 0) dark = v
+            if (seen >= total * DARK_SHARE && dark < 0) dark = v
             if (seen >= total * PAPER_SHARE) {
                 paper = v
                 break

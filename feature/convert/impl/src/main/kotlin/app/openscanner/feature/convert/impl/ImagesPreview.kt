@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -197,15 +198,18 @@ private fun PictureTile(
     val thumb = rememberPictureBitmap(image.file, THUMB_EDGE_PX)
     val label = stringResource(R.string.os_feature_convert_impl_picture_cd, place, image.name)
     val shape = RoundedCornerShape(OsSpacing.xs)
+    // The number sits under the picture in its own row, and grows with the font: a fixed height put it over the picture at 200 %
+    // (DF1-022).
     Column(
         Modifier
-            .size(width = 64.dp, height = 96.dp)
+            .width(64.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label
                 this.selected = selected
             },
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs),
     ) {
         Box(
             Modifier
@@ -216,8 +220,16 @@ private fun PictureTile(
             contentAlignment = Alignment.Center,
         ) {
             if (thumb != null) {
+                // The picture keeps its shape inside the frame: a landscape picture is letterboxed, not stretched.
                 Canvas(Modifier.fillMaxSize()) {
-                    drawImage(image = thumb, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+                    val scale = minOf(size.width / thumb.width, size.height / thumb.height)
+                    val width = (thumb.width * scale).roundToInt()
+                    val height = (thumb.height * scale).roundToInt()
+                    drawImage(
+                        image = thumb,
+                        dstOffset = IntOffset((size.width.roundToInt() - width) / 2, (size.height.roundToInt() - height) / 2),
+                        dstSize = IntSize(width, height),
+                    )
                 }
             }
         }

@@ -68,6 +68,9 @@ class NaiveBayes private constructor(
         val counts = termCounts.getValue(label)
         val denominator = tokensPerLabel.getValue(label) + alpha * vocabulary
         var score = prior
+        // With no word known to any label (every example had no text), a word's probability is 1 / 0: there is nothing to learn a
+        // word from, so the prior alone decides, rather than an infinite score that makes every probability NaN (A9b-004).
+        if (denominator <= 0.0) return score
         for (token in tokens) {
             val seen = counts[token] ?: 0
             score += ln((seen + alpha) / denominator)

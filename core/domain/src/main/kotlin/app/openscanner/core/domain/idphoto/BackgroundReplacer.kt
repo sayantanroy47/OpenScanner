@@ -56,8 +56,8 @@ object BackgroundReplacer {
         return Result.Replaced(composite(image, subject, wall, newBackground), share)
     }
 
-    /** The wall's colour, or null when the margins are not one colour. */
-    private fun wallColour(image: PixelImage, margin: Int): IntArray? {
+    /** The wall's colour, or null when the margins are not one colour. Internal for its test. */
+    internal fun wallColour(image: PixelImage, margin: Int): IntArray? {
         val w = image.width
         val h = image.height
         val histograms = Array(CHANNELS) { IntArray(LEVELS) }
@@ -75,10 +75,12 @@ object BackgroundReplacer {
             for (x in w - margin until w) sample(x, y)
         }
         if (count == 0) return null
+        // The median of each channel: the lowest level at which half the samples have been seen. Stepping past the level
+        // that reaches half, as a loop that adds and then moves on does, would put the wall one level too bright.
         val median = IntArray(CHANNELS) { c ->
-            var seen = 0
+            var seen = histograms[c][0]
             var level = 0
-            while (level < LEVELS - 1 && seen < count / 2) seen += histograms[c][level++]
+            while (level < LEVELS - 1 && seen * 2 < count) seen += histograms[c][++level]
             level
         }
         // One colour: most of the margin is near the median. A wall that shades still passes, a bookcase does not.
@@ -194,23 +196,23 @@ object BackgroundReplacer {
         for (i in 0 until w * h) {
             val a = alpha[i]
             // At the edge the pixel is part wall. The colour of the subject is taken from the solid subject nearest to it, which is
-            // the subject's own colour; only where there is none within reach is the wall's share taken out of the pixel instead, which
-            // leaves a light outline when the new background is darker than the old wall.
-            val solid = if (a in EDGE_FLOOR..EDGE_CEIL) solidNeighbour(core, w, h, i, radius) else -1
+            // the subject's own colour, for every edge pixel. Only with no solid subject in reach is the wall's share taken out of the pixel
+            // instead, and that needs a share large enough to divide by; below the floor the pixel is given the new background's colour, so
+            // the old wall is not left as a ring (A12c-313).
+            val solid = if (a > 0f && a <= EDGE_CEIL) solidNeighbour(core, w, h, i, radius) else -1
             for (c in 0 until CHANNELS) {
                 val source = channel(image, i * PixelImage.CHANNELS + c).toFloat()
                 val own = when {
-                    a !in EDGE_FLOOR..EDGE_CEIL -> source
+                    a > EDGE_CEIL -> source
                     solid >= 0 -> channel(image, solid * PixelImage.CHANNELS + c).toFloat()
-                    else -> ((source - (1f - a) * wall[c]) / a).coerceIn(0f, MAX_LEVEL)
+                    a >= EDGE_FLOOR -> ((source - (1f - a) * wall[c]) / a).coerceIn(0f, MAX_LEVEL)
+                    else -> target[c].toFloat()
                 }
-                val value = if (a >=
-                    1f
-                )
-                    source else if (a <= 0f)
-                    target[c].toFloat()
-                else
-                    a * own + (1f - a) * target[c]
+                val value = when {
+                    a >= 1f -> source
+                    a <= 0f -> target[c].toFloat()
+                    else -> a * own + (1f - a) * target[c]
+                }
                 out.rgb[i * PixelImage.CHANNELS + c] = value.roundToInt().coerceIn(0, 255).toByte()
             }
         }

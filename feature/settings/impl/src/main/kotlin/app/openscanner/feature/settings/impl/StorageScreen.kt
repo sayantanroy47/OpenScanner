@@ -80,28 +80,29 @@ internal fun StorageContent(
         onBack = onBack,
     ) { contentModifier ->
         Column(contentModifier.padding(bottom = 24.dp)) {
-            OsBanner(visible = state.failed) {
+            OsBanner(visible = state.failed, onDismiss = { onAction(StorageAction.DismissResult) }) {
                 Text(
                     text = stringResource(R.string.os_feature_settings_impl_storage_failed),
                     modifier = Modifier.padding(16.dp),
                 )
             }
             val usage = state.usage
-            UsageRow(R.string.os_feature_settings_impl_storage_originals, usage.originalBytes, context)
+            val loaded = state.loaded
+            UsageRow(R.string.os_feature_settings_impl_storage_originals, usage.originalBytes, loaded, context)
             OsDivider()
-            UsageRow(R.string.os_feature_settings_impl_storage_renders, usage.cacheBytes, context)
+            UsageRow(R.string.os_feature_settings_impl_storage_renders, usage.cacheBytes, loaded, context)
             OsDivider()
-            UsageRow(R.string.os_feature_settings_impl_storage_text, usage.textBytes, context)
+            UsageRow(R.string.os_feature_settings_impl_storage_text, usage.textBytes, loaded, context)
             OsDivider()
-            UsageRow(R.string.os_feature_settings_impl_storage_versions, usage.versionBytes, context)
+            UsageRow(R.string.os_feature_settings_impl_storage_versions, usage.versionBytes, loaded, context)
             OsDivider()
-            UsageRow(R.string.os_feature_settings_impl_storage_audio, usage.audioBytes, context)
+            UsageRow(R.string.os_feature_settings_impl_storage_audio, usage.audioBytes, loaded, context)
             OsDivider()
-            UsageRow(R.string.os_feature_settings_impl_storage_exports, usage.exportBytes, context)
+            UsageRow(R.string.os_feature_settings_impl_storage_exports, usage.exportBytes, loaded, context)
             OsDivider()
-            UsageRow(R.string.os_feature_settings_impl_storage_other, usage.otherBytes, context)
+            UsageRow(R.string.os_feature_settings_impl_storage_other, usage.otherBytes, loaded, context)
             OsDivider()
-            UsageRow(R.string.os_feature_settings_impl_storage_total, usage.totalBytes, context)
+            UsageRow(R.string.os_feature_settings_impl_storage_total, usage.totalBytes, loaded, context)
             OsDivider()
             // Trash's share of the total: deleted things still take space for 30 days, and this row leads to where to free it.
             OsListRow(
@@ -110,7 +111,7 @@ internal fun StorageContent(
                 leading = OsIcons.Delete,
                 trailing = {
                     Text(
-                        text = Formatter.formatShortFileSize(context, state.trashBytes),
+                        text = sizeOrDash(loaded, state.trashBytes) { Formatter.formatShortFileSize(context, it) },
                         style = MaterialTheme.typography.bodyMedium,
                         color = OsTheme.colors.inkMuted,
                     )
@@ -174,15 +175,24 @@ internal fun StorageContent(
 }
 
 @Composable
-private fun UsageRow(labelRes: Int, bytes: Long, context: android.content.Context) {
+private fun UsageRow(labelRes: Int, bytes: Long, loaded: Boolean, context: android.content.Context) {
     OsListRow(
         title = stringResource(labelRes),
         trailing = {
             Text(
-                text = Formatter.formatShortFileSize(context, bytes),
+                text = sizeOrDash(loaded, bytes) { Formatter.formatShortFileSize(context, it) },
                 style = MaterialTheme.typography.bodyMedium,
                 color = OsTheme.colors.inkMuted,
             )
         },
     )
 }
+
+/**
+ * A size as the storage manager shows it. Until the first read has finished the figures are not known yet, so the row shows a dash
+ * rather than "0 B": an empty-looking figure for a library that is in fact large would read as nothing taken.
+ */
+internal fun sizeOrDash(loaded: Boolean, bytes: Long, format: (Long) -> String): String =
+    if (loaded) format(bytes) else UNKNOWN_SIZE
+
+private const val UNKNOWN_SIZE = "—"

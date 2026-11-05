@@ -40,8 +40,22 @@ internal object JniPdfAnnotNative : PdfAnnotNative {
     /**
      * States the write, then its review part (FR-ANN-007 to FR-ANN-013). A write is one step for the document: it is refused when
      * either part is refused, and the document then reads the page again.
+     *
+     * The review part is checked before anything is stated, so a review MuPDF would refuse leaves the geometry where it was (A7b-X02).
+     * Only running out of memory can still refuse the review after the geometry is stated.
      */
     override fun apply(handle: Long, index: Int, write: NativeAnnotationWrite): Boolean {
+        val review = write.review
+        val reviewable = NativePdfAnnotator.checkReview(
+            handle = handle,
+            index = index,
+            id = write.id,
+            type = write.type,
+            inReplyTo = review.inReplyTo,
+            linkUri = review.linkUri,
+            linkPage = review.linkPage,
+        )
+        if (!reviewable) return false
         val stated = NativePdfAnnotator.apply(
             handle = handle,
             index = index,
@@ -61,7 +75,6 @@ internal object JniPdfAnnotNative : PdfAnnotNative {
             image = write.image,
         )
         if (!stated) return false
-        val review = write.review
         return NativePdfAnnotator.applyReview(
             handle = handle,
             index = index,

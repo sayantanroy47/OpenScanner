@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.extract
 
+import app.openscanner.core.model.TextTrust
+import app.openscanner.engine.ocr.OcrLine
 import app.openscanner.engine.ocr.OcrPageResult
 import java.time.LocalDate
 import java.util.EnumMap
@@ -51,6 +53,24 @@ data class Extraction(
 }
 
 /**
+ * The text of [line], its words joined by one space, when the recogniser was sure of it; null when it was not (A3-004, round 3).
+ *
+ * The words judged are those of [TextTrust.MIN_LETTERS] letters or more (a short word such as "a" or "of" is read less surely and
+ * says little). The line needs at least one, each of them at [TextTrust.WORD_MIN_CONFIDENCE] or more, and their mean at
+ * [TextTrust.LINE_MIN_MEAN_CONFIDENCE] or more. The extractor's `{firstline}` and the name taken from the first line
+ * ([app.openscanner.core.domain.naming.NameQuality]) both use it, and the library's subtitle uses the same numbers.
+ */
+fun trustedLineText(line: OcrLine): String? {
+    val words = line.words.filter { it.text.isNotBlank() }
+    val judged = words.filter { word -> word.text.count(Char::isLetter) >= TextTrust.MIN_LETTERS }
+    if (judged.isEmpty()) return null
+    if (judged.any { it.confidence < TextTrust.WORD_MIN_CONFIDENCE }) return null
+    val mean = judged.map { it.confidence.toDouble() }.average()
+    if (mean + TextTrust.ROUNDING < TextTrust.LINE_MIN_MEAN_CONFIDENCE) return null
+    return words.joinToString(" ") { it.text.trim() }.trim()
+}
+
+/**
  * Reads the date, the issuer and the title of a document from the text OCR recorded (M1 2.3-02, FR-AI-004).
  *
  * Every field is picked from candidates. A candidate is a place in the text that looks like the field, and it gets a
@@ -77,8 +97,9 @@ object MetadataExtractor {
                 ?.maxByOrNull { it.confidence }
                 ?.let { field to it }
         }.toMap()
-        val firstLine = ordered.firstOrNull()?.text?.lines?.firstOrNull()
-            ?.words?.joinToString(" ") { it.text }?.trim()?.take(MAX_FIRST_LINE)?.takeIf { it.any(Char::isLetterOrDigit) }
+        // The first line of the first page that the recogniser was sure of (A3-004): an unsure line is a guess, and the
+        // library showed "tha Kaa Amaha fuion" under a name.
+        val firstLine = ordered.firstOrNull()?.text?.lines?.firstNotNullOfOrNull { trustedLineText(it) }?.take(MAX_FIRST_LINE)
         return Extraction(kept, collector.ungrounded, firstLine)
     }
 
@@ -339,29 +360,29 @@ object MetadataExtractor {
     private const val MAX_TITLE_LENGTH = 80
 
     private val POSITIVE_DATE = Regex(
-        """(?i)(?<!\p{L})(date|datum|dated|issued|issue|fecha|data|émis|emis|emitido|emesso|uitgegeven|ausgestellt|erstellt|printed|rechnungsdatum|factuurdatum)(?!\p{L})""",
+        """(?iu)(?<!\p{L})(date|datum|dated|issued|issue|fecha|data|émis|emis|emitido|emesso|uitgegeven|ausgestellt|erstellt|printed|rechnungsdatum|factuurdatum)(?!\p{L})""",
     )
     private val NEGATIVE_DATE = Regex(
-        """(?i)(?<!\p{L})(due|fällig|faellig|échéance|echeance|vencimiento|vence|scadenza|expir\w*|valid|valable|jusqu\w*|gültig|gueltig|birth|born|geboren|geburt|naissance|né|née|nacimiento|nascita|dob|until|bis|period|zeitraum|période|periodo|from|von|to|läuft)(?!\p{L})""",
+        """(?iu)(?<!\p{L})(due|fällig|faellig|échéance|echeance|vencimiento|vence|scadenza|expir\w*|valid|valable|jusqu\w*|gültig|gueltig|birth|born|geboren|geburt|naissance|né|née|nacimiento|nascita|dob|until|bis|period|zeitraum|période|periodo|from|von|to|läuft)(?!\p{L})""",
     )
 
     /** Words that say a line is a party, a total or a label, not the sender's name. */
     private val ISSUER_REJECT = Regex(
-        """(?i)(?<!\p{L})(invoice|rechnung|receipt|quittung|statement|kontoauszug|bill|total|amount|date|datum|page|seite|customer|kunde|bill to|ship to|tel|telefon|phone|fax|iban|vat|mwst|tax|steuer|subtotal|summary|dear|sehr geehrte|subject|betreff|description|qty|facture|factura|fattura|number|nummer|nr)(?!\p{L})|@|https?://|www\.""",
+        """(?iu)(?<!\p{L})(invoice|rechnung|receipt|quittung|statement|kontoauszug|bill|total|amount|date|datum|page|seite|customer|kunde|bill to|ship to|tel|telefon|phone|fax|iban|vat|mwst|tax|steuer|subtotal|summary|dear|sehr geehrte|subject|betreff|description|qty|facture|factura|fattura|number|nummer|nr)(?!\p{L})|@|https?://|www\.""",
     )
 
     /** Lines that name a person being written to or a money amount: never the title. */
     private val LABEL_LINE = Regex(
-        """(?i)(?<!\p{L})(bill to|ship to|customer|kunde|recipient|empfänger|dear|sehr geehrte|tel|fax|iban|vat|total|amount|to:)(?!\p{L})""",
+        """(?iu)(?<!\p{L})(bill to|ship to|customer|kunde|recipient|empfänger|dear|sehr geehrte|tel|fax|iban|vat|total|amount|to:)(?!\p{L})""",
     )
 
     /** Company suffixes: the long ones in any case, the short ones only in capitals, which is how they are written. */
     private val COMPANY_SUFFIX = Regex(
-        """(?<!\p{L})(?i:ltd|limited|llc|inc|gmbh|plc|pty|pvt|pte|llp|corp|corporation|sarl|s\.a\.r\.l|sas|spa|s\.p\.a|srl|s\.r\.l|ltda|sdn bhd|b\.v|s\.a|s\.l)(?!\p{L})|(?<!\p{L})(?-i:AG|KG|OHG|UG|SA|SL|BV|NV|AB|OY|AS|SRL)(?!\p{L})""",
+        """(?<!\p{L})(?iu:ltd|limited|llc|inc|gmbh|plc|pty|pvt|pte|llp|corp|corporation|sarl|s\.a\.r\.l|sas|spa|s\.p\.a|srl|s\.r\.l|ltda|sdn bhd|b\.v|s\.a|s\.l)(?!\p{L})|(?<!\p{L})(?-i:AG|KG|OHG|UG|SA|SL|BV|NV|AB|OY|AS|SRL)(?!\p{L})""",
     )
 
     private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})""")
-    private val URL = Regex("""(?i)(?:https?://|www\.)((?:[a-z0-9-]+\.)+[a-z]{2,})(?:/\S*)?""")
+    private val URL = Regex("""(?iu)(?:https?://|www\.)((?:[a-z0-9-]+\.)+[a-z]{2,})(?:/\S*)?""")
 
     private val SECOND_LEVEL_SUFFIXES = setOf("co", "com", "org", "net", "gov", "ac", "edu")
 
@@ -373,7 +394,7 @@ object MetadataExtractor {
 
     /** A label that names a document's title: a subject line, in the languages the eval set covers. */
     private val LABELLED_TITLE = Regex(
-        """^\s*(?i:subject|betreff|objet|asunto|oggetto|onderwerp|assunto|re|title|titel|sujet|référence|reference)\s*[:.\-–]\s*(\S(?:.*\S)?)\s*$""",
+        """^\s*(?iu:subject|betreff|objet|asunto|oggetto|onderwerp|assunto|re|title|titel|sujet|référence|reference)\s*[:.\-–]\s*(\S(?:.*\S)?)\s*$""",
     )
 
     /** The words a document's kind is named by, in the languages the eval set covers. */
@@ -384,8 +405,8 @@ object MetadataExtractor {
             "versicherung|insurance|payslip|lohnabrechnung|passport|reisepass"
 
     /** A kind word anywhere in a line: it makes the line a title candidate. */
-    private val DOCUMENT_KIND = Regex("""(?i)(?<!\p{L})($KIND_WORDS)(?!\p{L})""")
+    private val DOCUMENT_KIND = Regex("""(?iu)(?<!\p{L})($KIND_WORDS)(?!\p{L})""")
 
     /** A kind word leading a line: the line is about the document, so it is not the sender's name. */
-    private val KIND_LEADS = Regex("""(?i)^\s*($KIND_WORDS)(?!\p{L})""")
+    private val KIND_LEADS = Regex("""(?iu)^\s*($KIND_WORDS)(?!\p{L})""")
 }

@@ -158,7 +158,7 @@ class DocumentEntries(
                 documentId = DocumentId(route.documentId),
                 pageId = PageId(route.pageId),
                 onBack = { if (!navigator.back()) navigator.replaceAll(DocumentRoute(route.documentId)) },
-                onShare = { navigator.goTo(ShareRoute(route.documentId)) },
+                onShare = { navigator.goTo(ShareRoute(route.documentId, pageId = route.pageId)) },
             )
         }
         entry<PageViewerRoute> { route ->

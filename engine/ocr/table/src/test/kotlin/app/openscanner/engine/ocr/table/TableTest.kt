@@ -120,6 +120,33 @@ class TableTest {
     }
 
     @Test
+    fun a_stray_rule_away_from_the_grid_does_not_stretch_the_table_over_the_text_above_it() {
+        val xs = listOf(0.1f, 0.4f, 0.7f, 0.9f)
+        val ys = listOf(0.1f, 0.2f, 0.3f)
+        val ruling = Ruling(
+            // The grid, and a signature line well below it that touches none of its rules.
+            horizontals = ys.map { RuleLine(it, 0.1f, 0.9f) } + RuleLine(0.8f, 0.1f, 0.6f),
+            verticals = xs.map { RuleLine(it, 0.1f, 0.3f) },
+        )
+        val words = listOf(
+            word("Name", 0.12f, 0, top = 0.13f),
+            word("Qty", 0.42f, 0, top = 0.13f),
+            word("Cost", 0.72f, 0, top = 0.13f),
+            word("Cable", 0.12f, 0, top = 0.23f),
+            word("1", 0.42f, 0, top = 0.23f),
+            word("9.50", 0.72f, 0, top = 0.23f),
+            // Text between the grid and the stray rule.
+            word("Signed", 0.12f, 0, top = 0.75f),
+        )
+
+        val table = TableStructure.recognize(OcrPageResult("p", listOf(OcrLine(words)), "en", "test", "1"), ruling)!!
+
+        assertThat(table.ruled).isTrue()
+        assertThat(table.grid()).isEqualTo(listOf(listOf("Name", "Qty", "Cost"), listOf("Cable", "1", "9.50")))
+        assertThat(table.box).isEqualTo(listOf(0.1f, 0.1f, 0.9f, 0.3f))
+    }
+
+    @Test
     fun lines_that_do_not_make_a_grid_fall_back_to_the_layout_of_the_words() {
         val onlyOne = Ruling(listOf(RuleLine(0.3f, 0.1f, 0.9f)), emptyList())
 
@@ -273,6 +300,35 @@ class TableTest {
 
         assertThat(ruling.horizontals).hasSize(1)
         assertThat(ruling.horizontals.single().length).isGreaterThan(0.85f)
+    }
+
+    @Test
+    fun the_grid_of_a_page_photographed_a_little_askew_is_still_found_whole() {
+        // A 3 x 3 grid turned by 1.5 degrees: no scan line holds a long run of any rule (A3-007, round 3).
+        val w = 800
+        val h = 600
+        val grey = canvas(w, h)
+        val t = kotlin.math.tan(Math.toRadians(1.5))
+        val cx = 400.0
+        val cy = 200.0
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val onRow = x in 100..700 && listOf(100, 200, 300).any { y0 -> kotlin.math.abs(y - (y0 + (x - cx) * t)) <= 1.5 }
+                val onColumn = y in 100..300 && listOf(100, 400, 700).any { x0 -> kotlin.math.abs(x - (x0 - (y - cy) * t)) <= 1.5 }
+                if (onRow || onColumn) grey[y * w + x] = 20
+            }
+        }
+
+        val ruling = RulingDetector.detect(grey, w, h)
+
+        assertThat(ruling.horizontals).hasSize(3)
+        assertThat(ruling.verticals).hasSize(3)
+        // Each rule is found whole, where it crosses its own middle.
+        ruling.horizontals.forEach { assertThat(it.length).isGreaterThan(0.7f) }
+        assertThat(ruling.horizontals.map { it.at * h }.zip(listOf(100f, 200f, 300f)).all { (found, drawn) -> kotlin.math.abs(found - drawn) < 4f })
+            .isTrue()
+        assertThat(ruling.verticals.map { it.at * w }.zip(listOf(100f, 400f, 700f)).all { (found, drawn) -> kotlin.math.abs(found - drawn) < 4f })
+            .isTrue()
     }
 
     @Test

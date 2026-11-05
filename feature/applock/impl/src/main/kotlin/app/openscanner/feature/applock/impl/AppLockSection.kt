@@ -23,7 +23,6 @@ import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
-import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
@@ -124,11 +123,9 @@ class AppLockSection : SettingsSection {
     override fun Content(modifier: Modifier, highlightEntryId: String?) {
         val viewModel = osViewModel<AppLockSettingsViewModel>(key = "app_lock_settings")
         val state by viewModel.state.collectAsStateWithLifecycle()
-        val onBiometric = rememberBiometricPrompt { viewModel.onAction(AppLockSettingsAction.BiometricSucceeded) }
         AppLockSettingsContent(
             state = state,
             onAction = viewModel::onAction,
-            onBiometric = onBiometric,
             modifier = modifier,
             highlightEntryId = highlightEntryId,
         )
@@ -140,7 +137,6 @@ class AppLockSection : SettingsSection {
 internal fun AppLockSettingsContent(
     state: AppLockSettingsUiState,
     onAction: (AppLockSettingsAction) -> Unit,
-    onBiometric: () -> Unit,
     modifier: Modifier = Modifier,
     highlightEntryId: String? = null,
 ) {
@@ -154,12 +150,7 @@ internal fun AppLockSettingsContent(
         modifier = modifier,
     ) {
         when (val panel = state.panel) {
-            is SettingsPanel.Verify -> VerifyPanel(
-                panel = panel,
-                biometricAvailable = state.biometricAvailable,
-                onAction = onAction,
-                onBiometric = onBiometric,
-            )
+            is SettingsPanel.Verify -> VerifyPanel(panel = panel, onAction = onAction)
 
             is SettingsPanel.ChoosePin -> ChoosePinPanel(panel = panel, onAction = onAction)
             SettingsPanel.None -> SettingsRows(state = state, onAction = onAction, highlightEntryId = highlightEntryId)
@@ -186,14 +177,14 @@ private fun SettingsRows(
             text = stringResource(R.string.os_feature_applock_impl_timeout_label),
             color = OsTheme.colors.ink,
             style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            modifier = Modifier.padding(top = 12.dp),
         )
         Row(
             Modifier
                 .fillMaxWidth()
                 .settingsRowHighlight("applock.timeout", highlightEntryId)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             LockTimeout.entries.forEach { timeout ->
@@ -234,28 +225,37 @@ private fun SettingsRows(
         onCheckedChange = { onAction(AppLockSettingsAction.SetBlockScreenshots(it)) },
         modifier = Modifier.settingsRowHighlight("applock.screenshots", highlightEntryId),
     )
+    if (state.lockEnabled && state.blockScreenshots) {
+        Text(
+            text = stringResource(R.string.os_feature_applock_impl_screenshots_on_note),
+            color = OsTheme.colors.inkFaint,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
     if (state.lockEnabled) {
         Text(
             text = stringResource(R.string.os_feature_applock_impl_recents_note),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp),
+            modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
         )
     }
 }
 
-/** The "confirm it's you" panel, shown before any change to the lock. */
+/**
+ * The "confirm it's you" panel, shown before any change to the lock. It asks for the PIN only: a biometric is a way in to the
+ * app, not proof for a change (A11-010).
+ */
 @Composable
 private fun VerifyPanel(
     panel: SettingsPanel.Verify,
-    biometricAvailable: Boolean,
     onAction: (AppLockSettingsAction) -> Unit,
-    onBiometric: () -> Unit,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -284,13 +284,6 @@ private fun VerifyPanel(
             enabled = !panel.busy && PinPolicy.isValid(panel.entry),
             modifier = Modifier.fillMaxWidth(),
         )
-        if (biometricAvailable) {
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_applock_impl_use_biometric),
-                onClick = onBiometric,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
         OsTextButton(
             text = stringResource(R.string.os_feature_applock_impl_cancel),
             onClick = { onAction(AppLockSettingsAction.CancelPanel) },
@@ -308,7 +301,7 @@ private fun ChoosePinPanel(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

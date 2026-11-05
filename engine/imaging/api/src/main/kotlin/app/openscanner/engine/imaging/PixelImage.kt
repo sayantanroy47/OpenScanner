@@ -37,6 +37,45 @@ class PixelImage(
 
     fun copy(): PixelImage = PixelImage(width, height, rgb.copyOf())
 
+    /**
+     * This picture no larger than [maxLongEdge] on its long side, each new pixel the average of the pixels it covers (an area
+     * average, so print stays solid when it shrinks a lot); this picture itself when it already fits or [maxLongEdge] is 0.
+     */
+    fun scaledToLongEdge(maxLongEdge: Int): PixelImage {
+        val longest = maxOf(width, height)
+        if (maxLongEdge <= 0 || longest <= maxLongEdge) return this
+        val scale = maxLongEdge.toDouble() / longest
+        val outWidth = maxOf(1, kotlin.math.round(width * scale).toInt())
+        val outHeight = maxOf(1, kotlin.math.round(height * scale).toInt())
+        val out = ByteArray(outWidth * outHeight * CHANNELS)
+        for (y in 0 until outHeight) {
+            val top = (y.toLong() * height / outHeight).toInt()
+            val bottom = maxOf(top + 1, ((y + 1).toLong() * height / outHeight).toInt())
+            for (x in 0 until outWidth) {
+                val left = (x.toLong() * width / outWidth).toInt()
+                val right = maxOf(left + 1, ((x + 1).toLong() * width / outWidth).toInt())
+                var red = 0
+                var green = 0
+                var blue = 0
+                for (sy in top until bottom) {
+                    var at = (sy * width + left) * CHANNELS
+                    for (sx in left until right) {
+                        red += rgb[at].toInt() and BYTE
+                        green += rgb[at + 1].toInt() and BYTE
+                        blue += rgb[at + 2].toInt() and BYTE
+                        at += CHANNELS
+                    }
+                }
+                val count = (bottom - top) * (right - left)
+                val to = (y * outWidth + x) * CHANNELS
+                out[to] = ((red + count / 2) / count).toByte()
+                out[to + 1] = ((green + count / 2) / count).toByte()
+                out[to + 2] = ((blue + count / 2) / count).toByte()
+            }
+        }
+        return PixelImage(outWidth, outHeight, out)
+    }
+
     companion object {
         const val CHANNELS = 3
         private const val BYTE = 0xFF
@@ -58,6 +97,12 @@ class PixelImage(
 interface PixelCodec {
     /** The pixels of [jpeg], or null when it cannot be decoded. */
     fun decode(jpeg: ByteArray): PixelImage?
+
+    /**
+     * The pixels of [jpeg] at no more than [maxLongEdgePx] on the long side (A12c-316). The platform's codec decodes at that
+     * size, so a 50-megapixel photograph is never held at full size; the default decodes in full and then shrinks.
+     */
+    fun decode(jpeg: ByteArray, maxLongEdgePx: Int): PixelImage? = decode(jpeg)?.scaledToLongEdge(maxLongEdgePx)
 
     /** [image] as a JPEG at [quality] (0 to 100), or null when it cannot be encoded. */
     fun encode(image: PixelImage, quality: Int): ByteArray?

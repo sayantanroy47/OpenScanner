@@ -38,6 +38,7 @@ import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.engine.pdf.annot.PdfAttachment
 import app.openscanner.feature.viewer.impl.R as ViewerR
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -58,7 +59,7 @@ internal fun AnnotateVoicePanel(
     val context = LocalContext.current
     val recorder = remember { VoiceCommentRecorder(context) }
     DisposableEffect(recorder) {
-        onDispose { recorder.cancel() }
+        onDispose { recorder.close() }
     }
     var recording by remember { mutableStateOf(false) }
     var seconds by remember { mutableIntStateOf(0) }
@@ -71,13 +72,19 @@ internal fun AnnotateVoicePanel(
             seconds += 1
         }
     }
+    val scope = rememberCoroutineScope()
+    // The recorder is prepared off the main thread: preparing the microphone can take long enough to stall the screen. A second Start
+    // while the first is still preparing starts nothing, so two recorders are never prepared at once.
+    val preparing = remember { AtomicBoolean(false) }
     val begin: () -> Unit = {
         denied = false
         failed = false
-        if (recorder.start()) {
-            recording = true
-        } else {
-            failed = true
+        if (preparing.compareAndSet(false, true)) {
+            scope.launch {
+                val started = withContext(Dispatchers.IO) { recorder.start() }
+                preparing.set(false)
+                if (started) recording = true else failed = true
+            }
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -94,14 +101,19 @@ internal fun AnnotateVoicePanel(
             permission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    val scope = rememberCoroutineScope()
+    // A second Stop while the first is still finishing starts nothing: the first takes the audio, and a second finish would send an
+    // empty recording that drops the comment.
+    val finishing = remember { AtomicBoolean(false) }
     val stop: () -> Unit = {
-        // The recording is finished and read back on the IO dispatcher: a long recording is a large file, and reading
-        // it would stall the screen.
-        scope.launch {
-            val audio = withContext(Dispatchers.IO) { recorder.stop() }
-            recording = false
-            onAction(PdfViewerAction.Annotate(AnnotateAction.VoiceRecorded(audio)))
+        if (finishing.compareAndSet(false, true)) {
+            // The recording is finished and read back on the IO dispatcher: a long recording is a large file, and reading
+            // it would stall the screen.
+            scope.launch {
+                val audio = withContext(Dispatchers.IO) { recorder.stop() }
+                recording = false
+                onAction(PdfViewerAction.Annotate(AnnotateAction.VoiceRecorded(audio)))
+                finishing.set(false)
+            }
         }
     }
     val cancel: () -> Unit = {
@@ -207,11 +219,15 @@ internal fun AnnotateVoicePlayback(attachment: PdfAttachment, modifier: Modifier
                     } else if (!starting) {
                         failed = false
                         starting = true
+                        // Set before the copy is prepared, so the playback's own end (which can come before the start returns) is the last word.
+                        playing = true
                         scope.launch {
                             val started = withContext(Dispatchers.IO) { player.play(attachment.bytes) { playing = false } }
                             starting = false
-                            playing = started
-                            failed = !started
+                            if (!started) {
+                                playing = false
+                                failed = true
+                            }
                         }
                     }
                 },

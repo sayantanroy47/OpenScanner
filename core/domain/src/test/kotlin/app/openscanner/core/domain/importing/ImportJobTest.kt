@@ -4,6 +4,7 @@ package app.openscanner.core.domain.importing
 import app.openscanner.core.common.DeviceTier
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.imaging.CheckedDetection
 import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.pipeline.ProcessingRequester
 import app.openscanner.core.model.DocumentId
@@ -15,10 +16,12 @@ import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.imaging.Detection
+import app.openscanner.engine.imaging.DetectionHints
 import app.openscanner.engine.imaging.DetectionSource
 import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.imaging.ImportedImage
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.RasterizedPage
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
@@ -65,7 +68,15 @@ class ImportJobTest {
     private val documents = object : DocumentRasterizer {
         val renders = mutableListOf<Triple<Int, Int, Int>>()
 
+        /** The files a page loop opened, one entry per opening. */
+        val openings = mutableListOf<File>()
+
         override suspend fun pageCount(file: File): Int = file.readBytes().getOrNull(PDF.size)?.toInt() ?: 0
+
+        override suspend fun <T> withPages(file: File, block: suspend (PageRenderer) -> T): T {
+            openings += file
+            return super.withPages(file, block)
+        }
 
         override suspend fun render(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage? {
             renders += Triple(index, dpi, maxLongEdgePx)
@@ -97,6 +108,20 @@ class ImportJobTest {
 
         assertThat(outcome.pagesImported).isEqualTo(1)
         assertThat(outcome.failed).containsExactly("gone.jpg")
+    }
+
+    @Test
+    fun a_document_made_from_one_file_records_that_files_hash_and_one_made_from_several_does_not() = runTest {
+        // A9-D01: the hash staging took is kept on the document, so importing the same file again warns.
+        val single = job().run(ImportRequest(listOf(pdf("lease.pdf", 2).copy(sha256 = "aa11"))))
+        val several = job().run(
+            ImportRequest(listOf(jpeg("a.jpg", "one").copy(sha256 = "bb22"), jpeg("b.jpg", "two").copy(sha256 = "cc33"))),
+        )
+        val one = job().run(ImportRequest(listOf(jpeg("c.jpg", "three").copy(sha256 = "dd44"))))
+
+        assertThat(store.documents.byId(single.documents.single().value)!!.contentSha256).isEqualTo("aa11")
+        assertThat(store.documents.byId(several.documents.single().value)!!.contentSha256).isNull()
+        assertThat(store.documents.byId(one.documents.single().value)!!.contentSha256).isEqualTo("dd44")
     }
 
     @Test
@@ -190,6 +215,18 @@ class ImportJobTest {
     }
 
     @Test
+    fun the_pages_made_from_pictures_are_named_for_the_crop_check_and_pdf_pages_are_not() = runTest {
+        val target = repository.create(title = "Existing", isDraft = false)
+
+        val outcome = job().run(ImportRequest(listOf(jpeg("a.jpg"), pdf("More.pdf", 2), jpeg("b.jpg")), target = target.id))
+
+        val pages = repository.pages(target.id)
+        assertThat(pages).hasSize(4)
+        // Pictures first, in the order given; the two drawn PDF pages are pages edge to edge and are not asked about.
+        assertThat(outcome.checkPages).containsExactly(pages[0].id, pages[1].id).inOrder()
+    }
+
+    @Test
     fun a_file_that_cannot_be_read_is_reported_by_name_and_the_rest_still_come_in() = runTest {
         val files = listOf(jpeg("good.jpg"), jpeg("broken.jpg", "bad"), staged("notes.txt", "hello".toByteArray()))
         val outcome = job().run(ImportRequest(files))
@@ -230,6 +267,55 @@ class ImportJobTest {
         assertThat(seen.first()).isEqualTo(0 to 2)
         assertThat(seen.last()).isEqualTo(2 to 2)
         assertThat(seen.map { it.first }).isInOrder()
+    }
+
+    @Test
+    fun a_kept_pdf_has_its_text_read_page_by_page_as_part_of_the_import() = runTest {
+        // A9-D02: the PDF's own text is read into the index while the import runs, and the progress counts its pages.
+        val read = mutableListOf<Int>()
+        val pdfDocument = object : app.openscanner.engine.pdf.viewer.PdfDocument {
+            override val pageCount: Int = 3
+
+            override suspend fun pageSize(index: Int) = app.openscanner.engine.pdf.viewer.PdfSize(595f, 842f)
+
+            override suspend fun pageLabel(index: Int) = "${index + 1}"
+
+            override suspend fun outline() = emptyList<app.openscanner.engine.pdf.viewer.PdfOutlineItem>()
+
+            override suspend fun links(index: Int) = emptyList<app.openscanner.engine.pdf.viewer.PdfLink>()
+
+            override suspend fun renderTile(request: app.openscanner.engine.pdf.viewer.TileRequest) = null
+
+            override suspend fun pageText(index: Int): app.openscanner.engine.pdf.viewer.PdfPageText {
+                read += index
+                return app.openscanner.engine.pdf.viewer.PdfPageText.EMPTY
+            }
+
+            override suspend fun close() = Unit
+        }
+        val engine = object : app.openscanner.engine.pdf.viewer.PdfEngine {
+            override suspend fun open(source: app.openscanner.engine.pdf.viewer.PdfSource, password: String?) = pdfDocument
+        }
+        val text = PdfTextIndex(repository, engine, dispatchers)
+        val job = ImportJob(repository, persistence, images, documents, requester, dispatchers, { DeviceTier.T1_STANDARD }, { 0L }, pdfText = text)
+        val seen = mutableListOf<Pair<Int, Int>>()
+
+        val outcome = job.run(ImportRequest(listOf(pdf("lease.pdf", 3)))) { done, total -> seen += done to total }
+
+        assertThat(read).containsExactly(0, 1, 2).inOrder()
+        assertThat(seen.first()).isEqualTo(0 to 4)
+        assertThat(seen.last()).isEqualTo(4 to 4)
+        assertThat(seen.map { it.first }).isInOrder()
+        assertThat(repository.pdfTextMark(outcome.documents.single())).isNotNull()
+    }
+
+    @Test
+    fun a_kept_pdf_named_like_a_camera_s_file_may_be_renamed_and_one_a_person_named_may_not() = runTest {
+        val machine = job().run(ImportRequest(listOf(pdf("scan_0012.pdf", 1)))).documents.single()
+        val person = job().run(ImportRequest(listOf(pdf("Lease agreement.pdf", 1)))).documents.single()
+
+        assertThat(repository.document(machine)!!.titleLocked).isFalse()
+        assertThat(repository.document(person)!!.titleLocked).isTrue()
     }
 
     @Test
@@ -290,6 +376,15 @@ class ImportJobTest {
     }
 
     @Test
+    fun a_pdf_drawn_into_a_scan_is_opened_once_for_all_its_pages() = runTest {
+        job().run(ImportRequest(listOf(pdf("Contract.pdf", 3)), pdfs = PdfImportMode.SCAN))
+
+        // One reader for the file: a rasterizer that reopened it for every page would parse a three-page PDF three times.
+        assertThat(documents.openings).hasSize(1)
+        assertThat(documents.renders.map { it.first }).containsExactly(0, 1, 2).inOrder()
+    }
+
+    @Test
     fun a_pdf_document_draws_only_a_small_cover_whatever_the_device() = runTest {
         job(DeviceTier.T0_LITE).run(ImportRequest(listOf(pdf("a.pdf", 1))))
 
@@ -314,6 +409,23 @@ class ImportJobTest {
         assertThat(searched).hasSize(1)
         // A kept PDF is a PDF document with no page rows of its own: the viewer reads the file, so there is no page to crop.
         assertThat(repository.pages(outcome.documents[1])).isEmpty()
+    }
+
+    @Test
+    fun an_outline_that_is_probably_not_the_page_is_kept_and_marked_for_a_look() = runTest {
+        val found = Quad(Point(0.1f, 0.1f), Point(0.9f, 0.1f), Point(0.9f, 0.9f), Point(0.1f, 0.9f))
+        val detector = object : StillPageDetector {
+            override suspend fun detect(path: String, hints: DetectionHints): Detection? = error("the import asks for the check")
+
+            override suspend fun detectChecked(path: String) =
+                CheckedDetection(Detection(found, 0.9f, DetectionSource.ML), doubtful = true)
+        }
+
+        val outcome = job(detector = detector).run(ImportRequest(listOf(jpeg("a.jpg"))))
+
+        val page = repository.pages(outcome.documents.single()).single()
+        assertThat(page.recipe.quad).isEqualTo(found)
+        assertThat(page.cropDoubtful).isTrue()
     }
 
     @Test

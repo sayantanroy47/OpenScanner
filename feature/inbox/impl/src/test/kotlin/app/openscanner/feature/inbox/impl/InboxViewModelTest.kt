@@ -253,6 +253,83 @@ class InboxViewModelTest {
         assertThat(vm.state.value.notice).isEqualTo(InboxNotice.UNDONE)
     }
 
+    @Test
+    fun `an accept offers Undo, and Undo takes the change back and puts the suggestion in the inbox again`() = runTest {
+        val doc = documents.create(title = "Scan 14:03").id
+        val id = propose(doc, title("Invoice INV-1042"))
+        val vm = viewModel()
+        backgroundScope.launch { vm.state.collect { } }
+        yield()
+        vm.onAction(InboxAction.Accept(id))
+        yield()
+        val offer = vm.state.value.taken
+        assertThat(offer?.suggestionId).isEqualTo(id)
+        assertThat(offer?.changeId).isNotNull()
+        vm.onAction(InboxAction.UndoTaken(offer!!))
+        yield()
+        assertThat(documents.document(doc)?.title).isEqualTo("Scan 14:03")
+        assertThat(vm.state.value.taken).isNull()
+        assertThat(vm.state.value.pending.map { it.id }).containsExactly(id)
+        assertThat(suggestions.get(id)?.status).isEqualTo(SuggestionStatus.PENDING)
+        assertThat(vm.state.value.notice).isEqualTo(InboxNotice.UNDONE)
+    }
+
+    @Test
+    fun `a reject offers Undo, and Undo puts the rejected suggestion back in the inbox`() = runTest {
+        val doc = documents.create(title = "Scan 14:03").id
+        val id = propose(doc, title("Invoice INV-1042"))
+        val vm = viewModel()
+        backgroundScope.launch { vm.state.collect { } }
+        yield()
+        vm.onAction(InboxAction.Reject(id))
+        yield()
+        val offer = vm.state.value.taken
+        assertThat(offer).isEqualTo(Taken(id, changeId = null, rejected = true))
+        vm.onAction(InboxAction.UndoTaken(offer!!))
+        yield()
+        assertThat(suggestions.get(id)?.status).isEqualTo(SuggestionStatus.PENDING)
+        assertThat(vm.state.value.pending.map { it.id }).containsExactly(id)
+        assertThat(vm.state.value.notice).isEqualTo(InboxNotice.UNDONE)
+    }
+
+    @Test
+    fun `an offer the snackbar closes without an Undo is no longer offered, and its accepted line goes with it`() = runTest {
+        val doc = documents.create(title = "Scan 14:03").id
+        val id = propose(doc, title("Invoice INV-1042"))
+        val vm = viewModel()
+        backgroundScope.launch { vm.state.collect { } }
+        yield()
+        vm.onAction(InboxAction.Accept(id))
+        yield()
+        val offer = vm.state.value.taken!!
+        vm.onAction(InboxAction.TakenClosed(offer))
+        yield()
+        assertThat(vm.state.value.taken).isNull()
+        assertThat(vm.state.value.notice).isNull()
+        assertThat(documents.document(doc)?.title).isEqualTo("Invoice INV-1042")
+    }
+
+    @Test
+    fun `a history row can name the folder it filed under, by the folder's name rather than its id`() = runTest {
+        val doc = documents.create(title = "Scan 14:03").id
+        val utilities = folders.create("Utilities", parent = null).getOrThrow()
+        val id = propose(doc, folderProposal(utilities.id.value))
+        val vm = InboxViewModel(
+            suggestions,
+            actions,
+            correspondents,
+            fields,
+            folderAndTagNames = flowOf(mapOf(utilities.id.value to utilities.name)),
+        )
+        backgroundScope.launch { vm.state.collect { } }
+        yield()
+        vm.onAction(InboxAction.Accept(id))
+        yield()
+
+        val change = vm.state.value.history.single { it.kind == SuggestionKinds.FOLDER }
+        assertThat(vm.state.value.names[change.newValue]).isEqualTo("Utilities")
+    }
+
     // ------------------------------------------------------------------ the picker
 
     @Test

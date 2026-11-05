@@ -51,10 +51,18 @@ fun EmptySceneArt(scene: EmptyScene, modifier: Modifier = Modifier) {
     val drop = remember { Animatable(if (animate) 0f else 1f) }
     val sweep = remember { Animatable(if (animate) 0f else 1f) }
     LaunchedEffect(scene, animate) {
-        if (!animate) return@LaunchedEffect
+        // Under reduce motion the picture is at rest at once, including when motion was switched off part way through an entrance.
+        if (!animate) {
+            drop.snapTo(1f)
+            sweep.snapTo(1f)
+            return@LaunchedEffect
+        }
         launch { drop.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 180f)) }
         launch { sweep.animateTo(1f, tween(durationMillis = 2600, easing = LinearEasing)) }
     }
+    // The parsed paths outlive each frame: the sweep redraws every frame for 2.6 seconds, and parsing ten path strings
+    // on every one of those frames was pure allocation.
+    val paths = remember { HashMap<String, Path>() }
     Canvas(
         modifier
             .fillMaxWidth()
@@ -64,7 +72,7 @@ fun EmptySceneArt(scene: EmptyScene, modifier: Modifier = Modifier) {
         val left = (size.width - SCENE_WIDTH * unit) / 2f
         translate(left = left) {
             scale(unit, unit, pivot = Offset.Zero) {
-                val ink = SceneInk(this, line, fill, accent)
+                val ink = SceneInk(this, line, fill, accent, paths)
                 when (scene) {
                     EmptyScene.LIBRARY -> ink.library(drop.value)
                     EmptyScene.SEARCH -> ink.search(sweep.value)
@@ -81,10 +89,11 @@ private class SceneInk(
     private val line: Color,
     private val fill: Color,
     private val accent: Color,
+    private val paths: MutableMap<String, Path>,
 ) {
     private val stroke = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-    private fun path(d: String) = PathParser().parsePathString(d).toPath()
+    private fun path(d: String): Path = paths.getOrPut(d) { PathParser().parsePathString(d).toPath() }
 
     private fun sheet(d: String) = with(scope) {
         val p = path(d)

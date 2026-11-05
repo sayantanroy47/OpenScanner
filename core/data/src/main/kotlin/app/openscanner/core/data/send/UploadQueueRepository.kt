@@ -106,7 +106,7 @@ class UploadQueueRepository(
 
             // The content changed: the new version is a new send. A copy already at the destination is not touched (the
             // destination has no way to know it is superseded), so the new version is stored as a new file.
-            job.contentHash != contentHash -> Enqueued(reset(existing, contentHash, displayName, now, inboxRemove), needsWork = true)
+            job.contentHash != contentHash -> reset(existing, contentHash, displayName, now, inboxRemove)
 
             // Already waiting or running for this content: join it. A running send is joined without a new worker.
             job.state == UploadJobState.QUEUED || job.state == UploadJobState.WAITING ||
@@ -115,7 +115,7 @@ class UploadQueueRepository(
             job.state == UploadJobState.RUNNING -> Enqueued(job, needsWork = false)
 
             // Failed or cancelled earlier, or sent under the same content (handled above): the person asked again, so it starts again.
-            else -> Enqueued(reset(existing, contentHash, displayName, now, inboxRemove), needsWork = true)
+            else -> reset(existing, contentHash, displayName, now, inboxRemove)
         }
     }
 
@@ -170,30 +170,22 @@ class UploadQueueRepository(
         dao.pruneFinished(clock() - olderThanMillis)
     }
 
+    /**
+     * Re-queues [row] for [contentHash]. The write is conditional on the row being the one that was read: when it has moved since (a
+     * cancel, a worker's result, or another enqueue), the row as it is now decides, so an older read never overwrites it (A14b-013).
+     */
     private suspend fun reset(
         row: UploadJobEntity,
         contentHash: String,
         displayName: String,
         now: Long,
         inboxRemove: Boolean,
-    ): UploadJob {
-        val fresh = row.copy(
-            contentHash = contentHash,
-            displayName = displayName,
-            inboxRemove = inboxRemove,
-            state = UploadJobState.QUEUED.name,
-            attempts = 0,
-            remoteId = null,
-            remoteSize = null,
-            resumeToken = null,
-            bytesDone = 0,
-            bytesTotal = 0,
-            reasonKey = null,
-            nextAttemptAt = null,
-            updatedAt = now,
-        )
-        dao.update(fresh)
-        return fresh.toJob()
+    ): Enqueued {
+        if (!dao.resetIf(row.id, row.contentHash, row.state, contentHash, displayName, inboxRemove, now)) {
+            return enqueue(row.documentId, row.destinationId, contentHash, displayName, inboxRemove)
+        }
+        val queued = dao.byId(row.id)?.toJob() ?: error("No upload job for ${row.documentId}")
+        return Enqueued(queued, needsWork = true)
     }
 
     /** What [enqueue] returns: the job, and whether a worker has to be started for it. */

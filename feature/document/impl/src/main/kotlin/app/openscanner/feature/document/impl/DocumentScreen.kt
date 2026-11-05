@@ -4,8 +4,10 @@ package app.openscanner.feature.document.impl
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.text.format.Formatter
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +20,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -38,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
@@ -79,15 +83,12 @@ import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.model.StorageBreakdown
 import app.openscanner.core.navigation.DoMoreOffer
 import app.openscanner.core.ui.DoMoreSheet
 import app.openscanner.core.ui.osAssistedViewModel
 import kotlinx.coroutines.launch
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import kotlin.time.toJavaInstant
 
 /**
  * The document screen (FR-EDT-008, FR-LIB-005; Milestone R D2, "the pages are the screen").
@@ -154,6 +155,17 @@ fun DocumentScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val document = state.document
     val currentPage = state.pages.getOrNull(state.currentPageIndex)
+    // The page on screen survives process death (A8-019): its id is kept with the screen's saved state, and a restored screen opens
+    // on that page. The id is read once, at the first composition, before this screen writes its own page into the saved state.
+    var keptPageId by rememberSaveable { mutableStateOf<String?>(null) }
+    val restoredPageId = remember { keptPageId }
+    LaunchedEffect(state.loading) {
+        val wanted = restoredPageId ?: return@LaunchedEffect
+        if (state.loading) return@LaunchedEffect
+        val index = state.pages.indexOfFirst { it.id.value == wanted }
+        if (index > 0 && index != state.currentPageIndex) viewModel.onAction(DocumentAction.GoToPage(index))
+    }
+    LaunchedEffect(currentPage?.id) { keptPageId = currentPage?.id?.value }
     var sheetTab by remember { mutableStateOf(DocumentSheetTab.TEXT) }
     // The document's files by kind, read when the Details tab shows, so the figures are what is on disk now.
     val storage by produceState<StorageBreakdown?>(
@@ -164,8 +176,8 @@ fun DocumentScreen(
         value = if (sheetTab == DocumentSheetTab.DETAILS) breakdownOf(documentId) else null
     }
 
-    // The plural for a deleted-page count is resolved from these resources, because the count is known only when the selection bar
-    // reports it. `LocalResources` so a configuration change invalidates the reader (LocalContextResourcesRead).
+    // The words of each notice (the plurals included) are resolved from these resources. `LocalResources` so a configuration change
+    // invalidates the reader (LocalContextResourcesRead).
     val resources = LocalResources.current
     val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
     val clipboard = LocalClipboard.current
@@ -173,19 +185,24 @@ fun DocumentScreen(
     val noTextMessage = stringResource(R.string.os_feature_document_impl_copy_no_text)
     val copiedMessage = stringResource(R.string.os_feature_document_impl_copy_done)
     val noContactsMessage = stringResource(R.string.os_feature_document_impl_contact_no_app)
-    var pendingUndo by remember { mutableStateOf<String?>(null) }
     val trashedMessage = stringResource(R.string.os_feature_document_impl_trashed)
-    // A deleted document goes to the trash and the screen closes; the undo is offered on the screen behind (FR-UX-005).
+    val trashFailedMessage = stringResource(R.string.os_feature_document_impl_trash_failed)
+    val undoFailedMessage = stringResource(R.string.os_feature_document_impl_undo_failed)
+    // A deleted document goes to Trash, and the screen closes, only once Trash has answered: the message says "In Trash" only when
+    // that is true, and a failed move leaves the person on the document with the reason (A8b-018). The undo is offered on the
+    // screen behind (FR-UX-005).
     val trashWithUndo: () -> Unit = {
-        viewModel.onAction(DocumentAction.TrashDocument)
-        undoHost?.showUndo(trashedMessage, undoLabel) { viewModel.restoreFromTrash() }
-        onBack()
-    }
-
-    LaunchedEffect(pendingUndo) {
-        val message = pendingUndo ?: return@LaunchedEffect
-        undoHost?.showUndo(message, undoLabel) { viewModel.onAction(DocumentAction.UndoDelete) }
-        pendingUndo = null
+        scope.launch {
+            if (viewModel.trashDocument().isSuccess) {
+                undoHost?.showUndo(trashedMessage, undoLabel) {
+                    // An undo that did not bring the document back says so, rather than reading as done (A8b-019).
+                    if (!viewModel.restoreFromTrash().isSuccess) undoHost?.show(undoFailedMessage)
+                }
+                onBack()
+            } else {
+                undoHost?.show(trashFailedMessage)
+            }
+        }
     }
 
     val glass = rememberGlassState()
@@ -217,10 +234,16 @@ fun DocumentScreen(
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
     // The sheet's peek and the room the pages keep for the floating bar both stand above the navigation bar, so the sheet's tab row
-    // and the bar never sit on it (the Scaffold does not inset them).
+    // and the bar never sit on it (the Scaffold does not inset them). The peek is the tab row as the sheet measured it, so a large font
+    // keeps the whole row above the bar. What the closed sheet holds below its tabs lies behind the navigation bar, and a strip of the
+    // sheet's colour is drawn over it there (below), so no text shows through the keys (D5-003, D5-038).
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val sheetPeek = SHEET_PEEK + navBottom
-    val pagesReserve = sheetPeek + FLOATING_ROOM
+    var peekContent by remember { mutableStateOf(SHEET_PEEK_CONTENT) }
+    val peekAboveBar = SHEET_HANDLE + peekContent
+    val sheetPeek = peekAboveBar + navBottom
+    // The Scaffold pads its content by the whole peek (bar included) already, so the pages keep only the floating bar's room. Adding
+    // the peek again, as before, kept 156 dp too many: the page shrank to a stamp over an empty band and the bar floated mid-screen.
+    val pagesReserve = FLOATING_ROOM
     val openSheet: (DocumentSheetTab) -> Unit = { tab ->
         sheetTab = tab
         scope.launch { sheetState.expand() }
@@ -232,217 +255,226 @@ fun DocumentScreen(
     val splitTitle = stringResource(R.string.os_feature_document_impl_split_part_title)
     val contactNoApp = noContactsMessage
 
-    BottomSheetScaffold(
-        sheetContent = {
-            DocumentSheet(
-                tab = sheetTab,
-                onTab = openSheet,
-                documentId = documentId,
-                document = document,
-                pageNumber = state.currentPageIndex + 1,
-                pageText = pageText,
-                onCopyText = copyText,
-                onReadText = { currentPage?.let { onReadText(it.id.value) } },
-                storage = storage,
-                extracted = state.extractedFields,
-                onOpenPage = { index ->
-                    viewModel.onAction(DocumentAction.GoToPage(index))
-                    scope.launch { sheetState.partialExpand() }
-                },
-                customFields = state.customFields,
-                customValues = state.customValues,
-                onSaveField = { fieldId, value -> viewModel.onAction(DocumentAction.SaveField(fieldId, value)) },
-                onClearField = { fieldId -> viewModel.onAction(DocumentAction.ClearField(fieldId)) },
-                onColor = { viewModel.onAction(DocumentAction.SetColor(it)) },
-                onFields = { viewModel.onAction(DocumentAction.ShowFields) },
-                onOpenVersions = { onOpenVersions(documentId) },
-                onOpenDocument = { target -> onOpenDocument(target.value) },
-                onMessage = { message -> undoHost?.show(message) },
-            )
-        },
-        modifier = modifier.fillMaxSize(),
-        scaffoldState = scaffoldState,
-        sheetPeekHeight = sheetPeek,
-    ) { padding ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .glassSource(glass),
-        ) {
-            // The top bar sits under the status bar, as the Library's and the search's do (the Scaffold's padding does not inset it).
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                if (state.selectionMode) {
-                    SelectionTopRow(
-                        count = state.selected.size,
-                        onClear = { viewModel.onAction(DocumentAction.ClearSelection) },
-                        onSelectAll = { viewModel.onAction(DocumentAction.SelectAll) },
-                    )
-                } else {
-                    DocumentHeader(
-                        document = document,
-                        pageCount = state.pages.size,
-                        layout = layout,
-                        searchable = !pageText.isNullOrBlank(),
-                        evidence = document?.docType == DocumentType.EVIDENCE,
-                        table = document?.docType == DocumentType.TABLE && currentPage != null,
-                        onBack = onBack,
-                        onRename = { viewModel.onAction(DocumentAction.ShowRename) },
-                        onLayoutChange = onLayoutChange,
-                        onSearch = { searchOpen = true },
-                        onVerify = onVerify,
-                        onOpenTable = { currentPage?.let { onOpenTable(it.id.value) } },
-                        overflow = {
-                            OsMenuButton(contentDescription = stringResource(R.string.os_feature_document_impl_cd_more_actions)) {
-                                OsMenuItem(
-                                    label = stringResource(R.string.os_feature_document_impl_add_pages),
-                                    onClick = onAddPages,
-                                )
-                                OsMenuItem(
-                                    label = stringResource(R.string.os_feature_document_impl_action_insert_file),
-                                    onClick = onInsertFile,
-                                )
-                                if (state.pages.isNotEmpty()) {
+    Box(modifier.fillMaxSize()) {
+        BottomSheetScaffold(
+            sheetContent = {
+                DocumentSheet(
+                    tab = sheetTab,
+                    onTab = openSheet,
+                    documentId = documentId,
+                    document = document,
+                    pageNumber = state.currentPageIndex + 1,
+                    pageText = pageText,
+                    onCopyText = copyText,
+                    onReadText = { currentPage?.let { onReadText(it.id.value) } },
+                    storage = storage,
+                    extracted = state.extractedFields,
+                    onOpenPage = { index ->
+                        viewModel.onAction(DocumentAction.GoToPage(index))
+                        scope.launch { sheetState.partialExpand() }
+                    },
+                    customFields = state.customFields,
+                    customValues = state.customValues,
+                    onSaveField = { fieldId, value -> viewModel.onAction(DocumentAction.SaveField(fieldId, value)) },
+                    onClearField = { fieldId -> viewModel.onAction(DocumentAction.ClearField(fieldId)) },
+                    onColor = { viewModel.onAction(DocumentAction.SetColor(it)) },
+                    onFields = { viewModel.onAction(DocumentAction.ShowFields) },
+                    onOpenVersions = { onOpenVersions(documentId) },
+                    onOpenDocument = { target -> onOpenDocument(target.value) },
+                    onMessage = { message -> undoHost?.show(message) },
+                    onPeekContent = { peekContent = it },
+                )
+            },
+            modifier = Modifier.fillMaxSize(),
+            scaffoldState = scaffoldState,
+            sheetPeekHeight = sheetPeek,
+        ) { padding ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .glassSource(glass),
+            ) {
+                // The top bar sits under the status bar, as the Library's and the search's do (the Scaffold's padding does not inset it).
+                Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                    if (state.selectionMode) {
+                        SelectionTopRow(
+                            count = state.selected.size,
+                            onClear = { viewModel.onAction(DocumentAction.ClearSelection) },
+                            onSelectAll = { viewModel.onAction(DocumentAction.SelectAll) },
+                        )
+                    } else {
+                        DocumentHeader(
+                            document = document,
+                            pageCount = state.pages.size,
+                            layout = layout,
+                            searchable = state.searchable,
+                            processing = document?.processingState ?: ProcessingState.IDLE,
+                            onRetry = { viewModel.onAction(DocumentAction.RetryProcessing) },
+                            evidence = document?.docType == DocumentType.EVIDENCE,
+                            table = document?.docType == DocumentType.TABLE && currentPage != null,
+                            onBack = onBack,
+                            onRename = { viewModel.onAction(DocumentAction.ShowRename) },
+                            onLayoutChange = onLayoutChange,
+                            onSearch = { searchOpen = true },
+                            onVerify = onVerify,
+                            onOpenTable = { currentPage?.let { onOpenTable(it.id.value) } },
+                            overflow = {
+                                OsMenuButton(contentDescription = stringResource(R.string.os_feature_document_impl_cd_more_actions)) {
                                     OsMenuItem(
-                                        label = stringResource(R.string.os_feature_document_impl_merge_documents),
-                                        onClick = { viewModel.onAction(DocumentAction.ShowMove(merge = true)) },
+                                        label = stringResource(R.string.os_feature_document_impl_add_pages),
+                                        onClick = onAddPages,
+                                    )
+                                    OsMenuItem(
+                                        label = stringResource(R.string.os_feature_document_impl_action_insert_file),
+                                        onClick = onInsertFile,
+                                    )
+                                    if (state.pages.isNotEmpty()) {
+                                        OsMenuItem(
+                                            label = stringResource(R.string.os_feature_document_impl_merge_documents),
+                                            onClick = { viewModel.onAction(DocumentAction.ShowMove(merge = true)) },
+                                        )
+                                    }
+                                    if ((document?.pageCount ?: 0) > 2) {
+                                        OsMenuItem(
+                                            label = stringResource(R.string.os_feature_document_impl_split_at_separators),
+                                            onClick = { viewModel.onAction(DocumentAction.SplitAtSeparators(splitTitle)) },
+                                        )
+                                    }
+                                    val fieldsLabel = when (document?.docType) {
+                                        DocumentType.BUSINESS_CARD -> R.string.os_feature_document_impl_contact_details
+                                        DocumentType.PASSPORT -> R.string.os_feature_document_impl_passport_details
+                                        else -> null
+                                    }
+                                    if (fieldsLabel != null) {
+                                        OsMenuItem(
+                                            label = stringResource(fieldsLabel),
+                                            onClick = { viewModel.onAction(DocumentAction.ShowFields) },
+                                        )
+                                    }
+                                    document?.let { current ->
+                                        OsMenuItem(
+                                            label = stringResource(R.string.os_feature_document_impl_action_notes),
+                                            onClick = { onOpenNotes(current.id) },
+                                        )
+                                    }
+                                    if (documentFolders != null && document != null) {
+                                        OsMenuItem(
+                                            label = stringResource(R.string.os_feature_document_impl_action_move_to_folder),
+                                            onClick = { folderSheetOpen = true },
+                                        )
+                                    }
+                                    OsMenuItem(
+                                        label = stringResource(R.string.os_feature_document_impl_delete_document),
+                                        onClick = trashWithUndo,
+                                        danger = true,
                                     )
                                 }
-                                if ((document?.pageCount ?: 0) > 2) {
-                                    OsMenuItem(
-                                        label = stringResource(R.string.os_feature_document_impl_split_at_separators),
-                                        onClick = { viewModel.onAction(DocumentAction.SplitAtSeparators(splitTitle)) },
-                                    )
-                                }
-                                val fieldsLabel = when (document?.docType) {
-                                    DocumentType.BUSINESS_CARD -> R.string.os_feature_document_impl_contact_details
-                                    DocumentType.PASSPORT -> R.string.os_feature_document_impl_passport_details
-                                    else -> null
-                                }
-                                if (fieldsLabel != null) {
-                                    OsMenuItem(
-                                        label = stringResource(fieldsLabel),
-                                        onClick = { viewModel.onAction(DocumentAction.ShowFields) },
-                                    )
-                                }
-                                document?.let { current ->
-                                    OsMenuItem(
-                                        label = stringResource(R.string.os_feature_document_impl_action_notes),
-                                        onClick = { onOpenNotes(current.id) },
-                                    )
-                                }
-                                if (documentFolders != null && document != null) {
-                                    OsMenuItem(
-                                        label = stringResource(R.string.os_feature_document_impl_action_move_to_folder),
-                                        onClick = { folderSheetOpen = true },
-                                    )
-                                }
-                                OsMenuItem(
-                                    label = stringResource(R.string.os_feature_document_impl_delete_document),
-                                    onClick = trashWithUndo,
-                                    danger = true,
+                            },
+                        )
+                    }
+
+                    OsLoadingGate(
+                        loading = state.loading,
+                        skeleton = { OsSkeletonPageStack(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 12.dp)) },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        loadingLabel = stringResource(R.string.os_feature_document_impl_loading),
+                    ) {
+                        when {
+                            state.pages.isEmpty() -> Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = pagesReserve),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                OsEmptyState(
+                                    title = stringResource(R.string.os_feature_document_impl_empty_title),
+                                    art = PaperCutArt.PAGE,
+                                    message = stringResource(R.string.os_feature_document_impl_empty_message),
                                 )
                             }
-                        },
-                    )
-                }
 
-                OsLoadingGate(
-                    loading = state.loading,
-                    skeleton = { OsSkeletonPageStack(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 12.dp)) },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    loadingLabel = stringResource(R.string.os_feature_document_impl_loading),
-                ) {
-                    when {
-                        state.pages.isEmpty() -> Box(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(bottom = pagesReserve),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            OsEmptyState(
-                                title = stringResource(R.string.os_feature_document_impl_empty_title),
-                                art = PaperCutArt.PAGE,
-                                message = stringResource(R.string.os_feature_document_impl_empty_message),
-                            )
-                        }
-
-                        layout == DocumentLayout.GRID -> DocumentGrid(
-                            documentId = documentId.value,
-                            pages = state.pages,
-                            currentIndex = state.currentPageIndex,
-                            selected = state.selected,
-                            retake = state.retake,
-                            selectionMode = state.selectionMode,
-                            onGoTo = { index -> viewModel.onAction(DocumentAction.GoToPage(index)) },
-                            onEdit = onEdit,
-                            onToggle = { id -> viewModel.onAction(DocumentAction.ToggleSelection(id)) },
-                            onMove = { id, delta -> viewModel.onAction(DocumentAction.MovePage(id, delta)) },
-                            onRotate = { id -> viewModel.onAction(DocumentAction.RotatePage(id, 90)) },
-                            onAddPages = onAddPages,
-                            bottomPadding = pagesReserve,
-                        )
-
-                        // The filmstrip stands on the pages' reserve, so the floating bar sits below it and never covers it.
-                        else -> Column(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(bottom = pagesReserve),
-                        ) {
-                            DocumentPages(
+                            layout == DocumentLayout.GRID -> DocumentGrid(
                                 documentId = documentId.value,
                                 pages = state.pages,
                                 currentIndex = state.currentPageIndex,
-                                onPageSettled = { index -> viewModel.onAction(DocumentAction.GoToPage(index)) },
-                                onEdit = onEdit,
-                                modifier = Modifier.weight(1f),
-                            )
-                            DocumentFilmstrip(
-                                pages = state.pages,
-                                currentIndex = state.currentPageIndex,
                                 selected = state.selected,
+                                retake = state.retake,
+                                selectionMode = state.selectionMode,
                                 onGoTo = { index -> viewModel.onAction(DocumentAction.GoToPage(index)) },
+                                onEdit = onEdit,
                                 onToggle = { id -> viewModel.onAction(DocumentAction.ToggleSelection(id)) },
                                 onMove = { id, delta -> viewModel.onAction(DocumentAction.MovePage(id, delta)) },
+                                onRotate = { id -> viewModel.onAction(DocumentAction.RotatePage(id, 90)) },
+                                onAddPages = onAddPages,
+                                bottomPadding = pagesReserve,
                             )
+
+                            // The filmstrip stands on the pages' reserve, so the floating bar sits below it and never covers it.
+                            else -> Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = pagesReserve),
+                            ) {
+                                DocumentPages(
+                                    documentId = documentId.value,
+                                    pages = state.pages,
+                                    currentIndex = state.currentPageIndex,
+                                    onPageSettled = { index -> viewModel.onAction(DocumentAction.GoToPage(index)) },
+                                    onEdit = onEdit,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                DocumentFilmstrip(
+                                    pages = state.pages,
+                                    currentIndex = state.currentPageIndex,
+                                    selected = state.selected,
+                                    onGoTo = { index -> viewModel.onAction(DocumentAction.GoToPage(index)) },
+                                    onToggle = { id -> viewModel.onAction(DocumentAction.ToggleSelection(id)) },
+                                    onMove = { id, delta -> viewModel.onAction(DocumentAction.MovePage(id, delta)) },
+                                    onRotate = { id -> viewModel.onAction(DocumentAction.RotatePage(id, 90)) },
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // The floating bar sits above the sheet's peek, and gives way while the sheet is open, so the two never overlap.
-            if (state.selectionMode) {
-                SelectionBar(
-                    state = state,
-                    glass = glass,
-                    onAction = viewModel::onAction,
-                    onMakeIdPhoto = onMakeIdPhoto,
-                    onDeleted = { count ->
-                        pendingUndo = resources.getQuantityString(
-                            R.plurals.os_feature_document_impl_pages_deleted,
-                            count,
-                            count,
-                        )
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = SHEET_PEEK + 12.dp),
-                )
-            } else if (currentPage != null && !sheetOpen) {
-                DocumentActionBar(
-                    glass = glass,
-                    onShare = onShare,
-                    onEdit = { onEdit(currentPage.id.value) },
-                    onText = { openSheet(DocumentSheetTab.TEXT) },
-                    onDoMore = { doMoreOpen = true },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = SHEET_PEEK + 12.dp),
-                )
+                // The floating bar sits above the sheet's peek, and gives way while the sheet is open, so the two never overlap.
+                if (state.selectionMode) {
+                    SelectionBar(
+                        state = state,
+                        glass = glass,
+                        onAction = viewModel::onAction,
+                        onMakeIdPhoto = onMakeIdPhoto,
+                        // In the Scaffold's padding, which already stands on the peek and the navigation bar: only the gap is added.
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    )
+                } else if (currentPage != null && !sheetOpen) {
+                    DocumentActionBar(
+                        glass = glass,
+                        onShare = onShare,
+                        onEdit = { onEdit(currentPage.id.value) },
+                        onText = { openSheet(DocumentSheetTab.TEXT) },
+                        onDoMore = { doMoreOpen = true },
+                        // In the Scaffold's padding, which already stands on the peek and the navigation bar: only the gap is added.
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    )
+                }
             }
         }
+        // The navigation bar's own strip in the sheet's colour, over the sheet: the three-button bar is see-through, and the closed sheet's
+        // content under its tabs (the Text tab's heading and Copy all) showed through the keys (D5-003). The open sheet pads its end for
+        // the bar, so nothing it holds is hidden by this.
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                .background(BottomSheetDefaults.ContainerColor),
+        )
     }
 
     // What the screen opens over the pages, one at a time.
@@ -451,7 +483,10 @@ fun DocumentScreen(
         if (notice == null) return@LaunchedEffect
         val message = moveNoticeText(resources, notice)
         if (notice.undo != null) {
-            undoHost?.showUndo(message, undoLabel) { notice.undo.invoke() }
+            undoHost?.showUndo(message, undoLabel) {
+                // An undo that did not finish says so: the pages may be as the notice left them, and that must not read as undone (A8b-019).
+                if (!notice.undo.invoke().isSuccess) undoHost?.show(undoFailedMessage)
+            }
         } else {
             undoHost?.show(message)
         }
@@ -551,6 +586,8 @@ private fun DocumentHeader(
     pageCount: Int,
     layout: DocumentLayout,
     searchable: Boolean,
+    processing: ProcessingState,
+    onRetry: () -> Unit,
     evidence: Boolean,
     table: Boolean,
     onBack: () -> Unit,
@@ -577,13 +614,15 @@ private fun DocumentHeader(
                             .clickable(role = Role.Button, onClick = onRename),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // The title gives way to the pencil, so the rename mark stays on screen; on a narrow phone a name wraps to a
+                        // second line before it is cut.
                         Text(
                             text = current.title,
                             color = OsTheme.colors.ink,
                             style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { heading() },
+                            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                         )
                         Icon(
                             OsIcons.Edit,
@@ -627,6 +666,8 @@ private fun DocumentHeader(
         }
         DocumentChips(
             searchable = searchable,
+            processing = processing,
+            onRetry = onRetry,
             evidence = evidence,
             table = table,
             onVerify = onVerify,
@@ -668,27 +709,29 @@ private fun documentMetadataLine(document: Document, pageCount: Int): String {
 }
 
 /**
- * `09:14` in the device's own locale and time zone. `DateTimeFormatter.ofLocalizedTime(SHORT)` rather than a pattern, so a phone set to
- * a 12-hour clock shows 9:14 AM. The metadata line is read at a glance, so it follows the phone.
+ * `09:14` in the device's own locale and time zone, through OsDates like every other clock in the app, so a phone set to a 12-hour
+ * clock shows 9:14 AM. The metadata line is read at a glance, so it follows the phone.
  */
-private fun formatClock(instant: kotlin.time.Instant): String = DateTimeFormatter
-    .ofLocalizedTime(FormatStyle.SHORT)
-    .withZone(ZoneId.systemDefault())
-    .format(instant.toJavaInstant())
+private fun formatClock(instant: kotlin.time.Instant): String = OsDates.clock(OsDates.at(instant.toEpochMilliseconds()))
 
 /**
- * The chips under the title: "Searchable text" once the page has been read, and the doors an evidence or a table document has into
- * its own screen.
+ * The chips under the title: "Searchable text" once the page has been read, the reading state while the pages are being read (and a
+ * Try again when the reading failed, so a failed read is not silent), and the doors an evidence or a table document has into its own
+ * screen.
  */
 @Composable
 private fun DocumentChips(
     searchable: Boolean,
+    processing: ProcessingState,
+    onRetry: () -> Unit,
     evidence: Boolean,
     table: Boolean,
     onVerify: () -> Unit,
     onOpenTable: () -> Unit,
 ) {
-    if (!searchable && !evidence && !table) return
+    val reading = processing == ProcessingState.QUEUED || processing == ProcessingState.PROCESSING
+    val failed = processing == ProcessingState.FAILED
+    if (!searchable && !evidence && !table && !reading && !failed) return
     Row(
         Modifier
             .padding(start = 10.dp, top = 8.dp)
@@ -702,6 +745,16 @@ private fun DocumentChips(
                 onClick = {},
                 enabled = false,
             )
+        }
+        if (reading) {
+            OsChip(
+                text = stringResource(R.string.os_feature_document_impl_reading_pages),
+                onClick = {},
+                enabled = false,
+            )
+        }
+        if (failed) {
+            OsChip(text = stringResource(R.string.os_feature_document_impl_reading_failed_retry), onClick = onRetry)
         }
         if (evidence) {
             OsChip(text = stringResource(R.string.os_feature_document_impl_verify_open), onClick = onVerify)
@@ -813,6 +866,22 @@ private fun moveNoticeText(resources: android.content.res.Resources, notice: Mov
     MoveNotice.Kind.MERGE_FAILED -> resources.getString(R.string.os_feature_document_impl_merge_failed)
 
     MoveNotice.Kind.COLORED -> resources.getString(R.string.os_feature_document_impl_notice_colored)
+
+    MoveNotice.Kind.DELETED -> plural(resources, R.plurals.os_feature_document_impl_pages_deleted, notice.pages)
+
+    MoveNotice.Kind.DUPLICATED -> plural(resources, R.plurals.os_feature_document_impl_notice_duplicated, notice.pages)
+
+    MoveNotice.Kind.DUPLICATE_FAILED -> resources.getString(R.string.os_feature_document_impl_duplicate_failed)
+
+    MoveNotice.Kind.ROTATED -> plural(resources, R.plurals.os_feature_document_impl_notice_rotated, notice.pages)
+
+    MoveNotice.Kind.ROTATE_FAILED -> resources.getString(R.string.os_feature_document_impl_rotate_failed)
+
+    MoveNotice.Kind.RESET -> plural(resources, R.plurals.os_feature_document_impl_notice_reset, notice.pages)
+
+    MoveNotice.Kind.RESET_FAILED -> resources.getString(R.string.os_feature_document_impl_reset_failed)
+    MoveNotice.Kind.PAGE_MOVED -> resources.getString(R.string.os_feature_document_impl_notice_page_moved)
+    MoveNotice.Kind.RENAME_FAILED -> resources.getString(R.string.os_feature_document_impl_rename_failed)
 
     MoveNotice.Kind.FIELD_SAVED -> resources.getString(R.string.os_feature_document_impl_notice_field_saved)
     MoveNotice.Kind.FIELD_CLEARED -> resources.getString(R.string.os_feature_document_impl_notice_field_cleared)

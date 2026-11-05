@@ -3,6 +3,7 @@ package app.openscanner.feature.sendto.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.trash.TrashKindHandler
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.domain.export.ExportFormat
@@ -22,11 +23,12 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import app.openscanner.core.common.OsLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /** A profile as the editor holds it while the person types. The password is held here only while the editor is open. */
 data class ProfileDraft(
@@ -88,8 +90,15 @@ data class ProfileEditorState(
     val saving: Boolean = false,
     /** True once the profile is saved or deleted, and the screen should close. */
     val done: Boolean = false,
+    /** True when the last save could not be written; the form is open again, so the person can save once more. */
+    val saveFailed: Boolean = false,
     /** The profile just deleted to Trash and its name, for the Undo the screen offers as it closes; null otherwise. */
     val trashed: Pair<TrashItemId, String>? = null,
+    /**
+     * True when the profile says it has a password but the app's secure store holds none, as after a restore from a backup
+     * (X3-007): the screen asks for the password again instead of saying one is saved.
+     */
+    val passwordLost: Boolean = false,
 ) {
     /** True when the person has changed something the screen would lose by closing: the editor asks before it discards it. */
     val dirty: Boolean get() = loaded && !done && draft != original
@@ -99,7 +108,8 @@ data class ProfileEditorState(
  * The profile editor (M7 phase 7.1, FR-SND-008): one profile's choices, checked before it is saved.
  *
  * The destination list is the one the share sheet offers, so a profile can never name a destination the person cannot send to. A
- * password is taken only for a PDF; for any other format a saved password is removed, because it would never be used.
+ * password is taken only for a PDF. A profile switched to another format keeps its saved password unused (A10b-101), so switching
+ * back to PDF protects the files again instead of quietly sending them open; only Remove deletes it.
  */
 @ViewModelKey
 @Inject
@@ -117,16 +127,21 @@ class ProfileEditorViewModel(
     /** Reads profile [profileId], or starts a new one when it is null or no longer exists. Runs once per editor. */
     fun load(profileId: Long?) {
         if (_state.value.loaded) return
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ProfileEditor.load") {
             val existing = profileId?.let { profiles.get(it) }
             val destinations = uploads.filter { it.isOffered() && policy.allows(it.id) }.sortedBy { it.order }
             val start = existing?.let { draftOf(it) } ?: ProfileDraft(destinationId = destinations.firstOrNull()?.id)
+            // A vault that cannot be read is treated as holding nothing: the person is asked again rather than told it is saved.
+            val lost = existing != null && runCatching { profiles.passwordLost(existing) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(true)
             _state.value = ProfileEditorState(
                 loaded = true,
                 isNew = existing == null,
                 draft = start,
                 original = start,
                 destinations = destinations,
+                passwordLost = existing?.hasPassword == true && lost,
             )
         }
     }
@@ -176,34 +191,38 @@ class ProfileEditorViewModel(
             return
         }
         val draft = current.draft
-        _state.update { it.copy(saving = true) }
-        viewModelScope.launch {
+        _state.update { it.copy(saving = true, saveFailed = false) }
+        viewModelScope.launchSafely("ProfileEditor.save") {
             val format = ExportFormat.fromId(draft.format)
             val presetId = draft.compressionPresetId?.takeIf { id -> ExportPresets.forFormat(format).any { it.id == id } }
-            // Only a PDF is protected. For any other format a saved password is removed rather than left there to do nothing.
-            val passwordChange = when {
-                format != ExportFormat.PDF -> if (draft.hasPassword) PasswordChange.Clear else PasswordChange.Keep
-                draft.clearPassword -> PasswordChange.Clear
-                draft.password.isNotEmpty() -> PasswordChange.Set(draft.password)
-                else -> PasswordChange.Keep
+            val passwordChange = passwordChangeOf(draft, format)
+            // A write that fails (the database or the password vault) leaves the form open with the words saying so, rather than
+            // holding "saving" until the screen is left: the person can try again.
+            val saved = try {
+                profiles.save(
+                    DestinationProfile(
+                        id = draft.id,
+                        name = draft.name.trim(),
+                        destinationId = draft.destinationId.orEmpty(),
+                        subfolder = draft.subfolder.trim().takeIf { it.isNotEmpty() },
+                        format = format.id,
+                        namingTemplate = draft.namingTemplate.trim().takeIf { it.isNotEmpty() },
+                        compressionPresetId = presetId,
+                        hasPassword = draft.hasPassword,
+                        conflict = draft.conflict.name,
+                        order = 0,
+                        createdAt = 0,
+                    ),
+                    passwordChange,
+                )
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                OsLog.w("ProfileEditor", "the profile could not be saved: ${failed::class.simpleName}")
+                false
             }
-            profiles.save(
-                DestinationProfile(
-                    id = draft.id,
-                    name = draft.name.trim(),
-                    destinationId = draft.destinationId.orEmpty(),
-                    subfolder = draft.subfolder.trim().takeIf { it.isNotEmpty() },
-                    format = format.id,
-                    namingTemplate = draft.namingTemplate.trim().takeIf { it.isNotEmpty() },
-                    compressionPresetId = presetId,
-                    hasPassword = draft.hasPassword,
-                    conflict = draft.conflict.name,
-                    order = 0,
-                    createdAt = 0,
-                ),
-                passwordChange,
-            )
-            _state.update { it.copy(done = true) }
+            _state.update { if (saved) it.copy(done = true) else it.copy(saving = false, saveFailed = true) }
         }
     }
 
@@ -214,7 +233,7 @@ class ProfileEditorViewModel(
     fun delete() {
         val id = _state.value.draft.id
         if (id == 0L) return
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ProfileEditor.delete") {
             val item = profiles.deleteToTrash(id, trash)
             _state.update { it.copy(done = true, trashed = item?.let { went -> went.id to went.title }) }
         }
@@ -268,6 +287,17 @@ class ProfileEditorViewModel(
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .all { part -> part != "." && part != ".." && part.none { it in INVALID_NAME_CHARS } }
+
+        /**
+         * What a save does to the saved password (A10b-101). Only a PDF is protected, but a profile switched to another format keeps
+         * its password, unused, so switching back to PDF protects again; a password is removed only when the person removed it. A new
+         * password is taken only for a PDF, the one format whose field is shown and checked.
+         */
+        fun passwordChangeOf(draft: ProfileDraft, format: ExportFormat): PasswordChange = when {
+            draft.clearPassword -> if (draft.hasPassword) PasswordChange.Clear else PasswordChange.Keep
+            format == ExportFormat.PDF && draft.password.isNotEmpty() -> PasswordChange.Set(draft.password)
+            else -> PasswordChange.Keep
+        }
 
         /** The braces of a naming template come in pairs. The tokens themselves are left to the name, which keeps an unknown one as typed. */
         fun templateIsClosed(value: String): Boolean = value.isBlank() || value.count { it == '{' } == value.count { it == '}' }

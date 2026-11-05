@@ -18,9 +18,13 @@
 #include "mupdf_reader.h"
 #include "mupdf/pdf.h"
 
+#include "jni_text.h"
 
+
+// Keeps the caught error's message and marks the error handled (fz_catch does not, and the next throw would log the old
+// error as unhandled).
 static void remember_error(PdfReader *r) {
-    const char *message = fz_caught_message(r->ctx);
+    const char *message = fz_convert_error(r->ctx, NULL);
     strncpy(r->error, message ? message : "unknown error", sizeof(r->error) - 1);
     r->error[sizeof(r->error) - 1] = '\0';
 }
@@ -35,7 +39,12 @@ JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_op
         free(r);
         return 0;
     }
-    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    char *file = os_utf8_of(env, path);  // standard UTF-8, as MuPDF opens it (see jni_text.h)
+    if (file == NULL) {
+        // Out of memory with the exception pending: a handle with no document and the reason, as a file that cannot be read gives.
+        strncpy(r->error, "out of memory reading the path", sizeof(r->error) - 1);
+        return (jlong)(intptr_t)r;
+    }
     fz_try(r->ctx) {
         fz_register_document_handlers(r->ctx);
         r->doc = fz_open_document(r->ctx, file);
@@ -44,7 +53,7 @@ JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_op
         remember_error(r);
         // The error stays with the handle so the caller can say why; a handle with no document is still returned.
     }
-    (*env)->ReleaseStringUTFChars(env, path, file);
+    free(file);
     return (jlong)(intptr_t)r;
 }
 
@@ -96,7 +105,8 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
     (void)clazz;
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     if (r == NULL || r->doc == NULL) return JNI_FALSE;
-    const char *text = (*env)->GetStringUTFChars(env, password, NULL);
+    // Standard UTF-8: an AES-256 password is checked as UTF-8, so modified UTF-8 would refuse the right emoji password.
+    char *text = os_utf8_of(env, password);
     if (text == NULL) return JNI_FALSE;
     int accepted = 0;
     fz_try(r->ctx) {
@@ -106,7 +116,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
         remember_error(r);
         accepted = 0;
     }
-    (*env)->ReleaseStringUTFChars(env, password, text);
+    free(text);
     return accepted ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -120,13 +130,15 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
     if (r == NULL || r->doc == NULL) return JNI_FALSE;
     pdf_document *pdf = pdf_specifics(r->ctx, r->doc);
     if (pdf == NULL) return JNI_FALSE;
-    const char *destination = (*env)->GetStringUTFChars(env, path, NULL);
-    const char *owner_text = (*env)->GetStringUTFChars(env, owner, NULL);
-    const char *user_text = (*env)->GetStringUTFChars(env, user, NULL);
+    // Standard UTF-8, so a password with an emoji is the one other readers expect (see jni_text.h). No JNI call follows a
+    // failed conversion, which can leave an OutOfMemoryError pending.
+    char *destination = os_utf8_of(env, path);
+    char *owner_text = destination != NULL ? os_utf8_of(env, owner) : NULL;
+    char *user_text = owner_text != NULL ? os_utf8_of(env, user) : NULL;
     if (destination == NULL || owner_text == NULL || user_text == NULL) {
-        if (destination != NULL) (*env)->ReleaseStringUTFChars(env, path, destination);
-        if (owner_text != NULL) (*env)->ReleaseStringUTFChars(env, owner, owner_text);
-        if (user_text != NULL) (*env)->ReleaseStringUTFChars(env, user, user_text);
+        free(destination);
+        free(owner_text);
+        free(user_text);
         return JNI_FALSE;
     }
     pdf_write_options opts = pdf_default_write_options;
@@ -146,9 +158,9 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
         remember_error(r);
         written = 0;
     }
-    (*env)->ReleaseStringUTFChars(env, path, destination);
-    (*env)->ReleaseStringUTFChars(env, owner, owner_text);
-    (*env)->ReleaseStringUTFChars(env, user, user_text);
+    free(destination);
+    free(owner_text);
+    free(user_text);
     return written ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -164,7 +176,7 @@ JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_
     JNIEnv *env, jclass clazz, jlong handle) {
     (void)clazz;
     PdfReader *r = (PdfReader *)(intptr_t)handle;
-    return (*env)->NewStringUTF(env, r == NULL ? "no reader" : r->error);
+    return os_jstring_of(env, r == NULL ? "no reader" : r->error);
 }
 
 JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_close(
@@ -216,7 +228,7 @@ JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRea
         remember_error(r);
     }
     jfloatArray result = (*env)->NewFloatArray(env, 2);
-    (*env)->SetFloatArrayRegion(env, result, 0, 2, size);
+    if (result != NULL) (*env)->SetFloatArrayRegion(env, result, 0, 2, size);
     return result;
 }
 
@@ -326,8 +338,17 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         return NULL;
     }
     for (int i = 0; i < count; i++) {
-        jstring word = (*env)->NewStringUTF(env, words[i]);
-        jfloatArray box = (*env)->NewFloatArray(env, 4);
+        // A word is standard UTF-8 (an emoji is four bytes), so it crosses as UTF-16 (see jni_text.h).
+        jstring word = os_jstring_of(env, words[i]);
+        jfloatArray box = word != NULL ? (*env)->NewFloatArray(env, 4) : NULL;
+        if (box == NULL) {
+            // Out of Java memory: the exception is pending, so no further JNI call is made; the native copies are released.
+            if (word != NULL) (*env)->DeleteLocalRef(env, word);
+            for (int j = i; j < count; j++) free(words[j]);
+            free(words);
+            free(boxes);
+            return NULL;
+        }
         (*env)->SetFloatArrayRegion(env, box, 0, 4, boxes + 4 * i);
         (*env)->SetObjectArrayElement(env, result, 2 * i, word);
         (*env)->SetObjectArrayElement(env, result, 2 * i + 1, box);
@@ -357,6 +378,11 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     unsigned char *jpeg = NULL;
     size_t length = 0;
     int width = 0, height = 0;
+    // Set inside the try and read in the catch (jpeg) or after it, so kept out of registers across the longjmp.
+    fz_var(jpeg);
+    fz_var(length);
+    fz_var(width);
+    fz_var(height);
     fz_try(ctx) {
         page = fz_load_page(ctx, r->doc, index);
         fz_rect bounds = fz_bound_page(ctx, page);
@@ -400,6 +426,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
     jmethodID box = (*env)->GetStaticMethodID(env, integer_class, "valueOf", "(I)Ljava/lang/Integer;");
     jobjectArray result = (*env)->NewObjectArray(env, 3, object_class, NULL);
+    if (result == NULL) return NULL;
     (*env)->SetObjectArrayElement(env, result, 0, bytes);
     (*env)->SetObjectArrayElement(env, result, 1, (*env)->CallStaticObjectMethod(env, integer_class, box, width));
     (*env)->SetObjectArrayElement(env, result, 2, (*env)->CallStaticObjectMethod(env, integer_class, box, height));
@@ -415,7 +442,8 @@ static fz_buffer *load_embedded(PdfReader *r, pdf_obj *tree, int index, const ch
     fz_try(r->ctx) {
         pdf_obj *key = pdf_dict_get_key(r->ctx, tree, index);
         pdf_obj *spec = pdf_dict_get_val(r->ctx, tree, index);
-        *name = pdf_to_text_string(r->ctx, key);
+        // pdf_load_name_tree turns each key into a name, and pdf_to_text_string reads only strings, so a name is read as one.
+        *name = pdf_is_name(r->ctx, key) ? pdf_to_name(r->ctx, key) : pdf_to_text_string(r->ctx, key);
         if (spec != NULL) {
             pdf_obj *embedded = pdf_dict_get(r->ctx, spec, PDF_NAME(EF));
             pdf_obj *stream = embedded != NULL ? pdf_dict_get(r->ctx, embedded, PDF_NAME(F)) : NULL;
@@ -459,6 +487,11 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     }
 
     jobjectArray out = (*env)->NewObjectArray(env, count * 3, object_class, NULL);
+    if (out == NULL) {
+        // Out of Java memory: the exception is pending for the caller.
+        if (tree != NULL) pdf_drop_obj(r->ctx, tree);
+        return NULL;
+    }
     for (int i = 0; i < count; i++) {
         const char *name = NULL;
         const char *media = "";
@@ -469,10 +502,24 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         }
         unsigned char *data = NULL;
         size_t size = fz_buffer_storage(r->ctx, buffer, &data);
-        jbyteArray bytes = (*env)->NewByteArray(env, (jsize)size);
+        // A file too large for one Java array is left out, and so is one the JVM has no memory for (which ends the walk).
+        jbyteArray bytes = size > (size_t)INT32_MAX ? NULL : (*env)->NewByteArray(env, (jsize)size);
+        if (bytes == NULL) {
+            fz_drop_buffer(r->ctx, buffer);
+            if ((*env)->ExceptionCheck(env)) break;
+            continue;
+        }
         (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)size, (const jbyte *)data);
-        jstring jname = (*env)->NewStringUTF(env, name);
-        jstring jmedia = (*env)->NewStringUTF(env, media);
+        // The name is a text string (UTF-8) or a name (bytes); either way it crosses as UTF-16 (see jni_text.h).
+        jstring jname = os_jstring_of(env, name);
+        jstring jmedia = jname != NULL ? os_jstring_of(env, media) : NULL;
+        if (jmedia == NULL) {
+            // Out of Java memory: the exception is pending, which ends the walk.
+            if (jname != NULL) (*env)->DeleteLocalRef(env, jname);
+            (*env)->DeleteLocalRef(env, bytes);
+            fz_drop_buffer(r->ctx, buffer);
+            break;
+        }
         (*env)->SetObjectArrayElement(env, out, i * 3, jname);
         (*env)->SetObjectArrayElement(env, out, i * 3 + 1, jmedia);
         (*env)->SetObjectArrayElement(env, out, i * 3 + 2, bytes);
@@ -552,6 +599,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
     jmethodID box = (*env)->GetStaticMethodID(env, integer_class, "valueOf", "(I)Ljava/lang/Integer;");
     jobjectArray result = (*env)->NewObjectArray(env, 3, object_class, NULL);
+    if (result == NULL) return NULL;
     (*env)->SetObjectArrayElement(env, result, 0, bytes);
     (*env)->SetObjectArrayElement(env, result, 1, (*env)->CallStaticObjectMethod(env, integer_class, box, width));
     (*env)->SetObjectArrayElement(env, result, 2, (*env)->CallStaticObjectMethod(env, integer_class, box, height));
@@ -589,6 +637,7 @@ static int page_of_uri(PdfReader *r, const char *uri) {
         page = fz_page_number_from_location(r->ctx, r->doc, location);
     }
     fz_catch(r->ctx) {
+        fz_report_error(r->ctx);  // marks the error handled; the link is kept, as one that leads outside
         page = -1;
     }
     return page < 0 ? -1 : page;
@@ -634,7 +683,7 @@ JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_
         remember_error(r);
         buffer[0] = '\0';
     }
-    return (*env)->NewStringUTF(env, buffer);
+    return os_jstring_of(env, buffer);  // a label is UTF-8 (see jni_text.h)
 }
 
 static int count_outline(fz_outline *node) {
@@ -647,18 +696,30 @@ static int count_outline(fz_outline *node) {
 // address (String, or null when the entry leads to a page).
 static void fill_outline(JNIEnv *env, PdfReader *r, fz_outline *node, int depth, jobjectArray out, int *at) {
     for (; node != NULL; node = node->next) {
+        // Out of Java memory further down: the exception is pending, so no further JNI call is made.
+        if ((*env)->ExceptionCheck(env)) return;
         int page = -1;
         if (node->page.page >= 0) {
             fz_try(r->ctx) {
                 page = fz_page_number_from_location(r->ctx, r->doc, node->page);
             }
             fz_catch(r->ctx) {
+                fz_report_error(r->ctx);
                 page = -1;
             }
         }
         if (page < 0) page = page_of_uri(r, node->uri);
-        jstring title = (*env)->NewStringUTF(env, node->title != NULL ? node->title : "");
-        jstring uri = (page < 0 && node->uri != NULL) ? (*env)->NewStringUTF(env, node->uri) : NULL;
+        // Titles and addresses are UTF-8 (an emoji is four bytes), so they cross as UTF-16 (see jni_text.h).
+        jstring title = os_jstring_of(env, node->title != NULL ? node->title : "");
+        if (title == NULL) return;
+        jstring uri = NULL;
+        if (page < 0 && node->uri != NULL) {
+            uri = os_jstring_of(env, node->uri);
+            if (uri == NULL) {
+                (*env)->DeleteLocalRef(env, title);
+                return;
+            }
+        }
         set_element(env, out, *at, title);
         set_element(env, out, *at + 1, box_int(env, depth));
         set_element(env, out, *at + 2, box_int(env, page < 0 ? -1 : page));
@@ -684,7 +745,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     int count = count_outline(root);
     jobjectArray result = (*env)->NewObjectArray(env, 4 * count, object_class, NULL);
     int at = 0;
-    fill_outline(env, r, root, 0, result, &at);
+    if (result != NULL) fill_outline(env, r, root, 0, result, &at);
     fz_drop_outline(r->ctx, root);
     return result;
 }
@@ -714,15 +775,21 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     for (fz_link *link = links; link != NULL; link = link->next) count++;
     jobjectArray result = (*env)->NewObjectArray(env, 3 * count, object_class, NULL);
     int at = 0;
-    for (fz_link *link = links; link != NULL; link = link->next) {
+    for (fz_link *link = result != NULL ? links : NULL; link != NULL; link = link->next) {
+        if ((*env)->ExceptionCheck(env)) break;  // out of Java memory: no further JNI call is made
         float box[4] = {
             link->rect.x0 - origin.x0, link->rect.y0 - origin.y0,
             link->rect.x1 - origin.x0, link->rect.y1 - origin.y0,
         };
         jfloatArray rect = (*env)->NewFloatArray(env, 4);
+        if (rect == NULL) break;  // out of Java memory: the exception is pending for the caller
         (*env)->SetFloatArrayRegion(env, rect, 0, 4, box);
         int target = page_of_uri(r, link->uri);
-        jstring uri = (*env)->NewStringUTF(env, link->uri != NULL ? link->uri : "");
+        jstring uri = os_jstring_of(env, link->uri != NULL ? link->uri : "");  // a URI is UTF-8 (see jni_text.h)
+        if (uri == NULL) {
+            (*env)->DeleteLocalRef(env, rect);
+            break;
+        }
         set_element(env, result, at, rect);
         set_element(env, result, at + 1, uri);
         set_element(env, result, at + 2, box_int(env, target));
@@ -819,11 +886,16 @@ JNIEXPORT jbyteArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRead
         if (ck == NULL || !ck->abort) {
             int stride = fz_pixmap_stride(ctx, pixmap);
             unsigned char *samples = fz_pixmap_samples(ctx, pixmap);
-            int row = width * 4;
-            result = (*env)->NewByteArray(env, row * height);
+            // The sizes are computed in size_t and checked against the largest Java array, so a tile too big to hold fails here
+            // rather than wrapping an int and leaving a negative-size exception pending in the JVM.
+            size_t row = (size_t)width * 4;
+            size_t total = row * (size_t)height;
+            if (total > 0x7fffffffu) fz_throw(ctx, FZ_ERROR_GENERIC, "tile too large");
+            result = (*env)->NewByteArray(env, (jsize)total);
             if (result == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
             for (int y = 0; y < height; y++) {
-                (*env)->SetByteArrayRegion(env, result, y * row, row, (const jbyte *)(samples + (size_t)y * stride));
+                (*env)->SetByteArrayRegion(env, result, (jsize)((size_t)y * row), (jsize)row,
+                                           (const jbyte *)(samples + (size_t)y * stride));
             }
         }
     }
@@ -955,10 +1027,18 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         image_count = 0;
     }
     jobjectArray result = (*env)->NewObjectArray(env, 4, object_class, NULL);
-    jintArray code_array = (*env)->NewIntArray(env, count);
-    jfloatArray box_array = (*env)->NewFloatArray(env, 4 * count);
-    jfloatArray image_array = (*env)->NewFloatArray(env, 4 * image_count);
-    jbyteArray bold_array = (*env)->NewByteArray(env, count);
+    jintArray code_array = result != NULL ? (*env)->NewIntArray(env, count) : NULL;
+    jfloatArray box_array = code_array != NULL ? (*env)->NewFloatArray(env, 4 * count) : NULL;
+    jfloatArray image_array = box_array != NULL ? (*env)->NewFloatArray(env, 4 * image_count) : NULL;
+    jbyteArray bold_array = image_array != NULL ? (*env)->NewByteArray(env, count) : NULL;
+    if (bold_array == NULL) {
+        // Out of Java memory: the exception is pending for the caller, and the native copies are still released.
+        free(codes);
+        free(boxes);
+        free(bold);
+        free(images);
+        return NULL;
+    }
     if (count > 0) {
         (*env)->SetIntArrayRegion(env, code_array, 0, count, codes);
         (*env)->SetFloatArrayRegion(env, box_array, 0, 4 * count, boxes);

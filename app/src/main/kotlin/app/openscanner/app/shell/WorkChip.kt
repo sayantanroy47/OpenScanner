@@ -3,19 +3,23 @@ package app.openscanner.app.shell
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.openscanner.app.R
 import app.openscanner.core.designsystem.component.OsBottomSheet
+import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsProgressBar
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.glass.GlassState
@@ -47,6 +52,7 @@ import app.openscanner.core.domain.work.WorkItem
 import app.openscanner.core.domain.work.WorkKind
 import app.openscanner.core.domain.work.WorkLedger
 import app.openscanner.core.domain.work.WorkState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /*
@@ -55,15 +61,98 @@ import kotlinx.coroutines.launch
  */
 
 /**
- * The chip's ring: the mean progress of the jobs that can count, from 0 to 1. Zero while none can count yet, so the ring shows its
- * track only. Pure, so the rule is tested without a window.
+ * The chip's ring: the mean progress of the running jobs that report a count, from 0 to 1. Zero while none does, so the ring shows its
+ * track only. Waiting and queued jobs are not working, so they do not move the ring (D5-007). Pure, so the rule is tested without a window.
  */
 internal fun workChipRing(items: List<WorkItem>): Float {
-    val fractions = items.mapNotNull { it.progress?.fraction }
+    val fractions = items.filter { it.state == WorkState.Running }.mapNotNull { it.progress?.fraction }
     return if (fractions.isEmpty()) 0f else fractions.average().toFloat().coerceIn(0f, 1f)
 }
 
-/** The chip in the top centre of a dock tab: a ring, and "3 working" or, with nothing running, "1 failed". */
+/** The ledger keys of every failed job, whether or not the person has dismissed it (A13a-022). */
+internal fun failedKeysOf(items: List<WorkItem>): Set<String> =
+    items.filter { it.state is WorkState.Failed }.mapTo(mutableSetOf()) { it.key }
+
+/**
+ * The failed jobs the person has not dismissed from the failed chip, as their ledger keys (A13a-022). Pure, so the rule is tested
+ * without a window.
+ */
+internal fun unacknowledgedFailureKeys(items: List<WorkItem>, dismissed: Set<String>): Set<String> =
+    failedKeysOf(items) - dismissed
+
+/**
+ * Whether the failed chip shows (A13a-022): on a screen with no dock, where the work chip is not drawn, while a failure is not yet
+ * dismissed. Never on the camera or a return review, which are full-screen tasks of their own.
+ */
+internal fun failedChipShows(dockShown: Boolean, cameraOrReview: Boolean, unacknowledged: Int): Boolean =
+    !dockShown && !cameraOrReview && unacknowledged > 0
+
+/**
+ * The chip a failure shows on a screen with no dock (a document, a viewer), in [FailedRow] (A13a-022): a red "N failed" that opens the
+ * work sheet, and a close control that acknowledges the failures it shows. Each failure stays on the sheet until it is dealt with.
+ */
+@Composable
+internal fun FailedChip(
+    failed: Int,
+    glassState: GlassState,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GlassSurface(
+        state = glassState,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(percent = 50),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = pluralStringResource(R.plurals.os_app_work_chip_failed, failed, failed),
+                color = OsTheme.colors.error,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(percent = 50))
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            )
+            OsIconButton(
+                icon = OsIcons.Close,
+                contentDescription = stringResource(R.string.os_app_work_chip_dismiss),
+                onClick = onDismiss,
+            )
+        }
+    }
+}
+
+/**
+ * The failed chip as a row of its own, under the status bar, at the end (D5-037). A screen with no dock draws its header from the top,
+ * so a chip laid over it covered the header's icons and titles; the row takes its own line instead. The shell gives the screen below the
+ * row the status bar's inset already taken here, so the screen does not pad for it a second time (see `ShellBody`).
+ */
+@Composable
+internal fun FailedRow(
+    failed: Int,
+    glassState: GlassState,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        FailedChip(failed = failed, glassState = glassState, onOpen = onOpen, onDismiss = onDismiss)
+    }
+}
+
+/**
+ * The work chip: a ring, and "3 working" or, with nothing running, "1 failed". It stands on the dock, above the bar (D5-007): a chip
+ * over the top of a screen covered its titles and its controls.
+ */
 @Composable
 internal fun WorkChip(
     counts: WorkCounts,
@@ -86,6 +175,8 @@ internal fun WorkChip(
     GlassSurface(
         state = glassState,
         modifier = modifier
+            // The chip's own height is 34 dp; the whole chip is the tap target, so it is held to the 48 dp minimum.
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(percent = 50))
             .clickable(role = Role.Button, onClick = onOpen)
             .semantics { contentDescription = spoken },
@@ -152,11 +243,16 @@ internal fun WorkChip(
  */
 @Composable
 internal fun WorkSheet(
-    items: List<WorkItem>,
     ledger: WorkLedger,
+    /**
+     * Where an action runs. Not the composition's scope: the sheet leaves composition the moment it is dismissed, and that would
+     * cancel a Stop or a Send now that is still under way. The app's process scope outlives the sheet.
+     */
+    actionScope: CoroutineScope,
     onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
+    // Read here, not passed in: the sheet is opened from either chip, and the shell does not need the items for that.
+    val items: List<WorkItem> by ledger.items.collectAsState(initial = emptyList())
     OsBottomSheet(
         onDismiss = onDismiss,
         title = stringResource(R.string.os_app_work_sheet_title),
@@ -173,7 +269,7 @@ internal fun WorkSheet(
         items.forEach { item ->
             WorkRow(
                 item = item,
-                onAction = { action -> scope.launch { ledger.perform(item, action) } },
+                onAction = { action -> actionScope.launch { ledger.perform(item, action) } },
             )
         }
     }
@@ -277,7 +373,12 @@ private fun stateLine(item: WorkItem): String = when (val state = item.state) {
     WorkState.Running -> item.progress?.let { progress ->
         stringResource(R.string.os_app_work_state_progress, progress.done, progress.total)
     } ?: stringResource(R.string.os_app_work_state_running)
-    is WorkState.Waiting -> stringResource(waitLabel(state.reason))
+    // Reading text that waits for the charger is the catching up on older pages, which the person can change; it says so (D3-015).
+    is WorkState.Waiting -> if (item.kind == WorkKind.READING_TEXT && state.reason == WaitReason.CHARGING) {
+        stringResource(R.string.os_app_work_state_charging_reading)
+    } else {
+        stringResource(waitLabel(state.reason))
+    }
     is WorkState.Failed -> stringResource(failLabel(state.reason))
     is WorkState.Done -> stringResource(R.string.os_app_work_state_done)
 }
@@ -297,5 +398,6 @@ private fun failLabel(reason: FailReason): Int = when (reason) {
     FailReason.NO_SPACE -> R.string.os_app_work_fail_no_space
     FailReason.NOT_FOUND -> R.string.os_app_work_fail_not_found
     FailReason.REFUSED -> R.string.os_app_work_fail_refused
+    FailReason.NO_FOLDER -> R.string.os_app_work_fail_no_folder
     FailReason.UNKNOWN -> R.string.os_app_work_fail_unknown
 }

@@ -175,6 +175,11 @@ class KeystoreSecretCipher(private val keyAlias: String) : SecretCipher {
             null
         } catch (failure: IOException) {
             null
+        } catch (failure: RuntimeException) {
+            // Some devices report a failing Keystore as a runtime exception (a ProviderException), not as a GeneralSecurityException.
+            // It reads as absent too, so a secret whose key cannot be used is asked for again rather than crashing the caller.
+            cached = null
+            null
         }
     }
 

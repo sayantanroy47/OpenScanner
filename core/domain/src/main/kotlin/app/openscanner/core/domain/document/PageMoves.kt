@@ -38,7 +38,8 @@ class PageMoveResult(
     val glareReduction: Float? = null,
     /** The page the operation made, when it made one (a stitch, a fusion). */
     val madePage: PageId? = null,
-    val undo: suspend () -> Unit,
+    /** Puts the pages back. A failure means some of them stayed where the operation put them, and the screen must not say otherwise (A8b-019). */
+    val undo: suspend () -> OsResult<Unit>,
 )
 
 /**
@@ -115,8 +116,9 @@ class PageMoves(
         }
         return OsResult.success(
             PageMoveResult(target, moved.pageCount) {
-                repository.restore(source)
-                moved.undo()
+                val back = repository.restore(source)
+                val pages = moved.undo()
+                if (!back.isSuccess) back else pages
             },
         )
     }
@@ -136,12 +138,19 @@ class PageMoves(
         processing.request(target)
         return OsResult.success(
             PageMoveResult(target, moved.size) {
-                before.groupBy { it.documentId }.forEach { (source, pages) ->
-                    repository.movePages(pages.sortedBy { it.index }.map { it.id }, source)
-                    repository.reorderPages(source, orders.getValue(source))
+                val errors = before.groupBy { it.documentId }.map { (source, pages) ->
+                    val back = repository.movePages(pages.sortedBy { it.index }.map { it.id }, source).errorOrNull()
+                    val order = repository.reorderPages(source, orders.getValue(source)).errorOrNull()
                     processing.request(source)
+                    back ?: order
                 }
-                if (createdFor != null) repository.purge(createdFor.id) else processing.request(target)
+                val removed = if (createdFor != null) {
+                    repository.purge(createdFor.id).errorOrNull()
+                } else {
+                    processing.request(target)
+                    null
+                }
+                (errors + removed).filterNotNull().firstOrNull()?.let { OsResult.failure<Unit>(it) } ?: OsResult.success(Unit)
             },
         )
     }
@@ -320,14 +329,16 @@ class PageMoves(
                 glareReduction = glareReduction,
                 madePage = made.id,
                 undo = {
-                    repository.deletePage(made.id)
-                    if (trashed == null) {
-                        removed.sortedBy { it.index }.forEach { repository.reinsertPage(it) }
+                    val deleted = repository.deletePage(made.id)
+                    val restored = if (trashed == null) {
+                        removed.sortedBy { it.index }.map { repository.reinsertPage(it) }.firstOrNull { !it.isSuccess } ?: OsResult.success(Unit)
                     } else {
                         // In the order the pieces were added to Trash, which is their order in the document.
-                        trashed.forEach { trash?.putBack(it) }
+                        val back = trashed.map { trash?.putBack(it) ?: false }
+                        if (back.all { it }) OsResult.success(Unit) else OsResult.failure(OsError.Failed("error_undo_failed"))
                     }
                     processing.request(documentId)
+                    if (!deleted.isSuccess) deleted else restored
                 },
             ),
         )

@@ -155,7 +155,10 @@ class SizeOptimizer(
         // Axis one: quality. The cheapest thing to give up and the least visible.
         var quality = base.quality
         var qualityAttempts = 0
-        while (quality - config.qualityStep >= config.minimumQuality && qualityAttempts < qualityBudget) {
+        // A one-bit PDF page is a G4 bitmap, which has no quality: every quality step would build the same file again (A4a-003), so
+        // a one-bit search goes straight to resolution.
+        val qualityMatters = !(base.oneBit && base.format == ExportFormat.PDF)
+        while (qualityMatters && quality - config.qualityStep >= config.minimumQuality && qualityAttempts < qualityBudget) {
             quality -= config.qualityStep
             qualityAttempts++
             val candidate = base.copy(quality = quality)
@@ -168,8 +171,11 @@ class SizeOptimizer(
         // spent only after quality, because softness is more visible than a lower quality setting.
         var longEdge = base.maxLongEdgePx
         var resolutionAttempts = 0
+        // The last attempt is left for the bilevel axis: a base with three resolution steps (a long edge of about 4,600 px or more)
+        // would otherwise spend the whole budget here, and the one-bit setting, the last resort, would never be tried.
         while (longEdge * config.resolutionStep >= config.minimumLongEdge &&
-            resolutionAttempts < RESOLUTION_RESERVE
+            resolutionAttempts < RESOLUTION_RESERVE &&
+            attempts < config.maxAttempts - BILEVEL_RESERVE
         ) {
             longEdge = (longEdge * config.resolutionStep).roundToInt()
             resolutionAttempts++
@@ -183,7 +189,8 @@ class SizeOptimizer(
         }
 
         // Axis three: one bit per pixel. The last resort, and only for a format that can carry it.
-        if (base.format == ExportFormat.PDF && attempts < config.maxAttempts) {
+        // A search that started one-bit has tried it at every resolution already; the same setting again would be a wasted build.
+        if (base.format == ExportFormat.PDF && !base.oneBit && attempts < config.maxAttempts) {
             val bilevel = base.copy(
                 quality = quality.coerceAtLeast(config.minimumQuality),
                 maxLongEdgePx = longEdge,

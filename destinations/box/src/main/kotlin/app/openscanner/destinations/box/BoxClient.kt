@@ -553,7 +553,8 @@ internal class BoxClient(
             is Exchange.Reply -> {
                 val reply = exchange.reply
                 when {
-                    reply.code == HTTP_ACCEPTED -> partial(session, partSize, parts)
+                    // Box is still assembling the file: the wait it names (Retry-After) is honoured before the next commit.
+                    reply.code == HTTP_ACCEPTED -> partial(session, partSize, parts, BoxJson.retryAfterMillis(reply))
                     reply.isSuccess -> storedEntry(reply)
                     reply.code == HTTP_NOT_FOUND -> UploadResult.Retry(BoxReasons.SESSION_EXPIRED)
                     else -> failureFor(reply)
@@ -699,7 +700,10 @@ internal class BoxClient(
     }
 
     companion object {
-        /** A file this size or more goes through an upload session. Box's single-request limit is below 20 MB. */
+        /**
+     * A file this size or more goes through an upload session. Box takes a single request up to 50 MB and asks for chunked upload
+     * above that; this client switches at 20 MB, well inside the single-request limit.
+     */
         const val SINGLE_MAX_BYTES = 20L * 1024 * 1024
 
         /** Dropped parts one attempt survives before handing the session back to the queue. */

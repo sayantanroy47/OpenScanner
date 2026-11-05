@@ -9,9 +9,14 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -51,8 +56,17 @@ class AutomationSettingsViewModel(
 ) : ViewModel() {
     private val installed = MutableStateFlow<List<String>>(emptyList())
 
+    // Declared before init, which may run a call that reports a failure.
+    private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Fires once for each change the person asked for that could not be written, so the screen can say so. */
+    val failures: SharedFlow<Unit> = _failures.asSharedFlow()
+
     init {
-        viewModelScope.launch { installed.value = service.installedKnownApps() }
+        // A list of automation apps that cannot be read stays empty: nothing is shown as installed that is not known to be.
+        viewModelScope.launch {
+            guarded(onFailure = {}) { installed.value = service.installedKnownApps() }
+        }
     }
 
     val state: StateFlow<AutomationSettingsUiState> = combine(service.settingsFlow, installed) { settings, apps ->
@@ -67,13 +81,15 @@ class AutomationSettingsViewModel(
 
     fun onAction(action: AutomationSettingsAction) {
         viewModelScope.launch {
-            when (action) {
-                is AutomationSettingsAction.SetEnabled -> service.setEnabled(action.on)
-                is AutomationSettingsAction.SetIncludeText -> service.setIncludeText(action.on)
-                is AutomationSettingsAction.SetEventPackage -> service.setEventPackage(action.packageName, action.on)
-                is AutomationSettingsAction.SetOutputFolder -> service.setOutputFolder(action.uri)
-                AutomationSettingsAction.RegenerateKey -> {
-                    _replacedKey.value = service.regenerateKey()
+            guarded(onFailure = { _failures.tryEmit(Unit) }) {
+                when (action) {
+                    is AutomationSettingsAction.SetEnabled -> service.setEnabled(action.on)
+                    is AutomationSettingsAction.SetIncludeText -> service.setIncludeText(action.on)
+                    is AutomationSettingsAction.SetEventPackage -> service.setEventPackage(action.packageName, action.on)
+                    is AutomationSettingsAction.SetOutputFolder -> service.setOutputFolder(action.uri)
+                    AutomationSettingsAction.RegenerateKey -> {
+                        _replacedKey.value = service.regenerateKey()
+                    }
                 }
             }
         }
@@ -96,5 +112,19 @@ class AutomationSettingsViewModel(
 
     private companion object {
         const val STOP_AFTER_MILLIS = 5_000L
+    }
+}
+
+/**
+ * Runs one call the settings screen started. A cancelled coroutine is rethrown, as the screen has gone; any other exception goes to
+ * [onFailure], so a write that fails is reported instead of ending the app.
+ */
+internal suspend fun guarded(onFailure: () -> Unit, block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        onFailure()
     }
 }

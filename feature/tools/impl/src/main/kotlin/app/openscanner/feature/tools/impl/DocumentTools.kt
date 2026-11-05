@@ -4,6 +4,8 @@ package app.openscanner.feature.tools.impl
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.model.Document
+import app.openscanner.core.navigation.DoMoreRanking
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.ToolDescriptor
@@ -68,6 +70,9 @@ class VerifyTool : ToolDescriptor {
     override val icon: ImageVector = OsIcons.Shield
     override val order: Int = 20
     override val needsDocument: Boolean = true
+
+    /** Only an evidence document has a record to check, the same test the Do more action makes (A12c-405). */
+    override fun appliesTo(document: Document): Boolean = DoMoreRanking.shapeOf(document) == DoMoreRanking.Shape.EVIDENCE
 
     override fun routeFor(documentId: String?): NavKey? = documentId?.let { VerifyRoute(documentId = it) }
 }

@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Ctrl+Z runs the newest undo still on offer, once, and never an undo that has already run (FR-UX-005, FR-UX-008). An offer
+ * Ctrl+Z runs the undo on the snackbar on screen, once, and never an undo that has already run (FR-UX-005, FR-UX-008). An offer
  * lasts 8 seconds with the ring (Milestone R D4) and ends in exactly one of Undo or "closed", which a held delete commits on.
  */
 class UndoHostTest {
@@ -42,7 +42,7 @@ class UndoHostTest {
     }
 
     @Test
-    fun ctrl_z_undoes_the_newest_step_and_leaves_the_older_one_alone() = runTest {
+    fun ctrl_z_undoes_the_snackbar_on_screen_and_leaves_the_queued_one_for_its_turn() = runTest {
         val host = UndoHost(SnackbarHostState(), backgroundScope)
         val undone = mutableListOf<String>()
         host.showUndo("Deleted one", "Undo") { undone += "one" }
@@ -50,30 +50,51 @@ class UndoHostTest {
         host.showUndo("Deleted two", "Undo") { undone += "two" }
         runCurrent()
 
+        // "Deleted one" is the one the person can see, so Ctrl+Z undoes it, not the newer offer queued behind it.
         assertTrue(host.undoLast())
         runCurrent()
 
-        assertEquals(listOf("two"), undone)
+        assertEquals(listOf("one"), undone)
     }
 
     @Test
-    fun a_queued_undo_that_ctrl_z_already_ran_is_not_run_again_by_its_button() = runTest {
+    fun a_queued_undo_shows_after_ctrl_z_and_then_ctrl_z_runs_it_once() = runTest {
         val hostState = SnackbarHostState()
         val host = UndoHost(hostState, backgroundScope)
         val undone = mutableListOf<String>()
         host.showUndo("Deleted A", "Undo") { undone += "a" }
         runCurrent()
-        // B queues behind A's snackbar. Ctrl+Z takes B (the newest) and dismisses A's snackbar, so B then shows.
         host.showUndo("Deleted B", "Undo") { undone += "b" }
         runCurrent()
         assertTrue(host.undoLast())
         runCurrent()
 
-        // Tapping B's button now must not undo B a second time.
-        hostState.currentSnackbarData?.performAction()
+        // B has its turn on screen now. Ctrl+Z runs it; the same snackbar's button, tapped after, must not run it again.
+        val shownB = hostState.currentSnackbarData
+        assertEquals("Deleted B", shownB?.visuals?.message)
+        assertTrue(host.undoLast())
+        runCurrent()
+        shownB?.performAction()
         runCurrent()
 
-        assertEquals(listOf("b"), undone)
+        assertEquals(listOf("a", "b"), undone)
+    }
+
+    @Test
+    fun ctrl_z_does_nothing_while_only_a_plain_snackbar_is_on_screen() = runTest {
+        val hostState = SnackbarHostState()
+        val host = UndoHost(hostState, backgroundScope)
+        val undone = mutableListOf<String>()
+        host.show("Copied")
+        runCurrent()
+        host.showUndo("Deleted", "Undo") { undone += "deleted" }
+        runCurrent()
+
+        // The visible "Copied" has no undo, so Ctrl+Z passes on; the queued undo is not taken early.
+        assertFalse(host.undoLast())
+        runCurrent()
+
+        assertEquals(emptyList<String>(), undone)
     }
 
     @Test

@@ -22,6 +22,7 @@
         <item quantity="one">%1$d job running, %2$d failed</item>
         <item quantity="other">%1$d jobs running, %2$d failed</item>
     </plurals>
+    <string name="os_app_work_chip_dismiss">Dismiss</string>
     <string name="os_app_work_sheet_title">Working in the background</string>
     <string name="os_app_work_sheet_subtitle">Failures stay here until you deal with them.</string>
     <string name="os_app_work_sheet_empty">Nothing is running.</string>
@@ -44,6 +45,7 @@
     <string name="os_app_work_state_progress">%1$d of %2$d</string>
     <string name="os_app_work_state_wifi">Waiting for Wi-Fi</string>
     <string name="os_app_work_state_charging">Waiting to charge</string>
+    <string name="os_app_work_state_charging_reading">Older pages are read while the phone charges. To read them now, turn off Only while charging in Settings, Scanning and text.</string>
     <string name="os_app_work_state_network">Waiting for a connection</string>
     <string name="os_app_work_state_sign_in">Waiting for sign-in</string>
     <string name="os_app_work_state_retry">Will try again</string>
@@ -54,6 +56,7 @@
     <string name="os_app_work_fail_no_space">Not enough space</string>
     <string name="os_app_work_fail_not_found">The document is gone</string>
     <string name="os_app_work_fail_refused">The destination said no</string>
+    <string name="os_app_work_fail_no_folder">No folder is chosen</string>
     <string name="os_app_work_fail_unknown">It did not finish</string>
 
     <!-- Accessibility -->
@@ -234,4 +237,6 @@
     <string name="os_gallery_r1_adv_archive_description">A stricter PDF some offices ask for</string>
     <string name="os_gallery_r1_list_title">Expenses</string>
     <string name="os_gallery_r1_list_primary">Read a receipt</string>
+    <!-- A background save or task that failed (A14-007): the shell's snackbar. Plain words, no detail. -->
+    <string name="shell_background_failed">Something did not save. Try again.</string>
 </resources>

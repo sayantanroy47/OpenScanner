@@ -66,16 +66,26 @@ class EnterpriseSection(
     @Composable
     override fun subtitle(): String = stringResource(R.string.os_core_enterprise_section_subtitle)
 
-    /** The one row a person can search for: the network-log export, drawn only when the organisation allows it. */
+    /**
+     * The one row a person can search for: the network-log export. It is offered only while it is drawn (the organisation allows it),
+     * so a search never opens the section to a row that is not there to highlight.
+     */
     @Composable
-    override fun entries(): List<SettingEntry> = listOf(
-        SettingEntry(
-            id = "enterprise.export",
-            title = stringResource(R.string.os_core_enterprise_export_title),
-            kind = SettingKind.LINK,
-            keywords = listOf("network log", "export", "audit", "log", "managed", "organisation"),
-        ),
-    )
+    override fun entries(): List<SettingEntry> {
+        val current by policy.collectAsState()
+        return if (current.auditExportAllowed) {
+            listOf(
+                SettingEntry(
+                    id = "enterprise.export",
+                    title = stringResource(R.string.os_core_enterprise_export_title),
+                    kind = SettingKind.LINK,
+                    keywords = listOf("network log", "export", "audit", "log", "managed", "organisation"),
+                ),
+            )
+        } else {
+            emptyList()
+        }
+    }
 
     @Composable
     override fun Content(modifier: Modifier, highlightEntryId: String?) {

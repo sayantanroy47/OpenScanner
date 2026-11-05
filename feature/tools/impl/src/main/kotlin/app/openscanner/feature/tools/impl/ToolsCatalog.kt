@@ -81,7 +81,7 @@ object ToolsCatalog {
     fun advancedOf(tools: Collection<ToolDescriptor>): List<ToolDescriptor> =
         tools.filter { it.advancedOf != null }.sortedWith(compareBy<ToolDescriptor> { it.order }.thenBy { it.id })
 
-    /** The five job tools, in the order [JOB_IDS] gives, skipping any the build does not contribute. */
+    /** The job tools, in the order [JOB_IDS] gives, skipping any the build does not contribute. */
     fun jobsOf(tools: Collection<ToolDescriptor>): List<ToolDescriptor> {
         val byId = tools.associateBy { it.id }
         return JOB_IDS.mapNotNull { byId[it] }

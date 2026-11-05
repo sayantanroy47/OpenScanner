@@ -6,6 +6,7 @@ import app.openscanner.core.database.ExportPresetDao
 import app.openscanner.core.database.ExportPresetEntity
 import app.openscanner.core.model.PaperPreset
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -48,8 +49,11 @@ class PresetRepository(
         withContext(dispatchers.io) {
             val trimmed = name.trim().take(MAX_NAME)
             require(trimmed.isNotEmpty()) { "a preset needs a name" }
-            // Replacing by name keeps the unique index happy and is what the person meant.
-            val id = existing.firstOrNull { !it.isBuiltIn && it.displayName == trimmed }?.id ?: newId()
+            // Replacing by name keeps the unique index happy and is what the person meant. The rows are read here too, so a caller
+            // that does not pass the list it shows still replaces by name rather than failing on the index (A4c).
+            val id = existing.firstOrNull { !it.isBuiltIn && it.displayName == trimmed }?.id
+                ?: dao.observeAll().first().firstOrNull { !it.isBuiltIn && it.name == trimmed }?.id
+                ?: newId()
             val stored = spec.copy(pageRange = PageRange.All, filename = null)
             dao.upsert(
                 ExportPresetEntity(

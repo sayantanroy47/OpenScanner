@@ -129,6 +129,23 @@ class FormScriptsTest {
     }
 
     @Test
+    fun `a formatted number is summed in its own style, so 1,234 is 1234 and not 1 point 234`() {
+        val qty = field("qty", value = "1,234", format = "AFNumber_Format(0, 0, 0, 0, \"\", true);")
+        val extra = field("extra", value = "5")
+        val total = field("total", calculate = "AFSimple_Calculate(\"SUM\", [\"qty\", \"extra\"]);")
+        val scripts = FormScripts(listOf(qty, extra, total), emptyList())
+        assertThat(scripts.recalculate(mapOf("qty" to "1,234", "extra" to "5"))).isEqualTo(mapOf("total" to "1239"))
+    }
+
+    @Test
+    fun `a formatted field read in a European style sums in that style`() {
+        val amount = field("amount", value = "1.234,5", format = "AFNumber_Format(1, 2, 0, 0, \"\", true);")
+        val total = field("total", calculate = "AFSimple_Calculate(\"SUM\", [\"amount\"]);")
+        val scripts = FormScripts(listOf(amount, total), emptyList())
+        assertThat(scripts.recalculate(mapOf("amount" to "1.234,5"))).isEqualTo(mapOf("total" to "1234.5"))
+    }
+
+    @Test
     fun `a calculation the subset does not run changes nothing`() {
         val total = field("total", calculate = "total = a * b;")
         val scripts = FormScripts(listOf(total), emptyList())
@@ -150,5 +167,16 @@ class FormScriptsTest {
         val total = field("total", calculate = "AFSimple_Calculate(\"SUM\", [\"box\"]);")
         val scripts = FormScripts(listOf(box, total), emptyList())
         assertThat(scripts.recalculate(mapOf("box" to "Yes"))).isEqualTo(mapOf("total" to "0"))
+    }
+
+    @Test
+    fun `text in Latin, Greek or Cyrillic can be drawn, and other scripts cannot`() {
+        assertThat(FormScripts.canDraw("Zoë Müller, Αθήνα, Москва")).isTrue()
+        assertThat(FormScripts.canDraw("Price: 15 € – “quoted”")).isTrue()
+        assertThat(FormScripts.canDraw("line one\nline two")).isTrue()
+        assertThat(FormScripts.canDraw("张伟")).isFalse()
+        assertThat(FormScripts.canDraw("नमस्ते")).isFalse()
+        assertThat(FormScripts.canDraw("مرحبا")).isFalse()
+        assertThat(FormScripts.canDraw("Łódź")).isFalse()
     }
 }

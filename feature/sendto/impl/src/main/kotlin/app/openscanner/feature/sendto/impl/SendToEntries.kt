@@ -37,6 +37,8 @@ class SendToEntries(
             ShareScreen(
                 documentId = DocumentId(route.documentId),
                 quick = route.quick,
+                moreDocumentIds = route.moreDocumentIds.map { DocumentId(it) },
+                pageId = route.pageId,
                 // Closing the sheet pops it, so Back from the document does not bring the sheet back. The document is the entry the sheet
                 // was opened over, which is where the pop leaves the person.
                 onDismiss = { navigator.back() },

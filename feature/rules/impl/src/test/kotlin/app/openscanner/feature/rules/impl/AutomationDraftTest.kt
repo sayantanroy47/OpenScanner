@@ -112,4 +112,33 @@ class AutomationDraftTest {
         val saved = AutomationDraft(trigger = AutomationTrigger.Scheduled(Cadence.WEEKLY), steps = tagged.steps).toAutomation(7L, "x")
         assertThat(saved.lastRunAt).isEqualTo(7L)
     }
+
+    private val stored = Automation(
+        id = AutomationId("a-1"),
+        name = "Monthly",
+        trigger = AutomationTrigger.Scheduled(Cadence.MONTHLY),
+        steps = tagged.steps,
+        lastRunAt = 500L,
+    )
+
+    @Test
+    fun `saving keeps the run stamp the stored copy has, not the one the editor opened with (A11c-038)`() {
+        // The editor opened with lastRunAt 100; a scheduled run has since stamped 500.
+        val edited = stored.copy(lastRunAt = 100L, name = "Renamed")
+        assertThat(keepingRunStamps(edited, stored, now = 900L).lastRunAt).isEqualTo(500L)
+    }
+
+    @Test
+    fun `an automation switched to scheduled counts its first period from now (A11c-039)`() {
+        val manual = stored.copy(trigger = AutomationTrigger.Manual, lastRunAt = null)
+        val switched = manual.copy(trigger = AutomationTrigger.Scheduled(Cadence.DAILY))
+        assertThat(keepingRunStamps(switched, manual, now = 900L).lastRunAt).isEqualTo(900L)
+    }
+
+    @Test
+    fun `a new automation is saved as it is drafted`() {
+        val draft = AutomationDraft(trigger = AutomationTrigger.Manual, steps = tagged.steps)
+        val fresh = draft.toAutomation(now = 42L, fallbackName = "x")
+        assertThat(keepingRunStamps(fresh, null, now = 42L)).isEqualTo(fresh)
+    }
 }

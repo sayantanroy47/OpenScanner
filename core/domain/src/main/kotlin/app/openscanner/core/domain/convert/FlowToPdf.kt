@@ -30,6 +30,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FilterOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -59,10 +60,14 @@ sealed interface FlowSource {
     data class Web(val url: String) : FlowSource
 }
 
-/** What a conversion made: where the PDF is and how many pages it has. */
+/**
+ * What a conversion made: where the PDF is, how many pages it has, and how many pictures of a web page were left out because they are on
+ * another site (A5-013), so the person is told rather than given a picture-less page with no reason.
+ */
 data class FlowConversion(
     val path: String,
     val pageCount: Int,
+    val picturesSkipped: Int = 0,
 )
 
 /**
@@ -91,7 +96,7 @@ class FlowToPdf(
         layout: FlowLayout,
         destination: File,
     ): FlowConversion {
-        val content = contentOf(source, layout)
+        val (content, picturesSkipped) = contentOf(source, layout)
         return withContext(dispatchers.default) {
             val context = currentCoroutineContext()
             destination.absoluteFile.parentFile?.mkdirs()
@@ -99,7 +104,7 @@ class FlowToPdf(
             // leaves no partial file behind for the person to find.
             val partial = File(destination.absoluteFile.parentFile, "${destination.name}.partial")
             val written = try {
-                partial.outputStream().use { file ->
+                val result = partial.outputStream().use { file ->
                     val out = CancellableOutput(file, context)
                     try {
                         FlowPdfWriter(layout, typefaces).writeWithMarks(content.text, out, content.marks)
@@ -107,13 +112,18 @@ class FlowToPdf(
                         throw ConversionException(ConversionFailure.ARCHIVE_TOO_LARGE, memory)
                     }
                 }
+                Files.move(partial.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                result
+            } catch (failure: IOException) {
+                // A disk that fills up, or a destination that refuses the move, fails the conversion as a write, and leaves nothing behind.
+                partial.delete()
+                throw ConversionException(ConversionFailure.WRITE_FAILED, failure)
             } catch (failure: Throwable) {
                 partial.delete()
                 throw failure
             }
-            Files.move(partial.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
             if (written.marks.isNotEmpty()) writeOutline(destination, written)
-            FlowConversion(destination.absolutePath, written.pageCount)
+            FlowConversion(destination.absolutePath, written.pageCount, picturesSkipped)
         }
     }
 
@@ -158,24 +168,27 @@ class FlowToPdf(
         }
     }
 
-    /** The styled text of [source], with its pictures placed and its outline marks. Failures are the caller's [ConversionException]s. */
-    private suspend fun contentOf(source: FlowSource, layout: FlowLayout): FlowContent = withContext(dispatchers.io) {
+    /**
+     * The styled text of [source], with its pictures placed and its outline marks, and how many of a web page's pictures were left out
+     * because they are on another site. Failures are the caller's [ConversionException]s.
+     */
+    private suspend fun contentOf(source: FlowSource, layout: FlowLayout): Pair<FlowContent, Int> = withContext(dispatchers.io) {
         val maxWidth = layout.contentWidthPt
         val maxHeight = layout.contentHeightPt * PICTURE_HEIGHT_SHARE / 100
         val dataPictures = PictureLookup { src -> pictureFromDataUri(src, maxWidth, maxHeight) }
         try {
             when (source) {
-                is FlowSource.PlainText -> FlowContent(TextDecoding.decode(readBounded(source.file)))
-                is FlowSource.Markdown -> FlowContent(Markdown.toSpans(TextDecoding.decode(readBounded(source.file)), dataPictures))
-                is FlowSource.Html -> FlowContent(HtmlFlow.toSpans(HtmlFlow.decode(readBounded(source.file)), dataPictures))
+                is FlowSource.PlainText -> FlowContent(TextDecoding.decode(readBounded(source.file))) to 0
+                is FlowSource.Markdown -> FlowContent(Markdown.toSpans(TextDecoding.decode(readBounded(source.file)), dataPictures)) to 0
+                is FlowSource.Html -> FlowContent(HtmlFlow.toSpans(HtmlFlow.decode(readBounded(source.file)), dataPictures)) to 0
                 is FlowSource.Epub -> {
                     // An EPUB is a zip, so its size is checked here as well: its entries are read whole and the book is not refused elsewhere.
                     checkSize(source.file)
-                    epubContent(source.file, maxWidth, maxHeight)
+                    epubContent(source.file, maxWidth, maxHeight) to 0
                 }
-                is FlowSource.Fb2 -> Fb2.toFlow(Fb2.parse(readBounded(source.file)), maxWidth, maxHeight)
-                is FlowSource.Mobi -> mobiContent(source.file, maxWidth, maxHeight)
-                is FlowSource.Web -> FlowContent(webContent(source.url, maxWidth, maxHeight))
+                is FlowSource.Fb2 -> Fb2.toFlow(Fb2.parse(readBounded(source.file)), maxWidth, maxHeight) to 0
+                is FlowSource.Mobi -> mobiContent(source.file, maxWidth, maxHeight) to 0
+                is FlowSource.Web -> webContent(source.url, maxWidth, maxHeight)
             }
         } catch (failure: ConversionException) {
             throw failure
@@ -232,12 +245,12 @@ class FlowToPdf(
      */
     private fun chapterTitle(number: Int): String = "Chapter $number"
 
-    private suspend fun webContent(url: String, maxWidth: Int, maxHeight: Int): CharSequence {
+    private suspend fun webContent(url: String, maxWidth: Int, maxHeight: Int): Pair<FlowContent, Int> {
         val page = web.fetch(url)
         val lookup = PictureLookup { src ->
             page.pictures[src]?.let { decodePicture(it, maxWidth, maxHeight) } ?: pictureFromDataUri(src, maxWidth, maxHeight)
         }
-        return HtmlFlow.toSpans(page.html, lookup)
+        return FlowContent(HtmlFlow.toSpans(page.html, lookup)) to page.picturesSkipped
     }
 
     /** The bytes of [file], refused when it is larger than [MAX_FILE_BYTES]. */

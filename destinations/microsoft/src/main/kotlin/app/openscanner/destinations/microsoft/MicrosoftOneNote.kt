@@ -144,7 +144,14 @@ internal class MicrosoftOneNote(
             is GraphExchange.Stop -> Step.Stop(exchange.result)
             is GraphExchange.Lost -> Step.Stop(UploadResult.Retry(MicrosoftReasons.NETWORK))
             is GraphExchange.Reply -> if (!exchange.reply.isSuccess) {
-                Step.Stop(graph.failureFor(exchange.reply))
+                // The section is gone (a chosen one deleted in OneNote, or the remembered default): say so, and let the next attempt
+                // find the default again.
+                if (exchange.reply.code == HTTP_NOT_FOUND) {
+                    choices.rememberDefaultOneNoteSection(null)
+                    Step.Stop(UploadResult.Retry(MicrosoftReasons.LOCATION_GONE))
+                } else {
+                    Step.Stop(graph.failureFor(exchange.reply))
+                }
             } else {
                 val earliest = now() - DUPLICATE_WINDOW_MILLIS
                 val candidates = MicrosoftJson.collectionOf(exchange.reply).filter { page ->
@@ -182,10 +189,11 @@ internal class MicrosoftOneNote(
         return when (exchange) {
             is GraphExchange.Stop -> Step.Stop(exchange.result)
             is GraphExchange.Lost -> Step.Stop(UploadResult.Retry(MicrosoftReasons.NETWORK))
-            is GraphExchange.Reply -> if (exchange.reply.isSuccess) {
-                Step.Ok(exchange.reply.text.contains(reference))
-            } else {
-                Step.Stop(graph.failureFor(exchange.reply))
+            is GraphExchange.Reply -> when {
+                exchange.reply.isSuccess -> Step.Ok(exchange.reply.text.contains(reference))
+                // The page went between the listing and this read: it cannot be this upload.
+                exchange.reply.code == HTTP_NOT_FOUND -> Step.Ok(false)
+                else -> Step.Stop(graph.failureFor(exchange.reply))
             }
         }
     }

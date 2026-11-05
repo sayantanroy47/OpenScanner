@@ -8,6 +8,7 @@ import app.openscanner.core.model.Quad
 import app.openscanner.engine.imaging.BilevelResult
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.PageAnalysis
+import app.openscanner.engine.imaging.PixelImage
 import app.openscanner.engine.imaging.RedactRegion
 import app.openscanner.engine.imaging.SheetPiece
 import app.openscanner.engine.imaging.WarpResult
@@ -70,14 +71,27 @@ class FakeImageOps : ImageOps {
         return WarpResult(byteArrayOf(8), WIDTH, HEIGHT)
     }
 
-    /** The bilevel pages asked for, as the longest edge each was limited to. */
+    /** The bilevel pages asked for, as the longest edge each was limited to, from either form (bytes or pixels). */
     val bilevels = mutableListOf<Int>()
+
+    /** The bilevel pages asked for as pixels, as the `(widthPx, heightPx)` of the picture given. */
+    val pixelBilevels = mutableListOf<Pair<Int, Int>>()
 
     override suspend fun bilevel(jpeg: ByteArray, maxLongEdgePx: Int): BilevelResult {
         bilevels += maxLongEdgePx
         calls += "bilevel"
-        return BilevelResult(ByteArray(((WIDTH + 7) / 8) * HEIGHT) { 0xFF.toByte() }, WIDTH, HEIGHT)
+        return whitePage()
     }
+
+    override suspend fun bilevel(pixels: PixelImage, maxLongEdgePx: Int): BilevelResult {
+        bilevels += maxLongEdgePx
+        pixelBilevels += pixels.width to pixels.height
+        calls += "bilevel"
+        return whitePage()
+    }
+
+    /** The same white result for either form, so a test sees one behaviour whichever path the code took. */
+    private fun whitePage() = BilevelResult(ByteArray(((WIDTH + 7) / 8) * HEIGHT) { 0xFF.toByte() }, WIDTH, HEIGHT)
 
     /** The redactions asked for, as the input picture's bytes and the regions painted over it. */
     val redactions = mutableListOf<Pair<ByteArray, List<RedactRegion>>>()

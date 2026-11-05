@@ -8,6 +8,7 @@ import app.openscanner.core.model.AutomationId
 import app.openscanner.core.model.AutomationOptions
 import app.openscanner.core.model.AutomationStep
 import app.openscanner.core.model.AutomationTrigger
+import app.openscanner.core.model.Cadence
 import app.openscanner.core.model.CopyQueued
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
@@ -22,6 +23,8 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Locale
 
 /**
@@ -233,5 +236,75 @@ class AutomationEngineTest {
         assertThat(AutomationTriggers.fires(AutomationTrigger.Finished, SourceMode.IMPORT)).isTrue()
         assertThat(AutomationTriggers.fires(AutomationTrigger.Manual, SourceMode.DOCUMENT)).isFalse()
         assertThat(AutomationTriggers.fires(AutomationTrigger.OtherApp, SourceMode.DOCUMENT)).isFalse()
+    }
+
+    @Test
+    fun `a scheduled automation is due when the daily worker runs a few minutes early`() {
+        val hour = 60L * 60 * 1000
+        val daily = AutomationTrigger.Scheduled(Cadence.DAILY)
+        assertThat(AutomationTriggers.due(daily, lastRunAt = null, now = 0)).isTrue()
+        assertThat(AutomationTriggers.due(daily, lastRunAt = 0, now = 24 * hour - 5 * 60 * 1000)).isTrue()
+        assertThat(AutomationTriggers.due(daily, lastRunAt = 0, now = 22 * hour)).isFalse()
+        assertThat(AutomationTriggers.due(daily, lastRunAt = 10 * hour, now = 0)).isTrue()
+    }
+
+    private val utc: ZoneId = ZoneId.of("UTC")
+    private val monthly = AutomationTrigger.Scheduled(Cadence.MONTHLY)
+
+    private fun zonedMillis(zone: ZoneId, year: Int, month: Int, day: Int, hour: Int = 12, minute: Int = 0): Long =
+        ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+
+    @Test
+    fun `a monthly automation is due on the same date next month, not 30 days later`() {
+        val lastRun = zonedMillis(utc, 2027, 3, 15)
+        // 30 days after March 15 is April 14; the calendar month makes it due on April 15.
+        assertThat(AutomationTriggers.due(monthly, lastRun, zonedMillis(utc, 2027, 4, 14, 23, 59), utc)).isFalse()
+        assertThat(AutomationTriggers.due(monthly, lastRun, zonedMillis(utc, 2027, 4, 15, 0, 10), utc)).isTrue()
+    }
+
+    @Test
+    fun `a monthly run late in the day counts on the next month's date early in the morning`() {
+        val lastRun = zonedMillis(utc, 2027, 1, 15, 23, 30)
+        assertThat(AutomationTriggers.due(monthly, lastRun, zonedMillis(utc, 2027, 2, 14, 23, 50), utc)).isFalse()
+        assertThat(AutomationTriggers.due(monthly, lastRun, zonedMillis(utc, 2027, 2, 15, 0, 10), utc)).isTrue()
+    }
+
+    @Test
+    fun `a monthly automation that ran on the 31st is due on the last day of a shorter month`() {
+        val jan31 = zonedMillis(utc, 2027, 1, 31)
+        assertThat(AutomationTriggers.due(monthly, jan31, zonedMillis(utc, 2027, 2, 27, 23, 0), utc)).isFalse()
+        assertThat(AutomationTriggers.due(monthly, jan31, zonedMillis(utc, 2027, 2, 28, 0, 5), utc)).isTrue()
+    }
+
+    @Test
+    fun `a monthly automation on the 31st in a leap year is due on February 29`() {
+        val jan31 = zonedMillis(utc, 2028, 1, 31)
+        assertThat(AutomationTriggers.due(monthly, jan31, zonedMillis(utc, 2028, 2, 28, 23, 0), utc)).isFalse()
+        assertThat(AutomationTriggers.due(monthly, jan31, zonedMillis(utc, 2028, 2, 29, 0, 5), utc)).isTrue()
+    }
+
+    @Test
+    fun `a monthly automation counts the dates in the phone's time zone`() {
+        val newYork = ZoneId.of("America/New_York")
+        // 23:30 on January 15 in New York is already January 16 in UTC, so the UTC date is one day later.
+        val lastRun = zonedMillis(newYork, 2027, 1, 15, 23, 30)
+        val next = zonedMillis(newYork, 2027, 2, 15, 0, 10)
+        assertThat(AutomationTriggers.due(monthly, lastRun, next, newYork)).isTrue()
+        assertThat(AutomationTriggers.due(monthly, lastRun, next, utc)).isFalse()
+    }
+
+    @Test
+    fun `a monthly automation is due on the same date across the clocks going forward`() {
+        val london = ZoneId.of("Europe/London")
+        // The clocks go forward on March 28, 2027; the run on March 27 is due again on April 27, whatever the hour.
+        val lastRun = zonedMillis(london, 2027, 3, 27, 9, 0)
+        assertThat(AutomationTriggers.due(monthly, lastRun, zonedMillis(london, 2027, 4, 26, 23, 30), london)).isFalse()
+        assertThat(AutomationTriggers.due(monthly, lastRun, zonedMillis(london, 2027, 4, 27, 0, 5), london)).isTrue()
+    }
+
+    @Test
+    fun `a monthly automation is due when the clock has been set back before its last run`() {
+        val lastRun = zonedMillis(utc, 2027, 3, 15)
+        assertThat(AutomationTriggers.due(monthly, lastRun, zonedMillis(utc, 2027, 3, 10), utc)).isTrue()
     }
 }

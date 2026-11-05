@@ -203,4 +203,17 @@ class DateParserTest {
         assertThat(DateParser.orderFor(us)).isEqualTo(DateParser.Order.MONTH_FIRST)
         assertThat(DateParser.orderFor(Locale.forLanguageTag("en-PH"))).isEqualTo(DateParser.Order.MONTH_FIRST)
     }
+
+    @Test
+    fun `written dates in capitals with accents are read`() {
+        assertThat(only("17 FÉVRIER 2026", fr)).isEqualTo(LocalDate.of(2026, 2, 17))
+        assertThat(only("17. MÄRZ 2026", de)).isEqualTo(LocalDate.of(2026, 3, 17))
+        assertThat(only("FÉVRIER 17, 2026", fr)).isEqualTo(LocalDate.of(2026, 2, 17))
+    }
+
+    @Test
+    fun `a written date may have dashes between its parts`() {
+        assertThat(only("Paid 17-Oct-2026")).isEqualTo(LocalDate.of(2026, 10, 17))
+        assertThat(only("Paid 17-Oct-26")).isEqualTo(LocalDate.of(2026, 10, 17))
+    }
 }

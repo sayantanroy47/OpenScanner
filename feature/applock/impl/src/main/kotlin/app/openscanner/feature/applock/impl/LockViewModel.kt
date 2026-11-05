@@ -3,6 +3,7 @@ package app.openscanner.feature.applock.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.security.secrets.PinPolicy
 import app.openscanner.feature.applock.api.AppLockState
 import dev.zacsweers.metro.AppScope
@@ -21,12 +22,18 @@ data class LockUiState(
     val digits: String = "",
     val message: PinMessage? = null,
     val busy: Boolean = false,
+    /** The person asked to reset a PIN that cannot be read, and is being asked to confirm (A11b-007). */
+    val confirmingReset: Boolean = false,
 ) {
     /** The keys work while nothing is being checked and no wait is running. */
     val keysEnabled: Boolean get() = !busy && message !is PinMessage.Waiting
 
     /** Unlock is offered once the entry is a valid length, and only when a check could start. */
     val canSubmit: Boolean get() = keysEnabled && PinPolicy.isValid(digits)
+
+    /** Reset is offered when the stored PIN cannot be read, or a reset just failed, and nothing is being done. */
+    val resetOffered: Boolean
+        get() = !busy && (message == PinMessage.Unavailable || message == PinMessage.ResetFailed)
 }
 
 /** Everything the lock screen can ask for. */
@@ -37,6 +44,15 @@ sealed interface LockAction {
 
     /** The system biometric prompt succeeded. */
     data object BiometricSucceeded : LockAction
+
+    /** The person chose Reset lock under a PIN that cannot be read. */
+    data object AskReset : LockAction
+
+    /** The person backed out of the reset confirmation. */
+    data object CancelReset : LockAction
+
+    /** The person confirmed the reset: the lock is turned off and every document stays. */
+    data object ConfirmReset : LockAction
 }
 
 /**
@@ -74,7 +90,31 @@ class LockViewModel(
             }
 
             LockAction.Submit -> submit()
-            LockAction.BiometricSucceeded -> lock.biometricPassed()
+            LockAction.BiometricSucceeded -> lock.biometricUnlocked()
+            LockAction.AskReset -> mutable.update { current -> if (current.resetOffered) current.copy(confirmingReset = true) else current }
+            LockAction.CancelReset -> mutable.update { it.copy(confirmingReset = false) }
+            LockAction.ConfirmReset -> confirmReset()
+        }
+    }
+
+    /**
+     * Turns the lock off because the PIN cannot be read. The controller refuses the reset while the PIN can be read, so this is the
+     * second check; a refusal is reported, and the lock stays as it was.
+     */
+    private fun confirmReset() {
+        val current = mutable.value
+        if (!current.confirmingReset || current.busy) return
+        mutable.update { it.copy(confirmingReset = false, busy = true) }
+        viewModelScope.launchSafely("applock.reset") {
+            val reset = try {
+                lock.resetUnreadableLock()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                false
+            }
+            // A reset that works opens the lock, and the entry is cleared with it (see init).
+            mutable.update { it.copy(busy = false, message = if (reset) null else PinMessage.ResetFailed) }
         }
     }
 
@@ -93,7 +133,14 @@ class LockViewModel(
         if (!current.canSubmit) return
         mutable.update { it.copy(busy = true) }
         viewModelScope.launch {
-            val outcome = lock.verifyPin(current.digits)
+            // A check that fails outright must not leave the keys disabled for good: it is reported as a PIN that cannot be read.
+            val outcome = try {
+                lock.verifyPin(current.digits)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                PinCheck.Unavailable
+            }
             mutable.update { it.copy(busy = false) }
             when (outcome) {
                 is PinCheck.Accepted, PinCheck.NotSet -> mutable.value = LockUiState()

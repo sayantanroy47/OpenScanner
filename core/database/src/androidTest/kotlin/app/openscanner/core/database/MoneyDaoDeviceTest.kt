@@ -87,15 +87,15 @@ class MoneyDaoDeviceTest {
     fun a_category_name_differing_only_in_case_is_accepted_by_the_index_and_refused_by_the_repository_check() = runTest {
         db.expenseDao().insertCategory(category("c1", "Travel"))
 
-        // The index is case-sensitive; the repository refuses the case-insensitive clash through categoryNamed (COLLATE NOCASE).
+        // The index is case-sensitive; the repository refuses the case-insensitive clash through the sort key (schema 29).
         db.expenseDao().insertCategory(category("c2", "travel"))
-        assertTrue(db.expenseDao().categoryNamed("TRAVEL") != null)
+        assertEquals(2, db.expenseDao().categoriesWithSortKey(app.openscanner.core.model.NameSortKey.of("TRAVEL")).size)
     }
 
     @Test
     fun seeding_the_built_ins_again_adds_nothing_and_keeps_a_renamed_one() = runTest {
         db.expenseDao().seedCategories(listOf(category("builtin-travel", "Travel", key = "travel")))
-        db.expenseDao().renameCategory("builtin-travel", "Trips")
+        db.expenseDao().renameCategory("builtin-travel", "Trips", app.openscanner.core.model.NameSortKey.of("Trips"))
 
         db.expenseDao().seedCategories(listOf(category("builtin-travel", "Travel", key = "travel")))
 

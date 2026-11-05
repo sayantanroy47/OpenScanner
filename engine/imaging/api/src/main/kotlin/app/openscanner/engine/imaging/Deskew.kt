@@ -47,8 +47,11 @@ object Deskew {
             }
             angle += STEP_DEGREES
         }
-        // Real text lines make the best angle clearly better than "no turn"; without that margin the peak is noise.
+        // Real text lines make the best angle clearly better than "no turn"; without that margin the peak is noise. A best
+        // angle at the very end of the search is not a peak at all, only a profile still rising where the search stopped: a
+        // photograph, a flyer or a page of boxes, never a page of lines.
         if (bestScore < levelScore * MARGIN || abs(bestAngle) < minimum) return null
+        if (abs(bestAngle) >= MAX_DEGREES - STEP_DEGREES / 2) return null
         // The profile was taken by turning the ink by `bestAngle`, which is the turn that levels the page.
         return bestAngle
     }
@@ -66,9 +69,13 @@ object Deskew {
             }
         }
         val threshold = (sum / (w * h)) * INK_FRACTION
-        val out = ArrayList<Int>()
-        for (index in samples.indices) if (samples[index] < threshold) out += index
-        return out.toIntArray()
+        // Counted first and then filled, so the indices are not boxed one by one into a list.
+        var count = 0
+        for (value in samples) if (value < threshold) count++
+        val out = IntArray(count)
+        var at = 0
+        for (index in samples.indices) if (samples[index] < threshold) out[at++] = index
+        return out
     }
 
     /** Variance of the row histogram of the ink after turning it by [degrees] about the centre. */
@@ -90,6 +97,12 @@ object Deskew {
     }
 
     private const val MIN_INK = 200
-    private const val MARGIN = 1.04
+    /**
+     * How much better than level the best angle must score. Measured on 1,063 Mendeley page photos and 700 SmartDoc frames
+     * (detector, edge refinement, warp, then this): at 1.04 the turn it gave made more pages crooked than it levelled, and
+     * pages tilted over 4 degrees went from 11.6 % to 17.3 % on SmartDoc's text pages and from 20.9 % to 32.4 % on Mendeley.
+     * At 1.3, with the end-of-search answers refused, it is 11.6 % and 22.3 %.
+     */
+    private const val MARGIN = 1.3
     private const val INK_FRACTION = 0.7
 }

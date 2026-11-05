@@ -132,6 +132,23 @@ class Fb2Test {
     }
 
     @Test
+    fun a_picture_inside_a_paragraph_is_placed_after_that_paragraph_and_not_dropped() {
+        val source = """
+            <FictionBook xmlns:l="http://www.w3.org/1999/xlink"><body>
+              <section><p>Text with <image l:href="#cover.png"/> inside.</p><p>Next.</p></section>
+            </body></FictionBook>
+        """.trimIndent().toByteArray()
+
+        val blocks = Fb2.parse(source).blocks
+
+        assertThat(blocks).containsExactly(
+            Fb2Block.Paragraph("Text with inside."),
+            Fb2Block.Picture("cover.png"),
+            Fb2Block.Paragraph("Next."),
+        ).inOrder()
+    }
+
+    @Test
     fun a_book_with_no_titled_section_has_no_outline_entries() {
         val source = "<FictionBook><body><section><p>Words only.</p></section></body></FictionBook>".toByteArray()
 

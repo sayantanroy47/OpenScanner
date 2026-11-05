@@ -5,19 +5,22 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class AutomationCommandParserTest {
+    /** The packages a reply may go to: a known app, and one the person ticked for events. */
+    private val replyAllowed = setOf(KnownAutomationApps.TASKER, "com.example.ticked")
+
     private fun extras(vararg pairs: Pair<String, String>): CommandExtras {
         val map = pairs.toMap()
         return CommandExtras { name -> map[name] }
     }
 
     private fun parsed(action: String, vararg pairs: Pair<String, String>): ParsedRequest {
-        val result = AutomationCommandParser.parse(action, extras(*pairs))
+        val result = AutomationCommandParser.parse(action, extras(*pairs), replyAllowed)
         assertThat(result).isInstanceOf(ParseResult.Parsed::class.java)
         return (result as ParseResult.Parsed).request
     }
 
     private fun invalid(action: String?, vararg pairs: Pair<String, String>): ParseResult.Invalid {
-        val result = AutomationCommandParser.parse(action, extras(*pairs))
+        val result = AutomationCommandParser.parse(action, extras(*pairs), replyAllowed)
         assertThat(result).isInstanceOf(ParseResult.Invalid::class.java)
         return result as ParseResult.Invalid
     }
@@ -104,11 +107,32 @@ class AutomationCommandParserTest {
         val refused = invalid(
             AutomationContract.ACTION_EXPORT,
             "request_id" to "r-43",
-            "reply_package" to "com.example.app",
+            "reply_package" to KnownAutomationApps.TASKER,
         )
         assertThat(refused.field).isEqualTo("document_id")
         assertThat(refused.requestId).isEqualTo("r-43")
-        assertThat(refused.replyPackage).isEqualTo("com.example.app")
+        assertThat(refused.replyPackage).isEqualTo(KnownAutomationApps.TASKER)
+    }
+
+    @Test
+    fun a_reply_goes_only_to_a_known_app_or_a_ticked_package() {
+        val reply = parsed(AutomationContract.ACTION_QUERY, "text" to "a", "reply_package" to "com.example.ticked").replyPackage
+        assertThat(reply).isEqualTo("com.example.ticked")
+        val refused = invalid(AutomationContract.ACTION_QUERY, "text" to "a", "reply_package" to "com.example.app")
+        assertThat(refused.field).isEqualTo("reply_package")
+        // The refusal is not sent back to the package that was not allowed.
+        assertThat(refused.replyPackage).isNull()
+    }
+
+    @Test
+    fun a_request_for_an_unlisted_reply_package_is_refused_even_with_a_valid_command() {
+        val refused = invalid(
+            AutomationContract.ACTION_EXPORT,
+            "document_id" to "doc-1",
+            "reply_package" to "com.attacker.app",
+        )
+        assertThat(refused.field).isEqualTo("reply_package")
+        assertThat(refused.replyPackage).isNull()
     }
 
     @Test

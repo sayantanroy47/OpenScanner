@@ -251,6 +251,17 @@ class TrashRepositoryTest {
         assertThat(trash.observeCount(TrashKinds.RULE).first()).isEqualTo(2)
     }
 
+    @Test
+    fun `the Library's count is everything in Trash, documents and items, and matches the list`() = runTest(scheduler) {
+        val (letter, _) = documentWithPages("Tenancy letter", 1)
+        documents.trash(letter)
+        trash.add(TrashKinds.RULE, ownerRef = "r1", title = "Receipts", payload = "{}")
+        trash.add(TrashKinds.PAGE, ownerRef = "p1", title = "A page", payload = "{}")
+
+        assertThat(trash.observeTotalCount().first()).isEqualTo(3)
+        assertThat(trash.observeTotalCount().first()).isEqualTo(trash.observeEntries().first().size)
+    }
+
     // --- pages ----------------------------------------------------------------------------------
 
     @Test

@@ -67,7 +67,14 @@ foreach ($artifact in $fromLicensee) {
 }
 
 $licenseeCount = $entries.Count
+# A library that licensee now reports is taken from licensee's entry. A vendored entry for the same group and name is
+# skipped, so a rerun cannot list it twice once the Gradle report catches up with tools/licenses/vendored.json.
+$licenseeKeys = @{}
+foreach ($entry in $entries) { $licenseeKeys["$($entry.group):$($entry.name)"] = $true }
+$vendoredAdded = @()
 foreach ($vendoredEntry in $fromVendored) {
+    if ($licenseeKeys.ContainsKey("$($vendoredEntry.group):$($vendoredEntry.name)")) { continue }
+    $vendoredAdded += $vendoredEntry
     $entries += [ordered]@{
         group    = $vendoredEntry.group
         name     = $vendoredEntry.name
@@ -84,7 +91,7 @@ foreach ($vendoredEntry in $fromVendored) {
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($output, ($entries | ConvertTo-Json -Depth 6 -Compress), $utf8NoBom)
 
-Write-Output "wrote $($entries.Count) entries: $licenseeCount from licensee, $($fromVendored.Count) vendored"
-foreach ($vendoredEntry in $fromVendored) {
+Write-Output "wrote $($entries.Count) entries: $licenseeCount from licensee, $($vendoredAdded.Count) vendored"
+foreach ($vendoredEntry in $vendoredAdded) {
     Write-Output "  + $($vendoredEntry.name) $($vendoredEntry.version)"
 }

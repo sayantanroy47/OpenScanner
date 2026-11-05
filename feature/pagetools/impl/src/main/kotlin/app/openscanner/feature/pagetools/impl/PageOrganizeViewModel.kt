@@ -4,11 +4,14 @@ package app.openscanner.feature.pagetools.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.pdf.OutputPage
 import app.openscanner.core.domain.pdf.PageRotation
+import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.BLANK_PAGE_INDEX
 import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfOpenResult
@@ -20,11 +23,11 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * A stable key for each tile of the page strip: the page's own identity (its document and its source page) and which copy of it
@@ -63,15 +66,23 @@ data class PageOrganizeUiState(
     val library: List<Document> = emptyList(),
     /** The position an insertion from a document goes after, while its picker is open. Null when the picker is closed. */
     val pickerAfter: Int? = null,
-    /** The positions the person selected to extract. */
+    /** The positions the person selected: the pages that Extract takes, and that Rotate and Remove act on when the page in front is one of them. */
     val selected: Set<Int> = emptySet(),
     /** The new document an extraction made, which the screen confirms. */
     val extractedDocumentId: String? = null,
     /** The cover picture of the document, for the desk. */
     val thumbPath: String? = null,
+    /** Counts each time the file is read again (opened, or reopened after a save), so the page pictures are asked for again. */
+    val revision: Int = 0,
     /** Pages written so far by a save, out of [progressTotal] (both zero until the save has counted them). */
     val progressDone: Int = 0,
     val progressTotal: Int = 0,
+    /** Signatures on pages the person turned, taken off by the last save, so the saved line can say so (X7-006). */
+    val placementsTaken: Int = 0,
+    /** True while an extraction is writing its document; [extractDone] of [extractTotal] pages are written (A6b-031). */
+    val extracting: Boolean = false,
+    val extractDone: Int = 0,
+    val extractTotal: Int = 0,
     /** True when a save failed: nothing was written, and the screen offers Try again. */
     val failedSave: Boolean = false,
     /** The position of the page picked up to be moved, or null. The next tile tapped is where it goes. */
@@ -125,6 +136,9 @@ sealed interface PageOrganizeAction {
     /** Writes the selected pages, in their order, as a new document (FR-PDF-001: extract). */
     data object ExtractSelected : PageOrganizeAction
 
+    /** Stops the extraction that is writing: cancelled, and nothing is kept from it (A6b-020). */
+    data object StopExtract : PageOrganizeAction
+
     /** Picks up the page at [position] to move it; the next tile tapped is where it goes. */
     data class PickUp(val position: Int) : PageOrganizeAction
 
@@ -144,6 +158,12 @@ sealed interface PageOrganizeAction {
 class PageOrganizeViewModel(
     @Assisted private val documentId: DocumentId,
     private val tools: PdfToolApi,
+    /** The signatures placed on this document's pages, which follow the pages when the order changes (X7-006). */
+    private val placements: SignaturePlacements,
+    /** The page pictures the strip and the desk show. */
+    private val thumbnails: PageThumbnails,
+    /** The documents the insert picker offers; a scan is inserted through its PDF copy (A6-017). */
+    private val pdfLibrary: PdfLibrary,
 ) : ViewModel() {
     /** The extras factory the app's ViewModel factory calls. */
     @AssistedFactory
@@ -162,17 +182,28 @@ class PageOrganizeViewModel(
     private var opened: OpenedPdf? = null
     private val history = ArrayDeque<List<OutputPage>>()
 
+    /**
+     * The rotation each page of an inserted document has in its own file, by document and page. A page's picture is drawn as its file
+     * shows it, so this is the turn it has been given since (see [quarterTurnsShown]).
+     */
+    private val insertedRotation = HashMap<Pair<DocumentId, Int>, Int>()
+
     /** The documents whose pages are being read for an insertion, so a second tap inserts them once. */
     private val inserting = HashSet<DocumentId>()
 
-    /** True while an extraction is writing its document, so a second tap does not write a second one. */
-    private var extracting = false
+    /**
+     * The extraction that is writing its document, so Stop can cancel it. A second tap is refused by [PageOrganizeUiState.extracting], which
+     * the write clears itself: the job is not checked, because a write that ends at once would clear a reference set after it began.
+     */
+    private var extractJob: Job? = null
 
     init {
         open(password = null)
-        viewModelScope.launch {
-            tools.pdfDocuments().collect { documents ->
-                screen.update { it.copy(library = documents.filter { document -> document.id != documentId }) }
+        viewModelScope.launchSafely("PageOrganizeViewModel.init") {
+            // The scan this document is the PDF copy of is not offered either: its pages are already here.
+            val copyOfScan = tools.document(documentId)?.pdfCopyOf
+            pdfLibrary.pickable().collect { documents ->
+                screen.update { it.copy(library = documents.filter { document -> document.id != documentId && document.id != copyOfScan }) }
             }
         }
     }
@@ -181,12 +212,14 @@ class PageOrganizeViewModel(
         when (action) {
             is PageOrganizeAction.Unlock -> open(action.password)
             is PageOrganizeAction.Move -> edit { pages -> moved(pages, action.position, action.delta) }
-            is PageOrganizeAction.Rotate -> edit { pages -> rotated(pages, action.position, action.quarterTurns) }
+            is PageOrganizeAction.Rotate -> edit { pages -> rotated(pages, scopeOf(action.position), action.quarterTurns) }
             is PageOrganizeAction.Remove -> remove(action.position)
             PageOrganizeAction.Undo -> undo()
             PageOrganizeAction.Discard -> discard()
             PageOrganizeAction.Save -> save()
-            PageOrganizeAction.DismissMessage -> screen.update { it.copy(errorKey = null, justSaved = false, extractedDocumentId = null) }
+            PageOrganizeAction.DismissMessage -> screen.update {
+                it.copy(errorKey = null, justSaved = false, extractedDocumentId = null, placementsTaken = 0)
+            }
             is PageOrganizeAction.Duplicate -> edit { pages ->
                 if (action.position in pages.indices) insertAt(pages, action.position + 1, listOf(pages[action.position])) else pages
             }
@@ -203,6 +236,7 @@ class PageOrganizeViewModel(
             }
 
             PageOrganizeAction.ExtractSelected -> extractSelected()
+            PageOrganizeAction.StopExtract -> stopExtract()
             is PageOrganizeAction.PickUp -> pickUp(action.position)
             is PageOrganizeAction.DropAt -> dropAt(action.position)
             PageOrganizeAction.CancelPick -> screen.update { it.copy(picked = null) }
@@ -211,11 +245,12 @@ class PageOrganizeViewModel(
 
     private fun open(password: String?) {
         screen.update { it.copy(status = OrganizeStatus.LOADING, errorKey = null) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("PageOrganizeViewModel.open") {
             when (val result = tools.openForTool(documentId, password)) {
                 is OpenState.Ready -> {
                     opened = result.opened
                     history.clear()
+                    insertedRotation.clear()
                     val pages = identityOf(result.opened.info)
                     // The library list comes from its own flow, so a reopen (after a password) keeps the picker's documents.
                     screen.update {
@@ -226,6 +261,7 @@ class PageOrganizeViewModel(
                             saved = pages,
                             library = it.library,
                             thumbPath = result.opened.thumbPath,
+                            revision = it.revision + 1,
                         )
                     }
                 }
@@ -273,12 +309,24 @@ class PageOrganizeViewModel(
         val after = screen.value.pickerAfter ?: screen.value.pages.lastIndex
         // Marked before the read starts, so a second tap on the document does not insert its pages twice.
         if (!inserting.add(documentId)) return
-        viewModelScope.launch {
+        viewModelScope.launchSafely("PageOrganizeViewModel.insertFrom") {
             try {
-                when (val result = tools.inspect(documentId, password = null)) {
+                // A scan keeps pages, not a PDF file: its PDF copy is made, or reused, and the pages are read from that (A6-017).
+                val picked = screen.value.library.firstOrNull { it.id == documentId }
+                val source = if (picked == null || picked.kind == DocumentKind.PDF) {
+                    documentId
+                } else {
+                    val copy = pdfLibrary.pdfFor(picked)
+                    copy.getOrNull()?.id ?: run {
+                        screen.update { it.copy(errorKey = copy.errorOrNull()?.messageKey ?: PdfToolActions.REASON_WRITE) }
+                        return@launchSafely
+                    }
+                }
+                when (val result = tools.inspect(source, password = null)) {
                     is PdfOpenResult.Opened -> {
                         val inserted = (0 until result.info.pageCount).map { index ->
-                            OutputPage(sourceIndex = index, rotation = result.info.pages[index].rotation, document = documentId)
+                            insertedRotation[source to index] = result.info.pages[index].rotation
+                            OutputPage(sourceIndex = index, rotation = result.info.pages[index].rotation, document = source)
                         }
                         screen.update { it.copy(pickerAfter = null) }
                         edit(insertion = true) { pages -> insertAt(pages, after + 1, inserted) }
@@ -298,28 +346,80 @@ class PageOrganizeViewModel(
     private fun extractSelected() {
         val current = screen.value
         val document = opened ?: return
-        if (current.status != OrganizeStatus.READY || current.selected.isEmpty() || extracting) return
+        if (current.status != OrganizeStatus.READY || current.selected.isEmpty() || current.extracting) return
         val pages = current.selected.sorted().mapNotNull { current.pages.getOrNull(it) }
-        extracting = true
-        viewModelScope.launch {
-            try {
-                tools.extract(documentId, document.password, document.info, pages)
-                    .onSuccess { created ->
-                        screen.update { it.copy(extractedDocumentId = created.id.value, selected = emptySet()) }
-                    }
-                    .onFailure { error -> screen.update { it.copy(errorKey = error.messageKey) } }
-            } finally {
-                extracting = false
+        screen.update { it.copy(extracting = true, extractDone = 0, extractTotal = 0, errorKey = null) }
+        extractJob = viewModelScope.launchSafely("PageOrganizeViewModel.extractSelected") {
+            tools.extract(documentId, document.password, document.info, pages) { done, total ->
+                screen.update { it.copy(extractDone = done, extractTotal = total) }
             }
+                .onSuccess { created ->
+                    screen.update {
+                        it.copy(
+                            extracting = false,
+                            extractDone = 0,
+                            extractTotal = 0,
+                            extractedDocumentId = created.id.value,
+                            selected = emptySet(),
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    screen.update { it.copy(extracting = false, extractDone = 0, extractTotal = 0, errorKey = error.messageKey) }
+                }
         }
     }
 
+    /** Stops the extraction that is writing. A document it had made is purged by the adoption, so the screen can say nothing changed. */
+    private fun stopExtract() {
+        if (!screen.value.extracting) return
+        extractJob?.cancel()
+        extractJob = null
+        screen.update { it.copy(extracting = false, extractDone = 0, extractTotal = 0, errorKey = REASON_STOPPED) }
+    }
+
+    /**
+     * The positions an action on the page at [position] acts on: the whole selection when that page is one of the selected, so Rotate and
+     * Remove take every selected page at once (one Undo step), and the page alone otherwise.
+     */
+    private fun scopeOf(position: Int): Set<Int> {
+        val selected = screen.value.selected
+        return if (position in selected) selected else setOf(position)
+    }
+
     private fun remove(position: Int) {
-        if (screen.value.pages.size <= 1) {
+        val scope = scopeOf(position)
+        // A document keeps at least one page, so a removal that would take every page is refused.
+        if (screen.value.pages.indices.all { it in scope }) {
             screen.update { it.copy(errorKey = REASON_LAST_PAGE) }
             return
         }
-        edit { pages -> if (position in pages.indices) pages.toMutableList().apply { removeAt(position) } else pages }
+        edit { pages -> removed(pages, scope) }
+    }
+
+    /**
+     * The picture of [page] at [widthPx] wide, drawn off the main thread, or null when the page has none: a blank page, or one whose file
+     * cannot be drawn. A page of this document is drawn from its file; a page inserted from another document from that file.
+     */
+    suspend fun pagePicture(page: OutputPage, widthPx: Int): String? {
+        if (page.isBlank) return null
+        val document = page.document
+        val picture = if (document == null) {
+            thumbnails.picture(documentId, opened?.password, page.sourceIndex, widthPx)
+        } else {
+            thumbnails.picture(document, password = null, pageIndex = page.sourceIndex, widthPx = widthPx)
+        }
+        return picture
+    }
+
+    /** The quarter turns [page] shows beyond the way its file shows it, which is how its picture is turned on the screen. */
+    fun quarterTurnsShown(page: OutputPage): Int {
+        val fileRotation = if (page.document == null) {
+            opened?.info?.pages?.getOrNull(page.sourceIndex)?.rotation ?: 0
+        } else {
+            insertedRotation[page.document to page.sourceIndex] ?: 0
+        }
+        return shownQuarterTurns(page.rotation, fileRotation)
     }
 
     private fun undo() {
@@ -341,30 +441,54 @@ class PageOrganizeViewModel(
         val document = opened ?: return
         if (current.status != OrganizeStatus.READY || !current.dirty) return
         screen.update { it.copy(status = OrganizeStatus.SAVING, errorKey = null, failedSave = false, progressDone = 0, progressTotal = 0) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("PageOrganizeViewModel.save") {
             val result = tools.editPages(documentId, document.password, document.info, current.pages) { done, total ->
                 screen.update { it.copy(progressDone = done, progressTotal = total) }
             }
             val failure = result.errorOrNull()
             if (failure != null) {
                 screen.update { it.copy(status = OrganizeStatus.READY, errorKey = failure.messageKey, failedSave = true) }
-                return@launch
+                return@launchSafely
             }
+            // The signatures follow the pages they were placed on, before the file is read again (X7-006).
+            val taken = followPlacements(current.pages, document.info)
             // The file changed, so what was read before is stale: read it again, and show what the file now holds.
             when (val reopened = tools.openForTool(documentId, document.password)) {
                 is OpenState.Ready -> {
                     opened = reopened.opened
                     history.clear()
+                    insertedRotation.clear()
                     val pages = identityOf(reopened.opened.info)
                     screen.update {
-                        it.copy(status = OrganizeStatus.READY, pages = pages, saved = pages, undoSteps = 0, justSaved = true)
+                        it.copy(
+                            status = OrganizeStatus.READY,
+                            pages = pages,
+                            saved = pages,
+                            undoSteps = 0,
+                            justSaved = true,
+                            placementsTaken = taken,
+                            revision = it.revision + 1,
+                        )
                     }
                 }
 
                 is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = reopened.reasonKey) }
-                else -> screen.update { it.copy(status = OrganizeStatus.READY, justSaved = true) }
+                else -> screen.update { it.copy(status = OrganizeStatus.READY, justSaved = true, placementsTaken = taken) }
             }
         }
+    }
+
+    /**
+     * Moves the signatures placed on this document to the pages they now sit on, drops those on removed pages, and takes off those on
+     * turned pages. Returns how many were taken off a turned page, for the saved line (X7-006).
+     */
+    private suspend fun followPlacements(saved: List<OutputPage>, info: PdfInfo): Int {
+        val stored = placements.placements(documentId)
+        if (stored.isEmpty()) return 0
+        val result = SignaturePlacementRemap.remap(stored, saved) { source -> info.pages.getOrNull(source)?.rotation ?: 0 }
+        result.removedIds.forEach { placements.remove(it) }
+        result.moved.forEach { placements.move(it) }
+        return result.turnedOff
     }
 
     companion object {
@@ -397,12 +521,17 @@ class PageOrganizeViewModel(
         }
 
         /** [pages] with the page at [position] turned by [quarterTurns]. */
-        fun rotated(pages: List<OutputPage>, position: Int, quarterTurns: Int): List<OutputPage> {
-            if (position !in pages.indices) return pages
-            val page = pages[position]
-            return pages.toMutableList().apply {
-                set(position, page.copy(rotation = PageRotation.turn(page.rotation, quarterTurns)))
+        fun rotated(pages: List<OutputPage>, position: Int, quarterTurns: Int): List<OutputPage> =
+            rotated(pages, setOf(position), quarterTurns)
+
+        /** [pages] with every page at [positions] turned by [quarterTurns]; the other pages keep their turn. */
+        fun rotated(pages: List<OutputPage>, positions: Set<Int>, quarterTurns: Int): List<OutputPage> =
+            pages.mapIndexed { index, page ->
+                if (index in positions) page.copy(rotation = PageRotation.turn(page.rotation, quarterTurns)) else page
             }
-        }
+
+        /** [pages] without the pages at [positions], in their order. */
+        fun removed(pages: List<OutputPage>, positions: Set<Int>): List<OutputPage> =
+            pages.filterIndexed { index, _ -> index !in positions }
     }
 }

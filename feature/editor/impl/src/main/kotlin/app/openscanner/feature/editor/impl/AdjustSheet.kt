@@ -26,6 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsBottomSheet
@@ -59,7 +62,8 @@ internal fun AdjustSheet(
     onDismiss: () -> Unit,
 ) {
     var tab by remember { mutableStateOf(AdjustTab.LIGHT) }
-    OsBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.os_feature_editor_impl_adjust)) {
+    // The tabs stay put and only the tab's controls scroll, so the sheet does not scroll as a whole.
+    OsBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.os_feature_editor_impl_adjust), scrollable = false) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -283,11 +287,16 @@ private fun AdjustmentSlider(
                 style = MaterialTheme.typography.labelSmall,
             )
         }
+        val shown = sliderValueLabel(value, bipolar = range.start < 0f)
         Slider(
             value = value,
             onValueChange = { onChange(AdjustmentLimits.quantise(it)) },
             valueRange = range,
-            modifier = Modifier.fillMaxWidth(),
+            // TalkBack names the slider and says its value; without this it read only a bare percentage with no name.
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = label
+                stateDescription = shown
+            },
         )
     }
 }
@@ -413,7 +422,10 @@ private fun CurveSlider(
         onValueChange = { moving = it },
         onValueChangeFinished = { onCommit(moving) },
         valueRange = range,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().semantics {
+            contentDescription = label
+            stateDescription = "%.2f".format(java.util.Locale.ROOT, moving)
+        },
     )
 }
 

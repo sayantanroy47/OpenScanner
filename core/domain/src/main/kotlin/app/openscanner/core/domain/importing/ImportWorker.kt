@@ -18,6 +18,7 @@ import app.openscanner.core.domain.work.WorkKind
 import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.core.domain.work.WorkerResolver
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.PageId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -26,8 +27,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.util.UUID
 
 /**
@@ -52,9 +56,15 @@ class ImportWorker(
         if (manifestPath != null && listed == null) return Result.failure()
         val paths = listed?.paths ?: inputData.getStringArray(KEY_PATHS) ?: return Result.failure()
         val names = listed?.names ?: inputData.getStringArray(KEY_NAMES) ?: paths.map { File(it).name }.toTypedArray()
+        // The hashes staging took (A9-D01); an empty entry, or none at all from a request queued by an older build, is "not known".
+        val hashes = listed?.hashes ?: inputData.getStringArray(KEY_HASHES)
         val request = ImportRequest(
             files = paths.mapIndexed { index, path ->
-                StagedFile(File(path), names.getOrElse(index) { File(path).name })
+                StagedFile(
+                    file = File(path),
+                    displayName = names.getOrElse(index) { File(path).name },
+                    sha256 = hashes?.getOrNull(index)?.takeIf { it.isNotEmpty() },
+                )
             },
             target = inputData.getString(KEY_TARGET)?.let(::DocumentId),
             title = inputData.getString(KEY_TITLE),
@@ -63,15 +73,22 @@ class ImportWorker(
             unreadable = listed?.unreadable ?: inputData.getStringArray(KEY_UNREADABLE)?.toList().orEmpty(),
             noSpace = inputData.getBoolean(KEY_NO_SPACE, false),
         )
+        // The name the work sheet shows for this import, so its row says which file it is, not only "Importing" (D3-031).
+        val shown = request.title ?: shownName(names)
         val outcome = job.run(request) { done, total ->
             // The ledger's real number rides with the worker's own keys: setProgress replaces the whole progress data (Milestone R, P2).
-            setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total, *WorkTags.progress(done, total)))
+            setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total, *WorkTags.progress(done, total, shown)))
         }
         val output = workDataOf(
+            // Progress is cleared when the work ends, so the finished row keeps its name from the output.
+            WorkTags.KEY_TITLE to shown,
             KEY_DOCUMENTS to outcome.documents.map { it.value }.toTypedArray(),
             KEY_PAGES to outcome.pagesImported,
             KEY_FAILED to outcome.failed.toTypedArray(),
             KEY_NO_SPACE to outcome.noSpace,
+            // Capped: the output shares WorkManager's 10 KB limit, and an import of more pictures than this is checked from the
+            // Review's "Check the crops" instead, where every page is.
+            KEY_CHECK_PAGES to outcome.checkPages.take(MAX_CHECK_PAGES).map { it.value }.toTypedArray(),
         )
         // A run that imported nothing is a failure the person is told about; a partial one is a success that lists
         // what was left out. Nothing is retried: the staged files are gone, and the same files would fail the same way.
@@ -79,11 +96,23 @@ class ImportWorker(
     }
 
     companion object {
+        /**
+         * The name an import is shown under on the work sheet: its first file's name without the extension, with "+N" when it brings
+         * several (D3-031). Null when there is no name to show.
+         */
+        fun shownName(names: Array<String>): String? {
+            val first = names.firstOrNull()?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: return null
+            return if (names.size > 1) "$first +${names.size - 1}" else first
+        }
+
         const val KEY_PATHS = "paths"
 
         /** The path of an [ImportManifest] that holds the paths, names and unreadable names in place of the inline arrays. */
         const val KEY_MANIFEST = "manifest"
         const val KEY_NAMES = "names"
+
+        /** The SHA-256 of each staged file, in the order of [KEY_PATHS]; an empty string where it is not known (A9-D01). */
+        const val KEY_HASHES = "hashes"
         const val KEY_TARGET = "target"
         const val KEY_TITLE = "title"
         const val KEY_PDFS = "pdfs"
@@ -97,6 +126,12 @@ class ImportWorker(
 
         /** Whether staging stopped because the phone was full; in the input and in the output. */
         const val KEY_NO_SPACE = "no_space"
+
+        /** The ids of the pages made from pictures, whose crop the import screen asks the person to check ([ImportOutcome.checkPages]). */
+        const val KEY_CHECK_PAGES = "check_pages"
+
+        /** The most page ids the output carries: 120 ids of 36 characters stay well inside WorkManager's 10 KB output limit. */
+        const val MAX_CHECK_PAGES = 120
 
         fun resolver(job: () -> ImportJob?): WorkerResolver = WorkerResolver { context, params ->
             job()?.let { ready -> ImportWorker(context, params, ready) }
@@ -112,11 +147,20 @@ class ImportWorker(
  */
 data class StagedBatch(val files: List<StagedFile>, val unreadable: List<String>, val noSpace: Boolean = false)
 
+/** A staged batch kept for the import screen ([ImportStager.hold]), with the label of the app that shared it in. */
+data class HeldBatch(val batch: StagedBatch, val sourceApp: String?)
+
 /**
  * The file list of an import too large for WorkManager's input data (its serialised form is capped at 10 KB, which about
  * eighty shared photographs exceed). It is written beside the staged files and read once by the worker, which deletes it.
  */
-internal class ImportManifest(val paths: Array<String>, val names: Array<String>, val unreadable: List<String>) {
+internal class ImportManifest(
+    val paths: Array<String>,
+    val names: Array<String>,
+    val unreadable: List<String>,
+    /** The staged files' hashes (A9-D01), or null for a manifest an older build wrote, which ends before them. */
+    val hashes: Array<String>? = null,
+) {
     companion object {
         /** Reads and deletes the manifest at [file]; null when it is missing or unreadable, which fails the import. */
         fun read(file: File): ImportManifest? = try {
@@ -125,7 +169,12 @@ internal class ImportManifest(val paths: Array<String>, val names: Array<String>
                 val paths = Array(count) { input.readUTF() }
                 val names = Array(count) { input.readUTF() }
                 val unreadable = List(input.readInt()) { input.readUTF() }
-                ImportManifest(paths, names, unreadable)
+                val hashes = try {
+                    Array(input.readInt()) { input.readUTF() }.takeIf { it.size == count }
+                } catch (_: EOFException) {
+                    null
+                }
+                ImportManifest(paths, names, unreadable, hashes)
             }
         } catch (failure: IOException) {
             OsLog.w("Import", "manifest unreadable: ${failure.javaClass.simpleName}")
@@ -142,6 +191,9 @@ internal class ImportManifest(val paths: Array<String>, val names: Array<String>
                 request.files.forEach { output.writeUTF(it.displayName) }
                 output.writeInt(request.unreadable.size)
                 request.unreadable.forEach { output.writeUTF(it) }
+                // Last, so a reader from before hashes stops where it always did.
+                output.writeInt(request.files.size)
+                request.files.forEach { output.writeUTF(it.sha256.orEmpty()) }
             }
         }
     }
@@ -181,6 +233,7 @@ class ImportScheduler(private val context: Context) {
                     .putStringArray(ImportWorker.KEY_PATHS, request.files.map { it.file.absolutePath }.toTypedArray())
                     .putStringArray(ImportWorker.KEY_NAMES, request.files.map { it.displayName }.toTypedArray())
                     .putStringArray(ImportWorker.KEY_UNREADABLE, request.unreadable.toTypedArray())
+                    .putStringArray(ImportWorker.KEY_HASHES, request.files.map { it.sha256.orEmpty() }.toTypedArray())
             }
             request.target?.let { builder.putString(ImportWorker.KEY_TARGET, it.value) }
             request.title?.let { builder.putString(ImportWorker.KEY_TITLE, it) }
@@ -208,7 +261,9 @@ class ImportScheduler(private val context: Context) {
      * deliberately generous (the serialised form adds type tags and lengths), so the 10 KB cap is never reached.
      */
     private fun manifestFor(request: ImportRequest): File? {
-        val bytes = request.files.sumOf { it.file.absolutePath.length * 3 + it.displayName.length * 3 + ENTRY_OVERHEAD } +
+        val bytes = request.files.sumOf {
+            it.file.absolutePath.length * 3 + it.displayName.length * 3 + (it.sha256?.length ?: 0) * 3 + ENTRY_OVERHEAD * 2
+        } +
             request.unreadable.sumOf { it.length * 3 + ENTRY_OVERHEAD } +
             (request.title?.length ?: 0) * 3 + (request.sourceApp?.length ?: 0) * 3
         if (bytes <= INLINE_LIMIT_BYTES) return null
@@ -242,6 +297,7 @@ class ImportScheduler(private val context: Context) {
                 pagesImported = outputData.getInt(ImportWorker.KEY_PAGES, 0),
                 failed = outputData.getStringArray(ImportWorker.KEY_FAILED).orEmpty().toList(),
                 noSpace = outputData.getBoolean(ImportWorker.KEY_NO_SPACE, false),
+                checkPages = outputData.getStringArray(ImportWorker.KEY_CHECK_PAGES).orEmpty().map(::PageId),
             ),
         )
 
@@ -285,8 +341,13 @@ class ImportStager(
                     return@forEachIndexed
                 }
                 val target = File(batch, "${index.toString().padStart(3, '0')}-${safe(name)}")
+                // The file's SHA-256 is taken while it is copied (A9-D01): the copy reads every byte anyway, so the duplicate check
+                // costs no second read. Off the main thread, streamed, like the copy.
+                val digest = MessageDigest.getInstance(SHA_256)
                 val copied = try {
-                    resolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } != null
+                    resolver.openInputStream(uri)?.use { input ->
+                        DigestInputStream(input, digest).use { hashing -> target.outputStream().use { hashing.copyTo(it) } }
+                    } != null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -295,7 +356,7 @@ class ImportStager(
                     false
                 }
                 if (copied) {
-                    files += StagedFile(target, name)
+                    files += StagedFile(target, name, sha256 = digest.digest().toHex())
                 } else {
                     // A copy that failed part way is not a file to import, and must not be left in the staging folder.
                     target.delete()
@@ -308,7 +369,12 @@ class ImportStager(
             removeBatchFolder(batch)
             throw cancelled
         }
-        if (files.isEmpty()) removeBatchFolder(batch)
+        if (files.isEmpty()) {
+            removeBatchFolder(batch)
+            // Nothing to import came of these. Said in the log, because a caller that gets no files back cannot tell a full phone from
+            // files that cannot be read (A7b-023).
+            OsLog.w("Import", "nothing staged from ${uris.size} files (phone full: $noSpace, unreadable: ${unreadable.size})")
+        }
         StagedBatch(files, unreadable, noSpace)
     }
 
@@ -324,6 +390,78 @@ class ImportStager(
             stale.count { it.deleteRecursively() }
         }
 
+    /**
+     * Keeps a staged [batch] for the import screen to take (X7-012): the share target stages what it was sent, finds some of it is
+     * already in the library, and hands the batch to the screen that asks the person, which runs in another activity. A small file
+     * beside the copies names them, so the batch outlives the share target and a screen rebuilt after the process was stopped finds
+     * it again. Returns the batch's id, or null when it cannot be kept (the import then goes ahead as before).
+     */
+    suspend fun hold(batch: StagedBatch, sourceApp: String?): String? = withContext(dispatchers.io) {
+        val folder = batch.files.firstOrNull()?.file?.parentFile ?: return@withContext null
+        if (folder.parentFile?.canonicalFile != root.canonicalFile || batch.files.any { it.file.parentFile != folder }) {
+            return@withContext null
+        }
+        val written = runCatching {
+            DataOutputStream(File(folder, HELD_MANIFEST).outputStream().buffered()).use { output ->
+                output.writeInt(HELD_VERSION)
+                output.writeUTF(sourceApp.orEmpty())
+                output.writeBoolean(batch.noSpace)
+                output.writeInt(batch.files.size)
+                batch.files.forEach { staged ->
+                    output.writeUTF(staged.file.name)
+                    output.writeUTF(staged.displayName)
+                    output.writeUTF(staged.sha256.orEmpty())
+                }
+                output.writeInt(batch.unreadable.size)
+                batch.unreadable.forEach { output.writeUTF(it) }
+            }
+        }.isSuccess
+        if (!written) File(folder, HELD_MANIFEST).delete()
+        if (written) folder.name else null
+    }
+
+    /**
+     * The batch [hold] kept under [id], or null when there is none (taken and released, swept, or not a batch id). The files are read
+     * from the batch folder only, by their own names, so an id from an intent cannot point anywhere else.
+     */
+    suspend fun held(id: String): HeldBatch? = withContext(dispatchers.io) {
+        if (id.isEmpty() || !id.all { it.isDigit() }) return@withContext null
+        val folder = File(root, id)
+        val manifest = File(folder, HELD_MANIFEST)
+        if (!manifest.isFile) return@withContext null
+        try {
+            DataInputStream(manifest.inputStream().buffered()).use { input ->
+                if (input.readInt() != HELD_VERSION) return@withContext null
+                val sourceApp = input.readUTF().ifEmpty { null }
+                val noSpace = input.readBoolean()
+                val files = List(input.readInt()) {
+                    val name = input.readUTF()
+                    val displayName = input.readUTF()
+                    val hash = input.readUTF().ifEmpty { null }
+                    Triple(name, displayName, hash)
+                }.mapNotNull { (name, displayName, hash) ->
+                    val file = File(folder, name)
+                    val inside = !name.contains('/') && !name.contains('\\') && name != ".." && file.isFile
+                    if (inside) StagedFile(file, displayName, hash) else null
+                }
+                val unreadable = List(input.readInt()) { input.readUTF() }
+                HeldBatch(StagedBatch(files, unreadable, noSpace), sourceApp)
+            }
+        } catch (failure: IOException) {
+            OsLog.w("Import", "held batch unreadable: ${failure.javaClass.simpleName}")
+            null
+        }
+    }
+
+    /**
+     * Forgets the batch kept under [id], once the person has answered: the copies are then imported or discarded like any other, and
+     * their folder goes with the last of them. Does nothing for an id that is not one.
+     */
+    fun release(id: String) {
+        if (id.isEmpty() || !id.all { it.isDigit() }) return
+        File(File(root, id), HELD_MANIFEST).delete()
+    }
+
     private fun displayNameOf(uri: Uri): String? = runCatching {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
@@ -331,13 +469,22 @@ class ImportStager(
     }.getOrNull() ?: uri.lastPathSegment
 
     /** A name that is safe as a file name on every filesystem the app writes to. */
-    private fun safe(name: String): String = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(MAX_NAME)
+    private fun safe(name: String): String = name.replace(UNSAFE_NAME_CHARS, "_").take(MAX_NAME)
 
     companion object {
         private const val MAX_NAME = 80
+        private const val SHA_256 = "SHA-256"
+
+        private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+        private val UNSAFE_NAME_CHARS = Regex("[^A-Za-z0-9._-]")
 
         /** The empty file that marks a folder as a staging batch, which cleanup may delete once it holds nothing else. */
         internal const val BATCH_MARKER = ".batch"
+
+        /** The file [hold] writes beside a batch kept for the import screen; it keeps the folder until [release] removes it. */
+        internal const val HELD_MANIFEST = ".held"
+
+        private const val HELD_VERSION = 1
 
         /** Below this much free space, a failed copy is taken to be a full phone rather than an unreadable file. */
         private const val LOW_SPACE_BYTES = 8L * 1024 * 1024

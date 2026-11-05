@@ -3,6 +3,7 @@ package app.openscanner.feature.settings.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.appearance.AppearanceSettings
 import app.openscanner.core.designsystem.theme.GlassTierPreference
@@ -15,7 +16,6 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
  * Appearance settings state (FR-UX-018).
@@ -47,12 +47,12 @@ class AppearanceViewModel(
     val state: StateFlow<AppearanceSettings> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch { _state.value = store.get() }
-        viewModelScope.launch { store.flow.collect { _state.value = it } }
+        viewModelScope.launchSafely("AppearanceViewModel.init") { _state.value = store.get() }
+        viewModelScope.launchSafely("AppearanceViewModel.init") { store.flow.collect { _state.value = it } }
     }
 
     fun onAction(action: AppearanceAction) {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("AppearanceViewModel.onAction") {
             store.update { current ->
                 when (action) {
                     is AppearanceAction.SetThemeMode -> current.copy(themeMode = action.mode.id)

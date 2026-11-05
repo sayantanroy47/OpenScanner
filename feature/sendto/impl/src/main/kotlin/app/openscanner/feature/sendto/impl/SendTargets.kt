@@ -3,9 +3,9 @@ package app.openscanner.feature.sendto.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.sendto.SendToSettings
-import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.model.DestinationProfile
 import app.openscanner.core.model.DocumentId
 import app.openscanner.feature.sendto.api.DestinationIds
@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.launch
 
 /** A destination as the share sheet lists it, in the order its contribution gives. */
 sealed interface SendTarget {
@@ -93,7 +92,7 @@ class SendTargetsViewModel(
     val state: StateFlow<SendTargetsState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("SendTargets.init") {
             combine(settings.flow, message, profiles.observe()) { current, outcome, all ->
                 SendTargetsState(
                     targets = targetsFor(current),
@@ -135,8 +134,13 @@ class SendTargetsViewModel(
         choice: PlaceDefault? = null,
         onQueued: (QueuedSend) -> Unit = {},
     ) {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("SendTargets.send") {
             if (choice != null) saveDefault(destinationId, choice)
+            // A folder send with no folder chosen is said as that, with what to do, not as a missing destination (F2).
+            if (queue.needsFolder(destinationId)) {
+                message.value = MESSAGE_NO_FOLDER
+                return@launchSafely
+            }
             message.value = when (val request = queue.request(documentId, destinationId)) {
                 is SendRequest.Queued -> {
                     if (request.started) {
@@ -170,15 +174,15 @@ class SendTargetsViewModel(
         if (profileId != null) {
             val profile = profiles.get(profileId) ?: return
             if (profile.format == choice.format.id && profile.compressionPresetId == choice.presetId) return
-            // A password is only used by a PDF. A place that becomes another format drops the saved one, as the profile editor does, so
-            // that switching back to PDF does not show a password nobody entered.
-            val password = if (choice.format == ExportFormat.PDF || !profile.hasPassword) PasswordChange.Keep else PasswordChange.Clear
-            profiles.save(profile.copy(format = choice.format.id, compressionPresetId = choice.presetId), password)
+            // A password is only used by a PDF, but a place that becomes another format keeps its saved one (A10b-101), as the profile
+            // editor does: switching back to PDF then protects the files again instead of sending them open without a word.
+            profiles.save(profile.copy(format = choice.format.id, compressionPresetId = choice.presetId), PasswordChange.Keep)
         } else {
             settings.update {
                 it.copy(
                     placeFormats = it.placeFormats + (placeId to choice.format.id),
-                    placePresets = choice.presetId?.let { preset -> it.placePresets + (placeId to preset) } ?: (it.placePresets - placeId),
+                    placePresets = SharePlaces.storedPresetFor(placeId, choice.presetId)
+                        ?.let { preset -> it.placePresets + (placeId to preset) } ?: (it.placePresets - placeId),
                 )
             }
         }
@@ -205,7 +209,7 @@ class SendTargetsViewModel(
 
     /** Records that the notification permission has been asked for, so the question is not asked again. */
     fun markNotificationsAsked() {
-        viewModelScope.launch { settings.update { it.copy(notificationsAsked = true) } }
+        viewModelScope.launchSafely("SendTargets.markNotificationsAsked") { settings.update { it.copy(notificationsAsked = true) } }
     }
 
     companion object {
@@ -213,5 +217,8 @@ class SendTargetsViewModel(
         const val MESSAGE_ALREADY_SENT = "send_already_sent"
         const val MESSAGE_NO_DESTINATION = "send_no_destination"
         const val MESSAGE_NO_DOCUMENT = "send_no_document"
+
+        /** A send to the folder when no folder is chosen: the sheet says where to choose one. */
+        const val MESSAGE_NO_FOLDER = "send_no_folder"
     }
 }

@@ -3,6 +3,8 @@ package app.openscanner.feature.trash.impl
 
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.trash.TrashEntry
+import app.openscanner.core.data.trash.TrashRepository
+import app.openscanner.core.database.TrashItemDao
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.TrashFilter
@@ -25,6 +27,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 /**
  * The one Trash screen's state (Milestone R, Y2): loading until the first read, one list with its filters, Put back at once (a
@@ -170,6 +173,25 @@ class TrashViewModelTest {
         yield()
 
         assertThat(viewModel.state.value.notice!!.kind).isEqualTo(TrashNotice.Kind.PUT_BACK_FAILED)
+        assertThat(viewModel.state.value.entries).hasSize(1)
+    }
+
+    @Test
+    fun `a delete forever the store refuses says so, keeps the row listed, and the screen carries on`() = runTest {
+        trash.add(TrashKinds.RULE, ownerRef = "r1", title = "Receipts to Money", payload = "{}")
+        val refusing = object : TrashItemDao by items {
+            override suspend fun delete(id: String): Int = throw IOException("No space left on device")
+        }
+        val viewModel = TrashViewModel(TrashRepository(refusing, repository, emptySet(), dispatchers, now = { 1_000L }))
+        backgroundScope.launch { viewModel.state.collect { } }
+        yield()
+        val entry = viewModel.state.value.entries.single()
+
+        viewModel.onAction(TrashAction.AskDeleteForever(entry.key))
+        viewModel.onAction(TrashAction.Confirm)
+        yield()
+
+        assertThat(viewModel.state.value.notice!!.kind).isEqualTo(TrashNotice.Kind.DELETE_FAILED)
         assertThat(viewModel.state.value.entries).hasSize(1)
     }
 }

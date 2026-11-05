@@ -83,7 +83,7 @@ class EnterprisePolicy(
          * The destinations that never reach the network: a folder the person chose, Obsidian's vault folder, and the mail app.
          *
          * `DestinationPolicy.LOCAL_ONLY_IDS` in `feature:sendto:api` holds the same ids. Core may not depend on a feature API, so they are
-         * written twice. The app's `EnterprisePolicyDriftTest` (see the phase document) fails if the two sets differ.
+         * written twice. The app module's `LocalDestinationsTest` fails if the two sets differ.
          */
         val LOCAL_DESTINATION_IDS: Set<String> = setOf("folder", "obsidian", "email", "email-self")
     }

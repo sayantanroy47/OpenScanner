@@ -84,22 +84,22 @@ object DueDateFinder {
 
     private val PATTERNS: Map<DueKind, Regex> = mapOf(
         DueKind.EXPIRY to Regex(
-            """(?i)(?<!\p{L})(expir\w*|valid\s+(?:until|till|to|through)|good\s+until|gültig\s+bis|gueltig\s+bis|ablauf\w*|""" +
+            """(?iu)(?<!\p{L})(expir\w*|valid\s+(?:until|till|to|through)|good\s+until|gültig\s+bis|gueltig\s+bis|ablauf\w*|""" +
                 """läuft\s+ab|valable\s+jusqu\w*|válido\s+hasta|valido\s+hasta|scade|geldig\s+tot|ważny\s+do|vence\s+el)(?!\p{L})""",
         ),
         DueKind.APPOINTMENT to Regex(
-            """(?i)(?<!\p{L})(appointment|termin|rendez-?vous|cita|appuntamento|afspraak|reservation|reservierung|booking|""" +
+            """(?iu)(?<!\p{L})(appointment|termin|rendez-?vous|cita|appuntamento|afspraak|reservation|reservierung|booking|""" +
                 """your\s+visit)(?!\p{L})""",
         ),
         DueKind.RENEWAL to Regex(
-            """(?i)(?<!\p{L})(renew\w*|verlängerung|verlaengerung|erneuerung|renouvellement|renovación|renovacion|rinnovo|""" +
+            """(?iu)(?<!\p{L})(renew\w*|verlängerung|verlaengerung|erneuerung|renouvellement|renovación|renovacion|rinnovo|""" +
                 """prolong\w*)(?!\p{L})""",
         ),
         DueKind.DUE to Regex(
-            """(?i)(?<!\p{L})(due|payable|pay\s+by|paid\s+by|deadline|respond\s+by|fällig|faellig|zahlbar|échéance|echeance|""" +
+            """(?iu)(?<!\p{L})(due|payable|pay\s+by|paid\s+by|deadline|respond\s+by|fällig|faellig|zahlbar|échéance|echeance|""" +
                 """vencimiento|vencimento|vervaldatum)(?!\p{L})""",
         ),
     )
 
-    private val BIRTH = Regex("""(?i)(?<!\p{L})(birth|born|geboren|geburt|naissance|nacimiento|nascita|dob)(?!\p{L})""")
+    private val BIRTH = Regex("""(?iu)(?<!\p{L})(birth|born|geboren|geburt|naissance|nacimiento|nascita|dob)(?!\p{L})""")
 }

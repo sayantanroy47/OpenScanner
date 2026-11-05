@@ -284,7 +284,7 @@ class RecognitionSection(
                     text = stringResource(R.string.os_feature_document_impl_packs_intro),
                     color = OsTheme.colors.inkMuted,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(vertical = 6.dp),
                 )
                 state.packs.forEach { status ->
                     PackRow(
@@ -367,17 +367,24 @@ class RecognitionSection(
                     onClick = { folderPicker.launch(null) },
                     modifier = Modifier.settingsRowHighlight("document.install_folder", highlightEntryId),
                 )
+                if (state.consentNotSaved) {
+                    Text(
+                        text = stringResource(R.string.os_feature_document_impl_consent_not_saved),
+                        color = OsTheme.colors.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                }
                 state.sideload?.let { report ->
                     Text(
                         text = sideloadSummary(report),
                         color = OsTheme.colors.inkMuted,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(vertical = 6.dp),
                     )
                     OsTextButton(
                         text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_close),
                         onClick = { viewModel.onAction(RecognitionAction.DismissSideloadResult) },
-                        modifier = Modifier.padding(horizontal = 12.dp),
                     )
                 }
             }
@@ -455,7 +462,7 @@ private fun PackRow(
 @Composable
 private fun Confirm(pack: LanguagePack, onYes: () -> Unit, onNo: () -> Unit) {
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(
             text = stringResource(
                 R.string.os_feature_document_impl_pack_confirm,
@@ -506,7 +513,7 @@ private fun LanguageChooser(
             text = stringResource(R.string.os_feature_document_impl_languages_full, RecognitionSettings.MAX_LANGUAGES),
             color = OsTheme.colors.inkMuted,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            modifier = Modifier.padding(vertical = 6.dp),
         )
         return
     }
@@ -523,7 +530,7 @@ private fun LanguageChooser(
             text = stringResource(R.string.os_feature_document_impl_languages_none_left),
             color = OsTheme.colors.inkMuted,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            modifier = Modifier.padding(vertical = 6.dp),
         )
     }
     candidates.forEach { tag ->
@@ -538,7 +545,6 @@ private fun LanguageChooser(
     OsTextButton(
         text = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_cancel),
         onClick = { choosing = false },
-        modifier = Modifier.padding(horizontal = 12.dp),
         color = OsTheme.colors.inkMuted,
     )
 }

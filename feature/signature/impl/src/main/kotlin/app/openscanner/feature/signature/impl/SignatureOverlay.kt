@@ -19,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,6 +93,10 @@ private fun SignatureLayerPage(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val onAction = viewModel::onAction
     val pageCount = context.pageCount
+    // The layer tells the model how many pages there are, so a placement on a page that is gone is taken off (A12c-032).
+    LaunchedEffect(pageCount) {
+        if (pageCount > 0) viewModel.onAction(SignatureOverlayAction.PruneOutOfRange(pageCount))
+    }
     val scope = rememberCoroutineScope()
     val activityContext = LocalContext.current
     val confirmTitle = stringResource(SignatureR.string.os_feature_signature_impl_confirm_use_title)
@@ -175,13 +182,7 @@ internal fun SignatureBar(
             }
             val notice = state.notice
             if (notice != null) {
-                Box(modifier = Modifier.fillMaxWidth().clickable { onAction(SignatureOverlayAction.DismissNotice) }) {
-                    Text(
-                        text = noticeText(notice),
-                        style = AppType.metadata,
-                        color = OsTheme.colors.inkMuted,
-                    )
-                }
+                NoticeLine(notice = notice, onAction = onAction)
             }
             // The count on its own line and the buttons under it: in one row with Remove, Sign and Write into document, "1 placed"
             // was squeezed to a letter per line on a 360 dp phone.
@@ -247,7 +248,11 @@ private fun ConfirmFinalize(
                 style = AppType.metadata,
                 color = OsTheme.colors.inkMuted,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 OsSecondaryButton(
                     text = stringResource(SignatureR.string.os_feature_signature_impl_cancel),
                     onClick = { onAction(SignatureOverlayAction.CancelFinalize) },
@@ -261,14 +266,46 @@ private fun ConfirmFinalize(
     }
 }
 
+/**
+ * A notice the layer says once, in whichever panel is open: the bar, the library or the maker. A tap dismisses it, and a screen reader
+ * reads it out when it appears, since the action that caused it (Save, Write) gives no other sign.
+ */
+@Composable
+internal fun NoticeLine(
+    notice: SignatureNotice,
+    onAction: (SignatureOverlayAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val failed = notice == SignatureNotice.NO_INK || notice == SignatureNotice.UNREADABLE ||
+        notice == SignatureNotice.MAKE_FAILED || notice == SignatureNotice.NO_CAMERA ||
+        notice == SignatureNotice.FINALIZE_FAILED || notice == SignatureNotice.CHANGE_FAILED
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onAction(SignatureOverlayAction.DismissNotice) }
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(vertical = 4.dp),
+    ) {
+        Text(
+            text = noticeText(notice),
+            style = AppType.metadata,
+            color = if (failed) OsTheme.colors.error else OsTheme.colors.inkMuted,
+        )
+    }
+}
+
 @Composable
 private fun noticeText(notice: SignatureNotice): String = when (notice) {
     SignatureNotice.SAVED -> stringResource(SignatureR.string.os_feature_signature_impl_saved)
     SignatureNotice.NO_INK -> stringResource(SignatureR.string.os_feature_signature_impl_no_ink)
     SignatureNotice.UNREADABLE -> stringResource(SignatureR.string.os_feature_signature_impl_picture_unreadable)
+    SignatureNotice.MAKE_FAILED -> stringResource(SignatureR.string.os_feature_signature_impl_maker_failed)
+    SignatureNotice.NO_CAMERA -> stringResource(SignatureR.string.os_feature_signature_impl_no_camera)
     SignatureNotice.NOTHING_PLACED -> stringResource(SignatureR.string.os_feature_signature_impl_nothing_placed)
     SignatureNotice.FINALIZED -> stringResource(SignatureR.string.os_feature_signature_impl_finalized)
     SignatureNotice.FINALIZE_FAILED -> stringResource(SignatureR.string.os_feature_signature_impl_finalize_failed)
+    SignatureNotice.PLACEMENTS_PRUNED -> stringResource(SignatureR.string.os_feature_signature_impl_placements_pruned)
+    SignatureNotice.CHANGE_FAILED -> stringResource(SignatureR.string.os_feature_signature_impl_change_failed)
 }
 
 private fun extrasOf(documentId: DocumentId): CreationExtras = MutableCreationExtras().apply {

@@ -222,8 +222,12 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
-        /** Schema 26: the generic Trash (Milestone R D3). Schema 25 was the destination profiles (M7 7.1, FR-SND-008). */
-        const val VERSION: Int = 28
+        /**
+         * Schema 30: no table change; the stored subtitles and the zero letterhead hashes are cleared (see MigrationSchema30.kt).
+         * Schema 29: the PDF copy link, the import hash, the export size, the stored sort keys and the upload queue's foreign key
+         * (the 2026-10-29 review, see MigrationSchema29.kt). Schema 28 was the automations (Milestone R, R.7).
+         */
+        const val VERSION: Int = 30
 
         const val NAME: String = "openscanner.db"
 
@@ -305,6 +309,11 @@ object DatabaseFactory {
                 MIGRATION_26_27,
                 // 27 -> 28 (Milestone R, R.7): the `automation` table, converted from rules and recipes. See MigrationAutomation.kt.
                 MIGRATION_27_28,
+                // 28 -> 29 (2026-10-29 review): PDF copy link, import hash, export size, sort keys, upload_job foreign key.
+                // Hand-written with a Kotlin backfill of the sort keys, see MigrationSchema29.kt.
+                MIGRATION_28_29,
+                // 29 -> 30 (A14-X, A9e-022): clears the stored subtitles and the zero letterhead hashes. See MigrationSchema30.kt.
+                MIGRATION_29_30,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

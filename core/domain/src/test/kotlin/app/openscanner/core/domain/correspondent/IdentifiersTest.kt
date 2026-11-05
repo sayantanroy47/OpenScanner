@@ -63,6 +63,12 @@ class IdentifiersTest {
     }
 
     @Test
+    fun `a labelled VAT number printed with dots between its groups is found without them`() {
+        val found = TaxIds.find("USt-IdNr. DE 136.695.976")
+        assertThat(found).containsExactly(FoundTaxId(TaxIdChecks.Kind.GERMAN_VAT, "DE136695976"))
+    }
+
+    @Test
     fun `a labelled UK VAT number is found by its country prefix when its check passes`() {
         val found = TaxIds.find("VAT: GB999999973")
         assertThat(found).containsExactly(FoundTaxId(TaxIdChecks.Kind.GB_VAT, "GB999999973"))

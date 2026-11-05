@@ -41,6 +41,11 @@
         <item quantity="other">%1$s, %2$s, %3$d more</item>
     </plurals>
     <string name="os_core_ui_advanced_term">%1$s (%2$s)</string>
+    <!-- The Advanced row says whether its list is open, for TalkBack. -->
+    <string name="os_core_ui_expanded">Expanded</string>
+    <!-- Read by TalkBack on a Do more row whose tool cannot be used on this document; %1$s is the plain reason. -->
+    <string name="os_core_ui_tool_unavailable">Not available: %1$s</string>
+    <string name="os_core_ui_collapsed">Collapsed</string>
 
     <!-- R.6 and R.fixB2: the Do more sheet, shared by the document screen and the viewer. -->
     <string name="os_core_ui_do_more">Do more</string>
@@ -50,6 +55,19 @@
         <item quantity="other">%1$d tools work on this document</item>
     </plurals>
     <!-- The crop editor, shared by the review screen and the camera's crop check. -->
-    <string name="os_core_ui_crop_hint">Drag a corner or an edge to fit the page</string>
+    <string name="os_core_ui_crop_hint">Drag a corner or an edge to fit the page. With a keyboard, the arrow keys move the chosen corner, Shift makes bigger steps, and the keys 1 to 4 choose a corner.</string>
     <string name="os_core_ui_cd_loupe">Magnifier</string>
+    <!-- A2-C04: the corners without a pointer. Lower case, so the names read inside a sentence. -->
+    <string name="os_core_ui_crop_corner_top_left">top left</string>
+    <string name="os_core_ui_crop_corner_top_right">top right</string>
+    <string name="os_core_ui_crop_corner_bottom_right">bottom right</string>
+    <string name="os_core_ui_crop_corner_bottom_left">bottom left</string>
+    <string name="os_core_ui_crop_up">up</string>
+    <string name="os_core_ui_crop_down">down</string>
+    <string name="os_core_ui_crop_left">left</string>
+    <string name="os_core_ui_crop_right">right</string>
+    <string name="os_core_ui_crop_move_action">Move %1$s corner %2$s</string>
+    <string name="os_core_ui_crop_moved">The %1$s corner is now %2$d%% across and %3$d%% down</string>
+    <string name="os_core_ui_crop_stuck">The %1$s corner cannot go any further %2$s</string>
+    <string name="os_core_ui_crop_selected">The %1$s corner is selected. Arrow keys move it.</string>
 </resources>

@@ -25,7 +25,7 @@ class OriginalPageSource(
         rendered: Boolean,
     ): List<ExportPage> = withContext(dispatchers.io) {
         val all = pagesOf(document)
-        val selected = spec.pageRange.indices(all.size).mapNotNull { index -> all.getOrNull(index) }
+        val selected = spec.pageIndices(all.size).mapNotNull { index -> all.getOrNull(index) }
 
         selected.mapNotNull { page ->
             val file = java.io.File(page.originalPath)

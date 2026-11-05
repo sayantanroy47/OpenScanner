@@ -30,6 +30,14 @@ class BarcodeActionsTest {
     }
 
     @Test
+    fun a_backslash_before_the_at_sign_does_not_show_the_wrong_host_either() {
+        // java.net.URI will not read a backslash, so this is the parser's host; a browser goes to evil.example.
+        val open = actions("https://evil.example\\@paypal.com/login").filterIsInstance<BarcodeAction.OpenUrl>().single()
+
+        assertThat(open.host).isEqualTo("evil.example")
+    }
+
+    @Test
     fun a_payment_request_can_only_be_copied() {
         val offered = actions("bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?amount=1")
 
@@ -110,10 +118,53 @@ class BarcodeActionsTest {
     }
 
     @Test
+    fun a_calendar_time_is_shown_as_a_date_and_time_and_other_text_is_left_as_it_was() {
+        val shown = IcalTime.display("20261008T140000Z", berlin)!!
+
+        assertThat(shown).contains("2026")
+        assertThat(shown).doesNotContain("T140000")
+        assertThat(IcalTime.display("20261008", berlin)).doesNotContain("20261008")
+        assertThat(IcalTime.display("tomorrow", berlin)).isEqualTo("tomorrow")
+        assertThat(IcalTime.display(null, berlin)).isNull()
+    }
+
+    @Test
     fun a_property_parameter_prefix_is_ignored_and_junk_is_null() {
         assertThat(IcalTime.parse("TZID=Europe/Berlin:20261008T140000", berlin)).isNotNull()
         assertThat(IcalTime.parse("tomorrow", berlin)).isNull()
         assertThat(IcalTime.parse("20261340T250000Z", berlin)).isNull()
         assertThat(IcalTime.parse(null, berlin)).isNull()
+    }
+
+    @Test
+    fun a_host_whose_letters_are_not_what_they_look_like_is_spelled_out() {
+        // "pаypal.com" with a Cyrillic a (U+0430).
+        assertThat(spelledHostOf("pаypal.com")).startsWith("xn--")
+        assertThat(spelledHostOf("paypal.com")).isNull()
+    }
+
+    @Test
+    fun a_time_with_a_named_zone_is_read_in_that_zone_and_an_unknown_name_falls_back() {
+        val newYork = IcalTime.zoneOf("America/New_York")!!
+        val expected = ZonedDateTime.of(2026, 10, 8, 9, 0, 0, 0, newYork).toInstant().toEpochMilli()
+
+        assertThat(IcalTime.parse("20261008T090000", newYork)).isEqualTo(expected)
+        // Read in Berlin's zone instead, the event would be six hours early.
+        assertThat(IcalTime.parse("20261008T090000", berlin)).isNotEqualTo(expected)
+        assertThat(IcalTime.zoneOf("Eastern Standard Time")).isNull()
+        assertThat(IcalTime.zoneOf(null)).isNull()
+    }
+
+    @Test
+    fun the_history_keeps_a_wifi_code_without_its_password_and_every_other_code_as_read() {
+        val kept = historyText("WIFI:T:WPA;S:Cafe\\;Net;P:secret123;H:true;;")
+        val wifi = BarcodeContentParser.parse(kept) as app.openscanner.engine.barcode.BarcodeContent.WiFi
+
+        assertThat(kept).doesNotContain("secret123")
+        assertThat(wifi.ssid).isEqualTo("Cafe;Net")
+        assertThat(wifi.hidden).isTrue()
+        assertThat(wifi.passwordNotKept()).isTrue()
+        assertThat(historyText("https://example.org")).isEqualTo("https://example.org")
+        assertThat(historyText("WIFI:T:nopass;S:Open;;")).isEqualTo("WIFI:T:nopass;S:Open;;")
     }
 }

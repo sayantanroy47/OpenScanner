@@ -139,4 +139,28 @@ class PageRuleReaderTest {
         reader.close()
         assertThat(document.closed).isTrue()
     }
+
+    @Test
+    fun a_closed_reader_finds_no_rules_and_renders_nothing() = runTest {
+        // The ViewModel lets go of the reader after Finalize replaced the file; a snap still in flight must not render on it.
+        val document = FakeDocument(ruleRows = 300..301)
+        val reader = PageRuleReader.open(FakeEngine(document), File("d.pdf"))
+        reader.close()
+        assertThat(reader.lines(0, 200f, 300f)).isEmpty()
+        assertThat(document.renders).isEqualTo(0)
+    }
+
+    @Test
+    fun closing_twice_closes_the_document_once() = runTest {
+        var closes = 0
+        val document = object : PdfDocument by FakeDocument() {
+            override suspend fun close() {
+                closes++
+            }
+        }
+        val reader = PageRuleReader.open(FakeEngine(document), File("d.pdf"))
+        reader.close()
+        reader.close()
+        assertThat(closes).isEqualTo(1)
+    }
 }

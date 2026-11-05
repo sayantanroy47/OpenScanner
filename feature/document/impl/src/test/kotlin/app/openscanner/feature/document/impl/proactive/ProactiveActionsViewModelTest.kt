@@ -61,8 +61,9 @@ class ProactiveActionsViewModelTest {
         ocr = noOcr(),
         extracted = noExtracted(),
         store = store,
-        insights = ProactiveInsights(store) { emptySet() },
+        insights = ProactiveInsights(store, dispatchers) { emptySet() },
         reminders = ReminderScheduler(store, queue),
+        dispatchers = dispatchers,
     )
 
     private suspend fun TestScope.open(viewModel: ProactiveViewModel) {

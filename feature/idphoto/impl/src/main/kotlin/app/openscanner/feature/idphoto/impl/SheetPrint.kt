@@ -17,6 +17,8 @@ import android.print.PrintManager
 import app.openscanner.core.domain.idphoto.PrintSheet
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 /**
  * The print sheet to a printer at its true size (M1 1.20-02): a one-page PDF exactly the sheet's size in points, with the sheet's
@@ -60,27 +62,40 @@ internal object SheetPrint {
             callback.onLayoutFinished(info, newAttributes != oldAttributes)
         }
 
+        /**
+         * The framework calls this on the main thread, and an A4 sheet at 300 dpi is a 35 MB bitmap to decode and compress, so
+         * the work runs on a thread of its own; the callback may be answered from any thread.
+         */
         override fun onWrite(
             pages: Array<out PageRange>?,
             destination: ParcelFileDescriptor,
             cancellationSignal: CancellationSignal?,
             callback: WriteResultCallback,
         ) {
-            val written = runCatching {
-                FileOutputStream(destination.fileDescriptor).use { out -> writePdf(jpeg, sheet, out) }
-            }
-            when {
-                cancellationSignal?.isCanceled == true -> callback.onWriteCancelled()
-                written.isSuccess -> callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-                else -> callback.onWriteFailed(null)
+            thread(name = "IdPhotoSheetPrint") {
+                val written = runCatching {
+                    FileOutputStream(destination.fileDescriptor).use { out -> writePdf(jpeg, sheet, out) }
+                }
+                when {
+                    cancellationSignal?.isCanceled == true -> callback.onWriteCancelled()
+                    written.isSuccess -> callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                    else -> callback.onWriteFailed(null)
+                }
             }
         }
     }
 
+    /**
+     * The sheet's page in PDF points, to the nearest point: A4 is 595 x 842. Cutting the fraction off made it 841 points tall,
+     * so the picture was squeezed 0.1 % on one axis only and the page no longer matched the A4 paper it was sent to.
+     */
+    internal fun pagePoints(sheet: PrintSheet.Sheet): Pair<Int, Int> =
+        (sheet.widthMm / MM_PER_INCH * POINTS_PER_INCH).roundToInt() to
+            (sheet.heightMm / MM_PER_INCH * POINTS_PER_INCH).roundToInt()
+
     /** The sheet as a one-page PDF of its true size. */
     fun writePdf(jpeg: File, sheet: PrintSheet.Sheet, out: java.io.OutputStream) {
-        val width = (sheet.widthMm / MM_PER_INCH * POINTS_PER_INCH).toInt()
-        val height = (sheet.heightMm / MM_PER_INCH * POINTS_PER_INCH).toInt()
+        val (width, height) = pagePoints(sheet)
         val bitmap = BitmapFactory.decodeFile(jpeg.absolutePath) ?: error("The sheet could not be read")
         val pdf = PdfDocument()
         try {

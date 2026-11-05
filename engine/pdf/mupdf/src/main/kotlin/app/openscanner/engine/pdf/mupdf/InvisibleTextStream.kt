@@ -29,7 +29,7 @@ internal object InvisibleTextStream {
         if (runs.isEmpty()) return ""
         val out = StringBuilder(64 + runs.size * 48)
         out.append("BT\n3 Tr\n")
-        runs.forEach { word ->
+        runs.forEachIndexed { index, word ->
             val runHeightPt = (word.bottom - word.top).coerceAtLeast(MIN_FRACTION) * pageHeightPt
             val runWidthPt = (word.right - word.left).coerceAtLeast(MIN_FRACTION) * pageWidthPt
             val x = word.left * pageWidthPt
@@ -47,13 +47,37 @@ internal object InvisibleTextStream {
             out.append('<')
             shown.forEach { out.append(String.format(Locale.US, "%04X", it.code)) }
             out.append("> Tj\n")
+            // A space between this word and the next one on the same line (A4a-014). Without it, copy and search in other readers
+            // run the words together. The space is its own run at the word's right edge, so the word's own scale, and the box its
+            // IoU is measured on, are unchanged.
+            if (index + 1 < runs.size && sameLine(word, runs[index + 1])) {
+                out.append("1 0 0 1 ").append((word.right * pageWidthPt).fmt()).append(' ').append(y.fmt()).append(" Tm\n")
+                out.append("100 Tz\n/").append(font).append(' ').append(runHeightPt.fmt()).append(" Tf\n")
+                out.append("<").append(String.format(Locale.US, "%04X", SPACE_CODE)).append("> Tj\n")
+            }
         }
         out.append("ET\n")
         return out.toString()
     }
 
+    /**
+     * Whether [next] sits on the same line as [word]: their boxes overlap vertically by more than half the shorter one. Words on
+     * one line share a baseline, so this is the test that picks the spaces to draw.
+     */
+    internal fun sameLine(word: PdfWord, next: PdfWord): Boolean {
+        val shorter = minOf(word.bottom - word.top, next.bottom - next.top)
+        val overlap = minOf(word.bottom, next.bottom) - maxOf(word.top, next.top)
+        return shorter > 0f && overlap > shorter * SAME_LINE_OVERLAP
+    }
+
     /** Three decimal places with a dot: a PDF number never uses a locale's decimal comma. */
     private fun Float.fmt(): String = String.format(Locale.US, "%.3f", this)
+
+    /** The code of a space in the glyphless font, which maps every code to the one empty glyph (see [GlyphlessFont]). */
+    private const val SPACE_CODE = 0x20
+
+    /** The share of the shorter box two words on one line must overlap vertically. */
+    private const val SAME_LINE_OVERLAP = 0.5f
 
     private const val MIN_FRACTION = 0.0001f
     private const val MIN_SCALE = 1f

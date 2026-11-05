@@ -4,10 +4,13 @@ package app.openscanner.feature.document.impl.proactive
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.extract.MetadataField
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.core.domain.proactive.ActionRecord
 import app.openscanner.core.domain.proactive.ChainStep
 import app.openscanner.core.domain.proactive.DocumentLink
@@ -27,6 +30,8 @@ import app.openscanner.core.domain.proactive.ReminderScheduler
 import app.openscanner.core.domain.proactive.UserConfirmation
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Page
+import app.openscanner.core.model.PageId
 import app.openscanner.feature.document.impl.DocumentViewModel
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -36,7 +41,6 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,11 +50,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** What the proactive section says once after an action, for the screen to show. */
 enum class ProactiveNotice {
@@ -77,6 +82,10 @@ data class ProactiveUiState(
     val pendingAction: ActionRecord? = null,
     /** The phone numbers, e-mails, links, addresses, dates and amounts in the text, in reading order (FR-OCR-018). */
     val entities: List<FoundEntity> = emptyList(),
+    /** Pages whose text has never been read, so there is nothing for the lists above to find on them (A3-021). */
+    val unreadPages: Int = 0,
+    /** Pages whose text was read from an earlier picture of the page, and is out of date, so it is not used (A3-021). */
+    val stalePages: Int = 0,
     val pageSet: PageSetReport = PageSetReport.NONE,
     val duplicates: List<DuplicateMatch> = emptyList(),
     val related: List<RelatedMatch> = emptyList(),
@@ -153,6 +162,7 @@ class ProactiveViewModel(
     private val store: ProactiveStore,
     private val insights: ProactiveInsights,
     private val reminders: ReminderScheduler,
+    private val dispatchers: AppDispatchers,
 ) : ViewModel() {
     /** The factory that reads the document id from the extras. See [DocumentViewModel] for why the key is shared. */
     @AssistedFactory
@@ -179,9 +189,17 @@ class ProactiveViewModel(
         val report: DocumentReport = DocumentReport(PageSetReport.NONE, emptyList(), emptyList()),
         val chain: List<ChainStep> = emptyList(),
         val titles: Map<DocumentId, String> = emptyMap(),
+        val unreadPages: Int = 0,
+        val stalePages: Int = 0,
     )
 
     private val screen = MutableStateFlow(Screen())
+
+    /**
+     * Each page's recorded read, kept while its key is the same (A8b-023): a burst of writes reads the text of the pages that
+     * changed, not of every page of the document.
+     */
+    private val readCache = ConcurrentHashMap<PageId, PageRead>()
 
     /** Counts the link changes, so the analysis is worked out again after one (the chain depends on the links). */
     private val linkChanges = MutableStateFlow(0)
@@ -221,6 +239,8 @@ class ProactiveViewModel(
             actions = actions.filter { it.state != DueState.DISMISSED },
             pendingAction = local.pendingAction,
             entities = result.entities,
+            unreadPages = result.unreadPages,
+            stalePages = result.stalePages,
             pageSet = result.report.pageSet,
             duplicates = result.report.duplicates,
             related = result.report.related,
@@ -247,18 +267,18 @@ class ProactiveViewModel(
             }
 
             is ProactiveAction.ConfirmReminder -> {
-                viewModelScope.launch { confirm(action.confirmation) }
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") { confirm(action.confirmation) }
             }
 
             is ProactiveAction.TakeBackReminder -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") {
                     reminders.cancel(action.confirmation, action.due, now())
                     screen.update { it.copy(notice = ProactiveNotice.REMINDER_TAKEN_BACK) }
                 }
             }
 
             is ProactiveAction.DismissDue -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") {
                     store.setDueState(action.due.id, DueState.DISMISSED, reminderAt = null, now = now())
                 }
             }
@@ -272,18 +292,18 @@ class ProactiveViewModel(
             }
 
             is ProactiveAction.ConfirmActionReminder -> {
-                viewModelScope.launch { confirmAction(action.confirmation) }
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") { confirmAction(action.confirmation) }
             }
 
             is ProactiveAction.TakeBackActionReminder -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") {
                     reminders.cancelAction(action.confirmation, action.action, now())
                     screen.update { it.copy(notice = ProactiveNotice.REMINDER_TAKEN_BACK) }
                 }
             }
 
             is ProactiveAction.DismissAction -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") {
                     store.setActionState(action.action.id, DueState.DISMISSED, reminderAt = null, now = now())
                 }
             }
@@ -297,8 +317,8 @@ class ProactiveViewModel(
             }
 
             is ProactiveAction.Link -> {
-                viewModelScope.launch {
-                    if (action.target == documentId) return@launch
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") {
+                    if (action.target == documentId) return@launchSafely
                     store.addLink(DocumentLink(from = documentId, to = action.target, kind = action.kind), now())
                     screen.update { it.copy(linking = false, notice = ProactiveNotice.LINKED) }
                     linkChanges.update { it + 1 }
@@ -306,7 +326,7 @@ class ProactiveViewModel(
             }
 
             is ProactiveAction.Unlink -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") {
                     store.removeLink(documentId, action.target)
                     store.removeLink(action.target, documentId)
                     screen.update { it.copy(notice = ProactiveNotice.UNLINKED) }
@@ -348,20 +368,35 @@ class ProactiveViewModel(
         }
     }
 
+    /** Where a page's recorded text came from: its text file, its picture and the render revision (A8b-023). */
+    private data class PageReadKey(val textStamp: Pair<Long, Long>, val picture: Long, val revision: String)
+
+    /** A page's recorded read, and the size of its text file (zero when it was never read), kept while its key is the same. */
+    private class PageRead(val key: PageReadKey, val read: OcrPageResult?, val textFileSize: Long)
+
     /** Reads every page's recognised text and works out what it says, and how the document is related. */
     private suspend fun analyse(): Analysis {
         val pages = repository.pages(documentId)
         val locale = Locale.getDefault()
         val today = LocalDate.now()
-        val texts = pages.map { page -> ocr.readRecorded(page)?.text.orEmpty() }
+        val reads = pages.map { page -> readOf(page) }
+        readCache.keys.retainAll(pages.mapTo(HashSet()) { it.id })
+        val texts = reads.map { it.read?.text.orEmpty() }
+        // A page with no text to use is either never read (no text file) or read from a picture that has changed since (a stale file).
+        var unread = 0
+        var stale = 0
+        for (read in reads) {
+            if (read.read != null) continue
+            if (read.textFileSize == 0L) unread++ else stale++
+        }
         // The text work is CPU-bound and runs on the default pool, not on the main thread the analysis is started on.
-        val entities = withContext(Dispatchers.Default) {
+        val entities = withContext(dispatchers.default) {
             texts.flatMapIndexed { index, text ->
                 EntityFinder.find(text, pageIndex = index, locale = locale, today = today)
             }
         }
         val issuer = extracted.get(documentId).firstOrNull { it.field == MetadataField.ISSUER }?.value
-        val report = withContext(Dispatchers.Default) { insights.report(documentId, texts, issuer) }
+        val report = withContext(dispatchers.default) { insights.report(documentId, texts, issuer) }
         val chain = insights.chainOf(documentId)
         val named = buildSet {
             report.related.forEach { add(it.documentId) }
@@ -369,7 +404,28 @@ class ProactiveViewModel(
             chain.forEach { add(it.documentId) }
         }
         val titles = named.mapNotNull { id -> repository.document(id)?.let { id to it.title } }.toMap()
-        return Analysis(entities = entities, report = report, chain = chain, titles = titles)
+        return Analysis(
+            entities = entities,
+            report = report,
+            chain = chain,
+            titles = titles,
+            unreadPages = unread,
+            stalePages = stale,
+        )
+    }
+
+    /**
+     * The recorded read of [page], from the cache when its text file, its picture and its render revision are as they were when it
+     * was last read (A8b-023). The file stamps are read on each analysis; the text itself only when one of them has moved.
+     */
+    private suspend fun readOf(page: Page): PageRead {
+        val textStamp = ocr.resultStamp(page)
+        val picture = withContext(dispatchers.io) { File(page.renderPath ?: page.originalPath).lastModified() }
+        val key = PageReadKey(textStamp, picture, page.renderRevision)
+        readCache[page.id]?.takeIf { it.key == key }?.let { return it }
+        val fresh = PageRead(key, ocr.readRecorded(page), textStamp.second)
+        readCache[page.id] = fresh
+        return fresh
     }
 
     private fun now(): Long = System.currentTimeMillis()

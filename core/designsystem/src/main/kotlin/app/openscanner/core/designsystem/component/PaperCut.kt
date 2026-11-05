@@ -9,7 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -65,26 +65,30 @@ fun PaperCutIcon(
 ) {
     val dark = OsTheme.spec.dark
     val palette = remember(dark) { CutPalette.of(dark) }
-    val drift = if (float && OsTheme.motion.animationsEnabled) {
+    // The drift is read in the layer block, not during composition: an infinite animation read in composition would
+    // recompose this icon on every frame, and rebuild its paths with it.
+    val drift: State<Float>? = if (float && OsTheme.motion.animationsEnabled) {
         val transition = rememberInfiniteTransition(label = "paperCutFloat")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(FLOAT_MILLIS), RepeatMode.Reverse),
             label = "paperCutDrift",
         )
-        value
     } else {
-        0f
+        null
     }
+    // The parsed outlines outlive each frame: a floating piece redraws for as long as it floats, and parsing its path strings on
+    // every frame was the same allocation the empty scenes had (A13c-017).
+    val paths = remember { HashMap<String, Path>() }
     Canvas(
         modifier
             .size(size)
-            .graphicsLayer { translationY = -drift * FLOAT_DP.dp.toPx() },
+            .graphicsLayer { translationY = -(drift?.value ?: 0f) * FLOAT_DP.dp.toPx() },
     ) {
         val unit = this.size.minDimension / GRID
         scale(unit, unit, pivot = Offset.Zero) {
-            CutCanvas(this, palette).draw(art)
+            CutCanvas(this, palette, paths).draw(art)
         }
     }
 }
@@ -128,7 +132,12 @@ internal data class CutPalette(
 }
 
 /** Draws on an 80-unit grid. Every layer is a path with a stacked soft shadow, a lit fill and a hairline edge. */
-internal class CutCanvas(private val scope: DrawScope, private val palette: CutPalette) {
+internal class CutCanvas(
+    private val scope: DrawScope,
+    private val palette: CutPalette,
+    /** Parsed outlines, keyed by fill rule and path data, kept by the caller across frames. */
+    private val paths: MutableMap<String, Path> = HashMap(),
+) {
     private fun paper(top: Float, bottom: Float) = Brush.verticalGradient(
         0f to palette.top,
         1f to palette.bottom,
@@ -271,8 +280,9 @@ internal class CutCanvas(private val scope: DrawScope, private val palette: CutP
         layer(rect(36f, 34f, 8f, 24f, radius = 4f), saffron(34f, 58f))
     }
 
-    private fun path(d: String, evenOdd: Boolean = false): Path =
+    private fun path(d: String, evenOdd: Boolean = false): Path = paths.getOrPut("$evenOdd|$d") {
         PathParser().parsePathString(d).toPath().apply { if (evenOdd) fillType = PathFillType.EvenOdd }
+    }
 
     private fun circle(cx: Float, cy: Float, r: Float) =
         "M${cx - r} ${cy}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"

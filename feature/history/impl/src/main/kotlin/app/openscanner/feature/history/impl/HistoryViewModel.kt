@@ -4,6 +4,8 @@ package app.openscanner.feature.history.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.versions.DocumentVersions
 import app.openscanner.core.data.versions.VersionRecord
 import app.openscanner.core.model.DocumentId
@@ -18,13 +20,12 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -127,6 +128,7 @@ class HistoryViewModel(
     private val versions: DocumentVersions,
     private val editor: PdfEditor,
     private val rasterizer: DocumentRasterizer,
+    private val dispatchers: AppDispatchers,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(HistoryViewModel::class)
@@ -154,7 +156,7 @@ class HistoryViewModel(
     private var undoTarget: String? = null
 
     init {
-        viewModelScope.launch { load() }
+        viewModelScope.launchSafely("history.load") { load() }
     }
 
     fun onAction(action: HistoryAction) {
@@ -168,8 +170,20 @@ class HistoryViewModel(
         }
     }
 
+    /**
+     * Runs one read or write against the library's stores. A failure is not the app's to end on (A9c-X03): it comes back as null, and a
+     * cancellation is rethrown so a superseded run stops at once.
+     */
+    private suspend fun <T> store(block: suspend () -> T): T? = try {
+        block()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Exception) {
+        null
+    }
+
     private suspend fun load() {
-        val document = documents.document(documentId)
+        val document = store { documents.document(documentId) }
         if (document == null) {
             _state.update { it.copy(loading = false, missing = true) }
             return
@@ -179,10 +193,13 @@ class HistoryViewModel(
         _state.update { it.copy(loading = false) }
     }
 
-    /** Reads the versions and their storage cost again. A selection whose version is gone is cleared, with its preview. */
+    /**
+     * Reads the versions and their storage cost again. A selection whose version is gone is cleared, with its preview. When the versions
+     * cannot be read, the list on screen stays as it was.
+     */
     private suspend fun reload() {
-        val listed = versions.list(documentId.value)
-        val bytes = versions.storageCost(documentId.value)
+        val listed = store { versions.list(documentId.value) } ?: return
+        val bytes = store { versions.storageCost(documentId.value) } ?: 0L
         _state.update { state ->
             val selected = state.selectedId?.takeIf { id -> listed.any { it.id == id } }
             state.copy(
@@ -202,7 +219,7 @@ class HistoryViewModel(
         val version = _state.value.versions.firstOrNull { it.id == versionId } ?: return
         _state.update { it.copy(selectedId = versionId, preview = HistoryPreview.None, confirmingDelete = false) }
         previewJob?.cancel()
-        previewJob = viewModelScope.launch {
+        previewJob = viewModelScope.launchSafely("history.preview") {
             val preview = previewOf(version)
             _state.update { if (it.selectedId == versionId) it.copy(preview = preview) else it }
         }
@@ -214,32 +231,35 @@ class HistoryViewModel(
         else -> HistoryPreview.Unavailable
     }
 
+    /** A PDF that cannot be drawn (damaged, or the renderer refused it) is shown as unavailable, not as a crash (A9c-X03). */
     private suspend fun pdfPreview(versionId: String): HistoryPreview {
-        val file = versions.fileOf(versionId) ?: return HistoryPreview.Unavailable
-        val page = rasterizer.render(file, 0, dpi = PREVIEW_DPI, maxLongEdgePx = PREVIEW_MAX_EDGE_PX)
+        val file = store { versions.fileOf(versionId) } ?: return HistoryPreview.Unavailable
+        val page = store { rasterizer.render(file, 0, dpi = PREVIEW_DPI, maxLongEdgePx = PREVIEW_MAX_EDGE_PX) }
             ?: return HistoryPreview.Unavailable
         return HistoryPreview.Page(page.jpeg, page.widthPx, page.heightPx)
     }
 
     /** A page list is small text, but it is still a file read, so it is done off the main thread. */
     private suspend fun manifestPreview(versionId: String): HistoryPreview {
-        val file = versions.fileOf(versionId) ?: return HistoryPreview.Unavailable
-        val text = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() } ?: return HistoryPreview.Unavailable
+        val file = store { versions.fileOf(versionId) } ?: return HistoryPreview.Unavailable
+        val text = withContext(dispatchers.io) { runCatching { file.readText() }.getOrNull() } ?: return HistoryPreview.Unavailable
         val count = manifestPageCount(text) ?: return HistoryPreview.Unavailable
         return HistoryPreview.Pages(count)
     }
 
     private fun restore(versionId: String) {
-        viewModelScope.launch {
-            val before = versions.list(documentId.value).map { it.id }.toSet()
-            val restored = versions.restore(documentId.value, versionId) { file -> pageCountOf(file) }
-            if (!restored) {
+        viewModelScope.launchSafely("history.restore") {
+            // The versions before the restore are read first, so the restore version it adds can be told apart; a failed read refuses the
+            // restore rather than guessing which version is new.
+            val before = store { versions.list(documentId.value).map { it.id }.toSet() }
+            val restored = before != null && store { versions.restore(documentId.value, versionId) { file -> pageCountOf(file) } } == true
+            if (before == null || !restored) {
                 _state.update { it.copy(message = HistoryMessage.RESTORE_FAILED) }
-                return@launch
+                return@launchSafely
             }
             // The restore kept the state it replaced as a new restore version; that version is what Undo brings back.
-            undoTarget = versions.list(documentId.value)
-                .firstOrNull { it.tool == DocumentVersions.TOOL_RESTORE && it.id !in before }
+            undoTarget = store { versions.list(documentId.value) }
+                ?.firstOrNull { it.tool == DocumentVersions.TOOL_RESTORE && it.id !in before }
                 ?.id
             reload()
             _state.update {
@@ -251,8 +271,8 @@ class HistoryViewModel(
     private fun undoRestore() {
         val target = undoTarget ?: return
         undoTarget = null
-        viewModelScope.launch {
-            val undone = versions.restore(documentId.value, target) { file -> pageCountOf(file) }
+        viewModelScope.launchSafely("history.undoRestore") {
+            val undone = store { versions.restore(documentId.value, target) { file -> pageCountOf(file) } } == true
             reload()
             _state.update { it.copy(message = if (undone) HistoryMessage.UNDONE else HistoryMessage.UNDO_FAILED) }
         }
@@ -261,9 +281,9 @@ class HistoryViewModel(
     private fun deleteVersion(versionId: String) {
         // The confirm sheet goes in the same change that starts the delete, so a second tap cannot ask twice.
         _state.update { it.copy(confirmingDelete = false) }
-        viewModelScope.launch {
-            versions.delete(versionId)
-            val gone = versions.list(documentId.value).none { it.id == versionId }
+        viewModelScope.launchSafely("history.delete") {
+            store { versions.delete(versionId) }
+            val gone = store { versions.list(documentId.value).none { it.id == versionId } } == true
             reload()
             _state.update {
                 it.copy(
@@ -275,6 +295,7 @@ class HistoryViewModel(
     }
 
     /** The page count of a PDF file, read by the editor; null when it cannot be opened. */
-    private suspend fun pageCountOf(file: File): Int? =
+    private suspend fun pageCountOf(file: File): Int? = store {
         (editor.inspect(file.absolutePath, null) as? PdfOpenResult.Opened)?.info?.pageCount
+    }
 }

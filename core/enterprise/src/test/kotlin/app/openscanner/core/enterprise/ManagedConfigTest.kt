@@ -109,4 +109,66 @@ class ManagedConfigTest {
 
         assertThat(config.isAnySet).isTrue()
     }
+
+    @Test
+    fun `a read that fails keeps the last configuration in force`() {
+        val restricted = ManagedConfig(disableCloud = true, forceAppLock = true)
+
+        assertThat(ManagedConfigSource.choose(fresh = null, previous = restricted)).isEqualTo(restricted)
+    }
+
+    @Test
+    fun `a read that fails before any configuration was read gives the unrestricted default`() {
+        assertThat(ManagedConfigSource.choose(fresh = null, previous = null)).isEqualTo(ManagedConfig.NONE)
+    }
+
+    @Test
+    fun `a successful read replaces the last configuration, including with none`() {
+        val restricted = ManagedConfig(disableCloud = true)
+
+        assertThat(ManagedConfigSource.choose(fresh = ManagedConfig.NONE, previous = restricted)).isEqualTo(ManagedConfig.NONE)
+    }
+
+    @Test
+    fun `a kept configuration reads back the same, with every property`() {
+        val config = ManagedConfig(
+            allowedDestinations = setOf("folder", "drive"),
+            disableCloud = true,
+            disableAi = true,
+            forceAppLock = true,
+            forceSecureScreen = true,
+            disableWifiTransfer = true,
+            defaultEmailRecipient = "it@example.org",
+            allowAuditExport = true,
+        )
+        val stored = config.toStored()
+
+        assertThat(ManagedConfig.fromStored { key -> stored[key] }).isEqualTo(config)
+    }
+
+    @Test
+    fun `an empty destination allowlist is kept as empty, so it still allows nothing`() {
+        val stored = ManagedConfig(allowedDestinations = emptySet()).toStored()
+
+        assertThat(ManagedConfig.fromStored { key -> stored[key] }.allowedDestinations).isEmpty()
+    }
+
+    @Test
+    fun `a kept configuration with nothing set reads back as the unrestricted default`() {
+        val stored = ManagedConfig.NONE.toStored()
+
+        assertThat(ManagedConfig.fromStored { key -> stored[key] }).isEqualTo(ManagedConfig.NONE)
+        assertThat(stored.containsKey(ManagedConfig.Keys.DEFAULT_EMAIL_RECIPIENT)).isFalse()
+        assertThat(stored.containsKey(ManagedConfig.Keys.ALLOWED_DESTINATIONS)).isFalse()
+    }
+
+    @Test
+    fun `a kept value of the wrong type is read as unrestricted, not as a restriction`() {
+        val mistyped = mapOf<String, Any>(ManagedConfig.Keys.DISABLE_CLOUD to 1, ManagedConfig.Keys.DEFAULT_EMAIL_RECIPIENT to 5)
+
+        val config = ManagedConfig.fromStored { key -> mistyped[key] }
+
+        assertThat(config.disableCloud).isFalse()
+        assertThat(config.defaultEmailRecipient).isNull()
+    }
 }

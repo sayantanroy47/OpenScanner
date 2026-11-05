@@ -129,8 +129,12 @@ Java_app_openscanner_engine_imaging_codec_JpegCodec_nativeEncode(
     if (rgb == NULL || width <= 0 || height <= 0) {
         return (*env)->NewByteArray(env, 0);
     }
-    const jsize expected = width * height * 3;
-    if ((*env)->GetArrayLength(env, rgb) < expected) {
+    /*
+     * Counted in 64 bits: `width * height * 3` as an int overflows for a large picture (to a negative number, which any array
+     * passes), and the encoder would then read the rows past the array's end (M2-013). JPEG's own limit is 65,500 a side.
+     */
+    if (width > 65500 || height > 65500 ||
+        (int64_t)(*env)->GetArrayLength(env, rgb) < (int64_t)width * (int64_t)height * 3) {
         return (*env)->NewByteArray(env, 0);
     }
 
@@ -238,6 +242,19 @@ Java_app_openscanner_engine_imaging_codec_JpegCodec_nativeDecode(
     cinfo.out_color_space = JCS_RGB;
     jpeg_start_decompress(&cinfo);
 
+    /*
+     * The size is checked in 64 bits before anything is allocated. On armeabi-v7a `size_t` is 32 bits, so a 65,500-pixel-square
+     * file's 12.8 GB wrapped round to a small buffer that the scanlines then overran; and a result past the largest Java array
+     * could not be handed back anyway (M2-014).
+     */
+    const uint64_t wanted = (uint64_t)cinfo.output_width * (uint64_t)cinfo.output_components * (uint64_t)cinfo.output_height;
+    if (wanted > (uint64_t)INT32_MAX) {
+        snprintf(os_error.message, sizeof(os_error.message), "The picture is too large to decode (%u x %u)",
+                 (unsigned)cinfo.output_width, (unsigned)cinfo.output_height);
+        jpeg_destroy_decompress(&cinfo);
+        free(in);
+        return (*env)->NewByteArray(env, 0);
+    }
     const size_t row_stride = (size_t)cinfo.output_width * (size_t)cinfo.output_components;
     const size_t total = row_stride * (size_t)cinfo.output_height;
     out = (unsigned char *)malloc(total > 0 ? total : 1u);
@@ -370,7 +387,14 @@ Java_app_openscanner_engine_imaging_codec_JpegStreamWriter_nativeWrite(
     os_stream *stream = (os_stream *)(intptr_t)handle;
     if (stream == NULL || rgb == NULL || rows <= 0) return JNI_FALSE;
     const size_t row_bytes = (size_t)stream->cinfo.image_width * 3u;
-    if ((size_t)(*env)->GetArrayLength(env, rgb) < row_bytes * (size_t)rows) return JNI_FALSE;
+    /*
+     * Only the rows the picture still has are written, so they are what the array must hold; checked in 64 bits, as a 32-bit
+     * `size_t` product of a wide row and a large count wrapped round and let a short array through (M2-015).
+     */
+    const JDIMENSION left = stream->cinfo.image_height - stream->cinfo.next_scanline;
+    if ((uint64_t)rows > (uint64_t)left) rows = (jint)left;
+    if (rows <= 0) return JNI_TRUE;
+    if ((uint64_t)(*env)->GetArrayLength(env, rgb) < (uint64_t)row_bytes * (uint64_t)rows) return JNI_FALSE;
     jbyte *pixels = (*env)->GetByteArrayElements(env, rgb, NULL);
     if (pixels == NULL) return JNI_FALSE;
     if (setjmp(os_error.jump)) {

@@ -65,9 +65,14 @@ fun QuadOverlay(
 
     // The glow that runs over the edge for a moment as it closes.
     val pulse = remember { Animatable(0f) }
+    // When the phone last ticked for a lock (A1b-021): a readiness that flickers at the edge of the gates locked and unlocked
+    // several times a second, and the phone buzzed with each. One tick per lock that follows a pause is the signal.
+    val lastSnap = remember { longArrayOf(Long.MIN_VALUE / 2) }
     LaunchedEffect(locked, quad != null) {
         if (locked && quad != null) {
-            haptics.perform(HapticCue.SNAP)
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastSnap[0] >= SNAP_GAP_MILLIS) haptics.perform(HapticCue.SNAP)
+            lastSnap[0] = now
             if (motion) {
                 pulse.snapTo(1f)
                 pulse.animateTo(0f, tween(PULSE_MILLIS))
@@ -96,7 +101,8 @@ fun QuadOverlay(
         if (quad == null) return@Box
         Canvas(Modifier.fillMaxSize()) {
             val path = scratch.outline
-            for (page in listOf(quad) + others) {
+            for (index in -1 until others.size) {
+                val page = if (index < 0) quad else others[index]
                 val corners = page.toPixels(size.width, size.height)
                 path.reset()
                 path.moveTo(corners[0].x, corners[0].y)
@@ -109,7 +115,7 @@ fun QuadOverlay(
                     tracedEdge(path, accent, phase?.value ?: 0f, scratch)
                 }
                 if (locked) {
-                    brackets(corners, ink)
+                    brackets(corners, ink, scratch)
                 } else {
                     corners.forEach { drawCircle(ink, radius = HANDLE_DP.dp.toPx(), center = it) }
                 }
@@ -135,6 +141,9 @@ private class TraceScratch {
     val outline = Path()
     val segment = Path()
     val measure = PathMeasure()
+
+    /** One corner's bracket, drawn and reset in turn. */
+    val bracket = Path()
 }
 
 /** A faint outline with a short run of light travelling round it, [phase] of the way along. */
@@ -155,14 +164,15 @@ private fun DrawScope.tracedEdge(path: Path, accent: Color, phase: Float, scratc
 }
 
 /** White corner brackets: two short strokes along the edges from each corner. */
-private fun DrawScope.brackets(corners: List<Offset>, ink: Color) {
+private fun DrawScope.brackets(corners: List<Offset>, ink: Color, scratch: TraceScratch) {
     val arm = BRACKET_DP.dp.toPx()
     val stroke = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     for (i in corners.indices) {
         val here = corners[i]
         val next = corners[(i + 1) % corners.size]
         val previous = corners[(i + corners.size - 1) % corners.size]
-        val bracket = Path().apply {
+        val bracket = scratch.bracket.apply {
+            reset()
             val a = toward(here, previous, arm)
             val b = toward(here, next, arm)
             moveTo(a.x, a.y)
@@ -183,18 +193,6 @@ private fun toward(from: Offset, to: Offset, distance: Float): Offset {
     return Offset(from.x + dx / length * distance, from.y + dy / length * distance)
 }
 
-/** A rectangle inset from the viewfinder's edges, closed, for the search light to travel round. */
-internal fun insetFrame(width: Float, height: Float): List<Offset> {
-    if (width <= 0f || height <= 0f) return emptyList()
-    val dx = width * SEARCH_INSET
-    val dy = height * SEARCH_INSET
-    val a = Offset(dx, dy)
-    val b = Offset(width - dx, dy)
-    val c = Offset(width - dx, height - dy)
-    val d = Offset(dx, height - dy)
-    return listOf(a, b, c, d, a)
-}
-
 /** The four corners in pixels of a `width x height` view. */
 internal fun Quad.toPixels(width: Float, height: Float): List<Offset> =
     points.map { Offset(it.x * width, it.y * height) }
@@ -203,13 +201,15 @@ private const val FILL_ALPHA = 0.14f
 private const val HANDLE_DP = 3.5f
 private const val EDGE_DP = 2.5f
 private const val BRACKET_DP = 20f
-private const val SEARCH_INSET = 0.1f
 
 /** One lap of the light round the page. */
 private const val TRACE_MILLIS = 1100
 
 /** How much of the edge the travelling light covers. */
 private const val TRACE_FRACTION = 0.16f
+
+/** The shortest time between two lock ticks: a lock that flickers back within it is not ticked again. */
+private const val SNAP_GAP_MILLIS = 1_500L
 
 /** How long the closing glow takes to fade. */
 private const val PULSE_MILLIS = 650

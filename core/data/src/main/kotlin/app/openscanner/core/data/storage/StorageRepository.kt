@@ -24,8 +24,8 @@ data class DocumentUsage(
  *
  * What is cleared is only what can be made again: render caches (a page's rendered view, redone on the next view) and the export
  * cache (a share or save, redone on the next one). Originals, thumbnails, OCR text, version snapshots and voice notes are never
- * cleared here: they are what the person keeps. The screen asks before it calls any of these; nothing here can be undone, and nothing
- * needs to be, because the cleared files come back on their own.
+ * cleared here: they are what the person keeps. The clean-up acts at once; nothing needs confirming, because what it removes comes back
+ * on its own.
  *
  * Compacting originals is not offered: an original is the immutable capture (ADR-0004), and re-encoding it would change what the
  * person scanned.
@@ -65,13 +65,13 @@ class StorageRepository(
         }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_storage_clear", it)) })
     }
 
-    /** Empties the export cache. Returns the bytes freed. */
+    /**
+     * Empties the export cache except live work (a LAN transfer's session and shared files, signature captures, and anything written in
+     * the last couple of minutes). Returns the bytes actually freed, as [FileStore.clearExportCache] measured them.
+     */
     suspend fun clearExports(): OsResult<Long> = withContext(dispatchers.io) {
-        runCatching {
-            val before = fileStore.libraryBreakdown().exportBytes
-            fileStore.clearExportCache()
-            before
-        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_storage_clear", it)) })
+        runCatching { fileStore.clearExportCache() }
+            .fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_storage_clear", it)) })
     }
 
     companion object {

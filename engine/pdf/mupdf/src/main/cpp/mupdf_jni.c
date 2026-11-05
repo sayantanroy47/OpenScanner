@@ -19,6 +19,7 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
+#include "jni_text.h"
 #include "text_font.h"
 
 typedef struct {
@@ -28,8 +29,10 @@ typedef struct {
     char error[256];
 } PdfWriter;
 
+// Keeps the caught error's message and marks the error handled (fz_catch does not, and the next throw would log the old
+// error as unhandled).
 static void remember(PdfWriter *w, fz_context *ctx) {
-    const char *message = fz_caught_message(ctx);
+    const char *message = fz_convert_error(ctx, NULL);
     strncpy(w->error, message ? message : "unknown error", sizeof(w->error) - 1);
     w->error[sizeof(w->error) - 1] = '\0';
 }
@@ -93,7 +96,7 @@ JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_lastEr
     JNIEnv *env, jclass clazz, jlong handle) {
     (void)clazz;
     PdfWriter *w = (PdfWriter *)(intptr_t)handle;
-    return (*env)->NewStringUTF(env, w == NULL ? "no writer" : w->error);
+    return os_jstring_of(env, w == NULL ? "no writer" : w->error);
 }
 
 // The shared text font: made once per document, in text_font.c, and kept for the pages that draw text with it.
@@ -149,6 +152,11 @@ static pdf_obj *add_image(fz_context *ctx, pdf_document *doc, JNIEnv *env, jint 
             pdf_dict_put_int(ctx, parms, PDF_NAME(K), -1);
             pdf_dict_put_int(ctx, parms, PDF_NAME(Columns), width);
             pdf_dict_put_int(ctx, parms, PDF_NAME(Rows), height);
+            // The encoder reads (width + 7) / 8 bytes a row for `height` rows; a shorter array would be read past its end.
+            if (width <= 0 || height <= 0) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a bilevel page has a size");
+            if ((size_t)(*env)->GetArrayLength(env, bytes) < ((size_t)width + 7) / 8 * (size_t)height) {
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "the bilevel page is shorter than its size");
+            }
             jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
             if (data == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory reading the bilevel page");
             fz_try(ctx) {
@@ -226,15 +234,18 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_attach(
     PdfWriter *w = (PdfWriter *)(intptr_t)handle;
     fz_context *ctx = w->ctx;
     pdf_document *doc = w->doc;
-    const char *file_name = (*env)->GetStringUTFChars(env, name, NULL);
-    const char *mime_type = (*env)->GetStringUTFChars(env, mime, NULL);
+    // Standard UTF-8, so a file name with an emoji is written whole (see jni_text.h).
+    char *file_name = os_utf8_of(env, name);
+    char *mime_type = file_name != NULL ? os_utf8_of(env, mime) : NULL;
     fz_buffer *contents = NULL;
+    pdf_obj *spec = NULL;
     int result = 0;
     fz_var(contents);
+    fz_var(spec);
     fz_try(ctx) {
         if (file_name == NULL || mime_type == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
         contents = buffer_of(ctx, env, data);
-        pdf_obj *spec = pdf_add_embedded_file(ctx, doc, file_name, mime_type, contents, -1, -1, 0);
+        spec = pdf_add_embedded_file(ctx, doc, file_name, mime_type, contents, -1, -1, 0);
         pdf_obj *root = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
         pdf_obj *names = pdf_dict_get(ctx, root, PDF_NAME(Names));
         if (names == NULL) names = pdf_dict_put_dict(ctx, root, PDF_NAME(Names), 1);
@@ -246,14 +257,16 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_attach(
         pdf_array_push(ctx, list, spec);
     }
     fz_always(ctx) {
+        // The array holds its own reference; the one pdf_add_embedded_file returned is ours to release, on every path.
+        pdf_drop_obj(ctx, spec);
         fz_drop_buffer(ctx, contents);
     }
     fz_catch(ctx) {
         remember(w, ctx);
         result = -1;
     }
-    if (file_name != NULL) (*env)->ReleaseStringUTFChars(env, name, file_name);
-    if (mime_type != NULL) (*env)->ReleaseStringUTFChars(env, mime, mime_type);
+    free(file_name);
+    free(mime_type);
     return result;
 }
 
@@ -265,15 +278,26 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_save(
     PdfWriter *w = (PdfWriter *)(intptr_t)handle;
     fz_context *ctx = w->ctx;
     pdf_document *doc = w->doc;
-    const char *path = (*env)->GetStringUTFChars(env, destination, NULL);
-    const char *name = (*env)->GetStringUTFChars(env, title, NULL);
-    jbyte *id_bytes = (*env)->GetByteArrayElements(env, id, NULL);
-    jsize id_length = (*env)->GetArrayLength(env, id);
+    char *path = os_utf8_of(env, destination);
+    char *name = path != NULL ? os_utf8_of(env, title) : NULL;
+    // The length is read before the elements, so a failed GetByteArrayElements is not followed by another JNI call; nor is
+    // one made after a failed conversion above, which can leave an OutOfMemoryError pending.
+    jsize id_length = 0;
+    jbyte *id_bytes = NULL;
+    if (name != NULL) {
+        id_length = (*env)->GetArrayLength(env, id);
+        id_bytes = (*env)->GetByteArrayElements(env, id, NULL);
+    }
     int result = 0;
     fz_try(ctx) {
         if (path == NULL || name == NULL || id_bytes == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
         pdf_obj *trailer = pdf_trailer(ctx, doc);
-        pdf_obj *info = pdf_dict_put_dict(ctx, trailer, PDF_NAME(Info), 2);
+        // The trailer's /Info must be an indirect object (ISO 32000-1, 7.5.5), and the catalogue must not carry MuPDF's own copy of
+        // it, as mupdf_edit_jni.c output_info does (A4b-006).
+        pdf_obj *root = pdf_dict_get(ctx, trailer, PDF_NAME(Root));
+        if (root != NULL) pdf_dict_del(ctx, root, PDF_NAME(Info));
+        pdf_dict_put_drop(ctx, trailer, PDF_NAME(Info), pdf_add_new_dict(ctx, doc, 4));
+        pdf_obj *info = pdf_resolve_indirect(ctx, pdf_dict_get(ctx, trailer, PDF_NAME(Info)));
         pdf_dict_put_text_string(ctx, info, PDF_NAME(Title), name);
         pdf_dict_put_text_string(ctx, info, PDF_NAME(Producer), "OpenScanner");
         pdf_obj *ids = pdf_dict_put_array(ctx, trailer, PDF_NAME(ID), 2);
@@ -292,8 +316,8 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdf_save(
         remember(w, ctx);
         result = -1;
     }
-    if (path != NULL) (*env)->ReleaseStringUTFChars(env, destination, path);
-    if (name != NULL) (*env)->ReleaseStringUTFChars(env, title, name);
+    free(path);
+    free(name);
     if (id_bytes != NULL) (*env)->ReleaseByteArrayElements(env, id, id_bytes, JNI_ABORT);
     return result;
 }

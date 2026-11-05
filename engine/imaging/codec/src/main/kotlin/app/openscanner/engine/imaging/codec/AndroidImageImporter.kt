@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -59,6 +60,9 @@ class AndroidImageImporter(
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         if (!isUpright(bytes)) return null
+        // A JPEG tagged with a wider gamut (an iPhone's Display P3, a camera's Adobe RGB) is written again in sRGB: every
+        // operation and every PDF the page goes into reads the numbers as sRGB, and kept as it was its colours came out dull.
+        if (!isSrgb(bounds.outColorSpace)) return null
         val width = bounds.outWidth
         val height = bounds.outHeight
         return if (max(width, height) <= maxLongEdgePx) ImportedImage(bytes, width, height) else null
@@ -94,6 +98,10 @@ class AndroidImageImporter(
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             // Software memory so the bitmap can be drawn on and encoded; a hardware bitmap cannot be read back.
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            // Converted to sRGB while it is read, for the reason given in keepJpeg: a Display P3 HEIC otherwise kept its P3
+            // numbers in a JPEG that the filters, the PDF writer and other apps read as sRGB.
+            // An sRGB source is unchanged by this.
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             val longest = max(info.size.width, info.size.height)
             if (longest > maxLongEdgePx) {
                 val factor = maxLongEdgePx.toFloat() / longest
@@ -127,6 +135,9 @@ class AndroidImageImporter(
         canvas.drawBitmap(bitmap, 0f, 0f, null)
         return flat
     }
+
+    /** True when [space] is sRGB, or unknown, which every decoder here treats as sRGB. */
+    private fun isSrgb(space: ColorSpace?): Boolean = space == null || space.isSrgb
 
     private fun isJpeg(bytes: ByteArray): Boolean =
         bytes.size >= JPEG_MAGIC_LENGTH && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()

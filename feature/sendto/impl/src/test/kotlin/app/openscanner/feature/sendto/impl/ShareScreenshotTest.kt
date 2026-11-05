@@ -136,7 +136,18 @@ class ShareScreenshotTest(
                     context = ApplicationProvider.getApplicationContext<Application>(),
                     scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
                 ).create("sendto", SendToSettings.serializer(), SendToSettings.Default)
-                ShareViewModel(documentId, repository, exportDocument, DEFAULT_TEMPLATE, presets, sendTo, ocr)
+                ShareViewModel(
+                    documentId,
+                    emptyList(),
+                    null,
+                    repository,
+                    exportDocument,
+                    DEFAULT_TEMPLATE,
+                    presets,
+                    sendTo,
+                    ocr,
+                    FakeSendSource(temp.cacheDir),
+                )
             },
             // The destination row (phase 2.4). This build's test offers no destination, so the row draws nothing and the
             // share sheet's baseline is unchanged; the ViewModel still resolves, which is what the screen needs.

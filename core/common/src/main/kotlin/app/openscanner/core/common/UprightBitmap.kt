@@ -3,6 +3,7 @@ package app.openscanner.core.common
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ColorSpace
 import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
@@ -34,7 +35,7 @@ object UprightBitmap {
         val file = File(path)
         if (!file.isFile) return null
         val orientation = file.inputStream().use { readOrientation(it) }
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val options = pixelOptions()
         if (maxEdge > 0) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, bounds)
@@ -42,6 +43,20 @@ object UprightBitmap {
         }
         val bitmap = BitmapFactory.decodeFile(path, options) ?: return null
         return fitAndTurn(bitmap, maxEdge, orientation)
+    }
+
+    /**
+     * The width and the height of the picture at [path] once upright, read from its header; null when it cannot be read. A page's
+     * own size ([app.openscanner.core.model.Page.width]) is its render's, not this.
+     */
+    fun sizeOf(path: String): Pair<Int, Int>? {
+        val file = File(path)
+        if (!file.isFile) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val onItsSide = degreesOf(file.inputStream().use { readOrientation(it) }) % 180 != 0
+        return if (onItsSide) bounds.outHeight to bounds.outWidth else bounds.outWidth to bounds.outHeight
     }
 
     /**
@@ -95,8 +110,18 @@ object UprightBitmap {
         return matrix
     }
 
+    /**
+     * The decode options for pixels. A Display P3 original (most iPhone photos) is converted to sRGB as it is decoded: every
+     * step after this reads the numbers as sRGB (the native filters, the JPEG encoder and the PDF's DeviceRGB), so a wide-gamut
+     * bitmap would come out shifted. Without this, BitmapFactory keeps the file's own colour space.
+     */
+    private fun pixelOptions(): BitmapFactory.Options = BitmapFactory.Options().apply {
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+        inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
+    }
+
     private fun decodeBytes(jpeg: ByteArray, maxEdge: Int): Bitmap? {
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val options = pixelOptions()
         if (maxEdge > 0) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)

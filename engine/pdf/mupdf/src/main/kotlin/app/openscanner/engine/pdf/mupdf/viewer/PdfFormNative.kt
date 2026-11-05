@@ -21,6 +21,9 @@ internal interface PdfFormNative {
 
     fun reset(handle: Long): Boolean
 
+    /** True when the form is a dynamic XFA form (A12a-017). False by default, so a host fake is a plain AcroForm. */
+    fun dynamicXfa(handle: Long): Boolean = false
+
     fun flattenTo(handle: Long, path: String): Boolean
 
     fun createWidget(
@@ -86,6 +89,8 @@ internal object JniPdfFormNative : PdfFormNative {
     override fun calculationOrder(handle: Long): Array<Any?> = NativePdfForms.calculationOrder(handle)
 
     override fun reset(handle: Long): Boolean = NativePdfForms.reset(handle)
+
+    override fun dynamicXfa(handle: Long): Boolean = NativePdfForms.dynamicXfa(handle)
 
     override fun flattenTo(handle: Long, path: String): Boolean = NativePdfForms.flattenTo(handle, path)
 

@@ -107,7 +107,6 @@ val AppRouteSerializers: SerializersModule = SerializersModule {
         subclass(EditorRoute::class)
         subclass(ShareRoute::class)
         subclass(SendingRoute::class)
-        subclass(SearchResultsRoute::class)
         subclass(PageViewerRoute::class)
         subclass(BarcodeHistoryRoute::class)
         subclass(ImportRoute::class)

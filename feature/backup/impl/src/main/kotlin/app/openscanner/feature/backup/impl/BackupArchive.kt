@@ -44,6 +44,9 @@ object BackupArchive {
     const val FILES_PREFIX = "files/"
     const val MANIFEST_FORMAT = 1
 
+    /** The file a verify writes the database to, in its scratch folder, for its schema only. */
+    private const val VERIFY_DATABASE = "verify.db"
+
     /** The directories under `files/` that are the library. Everything else there is a cache, a pack or work in progress. */
     val LIBRARY_DIRS: List<String> = listOf("docs")
 
@@ -186,6 +189,54 @@ object BackupArchive {
         staging.deleteRecursively()
         staging.mkdirs()
         val root = staging.canonicalFile
+        return readPayload(input, passphrase, maxSchemaVersion, checkCancelled, onProgress, File(root, DATABASE_ENTRY)) { name ->
+            val target = File(root, name).canonicalFile
+            if (!target.path.startsWith(root.path + File.separator)) throw BackupException(BackupError.VERIFY_FAILED)
+            target.parentFile?.mkdirs()
+            target.outputStream()
+        }
+    }
+
+    /**
+     * Checks a whole backup from [input] and keeps none of it (A11b-018): every segment, every entry's size and SHA-256, and the
+     * manifest, by the same rules as [read]. The database is written to [scratch] only to read its schema, and removed after.
+     *
+     * Used on a backup just written to a folder: the provider may have cut the file short or stored it wrongly, and that is found
+     * before the older backups are deleted to make room for it. A verify does not refuse a newer schema; it checks only the bytes.
+     *
+     * @throws BackupException for every way a backup can fail, each with its own [BackupError].
+     */
+    fun verify(
+        input: InputStream,
+        passphrase: CharArray,
+        scratch: File,
+        checkCancelled: () -> Unit = {},
+    ): BackupManifest {
+        scratch.mkdirs()
+        val database = File(scratch, VERIFY_DATABASE)
+        database.delete()
+        try {
+            return readPayload(input, passphrase, Int.MAX_VALUE, checkCancelled, { _ -> }, database) { name ->
+                if (name == DATABASE_ENTRY) database.outputStream() else DiscardingOutput
+            }
+        } finally {
+            database.delete()
+        }
+    }
+
+    /**
+     * The shared read of [read] and [verify]: decrypts [input], reads each ZIP entry into the stream [open] gives for its name, and
+     * checks the manifest against what was read. [database] is where `db/openscanner.db` was written, for its schema.
+     */
+    private fun readPayload(
+        input: InputStream,
+        passphrase: CharArray,
+        maxSchemaVersion: Int,
+        checkCancelled: () -> Unit,
+        onProgress: (done: Long) -> Unit,
+        database: File,
+        open: (name: String) -> OutputStream,
+    ): BackupManifest {
         val source = BufferedInputStream(input, BUFFER)
         source.use {
             val header = BackupHeader.read(source)
@@ -207,13 +258,10 @@ object BackupArchive {
                         continue
                     }
                     if (!isSafePath(name)) throw BackupException(BackupError.VERIFY_FAILED)
-                    val target = File(root, name).canonicalFile
-                    if (!target.path.startsWith(root.path + File.separator)) throw BackupException(BackupError.VERIFY_FAILED)
-                    target.parentFile?.mkdirs()
                     val digest = MessageDigest.getInstance("SHA-256")
                     var size = 0L
                     val buffer = ByteArray(BUFFER)
-                    target.outputStream().use { output ->
+                    open(name).use { output ->
                         while (true) {
                             checkCancelled()
                             val n = zip.read(buffer)
@@ -227,7 +275,7 @@ object BackupArchive {
                     }
                     staged[name] = ManifestEntry(name, size, digest.digest().toHex())
                     // A newer schema is refused as soon as the database is in, not after the whole library has been staged.
-                    if (name == DATABASE_ENTRY && schemaOf(target) > maxSchemaVersion) throw BackupException(BackupError.NEWER_SCHEMA)
+                    if (name == DATABASE_ENTRY && schemaOf(database) > maxSchemaVersion) throw BackupException(BackupError.NEWER_SCHEMA)
                 }
                 // The ZIP ends at its central directory, before the cipher's last segment has been checked: read to the end, so a
                 // cut or altered tail is found.
@@ -241,9 +289,16 @@ object BackupArchive {
             val found = manifest ?: throw BackupException(BackupError.VERIFY_FAILED)
             if (found.format > MANIFEST_FORMAT) throw BackupException(BackupError.UNSUPPORTED_FORMAT)
             if (found.schemaVersion > maxSchemaVersion) throw BackupException(BackupError.NEWER_SCHEMA)
-            validate(found, staged.values.toList(), File(root, DATABASE_ENTRY))
+            validate(found, staged.values.toList(), database)
             return found
         }
+    }
+
+    /** Where a verify keeps nothing: the digest has already counted the bytes, so they are dropped. */
+    private object DiscardingOutput : OutputStream() {
+        override fun write(b: Int) = Unit
+
+        override fun write(b: ByteArray, off: Int, len: Int) = Unit
     }
 
     /**

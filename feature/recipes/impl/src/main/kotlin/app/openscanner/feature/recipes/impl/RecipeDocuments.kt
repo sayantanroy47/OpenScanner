@@ -2,11 +2,13 @@
 package app.openscanner.feature.recipes.impl
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.export.RunSourcePdfs
 import app.openscanner.core.domain.recipe.RecipeDocument
 import app.openscanner.core.domain.rules.RuleEngine
 import app.openscanner.core.model.Automation
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -26,6 +28,12 @@ interface RecipeDocuments {
     /** The PDF file of a PDF document, or null when the document is not one or its file is missing. */
     suspend fun pdfFile(id: DocumentId): File?
 
+    /**
+     * The PDF a run [runId] reads for [id] (X7-011, A14-008): a PDF document's own file, or for a scan a copy only this run holds, made
+     * the same way Share makes its PDF. Null when there is none. Given back when the run ends.
+     */
+    suspend fun sourceFor(id: DocumentId, runId: String): File?
+
     /** The most recent live documents, newest first, for "Run on…" opened with no documents chosen (R.7). */
     suspend fun recent(limit: Int): List<Document>
 }
@@ -34,10 +42,15 @@ interface RecipeDocuments {
 @ContributesBinding(AppScope::class, binding = binding<RecipeDocuments>())
 @SingleIn(AppScope::class)
 @Inject
-class RepositoryRecipeDocuments(private val repository: DocumentRepository) : RecipeDocuments {
+class RepositoryRecipeDocuments(
+    private val repository: DocumentRepository,
+    private val runSources: RunSourcePdfs,
+) : RecipeDocuments {
     override suspend fun document(id: DocumentId): Document? = repository.document(id)
 
     override suspend fun pdfFile(id: DocumentId): File? = repository.pdfFile(id)
+
+    override suspend fun sourceFor(id: DocumentId, runId: String): File? = runSources.sourceFor(id, runId)
 
     override suspend fun recent(limit: Int): List<Document> = repository.observeRecent(limit).first()
 }
@@ -67,21 +80,45 @@ data class RecipeBatch(
 )
 
 /**
- * Resolves the chosen documents to the batch the engine runs: a document with a PDF file is included with its title, and one without is
- * counted as skipped. A copy is made from a PDF, so a scan document is left out rather than failed inside the run.
+ * Resolves the chosen documents to the batch the engine runs. A PDF is copied from its own file; a scan is exported to a PDF for the run,
+ * so a copy run takes scans too (A14-008). A document that is not in the library, or whose PDF cannot be had, is counted as skipped.
  */
-suspend fun RecipeDocuments.batchOf(ids: List<String>): RecipeBatch {
+suspend fun RecipeDocuments.batchOf(ids: List<String>, runId: String): RecipeBatch {
     val included = mutableListOf<RecipeDocument>()
     var skipped = 0
     for (id in ids.distinct()) {
         val documentId = DocumentId(id)
-        val file = pdfFile(documentId)
-        val title = document(documentId)?.title
-        if (file == null || title == null) {
+        val document = document(documentId)
+        val file = if (document == null) null else sourceFor(documentId, runId)
+        if (file == null || document == null) {
             skipped++
         } else {
-            included += RecipeDocument(documentId = id, sourcePath = file.absolutePath, title = title)
+            included += RecipeDocument(documentId = id, sourcePath = file.absolutePath, title = document.title)
         }
     }
     return RecipeBatch(documents = included, skipped = skipped)
+}
+
+/** How many of the chosen documents a copy run takes, and how many it leaves out. */
+data class RecipeCount(
+    val runnable: Int,
+    val skipped: Int,
+)
+
+/**
+ * The count the setup screen shows, worked out without exporting anything: choosing a document must not make a PDF of it. A scan counts as
+ * runnable, because the run exports it; [batchOf] is the same rule with the exports made.
+ */
+suspend fun RecipeDocuments.countCopyable(ids: List<String>): RecipeCount {
+    val distinct = ids.distinct()
+    val runnable = distinct.count { id ->
+        val documentId = DocumentId(id)
+        val document = document(documentId)
+        when {
+            document == null -> false
+            document.kind == DocumentKind.PDF -> pdfFile(documentId) != null
+            else -> true
+        }
+    }
+    return RecipeCount(runnable = runnable, skipped = distinct.size - runnable)
 }

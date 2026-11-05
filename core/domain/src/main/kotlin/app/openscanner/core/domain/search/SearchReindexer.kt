@@ -13,6 +13,7 @@ import app.openscanner.core.database.SearchDao
 import app.openscanner.core.domain.work.WorkerResolver
 import app.openscanner.engine.ocr.OcrDocumentCodec
 import app.openscanner.engine.ocr.OcrText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.time.Clock
@@ -26,8 +27,12 @@ import kotlin.time.Clock
  *
  * **Resumable by construction.** [SearchDao.unindexed] returns only pages that have no row yet, in id order, from a
  * cursor; a row written is a page skipped on the next run, so stopping the work at any point and starting it again
- * continues rather than repeating. A page whose text is blank never gets a row and is passed once per run, not found again
- * at the head of every batch.
+ * continues rather than repeating.
+ *
+ * **A page with no text gets an empty row** (A9d-019). Without one it would be read again on every launch, because it would
+ * still have no row. The empty row is removed by whoever writes the page's text next (`OcrStore` and the document repository
+ * unindex a page before they index it again), so a re-read page is searchable again. The count of pages with text ignores
+ * empty rows.
  */
 class SearchReindexer(
     private val dao: SearchDao,
@@ -41,7 +46,8 @@ class SearchReindexer(
     suspend fun hasWork(): Boolean = withContext(dispatchers.io) { dao.unindexed(START, 1).isNotEmpty() }
 
     /**
-     * Indexes every page that is missing, returning how many rows were added.
+     * Indexes every page that is missing, returning how many pages with text were added. A page with no text is given an empty row
+     * and is not counted.
      *
      * @param onBatch called after each batch with the running total, so a worker can report progress and a test can stop
      *   the run part-way.
@@ -53,23 +59,23 @@ class SearchReindexer(
             val batch = dao.unindexed(cursor, BATCH)
             if (batch.isEmpty()) break
             batch.forEach { row ->
-                val text = readText(row.resultPath)
-                    ?.let { OcrDocumentCodec.decode(it) }
-                    ?.let { OcrText.of(it) }
-                    .orEmpty()
-                if (text.isNotBlank()) {
-                    // The pipeline can index this page between the read of the batch and this insert. The page is then indexed already, so the
-                    // clash is skipped for that row; without that, one clash stops the whole run and the worker retries it (library-organise #27).
-                    val added = try {
-                        dao.addPage(row.pageId, row.documentId, text, row.title, now())
-                        true
-                    } catch (clash: SQLiteConstraintException) {
-                        false
-                    }
-                    if (added) {
-                        onIndexed(row.pageId, row.documentId, text)
-                        indexed++
-                    }
+                // No file yet (or it cannot be read): the page is left for the next run, which may find it.
+                val file = readText(row.resultPath) ?: return@forEach
+                // A file that does not decode holds no text, as a blank page does; it is not read again on every launch. Blank text is
+                // stored as nothing, so the count of pages with text can tell it apart.
+                val read = OcrDocumentCodec.decode(file)?.let { OcrText.of(it) }.orEmpty()
+                val text = if (read.isBlank()) "" else read
+                // The pipeline can index this page between the read of the batch and this insert. The page is then indexed already, so the
+                // clash is skipped for that row; without that, one clash stops the whole run and the worker retries it (library-organise #27).
+                val added = try {
+                    dao.addPage(row.pageId, row.documentId, text, row.title, now())
+                    true
+                } catch (clash: SQLiteConstraintException) {
+                    false
+                }
+                if (added && text.isNotBlank()) {
+                    onIndexed(row.pageId, row.documentId, text)
+                    indexed++
                 }
             }
             cursor = batch.last().pageId
@@ -93,16 +99,14 @@ class SearchReindexWorker(
     params: WorkerParameters,
     private val reindexer: SearchReindexer,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        runCatching { reindexer.run() }.onFailure {
-            return if (runAttemptCount <
-                MAX_ATTEMPTS
-            )
-                Result.retry()
-            else
-                Result.failure()
-        }
-        return Result.success()
+    override suspend fun doWork(): Result = try {
+        reindexer.run()
+        Result.success()
+    } catch (cancelled: CancellationException) {
+        // The system stopped this run. That is not a failure to retry, and swallowing it would report a stopped run as one.
+        throw cancelled
+    } catch (failed: Throwable) {
+        if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
     }
 
     companion object {

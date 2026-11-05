@@ -27,6 +27,7 @@
     <string name="os_feature_trash_impl_kind_other">Other</string>
 
     <string name="os_feature_trash_impl_put_back">Put back</string>
+    <string name="os_feature_trash_impl_cannot_put_back">This version of the app can\'t put this back. It stays in Trash.</string>
     <string name="os_feature_trash_impl_delete_forever">Delete forever</string>
     <string name="os_feature_trash_impl_cd_put_back">Put back %1$s</string>
     <string name="os_feature_trash_impl_cd_delete_forever">Delete %1$s forever</string>
@@ -41,7 +42,10 @@
     <string name="os_feature_trash_impl_empty_keep">Keep them</string>
 
     <string name="os_feature_trash_impl_put_back_message">\"%1$s\" is back</string>
-    <string name="os_feature_trash_impl_put_back_failed">\"%1$s\" can\'t go back: what it belonged to was deleted forever.</string>
+    <string name="os_feature_trash_impl_put_back_failed">\"%1$s\" can\'t go back. It stays in Trash.</string>
+    <string name="os_feature_trash_impl_delete_failed">\"%1$s\" could not be deleted. It stays in Trash.</string>
+    <string name="os_feature_trash_impl_empty_failed">Nothing could be deleted. Everything stays in Trash.</string>
+    <string name="os_feature_trash_impl_trash_again_failed">Could not send it back to Trash.</string>
     <string name="os_feature_trash_impl_deleted_forever_message">\"%1$s\" deleted forever</string>
     <plurals name="os_feature_trash_impl_emptied_message">
         <item quantity="one">%1$d thing deleted forever</item>

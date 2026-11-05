@@ -58,7 +58,7 @@ class PdfWorkbenchActions(
     }
 
     override suspend fun open(documentId: DocumentId, password: String?): WorkbenchOpen = withContext(dispatchers.io) {
-        val file = repository.pdfFile(documentId) ?: return@withContext WorkbenchOpen.Failed(PdfToolActions.REASON_MISSING)
+        val file = repository.pdfFile(documentId) ?: return@withContext WorkbenchOpen.Failed(missingReason(documentId))
         when (val opened = editor.inspect(file.absolutePath, password)) {
             is PdfOpenResult.Opened -> WorkbenchOpen.Opened(WorkbenchSource(documentId, file.absolutePath, password, opened.info))
             PdfOpenResult.PasswordRequired -> WorkbenchOpen.PasswordRequired
@@ -209,22 +209,35 @@ class PdfWorkbenchActions(
         // The stream the save dialog opened is closed whatever happens, a refusal included, so the file it made is finished.
         output.use { stream ->
             if (pages.isEmpty()) return@withContext fail(PdfToolActions.REASON_EDIT_INVALID)
-            // Each picture goes into the ZIP as it is read, so a long scan never holds all its images in memory at once.
-            val zip = ZipOutputStream(stream)
-            var written = 0
-            val extraction = composer.extractImages(source.path, source.password, pages) { image ->
-                zip.putNextEntry(ZipEntry(imageName(image.page, image.index, image.filter)))
-                zip.write(image.bytes)
-                zip.closeEntry()
-                written++
+            // The ZIP is built in a scratch file and copied out only when it is whole: a refusal part way through would otherwise leave a
+            // half-written ZIP in the folder the person chose.
+            val target = scratchFile("images")
+            try {
+                val written = target.outputStream().use { file ->
+                    // The ZIP is closed on every path, a refusal included, so its compressor is released. finish() is safe to call twice.
+                    ZipOutputStream(file).use { zip ->
+                        var count = 0
+                        // Each picture goes into the ZIP as it is read, so a long scan never holds all its images in memory at once.
+                        val extraction = composer.extractImages(source.path, source.password, pages) { image ->
+                            zip.putNextEntry(ZipEntry(imageName(image.page, image.index, image.filter)))
+                            zip.write(image.bytes)
+                            zip.closeEntry()
+                            count++
+                        }
+                        when (extraction) {
+                            is PdfImageExtraction.Failed -> return@withContext fail(extraction.reasonKey)
+                            PdfImageExtraction.PasswordRequired -> return@withContext fail(PdfToolActions.REASON_PASSWORD_REQUIRED)
+                            is PdfImageExtraction.Extracted -> Unit
+                        }
+                        zip.finish()
+                        count
+                    }
+                }
+                target.inputStream().use { it.copyTo(stream) }
+                OsResult.success(written)
+            } finally {
+                target.delete()
             }
-            when (extraction) {
-                is PdfImageExtraction.Failed -> return@withContext fail(extraction.reasonKey)
-                PdfImageExtraction.PasswordRequired -> return@withContext fail(PdfToolActions.REASON_PASSWORD_REQUIRED)
-                is PdfImageExtraction.Extracted -> Unit
-            }
-            zip.finish()
-            OsResult.success(written)
         }
     }
 
@@ -234,6 +247,13 @@ class PdfWorkbenchActions(
     }
 
     private fun <T> fail(reasonKey: String): OsResult<T> = OsResult.failure(OsError.Failed(reasonKey))
+
+    /**
+     * Why a document has no PDF file. A scan has none until its PDF copy is made, so the person is told to make the copy, not that the
+     * file is missing (A4c-013).
+     */
+    private suspend fun missingReason(documentId: DocumentId): String =
+        if (repository.document(documentId)?.kind == DocumentKind.SCAN) PdfToolActions.REASON_NEEDS_COPY else PdfToolActions.REASON_MISSING
 
     companion object {
         const val REASON_REPLACE_OTHER = "pdf_workbench_replace_other"

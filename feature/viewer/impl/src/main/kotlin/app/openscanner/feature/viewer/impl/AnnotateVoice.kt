@@ -25,7 +25,14 @@ internal class VoiceCommentRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var file: File? = null
 
-    /** Starts recording. False when the microphone could not be opened, in which case nothing is left behind. */
+    /**
+     * Set by [close]. A start that is still preparing when the panel has gone is stopped at once, so the microphone is never left
+     * recording with no screen to stop it.
+     */
+    @Volatile
+    private var closed = false
+
+    /** Starts recording. False when the microphone could not be opened, or the recorder was closed meanwhile; nothing is left behind. */
     fun start(): Boolean {
         if (synchronized(lock) { recorder != null }) return true
         val target = File(folder(), "${UUID.randomUUID()}.m4a")
@@ -39,11 +46,21 @@ internal class VoiceCommentRecorder(private val context: Context) {
             candidate.setOutputFile(target.absolutePath)
             candidate.prepare()
             candidate.start()
-            synchronized(lock) {
-                recorder = candidate
-                file = target
+            val kept = synchronized(lock) {
+                if (closed) {
+                    false
+                } else {
+                    recorder = candidate
+                    file = target
+                    true
+                }
             }
-            true
+            if (!kept) {
+                runCatching { candidate.stop() }
+                candidate.release()
+                target.delete()
+            }
+            kept
         } catch (refused: IOException) {
             candidate.release()
             target.delete()
@@ -70,12 +87,21 @@ internal class VoiceCommentRecorder(private val context: Context) {
         return bytes
     }
 
-    /** Stops and throws the recording away: the panel calls it when it leaves the screen, or when the person cancels. */
+    /** Stops and throws the recording away: the person cancels it. */
     fun cancel() {
         val (running, target) = take() ?: return
         runCatching { running.stop() }
         running.release()
         target?.delete()
+    }
+
+    /**
+     * Throws away any recording and refuses every start after it: the panel calls it when it leaves the screen, so a start that is still
+     * preparing on another thread is stopped as soon as it begins.
+     */
+    fun close() {
+        closed = true
+        cancel()
     }
 
     /**

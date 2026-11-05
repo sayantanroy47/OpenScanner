@@ -105,10 +105,84 @@ class NativeFiltersTest {
     }
 
     @Test
-    fun whiten_leaves_a_page_with_no_contrast_alone() {
-        val bitmap = page(paper = Color.rgb(140, 140, 140), ink = false)
+    fun whiten_does_not_amplify_the_colour_of_ink() {
+        // Mid-tone coloured ink (luminance about 120) on white paper, with a thin black rule so the page's black point is
+        // true black. The levels stretch must keep the ink's colour as an offset from its luminance; pushing each channel
+        // through the curve on its own multiplied the chroma by about 1.2 here (60 to 74).
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val onInk = y % 12 in 0..2 && x in 40..360
+                val pixel = when {
+                    x < 8 -> Color.BLACK
+                    onInk -> Color.rgb(150, 110, 90)
+                    else -> Color.rgb(230, 230, 230)
+                }
+                bitmap.setPixel(x, y, pixel)
+            }
+        }
+        val spreadBefore = 150 - 90
         NativeFilters.whiten(bitmap)
-        assertEquals(140f, luma(bitmap.getPixel(50, 50)).toFloat(), 2f)
+        val p = bitmap.getPixel(100, 1)
+        val spreadAfter = maxOf(Color.red(p), Color.green(p), Color.blue(p)) - minOf(Color.red(p), Color.green(p), Color.blue(p))
+        assertTrue("ink colour spread went from $spreadBefore to $spreadAfter", spreadAfter <= spreadBefore + 4)
+    }
+
+    @Test
+    fun whiten_takes_a_sparse_page_to_white_without_crushing_its_mark() {
+        // Grey paper with one light mark (a stamp) on under 1 % of it. The darkest 1.5 % of this page is paper, and a black
+        // point there left the page grey (200) and untouched; capped at half the paper, the paper goes white and the mark
+        // stays a mid-tone (99 in the host harness) instead of turning black.
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.rgb(200, 200, 200))
+        for (y in 100 until 110) for (x in 100 until 212) bitmap.setPixel(x, y, Color.rgb(150, 150, 150))
+        NativeFilters.whiten(bitmap)
+        assertTrue("paper ${luma(bitmap.getPixel(10, 10))}", luma(bitmap.getPixel(10, 10)) >= 250)
+        val mark = luma(bitmap.getPixel(150, 105))
+        assertTrue("mark $mark", mark in 60..170)
+    }
+
+    /** A red cover (SH2, D5-019): red (230, 40, 40) edge to edge, a white title band and black text lines. */
+    private fun redCover(): Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+        eraseColor(Color.rgb(230, 40, 40))
+        for (y in 20 until 60) for (x in 40 until 360) setPixel(x, y, Color.rgb(245, 245, 245))
+        for (y in 100 until 260) if ((y - 100) % 12 < 3) for (x in 40 until 360) setPixel(x, y, Color.rgb(20, 20, 20))
+    }
+
+    @Test
+    fun whiten_keeps_a_red_cover_red() {
+        // The cover's common bright tone is the red itself. Stretched to white by its luminance, the red clipped and the rest
+        // rose to pink (255, 198, 198 on the host build); a page whose paper is a strong colour is left as it is.
+        val bitmap = redCover()
+        NativeFilters.whiten(bitmap)
+        val p = bitmap.getPixel(20, 150)
+        val seen = "${Color.red(p)} ${Color.green(p)} ${Color.blue(p)}"
+        assertTrue(seen, Color.red(p) >= 200 && Color.green(p) <= 60 && Color.blue(p) <= 60)
+    }
+
+    @Test
+    fun shadow_removal_does_not_take_a_red_cover_for_shade() {
+        // By luminance (about 90) the red read as a deep shadow under the white band's paper and was lifted into (255, 73, 73);
+        // by its brightest channel it is lit like the paper (host build: 244, 42, 42).
+        val bitmap = redCover()
+        NativeFilters.removeShadows(bitmap)
+        val p = bitmap.getPixel(20, 150)
+        val seen = "${Color.red(p)} ${Color.green(p)} ${Color.blue(p)}"
+        assertTrue(seen, Color.green(p) <= 50 && Color.blue(p) <= 50)
+    }
+
+    @Test
+    fun whiten_does_not_darken_a_coloured_panel() {
+        // A teal panel (60, 170, 180) on white paper with a black rule. The ink gamma took it to (40, 150, 160); a clearly
+        // coloured pixel is stretched linearly instead and is no darker than it was (host build: 74, 184, 194).
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.rgb(235, 235, 235))
+        for (y in 0 until height) for (x in 0 until 8) bitmap.setPixel(x, y, Color.BLACK)
+        for (y in 100 until 200) for (x in 100 until 300) bitmap.setPixel(x, y, Color.rgb(60, 170, 180))
+        NativeFilters.whiten(bitmap)
+        assertTrue("paper ${luma(bitmap.getPixel(50, 50))}", luma(bitmap.getPixel(50, 50)) >= 250)
+        val panel = bitmap.getPixel(200, 150)
+        assertTrue("panel ${luma(panel)}", luma(panel) >= luma(Color.rgb(60, 170, 180)))
     }
 
     @Test
@@ -145,6 +219,33 @@ class NativeFiltersTest {
     }
 
     @Test
+    fun binarize_does_not_blacken_a_narrow_shadow() {
+        // A finger's shadow across the page: a soft dark band, narrower than the lighting estimate can follow. Measured on the
+        // host harness, 11 % of the paper under it came out black before and 3.6 % now.
+        val bitmap = page()
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val light = 1f - 0.6f * kotlin.math.exp(-((x - 200f) / 10f).let { it * it })
+                val p = bitmap.getPixel(x, y)
+                bitmap.setPixel(x, y, Color.rgb((Color.red(p) * light).toInt(), (Color.green(p) * light).toInt(), (Color.blue(p) * light).toInt()))
+            }
+        }
+        NativeFilters.binarize(bitmap, NativeFilters.windowFor(width, height))
+        var black = 0
+        var paper = 0
+        for (y in 0 until height) {
+            val inkRow = y % 12 in 0..2 && y in 40..260
+            if (inkRow) continue
+            for (x in 150 until 250) {
+                paper++
+                if (Color.red(bitmap.getPixel(x, y)) == 0) black++
+            }
+        }
+        assertTrue("$black of $paper paper pixels under the shadow went black", black < paper * 6 / 100)
+        assertEquals("ink", 0, Color.red(bitmap.getPixel(100, 49)))
+    }
+
+    @Test
     fun binarize_does_not_turn_blank_paper_into_speckle() {
         val bitmap = page(ink = false)
         NativeFilters.binarize(bitmap, NativeFilters.windowFor(width, height))
@@ -174,6 +275,88 @@ class NativeFiltersTest {
         assertTrue(failure is IllegalArgumentException)
         val wrongConfig = Bitmap.createBitmap(10, 10, Bitmap.Config.RGB_565)
         assertTrue(runCatching { NativeFilters.gray(wrongConfig) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun the_shadow_models_input_is_the_mean_of_each_cell_as_three_planes() {
+        // SH1: the page squashed to a square, each cell the mean of the pixels it covers (tools/train/shadow_light/light.py).
+        val bitmap = Bitmap.createBitmap(4, 2, Bitmap.Config.ARGB_8888)
+        bitmap.setPixel(0, 0, Color.rgb(255, 0, 0))
+        bitmap.setPixel(1, 0, Color.rgb(0, 0, 0))
+        bitmap.setPixel(0, 1, Color.rgb(255, 0, 0))
+        bitmap.setPixel(1, 1, Color.rgb(0, 0, 0))
+        for (x in 2..3) for (y in 0..1) bitmap.setPixel(x, y, Color.rgb(0, 102, 204))
+        val map = NativeFilters.lightingInput(bitmap, 2)
+        // Cells are 2 x 1 pixels: [red, black] -> R 0.5; [blue-ish, blue-ish] -> G 0.4, B 0.8.
+        val expected = floatArrayOf(0.5f, 0f, 0.5f, 0f, 0f, 0.4f, 0f, 0.4f, 0f, 0.8f, 0f, 0.8f)
+        expected.forEachIndexed { i, v -> assertEquals("value $i", v, map[i], 1e-6f) }
+        assertTrue(runCatching { NativeFilters.lightingInput(bitmap, 1) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun relight_lifts_by_the_lighting_caps_the_lift_and_reads_a_broken_value_as_fully_lit() {
+        val size = 4
+        fun relit(value: Float, strength: Float = 1f): Int {
+            val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.rgb(50, 100, 20))
+            NativeFilters.relight(bitmap, FloatArray(3 * size * size) { value }, size, strength)
+            return bitmap.getPixel(3, 3)
+        }
+        // Luminance 75.9 doubles; a clearly coloured pixel's colour is lifted at most 1.8x (the classic pass's own limit).
+        // Values from tools/train/shadow_light (the host build of filters.cpp and its Python mirror agree on them).
+        assertEquals(Color.rgb(105, 195, 51), relit(0.5f))
+        assertEquals(Color.rgb(75, 150, 30), relit(0.5f, strength = 0.5f))
+        assertEquals(Color.rgb(50, 100, 20), relit(1f))
+        assertEquals(Color.rgb(255, 255, 203), relit(0.01f)) // the floor: at most a 4x lift
+        assertEquals(Color.rgb(50, 100, 20), relit(Float.NaN))
+        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        assertTrue(runCatching { NativeFilters.relight(bitmap, FloatArray(5), size) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun a_relit_shadow_takes_the_papers_colour_and_not_its_own_tint() {
+        // SH1 round 2: a bluish shadow (64, 69, 82) beside lit paper (230, 228, 225). Divided per channel or lifted with its
+        // colour, the shadow came out as a blue patch; it must come out as the paper.
+        val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 120) for (x in 0 until 160) {
+            bitmap.setPixel(x, y, if (x < 80) Color.rgb(64, 69, 82) else Color.rgb(230, 228, 225))
+        }
+        val size = 8
+        NativeFilters.relight(bitmap, FloatArray(3 * size * size) { i -> if (i % size < size / 2) 0.3f else 1f }, size)
+        val shadow = bitmap.getPixel(20, 60)
+        val paper = bitmap.getPixel(140, 60)
+        assertEquals(Color.rgb(230, 228, 225), paper)
+        // Host build: (230, 230, 231).
+        val seen = "${Color.red(shadow)} ${Color.green(shadow)} ${Color.blue(shadow)}"
+        assertTrue(seen, abs(Color.blue(shadow) - Color.red(shadow)) <= 4)
+        assertTrue(abs(luma(shadow) - luma(paper)) <= 4)
+    }
+
+    @Test
+    fun after_a_relight_the_classic_pass_lifts_nothing_above_the_paper() {
+        // Next to a large dark block the classic pass's blurred background dips and lifted the paper beside it into a rim
+        // (218 on 200 paper); after a relight it must not.
+        fun sheet(): Bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(200, 200, 200))
+            for (y in 40 until 80) for (x in 40 until 120) setPixel(x, y, Color.rgb(30, 30, 60))
+        }
+        val classic = sheet().also { NativeFilters.removeShadows(it) }
+        val capped = sheet().also { NativeFilters.removeShadows(it, afterRelight = true) }
+        assertTrue(luma(classic.getPixel(36, 60)) > 205)
+        assertEquals(Color.rgb(200, 200, 200), capped.getPixel(36, 60))
+        assertEquals(Color.rgb(200, 200, 200), capped.getPixel(5, 5))
+    }
+
+    @Test
+    fun relight_lifts_only_where_the_lighting_is_low() {
+        // A map dark on its left half: the left of the page is lifted, the right is left alone.
+        val bitmap = page(ink = false)
+        val size = 8
+        val map = FloatArray(3 * size * size) { i -> if (i % size < size / 2) 0.5f else 1f }
+        val right = paperAt(bitmap, width - 5)
+        NativeFilters.relight(bitmap, map, size)
+        assertEquals(right, paperAt(bitmap, width - 5), 1f)
+        assertTrue(paperAt(bitmap, 5) > 1.8f * 235 / 2)
     }
 
     @Test

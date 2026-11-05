@@ -70,9 +70,16 @@
           One activity (ARD §6). Navigation 3 draws every screen; the Scan orb and, from v1.1, the
           launcher shortcut start it with a back stack of [Camera].
         -->
+        <!--
+          singleTask: a shortcut, the tile, a widget or the share target that starts this activity while it is already running is
+          delivered to onNewIntent, and the screen is shown without a second activity. With the default (standard) launch mode, the
+          CLEAR_TOP those intents carry finishes the running activity and builds a new one: the splash shows again, and the open
+          screen and its in-memory state (scroll place, a half-framed scan) are lost.
+        -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale|smallestScreenSize"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.OpenScanner.Splash">
@@ -296,6 +303,18 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <!--
+          ONNX Runtime 1.30's AAR adds a content provider that loads the whole runtime library on the main thread during every
+          process start, before onCreate, and sets up the 1DS telemetry client (ANDROID_ID as device id, HTTP to Microsoft). It
+          was the main-thread stack of the 2026-10-31 cold-start ANR (D3-001, DF1-001), and it breaks the zero-egress promise.
+          Without it the runtime loads when a model is first used, and its native telemetry finds no client and stays off
+          ("Android telemetry is unavailable because the 1DS Java HttpClient was not initialized", onnxruntime telemetry_1ds.cc).
+        -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
     </application>
 
 </manifest>

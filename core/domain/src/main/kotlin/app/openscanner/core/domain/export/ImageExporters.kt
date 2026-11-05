@@ -4,11 +4,11 @@ package app.openscanner.core.domain.export
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.model.Document
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.Deflater
@@ -68,6 +68,66 @@ class JpegExporter(
 }
 
 /**
+ * One PNG per page (A10a-011): lossless, so text and line art keep their edges, at several times the size of the JPEG of the same
+ * page. Each page is decoded from its JPEG and written as an opaque picture: the bitmap is marked as having no alpha, so the PNG holds
+ * RGB only, with no transparency for a viewer to show through the page. A multi-page export is a folder of files, as a JPG export is.
+ */
+class PngExporter(
+    private val dispatchers: AppDispatchers,
+) : Exporter {
+    override val format: ExportFormat = ExportFormat.PNG
+
+    override suspend fun export(
+        document: Document,
+        pages: List<ExportPage>,
+        spec: ExportSpec,
+        destination: String,
+    ): ExportArtifact = withContext(dispatchers.io) {
+        if (pages.isEmpty()) throw ExportException("export_no_pages")
+        val directory = File(destination)
+        val stem = FilenameTemplate.withExtension(
+            FilenameTemplate.resolve(spec.filename ?: FilenameTemplate.DEFAULT, document, pages.size),
+            ExportFormat.PNG,
+        ).substringBeforeLast('.')
+
+        // Written beside its destination and renamed into place, as a JPG folder is: a failure part-way leaves no folder of some pages.
+        // The fill is not a suspend block, so the export's own context is taken here and checked before each page is decoded.
+        val export = currentCoroutineContext()
+        AtomicDirectory.write(directory) { staging ->
+            pages.forEachIndexed { position, page ->
+                export.ensureActive()
+                val bitmap = UprightBitmap.decode(page.jpeg) ?: throw ExportException("export_decode_failed")
+                try {
+                    bitmap.setHasAlpha(false)
+                    FileOutputStream(File(staging, "${stem}_${(position + 1).toString().padStart(3, '0')}.png")).use { out ->
+                        if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, PNG_IGNORED_QUALITY, out)) {
+                            throw ExportException("export_encode_failed")
+                        }
+                        out.flush()
+                        out.fd.sync()
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+        val total = directory.listFiles().orEmpty().sumOf { it.length() }
+        ExportArtifact(
+            path = directory.absolutePath,
+            format = format,
+            mimeType = format.mimeType,
+            sizeBytes = total,
+            displayName = stem,
+        )
+    }
+
+    private companion object {
+        /** PNG is lossless: the compressor ignores the quality argument, which Android still takes, so it is passed as 100. */
+        const val PNG_IGNORED_QUALITY = 100
+    }
+}
+
+/**
  * A ZIP of one JPEG per page (FR-SND-001).
  *
  * `STORED` rather than `DEFLATED`, because JPEG data does not compress: deflating it spends CPU and
@@ -87,37 +147,30 @@ class ZipExporter(
     ): ExportArtifact = withContext(dispatchers.io) {
         if (pages.isEmpty()) throw ExportException("export_no_pages")
         val target = File(destination)
-        target.parentFile?.mkdirs()
-        val temp = File(target.parentFile, "${target.name}.tmp")
         val stem = FilenameTemplate.sanitise(
             FilenameTemplate.resolve(spec.filename ?: FilenameTemplate.DEFAULT, document, pages.size),
         )
 
-        FileOutputStream(temp).use { fileOut ->
-            ZipOutputStream(fileOut).use { zip ->
-                zip.setLevel(Deflater.NO_COMPRESSION)
-                pages.forEachIndexed { position, page ->
-                    val name = "${stem}_${(position + 1).toString().padStart(3, '0')}.jpg"
-                    val entry = ZipEntry(name).apply {
-                        // A fixed timestamp keeps the archive deterministic for the same input, which
-                        // is what the export cache and the reproducibility check rely on.
-                        time = DETERMINISTIC_TIME
+        AtomicFile.write(target) { temp ->
+            FileOutputStream(temp).use { fileOut ->
+                ZipOutputStream(fileOut).use { zip ->
+                    zip.setLevel(Deflater.NO_COMPRESSION)
+                    pages.forEachIndexed { position, page ->
+                        val name = "${stem}_${(position + 1).toString().padStart(3, '0')}.jpg"
+                        val entry = ZipEntry(name).apply {
+                            // A fixed timestamp keeps the archive deterministic for the same input, which
+                            // is what the export cache and the reproducibility check rely on.
+                            time = DETERMINISTIC_TIME
+                        }
+                        zip.putNextEntry(entry)
+                        zip.write(page.jpeg)
+                        zip.closeEntry()
                     }
-                    zip.putNextEntry(entry)
-                    zip.write(page.jpeg)
-                    zip.closeEntry()
+                    // Synced inside: closing the zip closes the file under it, and syncing a closed file threw
+                    // SyncFailedException, so every ZIP export failed.
+                    zip.finish()
+                    fileOut.fd.sync()
                 }
-                // Synced inside: closing the zip closes the file under it, and syncing a closed file threw
-                // SyncFailedException, so every ZIP export failed.
-                zip.finish()
-                fileOut.fd.sync()
-            }
-        }
-        if (!temp.renameTo(target)) {
-            target.delete()
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                throw ExportException("export_write_failed")
             }
         }
         ExportArtifact(
@@ -200,36 +253,33 @@ class LongImageExporter(
             totalHeight,
             android.graphics.Bitmap.Config.ARGB_8888,
         )
-        val canvas = android.graphics.Canvas(stitched)
-        stitched.eraseColor(android.graphics.Color.WHITE)
-        var y = 0f
-        decoded.forEachIndexed { index, bitmap ->
-            // Centre each page: pages of a scan are usually the same width, and a ragged export
-            // looks broken even when it is correct.
-            val x = (totalWidth - bitmap.width) / 2f
-            canvas.drawBitmap(bitmap, x, y, null)
-            y += bitmap.height
-            if (index < decoded.lastIndex) y += gap
-            bitmap.recycle()
-        }
-
         val target = File(destination)
-        target.parentFile?.mkdirs()
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        FileOutputStream(temp).use { out ->
-            val quality = spec.quality.coerceIn(1, 100)
-            val ok = stitched.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
-            if (!ok) throw ExportException("export_encode_failed")
-            out.flush()
-            out.fd.sync()
-        }
-        stitched.recycle()
-        if (!temp.renameTo(target)) {
-            target.delete()
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                throw ExportException("export_write_failed")
+        try {
+            val canvas = android.graphics.Canvas(stitched)
+            stitched.eraseColor(android.graphics.Color.WHITE)
+            var y = 0f
+            decoded.forEachIndexed { index, bitmap ->
+                // Centre each page: pages of a scan are usually the same width, and a ragged export
+                // looks broken even when it is correct.
+                val x = (totalWidth - bitmap.width) / 2f
+                canvas.drawBitmap(bitmap, x, y, null)
+                y += bitmap.height
+                if (index < decoded.lastIndex) y += gap
+                bitmap.recycle()
             }
+
+            AtomicFile.write(target) { temp ->
+                FileOutputStream(temp).use { out ->
+                    val quality = spec.quality.coerceIn(1, 100)
+                    val ok = stitched.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+                    if (!ok) throw ExportException("export_encode_failed")
+                    out.flush()
+                    out.fd.sync()
+                }
+            }
+        } finally {
+            // The stitched picture is the largest allocation of the export: it is freed whether or not the file was written.
+            stitched.recycle()
         }
 
         val stem = FilenameTemplate.sanitise(
@@ -265,11 +315,9 @@ class LongImageExporter(
         val gap = (GAP_PX * scale).toInt().coerceAtLeast(1)
         val height = heights.sum() + gap * (pages.size - 1)
 
-        target.parentFile?.mkdirs()
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        val writer = encoder.open(temp, width, height, spec.quality.coerceIn(1, 100))
-            ?: throw ExportException("export_encode_failed")
-        try {
+        AtomicFile.write(target) { temp ->
+            val writer = encoder.open(temp, width, height, spec.quality.coerceIn(1, 100))
+                ?: throw ExportException("export_encode_failed")
             writer.use {
                 pages.forEachIndexed { index, page ->
                     currentCoroutineContext().ensureActive()
@@ -282,43 +330,37 @@ class LongImageExporter(
                     if (scaled !== bitmap) bitmap.recycle()
                     val left = (width - pageWidth) / 2
                     // A page goes out a strip of rows at a time: the pixels held are one strip's, not the whole page's, so a tall
-                    // page on a small phone costs a few megabytes rather than a few hundred.
-                    var top = 0
-                    while (top < pageHeight) {
-                        val rows = minOf(STRIP_ROWS, pageHeight - top)
-                        val argb = IntArray(pageWidth * rows)
-                        scaled.getPixels(argb, 0, pageWidth, 0, top, pageWidth, rows)
-                        // White first, so the margins either side of a narrower page are white without being filled one by one.
-                        val rgb = ByteArray(width * rows * 3) { WHITE_BYTE }
-                        for (row in 0 until rows) {
-                            for (x in 0 until pageWidth) {
-                                val colour = argb[row * pageWidth + x]
-                                val at = (row * width + left + x) * 3
-                                rgb[at] = (colour shr RED_SHIFT).toByte()
-                                rgb[at + 1] = (colour shr GREEN_SHIFT).toByte()
-                                rgb[at + 2] = colour.toByte()
+                    // page on a small phone costs a few megabytes rather than a few hundred. The page's pixels are freed even when
+                    // the write fails or is stopped part-way (A4a-012).
+                    try {
+                        var top = 0
+                        while (top < pageHeight) {
+                            val rows = minOf(STRIP_ROWS, pageHeight - top)
+                            val argb = IntArray(pageWidth * rows)
+                            scaled.getPixels(argb, 0, pageWidth, 0, top, pageWidth, rows)
+                            // White first, so the margins either side of a narrower page are white without being filled one by one.
+                            val rgb = ByteArray(width * rows * 3) { WHITE_BYTE }
+                            for (row in 0 until rows) {
+                                for (x in 0 until pageWidth) {
+                                    val colour = argb[row * pageWidth + x]
+                                    val at = (row * width + left + x) * 3
+                                    rgb[at] = (colour shr RED_SHIFT).toByte()
+                                    rgb[at + 1] = (colour shr GREEN_SHIFT).toByte()
+                                    rgb[at + 2] = colour.toByte()
+                                }
                             }
+                            if (!writer.write(rgb, rows)) throw ExportException("export_encode_failed")
+                            top += rows
                         }
-                        if (!writer.write(rgb, rows)) throw ExportException("export_encode_failed")
-                        top += rows
+                    } finally {
+                        scaled.recycle()
                     }
-                    scaled.recycle()
                     if (index < pages.lastIndex) {
                         val white = ByteArray(width * gap * 3) { -1 }
                         if (!writer.write(white, gap)) throw ExportException("export_encode_failed")
                     }
                 }
                 if (!writer.finish()) throw ExportException("export_encode_failed")
-            }
-        } catch (failure: Throwable) {
-            temp.delete()
-            throw failure
-        }
-        if (!temp.renameTo(target)) {
-            target.delete()
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                throw ExportException("export_write_failed")
             }
         }
         val stem = FilenameTemplate.sanitise(
@@ -358,9 +400,4 @@ class LongImageExporter(
         const val RED_SHIFT = 16
         const val GREEN_SHIFT = 8
     }
-}
-
-/** Kept so the file has a stream helper the exporters can share if they need one. */
-internal fun ByteArrayOutputStream.writeJpeg(jpeg: ByteArray) {
-    write(jpeg)
 }

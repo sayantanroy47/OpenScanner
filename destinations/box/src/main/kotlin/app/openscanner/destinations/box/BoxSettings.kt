@@ -8,6 +8,13 @@ package app.openscanner.destinations.box
  * the root build script documents. Anyone who unpacks the APK can read it; it is therefore only as private as the Box app's own
  * settings allow, and a Box app that is not meant for public distribution should not be shipped this way.
  *
+ * What the secret does and does not give away (A10-102, decided: keep it and disclose it). It opens no one's Box: every person's
+ * access is their own refresh token, kept in this phone's vault, and every code exchange is also bound by PKCE. What it does allow
+ * is for someone else to run this app's OAuth client, so a consent page could show the OpenScanner name for an app that is not
+ * this one. So: the privacy notes say the secret is in the app; if a build's secret is ever misused, rotate it in the Box
+ * developer console and ship the new one (builds that carry the old secret cannot reach Box until they are updated); and move
+ * the code and refresh exchanges to a small server the day the project runs one, which takes the secret out of the APK.
+ *
  * The addresses are fields rather than constants so a test can point the whole destination at a loopback server. The app only uses
  * [fromBuildConfig].
  */

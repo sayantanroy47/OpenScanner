@@ -64,4 +64,16 @@ class DeskewTest {
         // Whatever it says, it never asks for more than the limit.
         if (turn != null) assertThat(kotlin.math.abs(turn)).isAtMost(Deskew.MAX_DEGREES)
     }
+
+    @Test
+    fun a_profile_still_rising_at_the_end_of_the_search_is_not_a_tilt() {
+        // Ink in one tall diagonal band: the row profile only gets sharper the further it is turned, so its best score is at
+        // the end of the search, which is not a tilt of text lines.
+        val pixels = ByteArray(w * h) { 235.toByte() }
+        for (y in 0 until h) {
+            for (x in 0 until w) if (kotlin.math.abs(x - (w / 2 + (y - h / 2) * 3)) < 30) pixels[y * w + x] = 40
+        }
+        val turn = Deskew.estimate(LumaImage(w, h, pixels))
+        if (turn != null) assertThat(kotlin.math.abs(turn)).isLessThan(Deskew.MAX_DEGREES - 0.1f)
+    }
 }

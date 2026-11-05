@@ -34,13 +34,16 @@ internal object SeparatorSheetPdf {
         val folder = File(context.cacheDir, "export").apply { mkdirs() }
         val target = File(folder, "openscanner-separator-sheet.pdf")
         val pdf = PdfDocument()
+        var raster: Bitmap? = null
         try {
             val page = pdf.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH_PT, PAGE_HEIGHT_PT, 1).create())
-            draw(page.canvas, context)
+            raster = draw(page.canvas, context)
             pdf.finishPage(page)
             target.outputStream().use { pdf.writeTo(it) }
         } finally {
             pdf.close()
+            // The document can read a bitmap it was given when it is written, not when it is drawn, so the bitmap is released last.
+            raster?.recycle()
         }
         return target
     }
@@ -55,24 +58,21 @@ internal object SeparatorSheetPdf {
         true
     }.getOrDefault(false)
 
-    private fun draw(canvas: Canvas, context: Context) {
+    /** Draws the page and returns the bitmap it drew, which the caller recycles once the document is written. */
+    private fun draw(canvas: Canvas, context: Context): Bitmap {
         val gray = SeparatorSheet.render(RASTER_WIDTH, RASTER_HEIGHT)
         // Filled a row at a time: a whole-page IntArray beside the bitmap was nine megabytes more for nothing.
         val raster = Bitmap.createBitmap(RASTER_WIDTH, RASTER_HEIGHT, Bitmap.Config.ARGB_8888)
-        try {
-            val row = IntArray(RASTER_WIDTH)
-            for (y in 0 until RASTER_HEIGHT) {
-                val offset = y * RASTER_WIDTH
-                for (x in 0 until RASTER_WIDTH) {
-                    val v = gray[offset + x].toInt() and 0xFF
-                    row[x] = Color.rgb(v, v, v)
-                }
-                raster.setPixels(row, 0, RASTER_WIDTH, 0, y, RASTER_WIDTH, 1)
+        val row = IntArray(RASTER_WIDTH)
+        for (y in 0 until RASTER_HEIGHT) {
+            val offset = y * RASTER_WIDTH
+            for (x in 0 until RASTER_WIDTH) {
+                val v = gray[offset + x].toInt() and 0xFF
+                row[x] = Color.rgb(v, v, v)
             }
-            canvas.drawBitmap(raster, null, Rect(0, 0, PAGE_WIDTH_PT, PAGE_HEIGHT_PT), Paint(Paint.FILTER_BITMAP_FLAG))
-        } finally {
-            raster.recycle()
+            raster.setPixels(row, 0, RASTER_WIDTH, 0, y, RASTER_WIDTH, 1)
         }
+        canvas.drawBitmap(raster, null, Rect(0, 0, PAGE_WIDTH_PT, PAGE_HEIGHT_PT), Paint(Paint.FILTER_BITMAP_FLAG))
 
         val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
@@ -89,6 +89,7 @@ internal object SeparatorSheetPdf {
         canvas.drawText(heading, PAGE_WIDTH_PT / 2f, TITLE_Y, title)
         val lines = context.getString(R.string.os_feature_camera_impl_separator_sheet_hint).split('\n')
         lines.forEachIndexed { i, line -> canvas.drawText(line, PAGE_WIDTH_PT / 2f, HINT_Y + i * HINT_LEADING, hint) }
+        return raster
     }
 
     private const val TITLE_SIZE = 28f

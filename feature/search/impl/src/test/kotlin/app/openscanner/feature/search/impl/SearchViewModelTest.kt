@@ -138,7 +138,7 @@ class SearchViewModelTest {
             pageId = pageId,
             documentId = documentId,
             title = title,
-            snippet = "a [total] for March",
+            snippet = "a \u0001total\u0002 for March",
             score = -1.0,
             titleMatched = titleMatched,
             updatedAt = 0L,
@@ -214,6 +214,24 @@ class SearchViewModelTest {
 
         // Seven keystrokes, one query. The debounce is what makes search-as-you-type affordable.
         assertThat(dao.wordQueries).isAtMost(2)
+    }
+
+    @Test
+    fun `a search that stops at its limit says so, and a short one does not`() = runTest {
+        // Sixty-one matching pages across the nine live documents: the search lists the first RESULT_LIMIT and reports the cap.
+        val many = (1..61).map { wordHit("p$it", "d${(it - 1) % LIVE_DOCUMENTS + 1}", "Invoice $it") }
+        val viewModel = viewModel(FakeSearchDao(words = many))
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.results).hasSize(SearchViewModel.RESULT_LIMIT)
+        assertThat(viewModel.uiState.value.capped).isTrue()
+
+        val few = viewModel(FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"))))
+        few.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+
+        assertThat(few.uiState.value.capped).isFalse()
     }
 
     @Test
@@ -342,7 +360,9 @@ class SearchViewModelTest {
         val hit = viewModel.uiState.value.results.single()
         assertThat(hit.source).isEqualTo(SearchSource.TRIGRAM)
         assertThat(viewModel.headingFor(hit)).isEqualTo(SearchHeading.CONTAINS)
-        assertThat(hit.snippet).contains("[1234]")
+        // The snippet is plain text; the match is a range of it ("account 12345678 balance": the 1234 starts at 8).
+        assertThat(hit.snippet).isEqualTo("account 12345678 balance")
+        assertThat(hit.highlights).containsExactly(8..11)
     }
 
     @Test

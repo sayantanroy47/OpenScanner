@@ -8,16 +8,13 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderContents
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
-import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportDocument
-import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Tag
 import app.openscanner.core.model.TagId
-import kotlinx.coroutines.withContext
 
 /**
  * One finished bulk action and the way back from it (FR-LIB-004: every bulk action has one undo).
@@ -116,34 +113,4 @@ class OrganizeActions(
             OrganizeUndo(before.size) { documents.restoreLabels(before) }
         }
     }
-
-    /**
-     * Exports each document in [ids] as [spec] and returns the files, in the order given, for the share sheet (FR-LIB-004 share
-     * and export). The undo removes the copies this made from the export cache: nothing the person already saved elsewhere is touched.
-     */
-    suspend fun exportDocuments(ids: List<DocumentId>, spec: ExportSpec): OsResult<BulkExport> =
-        withContext(dispatchers.io) {
-            if (ids.isEmpty()) return@withContext OsResult.failure(OsError.NotFound)
-            val artifacts = ArrayList<ExportArtifact>(ids.size)
-            for (id in ids) {
-                val document = documents.document(id) ?: return@withContext OsResult.failure(OsError.NotFound)
-                val artifact = exports.export(document, spec).getOrNull()
-                    ?: return@withContext OsResult.failure(OsError.Failed("error_export"))
-                artifacts += artifact
-            }
-            OsResult.success(
-                BulkExport(
-                    artifacts = artifacts.toList(),
-                    // Each document's copies are removed by its own id; a call for the first document alone left the others behind
-                    // (sendto-destinations #20).
-                    undo = OrganizeUndo(artifacts.size) { ids.forEach { exports.invalidate(it) } },
-                ),
-            )
-        }
 }
-
-/** What a bulk export produced: the files to hand to the share sheet, and the way to remove them again. */
-class BulkExport internal constructor(
-    val artifacts: List<ExportArtifact>,
-    val undo: OrganizeUndo,
-)

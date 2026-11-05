@@ -64,6 +64,8 @@ class ResourceSentenceWords(
 
     override fun typeNoun(type: DocumentType): String = resources.getString(typeNounRes(type))
 
+    override fun renameTemplate(template: String): String = templateWords(template, resources)
+
     override fun cadence(cadence: Cadence): String = resources.getString(
         when (cadence) {
             Cadence.DAILY -> R.string.os_feature_rules_impl_cadence_day
@@ -75,6 +77,8 @@ class ResourceSentenceWords(
     override fun folder(id: FolderId): String = folders[id] ?: resources.getString(R.string.os_feature_rules_impl_folder_gone)
 
     override fun tag(id: TagId): String = tags[id] ?: resources.getString(R.string.os_feature_rules_impl_tag_gone)
+
+    override fun matcher(matcher: TextMatcher): String = resources.getString(matcherHowRes(matcher))
 
     override fun destination(id: String): String {
         if (id.isBlank()) return resources.getString(R.string.os_feature_rules_impl_destination_unchosen)
@@ -154,6 +158,9 @@ private fun templateRes(key: SentenceKey): Int = when (key) {
     SentenceKey.OR_MIDDLE -> R.string.os_feature_rules_impl_or_middle
     SentenceKey.OR_END -> R.string.os_feature_rules_impl_or_end
     SentenceKey.COND_MENTIONS -> R.string.os_feature_rules_impl_cond_mentions
+    SentenceKey.COND_MENTIONS_TITLE -> R.string.os_feature_rules_impl_cond_mentions_title
+    SentenceKey.COND_MENTIONS_ISSUER -> R.string.os_feature_rules_impl_cond_mentions_issuer
+    SentenceKey.COND_MATCH_HOW -> R.string.os_feature_rules_impl_cond_match_how
     SentenceKey.COND_IS_TYPE -> R.string.os_feature_rules_impl_cond_is_type
     SentenceKey.COND_TAGGED -> R.string.os_feature_rules_impl_cond_tagged
     SentenceKey.COND_NOT_TAGGED -> R.string.os_feature_rules_impl_cond_not_tagged
@@ -261,6 +268,15 @@ internal fun matcherRes(matcher: TextMatcher): Int = when (matcher) {
     TextMatcher.FUZZY -> R.string.os_feature_rules_impl_matcher_fuzzy
 }
 
+/** How a text condition matches, as the sentence says it after the words it looks for (A11e). */
+internal fun matcherHowRes(matcher: TextMatcher): Int = when (matcher) {
+    TextMatcher.ANY_WORD -> R.string.os_feature_rules_impl_match_how_any
+    TextMatcher.ALL_WORDS -> R.string.os_feature_rules_impl_match_how_all
+    TextMatcher.EXACT_PHRASE -> R.string.os_feature_rules_impl_match_how_phrase
+    TextMatcher.REGEX -> R.string.os_feature_rules_impl_match_how_regex
+    TextMatcher.FUZZY -> R.string.os_feature_rules_impl_match_how_fuzzy
+}
+
 /** A capture mode or document type as a chip names it ("Receipt"). */
 internal fun typeLabelRes(type: DocumentType): Int = when (type) {
     DocumentType.RECEIPT -> R.string.os_feature_rules_impl_type_receipt
@@ -345,11 +361,14 @@ internal fun tokenRes(token: String): Int = when (token) {
 
 /** The name a Rename step gives, as labelled words ("Date · Issuer"), never braces. */
 @Composable
-internal fun templateLabel(template: String): String {
-    val resources = LocalResources.current
-    val separator = stringResource(R.string.os_feature_rules_impl_token_separator)
-    return TemplateParts.label(template, { resources.getString(tokenRes(it)) }, separator)
-}
+internal fun templateLabel(template: String): String = templateWords(template, LocalResources.current)
+
+/** The same words as [templateLabel], from the resources alone, so a sentence can name the parts without Compose. */
+internal fun templateWords(template: String, resources: Resources): String = TemplateParts.label(
+    template,
+    { resources.getString(tokenRes(it)) },
+    resources.getString(R.string.os_feature_rules_impl_token_separator),
+)
 
 /** A setting's name, by its key in the step's JSON. */
 internal fun paramLabelRes(key: String): Int = when (key) {
@@ -425,19 +444,28 @@ internal fun outcomeLabel(outcome: DryRunOutcome): String = stringResource(
     },
 )
 
+/** The reason a logged change recorded by its name, or null when this build does not know that name. */
+internal fun skipReasonNamed(name: String): SkipReason? = SkipReason.entries.firstOrNull { it.name == name }
+
+/**
+ * The words for why a step did not run. A reason this build does not know (a log written by a newer build) gets a plain "could not be
+ * done", never another reason's words: "the name came out empty" would be a false account of it.
+ */
+internal fun skipLabelRes(reason: SkipReason?): Int = when (reason) {
+    SkipReason.TITLE_LOCKED -> R.string.os_feature_rules_impl_skip_title_locked
+    SkipReason.NAME_EMPTY -> R.string.os_feature_rules_impl_skip_name_empty
+    SkipReason.FOLDER_MISSING -> R.string.os_feature_rules_impl_skip_folder
+    SkipReason.DESTINATION_UNAVAILABLE -> R.string.os_feature_rules_impl_skip_destination
+    SkipReason.NOT_A_PDF -> R.string.os_feature_rules_impl_skip_not_pdf
+    SkipReason.MONEY_UNAVAILABLE -> R.string.os_feature_rules_impl_skip_money
+    SkipReason.NOTHING_TO_READ -> R.string.os_feature_rules_impl_skip_nothing_read
+    SkipReason.NO_TOTAL -> R.string.os_feature_rules_impl_skip_no_total
+    SkipReason.NO_DATE -> R.string.os_feature_rules_impl_skip_no_date
+    null -> R.string.os_feature_rules_impl_skip_unknown
+}
+
 @Composable
-internal fun skipLabel(reason: SkipReason): String = stringResource(
-    when (reason) {
-        SkipReason.TITLE_LOCKED -> R.string.os_feature_rules_impl_skip_title_locked
-        SkipReason.NAME_EMPTY -> R.string.os_feature_rules_impl_skip_name_empty
-        SkipReason.FOLDER_MISSING -> R.string.os_feature_rules_impl_skip_folder
-        SkipReason.DESTINATION_UNAVAILABLE -> R.string.os_feature_rules_impl_skip_destination
-        SkipReason.NOT_A_PDF -> R.string.os_feature_rules_impl_skip_not_pdf
-        SkipReason.MONEY_UNAVAILABLE -> R.string.os_feature_rules_impl_skip_money
-        SkipReason.NOTHING_TO_READ -> R.string.os_feature_rules_impl_skip_nothing_read
-        SkipReason.NO_TOTAL -> R.string.os_feature_rules_impl_skip_no_total
-    },
-)
+internal fun skipLabel(reason: SkipReason?): String = stringResource(skipLabelRes(reason))
 
 @Composable
 internal fun destinationLabel(id: String): String {
@@ -473,6 +501,7 @@ internal fun statusLabel(status: RuleLogStatus): String = stringResource(
         RuleLogStatus.HELD -> R.string.os_feature_rules_impl_log_status_held
         RuleLogStatus.DISMISSED -> R.string.os_feature_rules_impl_log_status_dismissed
         RuleLogStatus.UNDONE -> R.string.os_feature_rules_impl_log_status_undone
+        RuleLogStatus.PENDING -> R.string.os_feature_rules_impl_log_status_pending
     },
 )
 
@@ -489,7 +518,7 @@ internal fun changeLabel(change: RuleChange): String = when (change) {
     is RuleChange.Sent -> stringResource(R.string.os_feature_rules_impl_change_sent, destinationLabel(change.destinationId))
     is RuleChange.Skipped -> stringResource(
         R.string.os_feature_rules_impl_change_skipped,
-        skipLabel(SkipReason.entries.firstOrNull { it.name == change.reason } ?: SkipReason.NAME_EMPTY),
+        skipLabel(skipReasonNamed(change.reason)),
     )
     TotalsRead -> stringResource(R.string.os_feature_rules_impl_change_totals)
     is ExpenseAdded -> stringResource(R.string.os_feature_rules_impl_change_expense)

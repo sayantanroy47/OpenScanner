@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.proactive
 
+import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.model.DocumentId
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -47,6 +47,7 @@ object DuplicateRules {
  */
 class ProactiveInsights(
     private val store: ProactiveStore,
+    private val dispatchers: AppDispatchers,
     private val withWords: suspend (String) -> Set<DocumentId>,
 ) {
     /** The page-set report of [documentId], given each page's recognised text in page order. */
@@ -61,7 +62,7 @@ class ProactiveInsights(
      * or partly rescanned copy is found. The text is read only for the documents whose pages already match enough, so a large library
      * costs a comparison of hashes for each document and a text read for the few that look alike.
      */
-    suspend fun duplicatesOf(documentId: DocumentId): List<DuplicateMatch> = withContext(Dispatchers.Default) {
+    suspend fun duplicatesOf(documentId: DocumentId): List<DuplicateMatch> = withContext(dispatchers.default) {
         // The page comparisons and the word matching are CPU work over the whole library, so they run on the default dispatcher, not on
         // the caller's Main (document-review #4).
         val mine = store.fingerprintsOf(documentId).filterNot { it.blank }.sortedBy { it.pageIndex }.map { it.dhash }
@@ -88,7 +89,7 @@ class ProactiveInsights(
      * [issuer], and those that contain the same distinctive words (FR-AI-015). Ranked by [RelatedRules].
      */
     suspend fun relatedOf(documentId: DocumentId, issuer: String?, limit: Int = RelatedRules.DEFAULT_LIMIT): List<RelatedMatch> =
-        withContext(Dispatchers.Default) {
+        withContext(dispatchers.default) {
             val matches = LinkedHashMap<DocumentId, MutableSet<RelatedReason>>()
             fun mark(ids: Collection<DocumentId>, reason: RelatedReason) {
                 ids.forEach { other -> if (other != documentId) matches.getOrPut(other) { mutableSetOf() } += reason }

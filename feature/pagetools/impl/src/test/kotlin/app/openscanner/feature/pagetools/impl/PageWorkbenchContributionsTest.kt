@@ -2,8 +2,10 @@
 package app.openscanner.feature.pagetools.impl
 
 import app.openscanner.core.model.DocumentKind
+import app.openscanner.core.navigation.PdfCopyRoute
 import app.openscanner.core.navigation.PdfWorkbenchRoute
 import app.openscanner.core.navigation.ToolGroup
+import app.openscanner.core.navigation.destinationFor
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -23,13 +25,19 @@ class PageWorkbenchContributionsTest {
     }
 
     @Test
-    fun `the workbench document action applies to a PDF, which is the only kind the grid can read`() {
+    fun `a scan is offered the workbench through its PDF copy, since the grid reads only a PDF file`() {
         val pdf = testDocument("pdf", "Report").copy(kind = DocumentKind.PDF)
         val scan = testDocument("scan", "Scan").copy(kind = DocumentKind.SCAN)
 
         assertThat(WorkbenchPdfAction.isAvailable(pdf)).isTrue()
-        assertThat(WorkbenchPdfAction.isAvailable(scan)).isFalse()
+        assertThat(WorkbenchPdfAction.isAvailable(scan)).isTrue()
         assertThat(WorkbenchPdfAction.destination(pdf)).isEqualTo(PdfWorkbenchRoute(documentId = "pdf"))
+        assertThat(WorkbenchPdfAction.destinationFor(scan)).isEqualTo(PdfCopyRoute(documentId = "scan", actionId = "pdf.workbench"))
+    }
+
+    @Test
+    fun `a scan chosen for the workbench from All tools goes through the PDF copy step too`() {
+        assertThat(PageWorkbenchTool().needsPdf).isTrue()
     }
 
     @Test

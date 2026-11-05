@@ -37,6 +37,8 @@ fun SplitScreen(
     onBack: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the part the split made, when it made one document (A6b-022). */
+    onOpenDocument: (String) -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<SplitViewModel>(
         key = "pdf-split-${documentId.value}",
@@ -46,8 +48,10 @@ fun SplitScreen(
     SplitContent(
         state = state,
         onAction = viewModel::onAction,
+        pictureOf = viewModel::pagePicture,
         onBack = onBack,
         onDone = onDone,
+        onOpenDocument = onOpenDocument,
         modifier = modifier,
     )
 }
@@ -56,8 +60,11 @@ fun SplitScreen(
 private fun SplitContent(
     state: SplitUiState,
     onAction: (SplitAction) -> Unit,
+    /** The picture of a page (from zero) at a width, for the desk. */
+    pictureOf: suspend (Int, Int) -> String?,
     onBack: () -> Unit,
     onDone: () -> Unit,
+    onOpenDocument: (String) -> Unit,
     modifier: Modifier,
 ) {
     val title = stringResource(R.string.os_feature_pagetools_impl_split_title)
@@ -70,8 +77,11 @@ private fun SplitContent(
         busy = state.busy,
         done = state.progressDone,
         total = state.progressTotal,
+        onStop = { onAction(SplitAction.Stop) },
     )
     val made = state.resultDocumentIds.size
+    // One document made is opened as the next step; several parts are found in the documents list, so only Done is offered for them.
+    val openPart = state.resultDocumentIds.singleOrNull()
     val job: WorkbenchJob = when {
         finished -> WorkbenchJob.Done(
             title = pluralStringResource(R.plurals.os_feature_pagetools_impl_split_done, made, made),
@@ -96,6 +106,7 @@ private fun SplitContent(
     // A size is named only when it reads as a positive number of megabytes; an empty or wrong field names no size.
     val sizeOk = state.choice == SplitChoice.SIZE && SplitViewModel.targetBytesOf(state.targetMbText) > 0L
     val primaryLabel = when {
+        finished && openPart != null -> stringResource(R.string.os_feature_pagetools_impl_workbench_open_result)
         finished -> stringResource(R.string.os_feature_pagetools_impl_done)
         parts != null -> pluralStringResource(R.plurals.os_feature_pagetools_impl_split_run_to, parts, parts)
         sizeOk -> stringResource(R.string.os_feature_pagetools_impl_split_run_size, state.targetMbText)
@@ -109,15 +120,21 @@ private fun SplitContent(
         title = title,
         onBack = onBack,
         primaryLabel = primaryLabel,
-        onPrimary = { if (finished) onDone() else onAction(SplitAction.Split) },
+        onPrimary = {
+            when {
+                openPart != null -> onOpenDocument(openPart)
+                finished -> onDone()
+                else -> onAction(SplitAction.Split)
+            }
+        },
         primaryEnabled = finished || (ready && !state.busy && canRun),
-        page = { SplitDesk(state = state, onBack = onBack) },
+        page = { SplitDesk(state = state, pictureOf = pictureOf, onBack = onBack) },
         options = { SplitOptions(state = state, onAction = onAction) },
         modifier = modifier,
         meta = state.title.ifEmpty { null },
         job = job,
         sheetState = sheet,
-        sheetHeading = parts?.let { stringResource(R.string.os_feature_pagetools_impl_split_parts, it) },
+        sheetHeading = parts?.let { pluralStringResource(R.plurals.os_feature_pagetools_impl_split_parts, it, it) },
         advancedInside = if (ready) listOf(stringResource(R.string.os_feature_pagetools_impl_split_mode_size)) else emptyList(),
         advanced = if (ready) ({ SizeAdvanced(state = state, onAction = onAction, sheet = sheet) }) else null,
     )
@@ -128,7 +145,7 @@ private fun SplitContent(
  * still opening is a skeleton page.
  */
 @Composable
-private fun SplitDesk(state: SplitUiState, onBack: () -> Unit) {
+private fun SplitDesk(state: SplitUiState, pictureOf: suspend (Int, Int) -> String?, onBack: () -> Unit) {
     when (state.status) {
         OrganizeStatus.FAILED -> OsFailure(
             title = stringResource(R.string.os_feature_pagetools_impl_compress_open_failed),
@@ -145,6 +162,7 @@ private fun SplitDesk(state: SplitUiState, onBack: () -> Unit) {
         OrganizeStatus.READY, OrganizeStatus.SAVING -> PartsDesk(
             pageCount = state.pageCount,
             parts = state.pageParts,
+            pictureOf = pictureOf,
             description = stringResource(R.string.os_feature_pagetools_impl_split_desk_description),
             modifier = Modifier.fillMaxSize(),
         )
@@ -192,6 +210,16 @@ private fun ColumnScope.SplitOptions(state: SplitUiState, onAction: (SplitAction
 
                     else -> PdfIntro(stringResource(R.string.os_feature_pagetools_impl_split_bookmarks_hint))
                 }
+            }
+            // A page no part names is left out of the split, and the person is told which, rather than finding it missing (DF1-005).
+            if (state.leftOutPages.isNotEmpty()) {
+                PdfIntro(
+                    pluralStringResource(
+                        R.plurals.os_feature_pagetools_impl_split_left_out,
+                        state.leftOutPages.size,
+                        SplitViewModel.pageRunsText(state.leftOutPages),
+                    ),
+                )
             }
             if (!state.failedWrite) state.errorKey?.let { PdfErrorLine(it) }
         }

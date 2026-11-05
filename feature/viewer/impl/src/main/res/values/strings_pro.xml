@@ -3,7 +3,7 @@
 <!-- The viewer's tools (M4 phase 4.4): reading mode, read aloud, tables, layers, attachments, inspector, pattern search, trim,
      the active-content banner, safe mode and tabs. Kept apart from strings.xml, which belongs to the viewer's first phase. -->
 <resources>
-    <string name="os_feature_viewer_impl_pro_open_tools">Open tools</string>
+    <string name="os_feature_viewer_impl_pro_open_tools">Reading mode and more tools</string>
     <string name="os_feature_viewer_impl_pro_close_tools">Close tools</string>
     <string name="os_feature_viewer_impl_pro_tools_title">Tools</string>
     <string name="os_feature_viewer_impl_pro_tool_reflow">Reading mode</string>
@@ -57,6 +57,7 @@
     <string name="os_feature_viewer_impl_pro_attachments_failed">The attachment could not be read.</string>
     <string name="os_feature_viewer_impl_pro_attachments_editing">Saving the change…</string>
     <string name="os_feature_viewer_impl_pro_attachments_failed_edit">The change could not be saved. The document is as it was.</string>
+    <string name="os_feature_viewer_impl_pro_attachments_too_large">This file is too large to attach (over 100 MB). Nothing was added.</string>
     <string name="os_feature_viewer_impl_pro_attachments_add">Add a file</string>
     <string name="os_feature_viewer_impl_pro_attachments_remove">Remove</string>
     <string name="os_feature_viewer_impl_pro_inspector_per_page">Per page</string>
@@ -99,7 +100,8 @@
     <string name="os_feature_viewer_impl_pro_search_hint">Regular expression</string>
     <string name="os_feature_viewer_impl_pro_search_case">Match case</string>
     <string name="os_feature_viewer_impl_pro_search_diacritics">Ignore accents</string>
-    <string name="os_feature_viewer_impl_pro_search_error">This pattern does not compile: %1$s</string>
+    <string name="os_feature_viewer_impl_pro_tables_read_page">Read the table on this page</string>
+    <string name="os_feature_viewer_impl_pro_search_invalid">This pattern is not valid. Check its brackets and symbols, then try again.</string>
     <string name="os_feature_viewer_impl_pro_search_none">No matches.</string>
     <string name="os_feature_viewer_impl_pro_search_running">Searching…</string>
     <string name="os_feature_viewer_impl_pro_search_stopped">The search stopped early. The matches above are the ones found.</string>

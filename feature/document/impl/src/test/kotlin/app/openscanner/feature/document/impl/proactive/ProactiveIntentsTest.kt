@@ -30,6 +30,15 @@ class ProactiveIntentsTest {
     }
 
     @Test
+    fun a_service_code_keeps_its_hash_when_it_is_dialled() {
+        // A `#` in the number is part of the dialled code, not the start of a fragment that would be dropped.
+        val intent = ProactiveIntents.forEntityAction(EntityAction.Call("*21#"), calendarTitle = "x")!!
+
+        assertThat(intent.data?.schemeSpecificPart).isEqualTo("*21#")
+        assertThat(intent.data?.fragment).isNull()
+    }
+
+    @Test
     fun a_phone_number_can_be_saved_as_a_contact_through_the_contacts_app() {
         val intent = ProactiveIntents.forEntityAction(EntityAction.SaveContact("+442079460958"), calendarTitle = "x")!!
 

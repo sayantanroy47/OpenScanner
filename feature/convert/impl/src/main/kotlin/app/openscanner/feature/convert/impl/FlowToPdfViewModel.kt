@@ -26,6 +26,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +42,8 @@ import java.net.URI
 data class FlowToPdfUiState(
     /** The kind of input this screen takes, from the tool that opened it. */
     val kind: FlowKind = FlowKind.PLAIN_TEXT,
+    /** How many pictures of a web page were left out because they are on another site, once [phase] is Done (A5-013). */
+    val picturesSkipped: Int = 0,
     /** The file the person chose, copied into the app. Null until one is chosen, and always null for a web page. */
     val source: StagedFile? = null,
     /** The address of a web page, as typed. */
@@ -72,6 +76,9 @@ sealed interface FlowToPdfAction {
     data class SetComicPageSize(val size: ImagePageSize) : FlowToPdfAction
 
     data object Create : FlowToPdfAction
+
+    /** Stops the PDF being made: nothing is added to the library, and the chosen file stays chosen. */
+    data object Stop : FlowToPdfAction
 
     /** Back to choosing, after a failure or a finished PDF. */
     data object Reset : FlowToPdfAction
@@ -111,6 +118,7 @@ class FlowToPdfViewModel
                 is FlowToPdfAction.SetFontSize -> layout { it.copy(fontSizePt = action.sizePt) }
                 is FlowToPdfAction.SetComicPageSize -> state.update { it.copy(comicPageSize = action.size) }
                 FlowToPdfAction.Create -> create()
+                FlowToPdfAction.Stop -> if (state.value.phase == ConvertPhase.Working) work?.cancel()
                 FlowToPdfAction.Reset -> state.update { it.copy(phase = ConvertPhase.Choosing) }
             }
         }
@@ -144,14 +152,18 @@ class FlowToPdfViewModel
             }
         }
 
+        /** The PDF being made, so [FlowToPdfAction.Stop] can stop it. */
+        private var work: Job? = null
+
         private fun create() {
             val current = state.value
             if (!current.canCreate || current.phase == ConvertPhase.Working) return
             state.update { it.copy(phase = ConvertPhase.Working) }
-            viewModelScope.launch {
+            work = viewModelScope.launch {
+                val destination = workspace.newFile("pdf")
                 try {
-                    val destination = workspace.newFile("pdf")
                     val title = titleOf(current)
+                    var picturesSkipped = 0
                     val path = when (current.kind) {
                         FlowKind.COMIC -> {
                             val source = current.source ?: throw ConversionException(ConversionFailure.UNREADABLE_FILE)
@@ -163,23 +175,34 @@ class FlowToPdfViewModel
                             xps.convert(source.file, title, destination).path
                         }
 
-                        else -> flow.convert(sourceOf(current), current.layout, destination).path
+                        else -> flow.convert(sourceOf(current), current.layout, destination).let { made ->
+                            picturesSkipped = made.picturesSkipped
+                            made.path
+                        }
                     }
-                    val queued = queue.enqueue(
-                        ImportRequest(
-                            files = listOf(StagedFile(File(path), "$title.pdf")),
-                            title = title,
-                        ),
-                    )
-                    if (queued == null) {
-                        state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.QUEUE_FAILED)) }
-                        return@launch
+                    // From here the PDF is the library's: a stop that arrives now must not take the file from under the queued import.
+                    withContext(NonCancellable) {
+                        val queued = queue.enqueue(
+                            ImportRequest(
+                                files = listOf(StagedFile(File(path), "$title.pdf")),
+                                title = title,
+                            ),
+                        )
+                        if (queued == null) {
+                            // Nothing will ever read the PDF now, so its copy in the workspace is removed rather than left behind.
+                            withContext(dispatchers.io) { File(path).delete() }
+                            state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.QUEUE_FAILED)) }
+                        } else {
+                            withContext(dispatchers.io) { current.source?.file?.delete() }
+                            state.update { it.copy(phase = ConvertPhase.Done, picturesSkipped = picturesSkipped) }
+                        }
                     }
-                    withContext(dispatchers.io) { current.source?.file?.delete() }
-                    state.update { it.copy(phase = ConvertPhase.Done) }
                 } catch (failure: ConversionException) {
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
                 } catch (cancelled: CancellationException) {
+                    // Stopped before the PDF was queued: a PDF that was already in place is removed, and the source stays chosen.
+                    withContext(NonCancellable + dispatchers.io) { destination.delete() }
+                    state.update { if (it.phase == ConvertPhase.Working) it.copy(phase = ConvertPhase.Cancelled) else it }
                     throw cancelled
                 } catch (memory: OutOfMemoryError) {
                     // A comic or a page set too large for memory is too large to convert; an Error is not an Exception, so it is named here.
@@ -193,7 +216,7 @@ class FlowToPdfViewModel
 
         /** The source the conversion reads, for a text, book or web kind. */
         private fun sourceOf(current: FlowToPdfUiState): FlowSource {
-            if (current.kind == FlowKind.WEB) return FlowSource.Web(current.url.trim())
+            if (current.kind == FlowKind.WEB) return FlowSource.Web(webAddress(current.url))
             val file = current.source?.file ?: throw ConversionException(ConversionFailure.UNREADABLE_FILE)
             return when (current.kind) {
                 FlowKind.PLAIN_TEXT -> FlowSource.PlainText(file)
@@ -206,11 +229,17 @@ class FlowToPdfViewModel
             }
         }
 
+        /**
+         * The address to fetch, as typed: an address typed without its scheme ("example.com/page", as a browser takes it) is read as https,
+         * which is the only scheme fetched. It was sent as typed, refused as not https, and the person was told the page could not be fetched.
+         */
+        private fun webAddress(typed: String): String = typed.trim().let { if (it.contains("://")) it else "https://$it" }
+
         /** The PDF's title: the file's name without its extension, or the web page's host. */
         private fun titleOf(current: FlowToPdfUiState): String {
             if (current.kind == FlowKind.WEB) {
                 // An address typed without its scheme has no host to read, so the scheme is added before it is parsed.
-                val address = current.url.trim().let { if (it.contains("://")) it else "https://$it" }
+                val address = webAddress(current.url)
                 val host = runCatching { URI(address).host }.getOrNull()
                 return host?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE
             }

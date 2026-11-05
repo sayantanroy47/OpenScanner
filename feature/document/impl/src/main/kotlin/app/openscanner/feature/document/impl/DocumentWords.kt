@@ -2,16 +2,13 @@
 package app.openscanner.feature.document.impl
 
 import androidx.annotation.StringRes
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.domain.extract.ExtractedField
 import app.openscanner.core.domain.extract.MetadataField
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.SourceMode
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlin.time.Instant
-import kotlin.time.toJavaInstant
 
 /**
  * The plain words the document screen uses for what a document is, how it came in and what was read from it (Milestone R
@@ -86,11 +83,8 @@ internal object DocumentWords {
 
     /** The date and the clock a document was scanned at, in the device's own locale and time zone, as two parts to place in a sentence. */
     fun scannedDateAndClock(instant: Instant): Pair<String, String> {
-        val zone = ZoneId.systemDefault()
-        val javaInstant = instant.toJavaInstant()
-        val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(zone).format(javaInstant)
-        val clock = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone).format(javaInstant)
-        return date to clock
+        val time = OsDates.at(instant.toEpochMilliseconds())
+        return OsDates.date(time.toLocalDate()) to OsDates.clock(time)
     }
 
     /** The judgement threshold: at or above this confidence a found value is "very likely". */

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -142,7 +144,13 @@ internal fun TableContent(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.os_feature_document_impl_table_empty),
+                            text = stringResource(
+                                if (state.readFailed) {
+                                    R.string.os_feature_document_impl_table_read_failed
+                                } else {
+                                    R.string.os_feature_document_impl_table_empty
+                                },
+                            ),
                             color = OsTheme.colors.inkMuted,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -162,6 +170,28 @@ internal fun TableContent(
                                 if (state.userEdited) confirmReread = true else onAction(TableAction.ReadAgain)
                             },
                         )
+                        if (state.saveFailed) {
+                            Text(
+                                text = stringResource(R.string.os_feature_document_impl_table_save_failed),
+                                color = OsTheme.colors.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        if (state.rereadEmpty || state.readFailed) {
+                            Text(
+                                text = stringResource(
+                                    if (state.readFailed) {
+                                        R.string.os_feature_document_impl_table_reread_failed
+                                    } else {
+                                        R.string.os_feature_document_impl_table_reread_none
+                                    },
+                                ),
+                                color = if (state.readFailed) OsTheme.colors.error else OsTheme.colors.inkMuted,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                         Grid(table, state, onAction, Modifier.weight(1f))
                     }
                     state.editing?.let { cell ->
@@ -281,7 +311,11 @@ private fun Grid(table: Table, state: TableUiState, onAction: (TableAction) -> U
                                     if (selected) OsTheme.colors.accent else OsTheme.colors.outline,
                                 ),
                             )
-                            .semantics { contentDescription = description }
+                            // The selected cell is said as selected, so TalkBack tells the person which cell the toolbar acts on.
+                            .semantics {
+                                contentDescription = description
+                                this.selected = selected
+                            }
                             .clickable {
                                 onAction(TableAction.Select(CellRef(covered?.row ?: r, covered?.column ?: c)))
                             }
@@ -311,6 +345,8 @@ private fun CellEditor(initial: String, onSave: (String) -> Unit, onCancel: () -
             .fillMaxWidth()
             .background(OsTheme.colors.surface, RoundedCornerShape(SHEET_RADIUS))
             .navigationBarsPadding()
+            // At the foot of the table: the keyboard must not cover Save while a cell is typed.
+            .imePadding()
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -319,7 +355,11 @@ private fun CellEditor(initial: String, onSave: (String) -> Unit, onCancel: () -
             color = OsTheme.colors.ink,
             style = MaterialTheme.typography.titleMedium,
         )
-        OutlinedTextField(state = field, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            state = field,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.os_feature_document_impl_table_edit_title)) },
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OsTextButton(
                 text = stringResource(R.string.os_feature_document_impl_viewer_save),
@@ -340,6 +380,7 @@ private fun tableExtras(documentId: DocumentId, pageId: PageId): CreationExtras 
 }
 
 private val CELL_WIDTH = 132.dp
-private val CELL_HEIGHT = 44.dp
+// 48 dp: a cell is a touch target, and 44 dp was under the minimum.
+private val CELL_HEIGHT = 48.dp
 private val SHEET_RADIUS = 24.dp
 private const val MAX_LINES = 3

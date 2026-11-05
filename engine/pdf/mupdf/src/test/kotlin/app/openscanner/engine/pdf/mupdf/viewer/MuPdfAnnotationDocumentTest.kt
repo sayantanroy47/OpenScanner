@@ -339,6 +339,20 @@ class MuPdfAnnotationDocumentTest {
     }
 
     @Test
+    fun a_refused_update_still_drops_the_display_list_of_its_page() = runBlocking<Unit> {
+        // The native write states the geometry before the review part can be refused (A7b-X02), so the page may have changed
+        // even though the update reports a refusal: its recorded display list must go.
+        val reader = FakeReader()
+        val annots = FakeAnnots()
+        val document = open(reader, annots)
+        val written = document.add(note(0, "first"))
+        document.renderTile(TileRequest(page = 0, scale = 1f, left = 0, top = 0, width = 10, height = 10))
+        annots.refuseApply = true
+        assertThat(document.update(written.copy(contents = "second"))).isFalse()
+        assertThat(reader.dropped).containsExactly(500L)
+    }
+
+    @Test
     fun a_save_writes_into_the_file_the_document_was_opened_from() = runBlocking<Unit> {
         val annots = FakeAnnots()
         val document = open(FakeReader(), annots)

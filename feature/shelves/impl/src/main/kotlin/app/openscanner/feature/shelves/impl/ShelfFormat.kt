@@ -1,24 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.shelves.impl
 
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.model.ExpiryState
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlin.time.Instant
 
 /** A day as the person's locale writes it, in their time zone: "17 Oct 2026" or "Oct 17, 2026". */
-internal fun formatDay(instant: Instant): String = DateTimeFormatter
-    .ofLocalizedDate(FormatStyle.MEDIUM)
-    .withZone(ZoneId.systemDefault())
-    .format(java.time.Instant.ofEpochMilli(instant.toEpochMilliseconds()))
+internal fun formatDay(instant: Instant): String = OsDates.date(OsDates.at(instant.toEpochMilliseconds()).toLocalDate())
 
 /** A calendar day as the person's locale writes it, with no time or zone: the day a suggestion reads from the text. */
-internal fun formatLocalDay(day: LocalDate): String = DateTimeFormatter
-    .ofLocalizedDate(FormatStyle.MEDIUM)
-    .format(day)
+internal fun formatLocalDay(day: LocalDate): String = OsDates.date(day)
 
 /**
  * The millis a date picker is seeded with for a stored expiry. The picker reads its selection as a UTC day, so this is UTC midnight of the

@@ -5,8 +5,9 @@
 //
 // They walk the PDF's object graph, so they say nothing for a document that is not a PDF: each returns an empty answer there.
 // The object scan loads every object once and is run on demand (when the inspector or the banner asks), never while a page is
-// drawn. Errors are not reported from here: a damaged object counts for nothing and the scan goes on, because a PDF MuPDF can
-// open must still be inspectable.
+// drawn. Errors are not returned from here: a damaged object counts for nothing and the scan goes on, because a PDF MuPDF can
+// open must still be inspectable. Each caught error is still reported (fz_report_error), which logs it and marks it handled;
+// an error left unhandled would be logged as "UNHANDLED EXCEPTION" with the wrong message at the next throw.
 
 #include <jni.h>
 
@@ -18,6 +19,8 @@
 #include "mupdf/pdf.h"
 #include "mupdf_reader.h"
 
+#include "jni_text.h"
+
 #define OS_NAME_BUFFER 256
 #define OS_SUBTYPE_BUFFER 32
 #define OS_MAX_FONTS 512
@@ -28,7 +31,14 @@ static pdf_document *pdf_doc_of(PdfReader *r) {
     return pdf_document_from_fz_document(r->ctx, r->doc);
 }
 
+// Out of Java memory, a JNI call has left an exception pending; no further JNI call may be made until the caller returns, so
+// the helpers below make none then (DeleteLocalRef excepted, which is allowed).
+static int tools_failed(JNIEnv *env) {
+    return (*env)->ExceptionCheck(env) == JNI_TRUE;
+}
+
 static jobject tools_box_int(JNIEnv *env, int value) {
+    if (tools_failed(env)) return NULL;
     jclass integer_class = (*env)->FindClass(env, "java/lang/Integer");
     jmethodID valueOf = (*env)->GetStaticMethodID(env, integer_class, "valueOf", "(I)Ljava/lang/Integer;");
     jobject boxed = (*env)->CallStaticObjectMethod(env, integer_class, valueOf, (jint)value);
@@ -37,6 +47,7 @@ static jobject tools_box_int(JNIEnv *env, int value) {
 }
 
 static jobject tools_box_bool(JNIEnv *env, int value) {
+    if (tools_failed(env)) return NULL;
     jclass boolean_class = (*env)->FindClass(env, "java/lang/Boolean");
     jmethodID valueOf = (*env)->GetStaticMethodID(env, boolean_class, "valueOf", "(Z)Ljava/lang/Boolean;");
     jobject boxed = (*env)->CallStaticObjectMethod(env, boolean_class, valueOf, value ? JNI_TRUE : JNI_FALSE);
@@ -46,8 +57,13 @@ static jobject tools_box_bool(JNIEnv *env, int value) {
 
 // Stores `value` in `out` at `index` and releases the local reference to it, as the reader does for its arrays.
 static void tools_set(JNIEnv *env, jobjectArray out, int index, jobject value) {
-    (*env)->SetObjectArrayElement(env, out, index, value);
+    if (out != NULL && !tools_failed(env)) (*env)->SetObjectArrayElement(env, out, index, value);
     if (value != NULL) (*env)->DeleteLocalRef(env, value);
+}
+
+// MuPDF's text (standard UTF-8, or a name's raw bytes) as a Java string, through UTF-16 (see jni_text.h).
+static jstring tools_text(JNIEnv *env, const char *text) {
+    return tools_failed(env) ? NULL : os_jstring_of(env, text);
 }
 
 // Copies `text` into `out`, truncated to fit; an absent string leaves `out` empty.
@@ -82,6 +98,11 @@ static int name_equals(fz_context *ctx, pdf_obj *obj, const char *name) {
     return obj != NULL && pdf_is_name(ctx, obj) && strcmp(pdf_to_name(ctx, obj), name) == 0;
 }
 
+// A name tree key as text: keys are names in a flattened dictionary, and strings in a tree as the file wrote them.
+static const char *key_text(fz_context *ctx, pdf_obj *key) {
+    return pdf_is_name(ctx, key) ? pdf_to_name(ctx, key) : pdf_to_text_string(ctx, key);
+}
+
 // The EmbeddedFiles name tree flattened into one dictionary, or NULL when the document has none. The caller drops it.
 static pdf_obj *embedded_files(fz_context *ctx, pdf_document *doc) {
     pdf_obj *tree = NULL;
@@ -90,6 +111,7 @@ static pdf_obj *embedded_files(fz_context *ctx, pdf_document *doc) {
         tree = pdf_load_name_tree(ctx, doc, PDF_NAME(EmbeddedFiles));
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         tree = NULL;
     }
     return tree;
@@ -112,6 +134,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
             count = pdf_count_layers(ctx, doc);
         }
         fz_catch(ctx) {
+            fz_report_error(ctx);
             count = 0;
         }
     }
@@ -127,10 +150,11 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
             enabled = pdf_layer_is_enabled(ctx, doc, i);
         }
         fz_catch(ctx) {
+            fz_report_error(ctx);
             name[0] = '\0';
             enabled = 0;
         }
-        tools_set(env, result, 2 * i, (*env)->NewStringUTF(env, name));
+        tools_set(env, result, 2 * i, tools_text(env, name));
         tools_set(env, result, 2 * i + 1, tools_box_bool(env, enabled));
     }
     return result;
@@ -149,6 +173,7 @@ JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_set
     }
     fz_catch(r->ctx) {
         // An index out of range is refused by MuPDF; the layer keeps its state.
+        fz_report_error(r->ctx);
     }
 }
 
@@ -180,18 +205,20 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
             if (params.filename != NULL) {
                 copy_text(name, sizeof(name), params.filename);
             } else {
-                copy_text(name, sizeof(name), pdf_to_text_string(ctx, pdf_dict_get_key(ctx, tree, i)));
+                // The flattened tree's keys are names, which pdf_to_text_string reads as empty.
+                copy_text(name, sizeof(name), key_text(ctx, pdf_dict_get_key(ctx, tree, i)));
             }
             copy_text(mime, sizeof(mime), params.mimetype);
             size = params.size;
         }
         fz_catch(ctx) {
+            fz_report_error(ctx);
             name[0] = '\0';
             mime[0] = '\0';
             size = -1;
         }
-        tools_set(env, result, 3 * i, (*env)->NewStringUTF(env, name));
-        tools_set(env, result, 3 * i + 1, (*env)->NewStringUTF(env, mime));
+        tools_set(env, result, 3 * i, tools_text(env, name));
+        tools_set(env, result, 3 * i + 1, tools_text(env, mime));
         tools_set(env, result, 3 * i + 2, tools_box_int(env, size));
     }
     if (tree != NULL) pdf_drop_obj(ctx, tree);
@@ -216,6 +243,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRead
             contents = pdf_load_embedded_file_contents(ctx, pdf_dict_get_val(ctx, tree, index));
             unsigned char *data = NULL;
             size_t length = contents != NULL ? fz_buffer_storage(ctx, contents, &data) : 0;
+            if (length > (size_t)INT32_MAX) fz_throw(ctx, FZ_ERROR_LIMIT, "the attachment is too large for one array");
             result = (*env)->NewByteArray(env, (jsize)length);
             if (result != NULL && length > 0) {
                 (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (const jbyte *)data);
@@ -227,6 +255,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRead
         pdf_drop_obj(ctx, tree);
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         result = NULL;
     }
     return result;
@@ -337,6 +366,7 @@ static void visit_object(fz_context *ctx, pdf_document *doc, int num, ObjectVisi
     }
     fz_catch(ctx) {
         // A damaged object counts for nothing.
+        fz_report_error(ctx);
     }
 }
 
@@ -357,6 +387,7 @@ static int object_total(fz_context *ctx, pdf_document *doc) {
         total = pdf_count_objects(ctx, doc);
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         total = 0;
     }
     return total;
@@ -397,6 +428,7 @@ static int xmp_part(fz_context *ctx, pdf_obj *root, const char *marker) {
         fz_drop_buffer(ctx, xmp);
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         part = 0;
     }
     return part;
@@ -419,6 +451,7 @@ static void read_catalog(fz_context *ctx, pdf_document *doc, CatalogFacts *facts
     }
     fz_catch(ctx) {
         // A damaged catalog leaves the facts it could not read at zero.
+        fz_report_error(ctx);
     }
 }
 
@@ -443,8 +476,8 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     }
     jobjectArray result = (*env)->NewObjectArray(env, 3 * filled, object_class, NULL);
     for (int i = 0; i < filled; i++) {
-        tools_set(env, result, 3 * i, (*env)->NewStringUTF(env, list[i].name));
-        tools_set(env, result, 3 * i + 1, (*env)->NewStringUTF(env, list[i].subtype));
+        tools_set(env, result, 3 * i, tools_text(env, list[i].name));
+        tools_set(env, result, 3 * i + 1, tools_text(env, list[i].subtype));
         tools_set(env, result, 3 * i + 2, tools_box_bool(env, list[i].embedded));
     }
     free(list);
@@ -460,24 +493,25 @@ static void metadata_text(fz_context *ctx, fz_document *doc, const char *key, ch
         fz_lookup_metadata(ctx, doc, key, out, size);
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         out[0] = '\0';
     }
 }
 
 static void put_text(JNIEnv *env, jobjectArray out, int *at, const char *key, const char *value) {
-    tools_set(env, out, *at, (*env)->NewStringUTF(env, key));
-    tools_set(env, out, *at + 1, (*env)->NewStringUTF(env, value));
+    tools_set(env, out, *at, tools_text(env, key));
+    tools_set(env, out, *at + 1, tools_text(env, value));
     *at += 2;
 }
 
 static void put_int(JNIEnv *env, jobjectArray out, int *at, const char *key, int value) {
-    tools_set(env, out, *at, (*env)->NewStringUTF(env, key));
+    tools_set(env, out, *at, tools_text(env, key));
     tools_set(env, out, *at + 1, tools_box_int(env, value));
     *at += 2;
 }
 
 static void put_bool(JNIEnv *env, jobjectArray out, int *at, const char *key, int value) {
-    tools_set(env, out, *at, (*env)->NewStringUTF(env, key));
+    tools_set(env, out, *at, tools_text(env, key));
     tools_set(env, out, *at + 1, tools_box_bool(env, value));
     *at += 2;
 }
@@ -576,11 +610,6 @@ typedef struct {
     pdf_obj *value;
 } TreeEntry;
 
-// A name tree key as text: keys are names in a flattened dictionary, and strings in a tree as the file wrote them.
-static const char *key_text(fz_context *ctx, pdf_obj *key) {
-    return pdf_is_name(ctx, key) ? pdf_to_name(ctx, key) : pdf_to_text_string(ctx, key);
-}
-
 static int compare_tree_entries(const void *a, const void *b) {
     const TreeEntry *x = (const TreeEntry *)a;
     const TreeEntry *y = (const TreeEntry *)b;
@@ -606,6 +635,7 @@ static int embedded_file_total(fz_context *ctx, pdf_document *doc) {
         pdf_drop_obj(ctx, tree);
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         count = 0;
     }
     return count;
@@ -617,11 +647,13 @@ static int embedded_file_total(fz_context *ctx, pdf_document *doc) {
 static int rewrite_embedded_files(fz_context *ctx, pdf_document *doc, int skip, const char *add_name, pdf_obj *add_value) {
     pdf_obj *flat = NULL;
     pdf_obj *tree = NULL;
+    pdf_obj *names = NULL;
     TreeEntry *entries = NULL;
     int count = 0;
     int ok = 0;
     fz_var(flat);
     fz_var(tree);
+    fz_var(names);
     fz_var(entries);
     fz_var(count);
     fz_var(ok);
@@ -646,13 +678,16 @@ static int rewrite_embedded_files(fz_context *ctx, pdf_document *doc, int skip, 
             count++;
         }
         qsort(entries, (size_t)count, sizeof(TreeEntry), compare_tree_entries);
-        pdf_obj *names = pdf_new_array(ctx, doc, 2 * count);
+        names = pdf_new_array(ctx, doc, 2 * count);
         for (int i = 0; i < count; i++) {
             pdf_array_push_drop(ctx, names, pdf_new_text_string(ctx, entries[i].key));
             pdf_array_push(ctx, names, entries[i].value);
         }
         tree = pdf_new_dict(ctx, doc, 2);
-        pdf_dict_put_drop(ctx, tree, PDF_NAME(Names), names);
+        // put_drop releases the array whether or not it succeeds, so it is no longer this function's to drop.
+        pdf_obj *leaf = names;
+        names = NULL;
+        pdf_dict_put_drop(ctx, tree, PDF_NAME(Names), leaf);
         pdf_obj *catalog = pdf_resolve_indirect(ctx, pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root)));
         if (catalog == NULL) fz_throw(ctx, FZ_ERROR_FORMAT, "the document has no catalog");
         pdf_obj *names_dict = pdf_resolve_indirect(ctx, pdf_dict_get(ctx, catalog, PDF_NAME(Names)));
@@ -661,16 +696,21 @@ static int rewrite_embedded_files(fz_context *ctx, pdf_document *doc, int skip, 
             names_dict = pdf_resolve_indirect(ctx, pdf_dict_get(ctx, catalog, PDF_NAME(Names)));
         }
         if (names_dict == NULL) fz_throw(ctx, FZ_ERROR_FORMAT, "the document has no name dictionary");
-        pdf_dict_put_drop(ctx, names_dict, PDF_NAME(EmbeddedFiles), tree);
+        // Handed over before the call, as the leaf is above: put_drop releases the tree even when it throws, and the always
+        // block below then dropped it a second time (M2-012).
+        pdf_obj *handed = tree;
         tree = NULL;
+        pdf_dict_put_drop(ctx, names_dict, PDF_NAME(EmbeddedFiles), handed);
         ok = 1;
     }
     fz_always(ctx) {
+        pdf_drop_obj(ctx, names);
         pdf_drop_obj(ctx, tree);
         pdf_drop_obj(ctx, flat);
         free_tree_entries(entries, count);
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         ok = 0;
     }
     return ok;
@@ -684,10 +724,14 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
     fz_context *ctx = r->ctx;
     pdf_document *doc = pdf_doc_of(r);
     if (doc == NULL || name == NULL || bytes == NULL) return JNI_FALSE;
-    const char *filename = (*env)->GetStringUTFChars(env, name, NULL);
-    const char *mimetype = mime != NULL ? (*env)->GetStringUTFChars(env, mime, NULL) : NULL;
+    // Each JNI call is made only when the one before it succeeded: after a failure an exception is pending.
     jsize length = (*env)->GetArrayLength(env, bytes);
-    jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
+    // Standard UTF-8, so a file name with an emoji is stored whole (see jni_text.h). os_utf8_of can also fail with no exception
+    // pending (its own malloc), which the checks below treat the same way.
+    char *filename = os_utf8_of(env, name);
+    char *mimetype = filename != NULL && mime != NULL ? os_utf8_of(env, mime) : NULL;
+    int mime_failed = filename != NULL && mime != NULL && mimetype == NULL;
+    jbyte *data = filename != NULL && !mime_failed ? (*env)->GetByteArrayElements(env, bytes, NULL) : NULL;
     pdf_obj *filespec = NULL;
     fz_buffer *contents = NULL;
     int ok = 0;
@@ -705,12 +749,13 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
             pdf_drop_obj(ctx, filespec);
         }
         fz_catch(ctx) {
+            fz_report_error(ctx);
             ok = 0;
         }
     }
     if (data != NULL) (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
-    if (mimetype != NULL) (*env)->ReleaseStringUTFChars(env, mime, mimetype);
-    if (filename != NULL) (*env)->ReleaseStringUTFChars(env, name, filename);
+    free(mimetype);
+    free(filename);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -729,6 +774,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
         ok = rewrite_embedded_files(ctx, doc, index, NULL, NULL);
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         ok = 0;
     }
     return ok ? JNI_TRUE : JNI_FALSE;
@@ -743,7 +789,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
     fz_context *ctx = r->ctx;
     pdf_document *doc = pdf_doc_of(r);
     if (doc == NULL || path == NULL) return JNI_FALSE;
-    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    char *file = os_utf8_of(env, path);  // standard UTF-8, as MuPDF opens it (see jni_text.h)
     int ok = 0;
     fz_var(ok);
     if (file != NULL) {
@@ -756,9 +802,10 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
             ok = 1;
         }
         fz_catch(ctx) {
+            fz_report_error(ctx);
             ok = 0;
         }
-        (*env)->ReleaseStringUTFChars(env, path, file);
+        free(file);
     }
     return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -827,13 +874,14 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         }
         fz_catch(ctx) {
             // A page whose resources cannot be read reports what was found before the damage.
+            fz_report_error(ctx);
         }
     }
     jobjectArray result = (*env)->NewObjectArray(env, 1 + 3 * usage.font_count, object_class, NULL);
     tools_set(env, result, 0, tools_box_int(env, usage.images));
     for (int i = 0; i < usage.font_count; i++) {
-        tools_set(env, result, 1 + 3 * i, (*env)->NewStringUTF(env, usage.fonts[i].name));
-        tools_set(env, result, 1 + 3 * i + 1, (*env)->NewStringUTF(env, usage.fonts[i].subtype));
+        tools_set(env, result, 1 + 3 * i, tools_text(env, usage.fonts[i].name));
+        tools_set(env, result, 1 + 3 * i + 1, tools_text(env, usage.fonts[i].subtype));
         tools_set(env, result, 1 + 3 * i + 2, tools_box_bool(env, usage.fonts[i].embedded));
     }
     free(usage.fonts);

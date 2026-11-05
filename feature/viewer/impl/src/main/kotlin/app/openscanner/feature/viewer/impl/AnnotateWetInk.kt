@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.os.Build
 import android.view.SurfaceView
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -41,6 +42,9 @@ internal class WetInkLayer {
     /** Takes the surface for the front buffer. False when the device gives none; the layer then stays inactive. */
     fun attach(surface: SurfaceView): Boolean {
         release()
+        // The front-buffered renderer needs Android 10. The app runs from API 26, and a device before that draws the stroke itself: the
+        // renderer's own calls there fail with an error that is not a RuntimeException, so it is not tried at all.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         return try {
             renderer = CanvasFrontBufferedRenderer(surface, callback).also {
                 // One cleared frame at once, so the surface shows the page through it before the first stroke.

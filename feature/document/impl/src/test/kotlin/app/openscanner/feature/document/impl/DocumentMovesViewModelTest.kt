@@ -176,4 +176,55 @@ class DocumentMovesViewModelTest {
 
         assertNull(viewModel.state.value.notice)
     }
+
+    @Test
+    fun reset_edits_on_the_selected_pages_is_one_undo_and_says_so() = runTest {
+        val (a, pa) = documentWith("A", 2)
+        val viewModel = viewModelFor(a)
+        viewModel.onAction(DocumentAction.ToggleSelection(pa[0]))
+        viewModel.onAction(DocumentAction.ToggleSelection(pa[1]))
+
+        viewModel.onAction(DocumentAction.ResetPages(listOf(pa[0], pa[1])))
+
+        val notice = assertNotNull(viewModel.state.value.notice)
+        assertEquals(MoveNotice.Kind.RESET, notice.kind)
+        assertEquals(2, notice.pages)
+        assertTrue(assertNotNull(notice.undo).invoke().isSuccess)
+    }
+
+    @Test
+    fun a_page_moved_in_its_document_is_said_once_and_its_undo_puts_it_back() = runTest {
+        val (a, pa) = documentWith("A", 3)
+        val viewModel = viewModelFor(a)
+
+        viewModel.onAction(DocumentAction.MovePage(pa[0], 1))
+
+        assertEquals(listOf(pa[1], pa[0], pa[2]), repository.pages(a).map { it.id })
+        val notice = assertNotNull(viewModel.state.value.notice)
+        assertEquals(MoveNotice.Kind.PAGE_MOVED, notice.kind)
+        assertTrue(assertNotNull(notice.undo).invoke().isSuccess)
+        assertEquals(listOf(pa[0], pa[1], pa[2]), repository.pages(a).map { it.id })
+    }
+
+    @Test
+    fun a_page_moved_past_the_end_changes_nothing_and_offers_no_undo() = runTest {
+        val (a, pa) = documentWith("A", 2)
+        val viewModel = viewModelFor(a)
+
+        viewModel.onAction(DocumentAction.MovePage(pa[1], 1))
+
+        assertEquals(listOf(pa[0], pa[1]), repository.pages(a).map { it.id })
+        assertNull(viewModel.state.value.notice)
+    }
+
+    @Test
+    fun a_name_that_is_blank_is_not_saved_and_the_person_is_told() = runTest {
+        val (a, _) = documentWith("Old name", 1)
+        val viewModel = viewModelFor(a)
+        // The sheet offers Done only for a name with text, so a blank name reaches the view model only from a path that bypasses it.
+        viewModel.onAction(DocumentAction.Rename("   "))
+
+        assertEquals("Old name", repository.document(a)?.title)
+        assertEquals(MoveNotice.Kind.RENAME_FAILED, viewModel.state.value.notice?.kind)
+    }
 }

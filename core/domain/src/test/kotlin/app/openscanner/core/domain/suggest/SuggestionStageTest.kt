@@ -126,8 +126,15 @@ class SuggestionStageTest {
     // ------------------------------------------------------------------ what applies on its own
 
     @Test
-    fun `an IBAN that a known correspondent holds assigns that correspondent on its own, and records it`() = runTest {
-        val doc = world.document(listOf(ocrLine("Please pay GB82 WEST 1234 5698 7654 32 by Friday", top = 0.5f)), title = "Scan 14:03")
+    fun `an IBAN in the issuer's block assigns the correspondent it is held by on its own, and records it`() = runTest {
+        // The letterhead names the issuer and the bank line sits under it, as a payment block does (A9e-017: the issuer's own block).
+        val doc = world.document(
+            listOf(
+                ocrLine("Acme Ltd", top = 0.03f, height = 0.045f),
+                ocrLine("Please pay GB82 WEST 1234 5698 7654 32 by Friday", top = 0.12f),
+            ),
+            title = "Scan 14:03",
+        )
         val acme = world.correspondents.ensure("Acme Ltd", iban = "GB82WEST12345698765432")!!
         readAndName(doc)
         stage().run(doc)
@@ -135,6 +142,22 @@ class SuggestionStageTest {
         assertThat(pendingKinds(doc)).doesNotContain(SuggestionKinds.CORRESPONDENT)
         val change = world.suggestions.observeHistory().first().single { it.kind == SuggestionKinds.CORRESPONDENT }
         assertThat(change.source).isEqualTo(ChangeSource.AUTO)
+    }
+
+    @Test
+    fun `an IBAN in a footer that a known correspondent holds waits in the inbox, and does not file the document`() = runTest {
+        // The customer's account at the foot of a letter from someone else: the held IBAN is not the issuer's, so nothing is filed on it.
+        val lines = listOf(ocrLine("Acme Ltd", top = 0.03f, height = 0.045f)) +
+            (1..6).map { ocrLine("Item $it, quantity one", top = 0.1f + it * 0.08f) } +
+            listOf(ocrLine("Your account GB82 WEST 1234 5698 7654 32", top = 0.9f))
+        val doc = world.document(lines, title = "Scan 14:03")
+        val acme = world.correspondents.ensure("Acme Ltd", iban = "GB82WEST12345698765432")!!
+        readAndName(doc)
+        stage().run(doc)
+        assertThat(world.correspondents.correspondentOf(doc)).isNull()
+        val waiting = world.suggestions.forDocument(doc).single { it.kind == SuggestionKinds.CORRESPONDENT && it.status == SuggestionStatus.PENDING }
+        assertThat(waiting.targetId).isEqualTo(acme.id)
+        assertThat(waiting.reason).isEqualTo(Reason(Reason.IDENTIFIER_IBAN, "GB82WEST12345698765432"))
     }
 
     @Test
@@ -181,6 +204,25 @@ class SuggestionStageTest {
     }
 
     // ------------------------------------------------------------------ what is left alone
+
+    @Test
+    fun `with on-device AI turned off by the organisation, nothing is suggested, applied or shown`() = runTest {
+        // A11d-026: the managed disable_ai setting was shown as enforced while suggestions kept running.
+        val doc = world.document(unlabelled, title = "Scan 14:03")
+        val off = world.stage(listOf(ExtractionSuggestions(), CorrespondentSuggestions(world.correspondents)), aiAllowed = { false })
+        assertThat(off.run(doc)).isEqualTo(0)
+        assertThat(world.suggestions.forDocument(doc)).isEmpty()
+
+        // Suggestions written before the policy came are hidden from the inbox, and the naming stage's writes are dropped.
+        stage().run(doc)
+        val store = world.suggestStore
+        val gated = SuggestionRepository(store.suggestions, store.history, world.dispatchers, aiAllowed = { false })
+        assertThat(gated.observePending().first()).isEmpty()
+        assertThat(gated.observePendingCount().first()).isEqualTo(0)
+        val before = world.suggestions.forDocument(doc)
+        gated.replacePendingExcept(doc, SuggestionKinds.NAME, emptyList())
+        assertThat(world.suggestions.forDocument(doc)).isEqualTo(before)
+    }
 
     @Test
     fun `a draft is not read, and no suggestion is written for it`() = runTest {

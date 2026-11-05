@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
 import java.security.KeyPairGenerator
@@ -84,7 +85,17 @@ class AndroidCounterSigner(
             }
         } catch (failure: UserNotAuthenticatedException) {
             throw CounterSigner.NeedsUnlock(failure)
+        } catch (failure: KeyPermanentlyInvalidatedException) {
+            // Removing the screen lock voids a key that needs it, for good, and the key then fails every signature. It is removed
+            // here, so the next attempt makes one the lock can unlock; the person is asked to confirm the lock first.
+            discardInvalidKey()
+            throw CounterSigner.NeedsUnlock(failure)
         }
+    }
+
+    @Synchronized
+    private fun discardInvalidKey() {
+        if (store.containsAlias(alias)) store.deleteEntry(alias)
     }
 
     override fun publicKeyDer(): ByteArray {

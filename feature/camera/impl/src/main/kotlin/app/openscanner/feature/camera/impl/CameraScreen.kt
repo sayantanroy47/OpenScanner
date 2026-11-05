@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -26,10 +28,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,12 +49,15 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,7 +69,7 @@ import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.designsystem.component.CameraChrome
-import app.openscanner.core.designsystem.component.LevelNeedle
+import app.openscanner.core.designsystem.component.LevelBubble
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -78,7 +87,6 @@ import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.CaptureFlash
-import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.HapticCue
 import app.openscanner.core.designsystem.theme.OpenScannerThemeForced
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -102,7 +110,9 @@ import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.barcode.BarcodeResultSheet
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.LensOption
+import kotlinx.coroutines.delay
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 /**
  * The viewfinder (FR-CAP-007, FR-CAP-009, FR-CAP-010).
@@ -297,6 +307,10 @@ fun CameraScreen(
         )
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // The per-frame values (A1b-019): held as a State and read only inside the composables that draw them, so an analysed
+    // frame recomposes the outline, the guidance and the countdown, not this whole screen.
+    val live = viewModel.liveState.collectAsStateWithLifecycle()
+    val readyToCapture = remember(live) { derivedStateOf { live.value.guidance.readyToCapture } }
 
     // Evidence mode records where the phone is, so it asks - once, with the reason - the first time the mode is on the
     // screen
@@ -390,6 +404,13 @@ fun CameraScreen(
     }
     // Discard closes the camera at once; the scan is in Trash and the screen behind offers Undo (the ROADMAP's call).
     val currentOnDismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
+    // A document that could not be reopened to add pages to closes the camera with a message (A1b-014): no draft was made.
+    val resumeFailedMessage = stringResource(R.string.os_feature_camera_impl_resume_failed)
+    LaunchedEffect(state.resumeFailed) {
+        if (!state.resumeFailed) return@LaunchedEffect
+        undoHost?.show(resumeFailedMessage)
+        currentOnDismiss()
+    }
     LaunchedEffect(state.discarded) {
         val discarded = state.discarded ?: return@LaunchedEffect
         val message = resources.getQuantityString(R.plurals.os_feature_camera_impl_discarded, discarded.pages, discarded.pages)
@@ -492,27 +513,21 @@ fun CameraScreen(
                 val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
                 val started = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                 LevelIndicator(
-                    tilt = rememberDeviceTilt(enabled = started && state.camera is CameraState.Previewing),
+                    // The tilt is read inside the indicator, so a sensor reading redraws the needle and not the screen.
+                    enabled = started && state.camera is CameraState.Previewing,
                     // Under the torch, in a chrome circle of its own: a bare needle in the middle of the picture read
                     // as a scratch on the preview.
+                    // Drawn over the guidance words: its hint drops under the circle into the band where "Find a page" stands,
+                    // and was cut by it (device pass D5-035).
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .zIndex(1f)
                         .statusBarsPadding()
                         .padding(top = 64.dp, end = 16.dp),
                 )
             }
 
-            val detectedQuads = state.detectedQuads
-            val otherQuads = remember(detectedQuads) { detectedQuads.drop(1) }
-            QuadOverlay(
-                quad = state.detectedQuad,
-                others = otherQuads,
-                // No travelling frame while nothing is found: it ran under the controls, and the hint already says
-                // the camera is looking. The outline appears with the page.
-                searching = false,
-                // The light closes round the page and the corners bracket once it is steady (idea board 17).
-                locked = state.guidance.readyToCapture,
-            )
+            LiveQuadOverlay(live = live)
 
             if (state.joinsPieces) {
                 OverlapGhost(path = state.session?.pages?.lastOrNull()?.let { state.thumbnails[it.id] })
@@ -525,13 +540,18 @@ fun CameraScreen(
                 )
             }
 
+            // A mode that reads codes is not looking for a page, so the page detector's advice ("Hold still") does not
+            // apply; it says what it does need. The hint is derived from the frame's guidance, so only a change of advice
+            // recomposes what shows it.
+            val readsBarcodes = state.readsBarcodes
+            val hint by remember(live, readsBarcodes) {
+                derivedStateOf { if (readsBarcodes) Guidance.Hint.NONE else live.value.guidance.hint }
+            }
+            val previewing = state.camera is CameraState.Previewing
             GuidanceChip(
-                // A mode that reads codes is not looking for a page, so the page detector's advice ("Hold still") does
-                // not
-                // apply; it says what it does need.
-                hint = if (state.readsBarcodes) Guidance.Hint.NONE else state.guidance.hint,
-                promptKey = if (state.readsBarcodes) "barcode_point" else state.promptKey,
-                visible = state.camera is CameraState.Previewing,
+                hint = hint,
+                promptKey = if (readsBarcodes) "barcode_point" else state.promptKey,
+                visible = previewing,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -541,20 +561,47 @@ fun CameraScreen(
             // Calm guidance (idea board 20): the page detector's advice as one or two big words in the wide cut, and
             // "Got it" in saffron the moment a page is taken.
             GuidanceWords(
-                hint = if (state.readsBarcodes) Guidance.Hint.NONE else state.guidance.hint,
-                promptKey = if (state.readsBarcodes) "barcode_point" else state.promptKey,
+                hint = hint,
+                promptKey = if (readsBarcodes) "barcode_point" else state.promptKey,
                 capturedCount = state.pageCount,
                 capturing = state.capturing,
-                visible = state.camera is CameraState.Previewing && !state.readsTextLive,
+                visible = previewing && !state.readsTextLive,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 132.dp),
             )
 
+            // Under the words: a light to turn on when the picture is too dark (A1-018), and a code Document mode noticed
+            // (G-003). Neither stops a capture.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 188.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            ) {
+                val torchAvailable = (state.camera as? CameraState.Previewing)?.torchAvailable == true
+                if (hint == Guidance.Hint.TOO_DARK && torchAvailable && state.session?.torchOn == false) {
+                    OsChip(
+                        text = stringResource(R.string.os_feature_camera_impl_turn_on_light),
+                        onClick = { viewModel.onAction(CameraAction.ToggleTorch) },
+                        leading = OsIcons.Flash,
+                    )
+                }
+                state.noticedCode?.takeIf { previewing && state.cropCheck == null }?.let { code ->
+                    NoticedCodeChip(
+                        code = code,
+                        onOpen = { viewModel.onAction(CameraAction.OpenNoticedCode) },
+                        onHide = { viewModel.onAction(CameraAction.HideNoticedCode) },
+                    )
+                }
+            }
+
             CaptureFlash(visible = state.capturing)
 
-            AccessibilityStatus(state = state)
+            AccessibilityStatus(state = state, live = live)
 
             if (state.session?.gridVisible == true) {
                 GridOverlay(Modifier.fillMaxSize())
@@ -580,9 +627,23 @@ fun CameraScreen(
                                 R.string.os_feature_camera_impl_capture_failed
                             }
 
+                            // The camera refused or never answered the shutter: the shot did not take, which is not a start failure.
+                            "capture_failed", "camera_not_started" -> {
+                                R.string.os_feature_camera_impl_shot_failed
+                            }
+
                             // A device with no back camera is not a device to close other apps on.
                             "camera_unavailable" -> {
                                 R.string.os_feature_camera_impl_unavailable
+                            }
+
+                            // An unexpected failure while finishing or discarding (A1b-016): the pages are still there.
+                            "save_failed" -> {
+                                R.string.os_feature_camera_impl_save_failed
+                            }
+
+                            "action_failed" -> {
+                                R.string.os_feature_camera_impl_action_failed
                             }
 
                             else -> {
@@ -623,6 +684,7 @@ fun CameraScreen(
             val hingeTop = windowSize.tabletopHingeBottomPx?.let { with(density) { it.toDp() } }
             CameraBottomSheet(
                 state = state,
+                readyToCapture = { readyToCapture.value },
                 glass = glass,
                 thumbnails = state.thumbnails,
                 onAction = viewModel::onAction,
@@ -672,10 +734,14 @@ fun CameraScreen(
                 capturing = state.capturing,
             )
 
-            if (state.barcodeUnavailable && state.readsBarcodes) {
+            // Closing the message only closes it (A1-017): the mode behind it stays what the person chose. It comes back the
+            // next time the barcode mode is chosen and still cannot read.
+            var barcodeBannerClosed by remember { mutableStateOf(false) }
+            LaunchedEffect(readsBarcodes) { if (!readsBarcodes) barcodeBannerClosed = false }
+            if (state.barcodeUnavailable && readsBarcodes && !barcodeBannerClosed) {
                 CaptureErrorBanner(
                     message = stringResource(R.string.os_feature_camera_impl_barcode_unavailable),
-                    onDismiss = { viewModel.onAction(CameraAction.SelectMode("document")) },
+                    onDismiss = { barcodeBannerClosed = true },
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(24.dp),
@@ -780,6 +846,33 @@ private fun ViewFinder(
         boundShape[0] = shape
         if (before != null && before != shape) turns++
     }
+    // A half turn (landscape to the other landscape, portrait to upside down) keeps the view's shape, so the check above never
+    // sees it, yet the use cases keep the rotation they were bound with: the analysis frames came upside down against the
+    // preview, the outline was drawn mirrored through the middle of the screen, and the still was kept upside down. The
+    // display's rotation is watched, and a half turn restarts the camera like a quarter turn does. A quarter turn changes the
+    // shape as well and is left to the check above, so it does not restart the camera twice.
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    val boundRotation = remember { intArrayOf(hostView.display?.rotation ?: 0) }
+    androidx.compose.runtime.DisposableEffect(hostView) {
+        val displays = hostView.context.getSystemService(android.content.Context.DISPLAY_SERVICE)
+            as? android.hardware.display.DisplayManager
+        val listener = object : android.hardware.display.DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+
+            override fun onDisplayRemoved(displayId: Int) = Unit
+
+            override fun onDisplayChanged(displayId: Int) {
+                val display = hostView.display ?: return
+                if (display.displayId != displayId) return
+                val before = boundRotation[0]
+                boundRotation[0] = display.rotation
+                if (isHalfTurn(before, display.rotation)) turns++
+            }
+        }
+        // A null handler delivers the changes on this (the main) thread's looper.
+        displays?.registerDisplayListener(listener, null)
+        onDispose { displays?.unregisterDisplayListener(listener) }
+    }
 
     // The camera is let go when the viewfinder leaves the screen (a screen pushed over the camera, a revoked grant), so it
     // does not run and analyse under it; it starts again when the viewfinder comes back.
@@ -794,6 +887,9 @@ private fun ViewFinder(
     // Keyed on the lens as well: choosing another lens rebinds the camera, which is a restart.
     LaunchedEffect(holder, lensKey, highDetail, turns) {
         val view = holder.await() ?: return@LaunchedEffect
+        // The crop the analysis frames take is the view's view port, which a view has only once it is laid out. Started before
+        // that, the camera would analyse the whole sensor while the preview shows the cut picture, and the outline would sit off the page.
+        snapshotFlow { viewSize }.first { it.width > 0 && it.height > 0 }
         facade.setHighDetailAnalysis(highDetail)
         currentOnState(CameraState.Starting)
         when (val result = facade.start(lifecycleOwner, view)) {
@@ -850,6 +946,12 @@ private fun ViewFinder(
 }
 
 /**
+ * True when the display turned from [before] to [after] (`Surface.ROTATION_*`, quarter turns) by half a turn: the view keeps its
+ * shape, so only the rotation says the camera must be bound again.
+ */
+internal fun isHalfTurn(before: Int, after: Int): Boolean = Math.floorMod(after - before, 4) == 2
+
+/**
  * A one-shot hand-off of the view the factory created.
  *
  * A `CompletableDeferred` rather than a state, because the two sides run in different phases: the factory
@@ -903,7 +1005,9 @@ private fun CaptureErrorBanner(
         modifier
             .clip(RoundedCornerShape(OsTheme.shape.card))
             .background(OsTheme.colors.surfaceRaised)
-            .padding(16.dp),
+            .padding(16.dp)
+            // A failed shot or save is said aloud as it appears, not only shown: TalkBack does not find a banner it was not told of.
+            .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(message, color = OsTheme.colors.ink, style = MaterialTheme.typography.bodyMedium)
@@ -985,18 +1089,6 @@ private fun openAppSettings(context: android.content.Context) {
  */
 private fun sessionStamp(): String =
     app.openscanner.core.common.OsDates.dayMonthClock(java.time.ZonedDateTime.now(ZoneId.systemDefault()))
-
-/** Unused import guard: the frosted tier is the camera's glass choice (ADR-0011). */
-internal val cameraGlassTier: GlassTier = GlassTier.FROSTED
-
-/** Kept so the tray can show a placeholder while a thumbnail is being generated (Phase 5). */
-internal val placeholderIcon = OsIcons.Add
-
-/** The empty-state aspect helper the tray uses before real thumbnails exist. */
-internal val trayAspect: Float = 0.72f
-
-/** Resource used by the screen; declared here so the aspect helper has a neighbour. */
-internal val trayAspectRatio = trayAspect
 
 /**
  * The one instruction the viewfinder gives (FR-CAP-003), as a live region so TalkBack reads each change aloud
@@ -1202,12 +1294,13 @@ private fun hintText(hint: Guidance.Hint): String? = when (hint) {
  * otherwise have the user hearing "lost, found, lost, found" for as long as the page is at the edge of detection.
  */
 @Composable
-private fun AccessibilityStatus(state: CameraUiState) {
+private fun AccessibilityStatus(state: CameraUiState, live: State<CameraLiveState>) {
     val found = stringResource(R.string.os_feature_camera_impl_page_found)
     val lost = stringResource(R.string.os_feature_camera_impl_page_lost)
     val captured = stringResource(R.string.os_feature_camera_impl_page_captured, state.pageCount)
     var message by remember { mutableStateOf("") }
-    val hasPage = state.detectedQuad != null
+    // Derived, so only a page found or lost recomposes this, not every frame's outline.
+    val hasPage by remember(live) { derivedStateOf { live.value.detectedQuad != null } }
     val previewing = state.camera is CameraState.Previewing
 
     LaunchedEffect(hasPage, previewing) {
@@ -1273,29 +1366,122 @@ private fun FocusRing(point: FocusPoint?, modifier: Modifier = Modifier) {
     }
 }
 
-/** The level indicator: a needle toward the low side while the phone leans, and a steady dot once it is flat. */
+/**
+ * The page outlines from the frame's [live] values (A1b-019): the only reader of the quads, so a new outline recomposes
+ * this and nothing else.
+ */
 @Composable
-private fun LevelIndicator(tilt: Tilt, modifier: Modifier = Modifier) {
-    val label = stringResource(R.string.os_feature_camera_impl_level)
-    Box(
-        modifier
-            .size(44.dp)
-            .cameraChrome(androidx.compose.foundation.shape.CircleShape)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
+private fun LiveQuadOverlay(live: State<CameraLiveState>) {
+    val frame = live.value
+    val otherQuads = remember(frame.detectedQuads) { frame.detectedQuads.drop(1) }
+    QuadOverlay(
+        quad = frame.detectedQuad,
+        others = otherQuads,
+        // No travelling frame while nothing is found: it ran under the controls, and the hint already says
+        // the camera is looking. The outline appears with the page.
+        searching = false,
+        // The light closes round the page and the corners bracket once it is steady (idea board 17).
+        locked = frame.guidance.readyToCapture,
+    )
+}
+
+/**
+ * A code Document mode saw in the picture (G-003): what it is in a few words, opened in the barcode sheet on a tap, and a
+ * small button to hide it. It never covers the shutter and never stops a capture.
+ */
+@Composable
+private fun NoticedCodeChip(
+    code: app.openscanner.engine.barcode.BarcodeValue,
+    onOpen: () -> Unit,
+    onHide: () -> Unit,
+) {
+    val content = remember(code.text, code.symbology) {
+        app.openscanner.engine.barcode.BarcodeContentParser.parse(code.text, code.symbology)
+    }
+    val label = when (content) {
+        is app.openscanner.engine.barcode.BarcodeContent.Url -> stringResource(
+            R.string.os_feature_camera_impl_notice_link,
+            app.openscanner.feature.camera.impl.barcode.browserHostOf(content),
+        )
+
+        is app.openscanner.engine.barcode.BarcodeContent.WiFi -> {
+            stringResource(R.string.os_feature_camera_impl_notice_wifi, content.ssid)
+        }
+
+        else -> {
+            stringResource(R.string.os_feature_camera_impl_notice_code)
+        }
+    }
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (tilt.isLevel) {
-            Box(
-                Modifier
-                    .size(10.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(OsTheme.colors.success),
+        OsChip(text = label, onClick = onOpen, leading = OsIcons.Qr)
+        OsIconButton(
+            icon = OsIcons.Close,
+            contentDescription = stringResource(R.string.os_feature_camera_impl_notice_hide),
+            onClick = onHide,
+        )
+    }
+}
+
+/**
+ * The level indicator (A1-008): a bubble in a chrome circle, whose dot sits in the middle while the phone is flat and moves toward
+ * the high side as it leans. The tilt is read here, so a sensor reading redraws the indicator alone. A tap says what the dot means
+ * for a few seconds.
+ */
+@Composable
+private fun LevelIndicator(enabled: Boolean, modifier: Modifier = Modifier) {
+    val tilt = rememberDeviceTilt(enabled = enabled)
+    val label = stringResource(R.string.os_feature_camera_impl_level)
+    // TalkBack hears the name, and when the phone leans, how far: "Level, 7 degrees off", or "Level" when flat.
+    val reading = if (tilt.isLevel) {
+        label
+    } else {
+        stringResource(R.string.os_feature_camera_impl_level_tilted, tilt.degrees.roundToInt())
+    }
+    var taps by remember { mutableIntStateOf(0) }
+    var hintShown by remember { mutableStateOf(false) }
+    LaunchedEffect(taps) {
+        if (taps == 0) return@LaunchedEffect
+        hintShown = true
+        delay(LEVEL_HINT_MILLIS)
+        hintShown = false
+    }
+    val (offsetX, offsetY) = tilt.bubbleOffset()
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .cameraChrome(androidx.compose.foundation.shape.CircleShape)
+                .clickable(role = Role.Button, onClick = { taps += 1 })
+                .semantics { contentDescription = reading },
+            contentAlignment = Alignment.Center,
+        ) {
+            LevelBubble(
+                offsetX = offsetX,
+                offsetY = offsetY,
+                levelled = tilt.isLevel,
+                modifier = Modifier.fillMaxSize(),
             )
-        } else {
-            LevelNeedle(angleDegrees = tilt.directionDegrees, modifier = Modifier.size(28.dp))
+        }
+        if (hintShown) {
+            Text(
+                text = stringResource(R.string.os_feature_camera_impl_level_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                // The whole sentence: it takes three lines at 220 dp, and two cut it after "when" (D5-035).
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .widthIn(max = 220.dp)
+                    .cameraChrome(RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
     }
 }
+
+private const val LEVEL_HINT_MILLIS = 3_000L
 
 private const val FOCUS_MILLIS = 220
 private const val FOCUS_VISIBLE_MILLIS = 1_200L

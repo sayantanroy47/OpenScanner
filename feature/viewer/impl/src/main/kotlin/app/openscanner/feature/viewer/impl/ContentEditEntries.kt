@@ -38,7 +38,7 @@ object ContentEditPdfAction : DocumentAction {
 
 /**
  * The Tools hub entry for Edit content (FR-PDF-012): it asks which document first, as the other document tools do, and opens the same
- * editor the viewer's menu opens. It is filed in the Edit group, beside the tools that change a PDF's structure.
+ * editor the viewer's menu opens. It is filed in the Pages group, beside the other tools that change a PDF's pages.
  */
 @ContributesIntoSet(AppScope::class, binding<ToolDescriptor>())
 @SingleIn(AppScope::class)

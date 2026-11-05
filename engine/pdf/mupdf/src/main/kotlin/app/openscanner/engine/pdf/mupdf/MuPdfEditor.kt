@@ -21,12 +21,18 @@ import app.openscanner.engine.pdf.PdfReadResult
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfTextLine
 import app.openscanner.engine.pdf.PdfWriteResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 /**
@@ -37,11 +43,14 @@ import kotlin.math.roundToInt
  * and are renamed over the destination in one step (FR-PDF-008). A failed write removes its temporary file and leaves the
  * destination as it was.
  *
- * The output of [assemble] is deterministic: the `/ID` is a hash of the title and the page list, and MuPDF's reproducible
- * option keeps the rest of the bytes the same for the same input.
+ * The output of [assemble] is deterministic for the same input and the same [clock]: the `/ID` is a hash of the title and the page
+ * list, MuPDF's reproducible option keeps the rest of the bytes the same, and the one date the writer adds - the modification date,
+ * because the file is made now (A4d-021) - comes from [clock], which a test fixes.
  */
 class MuPdfEditor(
     private val dispatchers: AppDispatchers,
+    /** Milliseconds since the epoch, for the output's modification date. */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : PdfEditor {
     override suspend fun inspect(path: String, password: String?): PdfOpenResult = withContext(dispatchers.io) {
         val session = NativePdfEdit.begin()
@@ -80,6 +89,8 @@ class MuPdfEditor(
             for (source in assembly.sources) {
                 val document = documents.getValue(source.path)
                 for (page in source.pages) {
+                    // A cancelled merge or edit stops between pages, rather than writing the rest of its pages into a file nobody wants.
+                    ensureActive()
                     val status = if (page.index == BLANK_PAGE_INDEX) {
                         NativePdfEdit.appendBlank(session, output, BLANK_PAGE_WIDTH_PT, BLANK_PAGE_HEIGHT_PT)
                     } else {
@@ -140,6 +151,14 @@ class MuPdfEditor(
                 }
             }
 
+            // The first source's document information (author, creation date and the rest) comes with the output, as Acrobat's
+            // Combine keeps the first file's (A4-010, A4b-014); its modification date is now (A4d-021).
+            assembly.sources.firstOrNull()?.let { first ->
+                check(NativePdfEdit.copyInfo(session, output, documents.getValue(first.path), pdfDate(clock())) == 0) {
+                    NativePdfEdit.lastError(session)
+                }
+            }
+
             val protection = assembly.protection
             val encryption = if (protection == null) PdfEncryption.NONE else PdfEncryption.AES_256
             check(
@@ -156,9 +175,14 @@ class MuPdfEditor(
                     objectStreams = assembly.compression?.objectStreams == true,
                 ) == 0,
             ) { NativePdfEdit.lastError(session) }
+            // The last point at which the write can still be given up: once the file is renamed over the destination it is the result.
+            ensureActive()
             RandomAccessFile(temp, "rw").use { it.fd.sync() }
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             PdfWriteResult.Written(target.absolutePath, target.length())
+        } catch (cancelled: CancellationException) {
+            temp.delete()
+            throw cancelled
         } catch (throwable: Throwable) {
             temp.delete()
             PdfWriteResult.Failed(REASON_WRITE, throwable)
@@ -174,7 +198,8 @@ class MuPdfEditor(
     ): PdfInPlaceResult = withContext(dispatchers.io) {
         require(pages.isNotEmpty()) { "a file cannot be emptied in place" }
         val source = File(path)
-        val temp = File(source.parentFile, "${source.name}.edit")
+        // The scratch copies end in .tmp, so the start-up sweep removes one a killed save leaves beside the document (A7b-022).
+        val temp = File(source.parentFile, "${source.name}.edit.tmp")
         val session = NativePdfEdit.begin()
         if (session == 0L) return@withContext PdfInPlaceResult.Failed(REASON_ENGINE)
         try {
@@ -195,9 +220,13 @@ class MuPdfEditor(
             }
             // An incremental save can refuse a repaired file. The rewrite is then the honest way to save it.
             if (NativePdfEdit.saveIncremental(session, document) != 0) return@withContext PdfInPlaceResult.NeedsRewrite
+            // Cancelled before the rename, the file is left as it was; after it, the edit is saved and the caller sees that.
+            ensureActive()
             RandomAccessFile(temp, "rw").use { it.fd.sync() }
             Files.move(temp.toPath(), source.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             PdfInPlaceResult.Saved(source.length())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (throwable: Throwable) {
             PdfInPlaceResult.Failed(REASON_WRITE, throwable)
         } finally {
@@ -226,8 +255,10 @@ class MuPdfEditor(
         edits: List<PdfContentEdit>,
     ): PdfContentResult = withContext(dispatchers.io) {
         val source = File(path)
-        val edited = File(source.parentFile, "${source.name}.content")
-        val rewritten = File(source.parentFile, "${source.name}.rewrite")
+        // Scratch copies, named so the start-up sweep takes one a killed save leaves behind (A7b-022); the original is not touched until
+        // the rename.
+        val edited = File(source.parentFile, "${source.name}.content.tmp")
+        val rewritten = File(source.parentFile, "${source.name}.rewrite.tmp")
         val session = NativePdfEdit.begin()
         if (session == 0L) return@withContext PdfContentResult.Failed(REASON_ENGINE)
         try {
@@ -235,13 +266,15 @@ class MuPdfEditor(
             val document = NativePdfEdit.open(session, edited.absolutePath, password.orEmpty())
             if (document < 0) return@withContext PdfContentResult.Failed(openReason(document))
             for (edit in edits) {
+                ensureActive()
                 val status = applyEdit(session, document, edit)
                 if (status == NativePdfEdit.MISSING_GLYPH) {
                     return@withContext PdfContentResult.MissingGlyph(characterOf(NativePdfEdit.lastError(session)))
                 }
                 if (status < 0) return@withContext PdfContentResult.Failed(REASON_EDIT)
             }
-            val incremental = edits.none { it is PdfContentEdit.ReplaceTextRun } &&
+            // A redaction is never saved incrementally: an appended save would leave what it removed in the file (A4b-014).
+            val incremental = edits.none { it is PdfContentEdit.ReplaceTextRun || it is PdfContentEdit.Redact } &&
                 NativePdfEdit.canSaveIncrementally(session, document) &&
                 NativePdfEdit.saveIncremental(session, document) == 0
             val wholeFile = !incremental
@@ -251,9 +284,13 @@ class MuPdfEditor(
                 }
             }
             val result = if (wholeFile) rewritten else edited
+            // The last point at which the edit can be given up: the rename below is the save.
+            ensureActive()
             RandomAccessFile(result, "rw").use { it.fd.sync() }
             Files.move(result.toPath(), source.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             PdfContentResult.Saved(source.length(), wholeFile)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (throwable: Throwable) {
             PdfContentResult.Failed(REASON_WRITE, throwable)
         } finally {
@@ -263,7 +300,7 @@ class MuPdfEditor(
         }
     }
 
-    /** One edit against the open copy; a redaction is followed by its overlay. Returns the native status. */
+    /** One edit against the open copy. A redaction removes what is under its box for good (A4b-014). Returns the native status. */
     private fun applyEdit(session: Long, document: Int, edit: PdfContentEdit): Int = when (edit) {
         is PdfContentEdit.AddText -> NativePdfEdit.addText(
             session,
@@ -289,12 +326,22 @@ class MuPdfEditor(
             edit.height,
         )
         is PdfContentEdit.ReplaceImage -> NativePdfEdit.replaceImage(session, document, edit.pageIndex, edit.resourceName, edit.bytes)
+        is PdfContentEdit.Redact -> NativePdfEdit.redactRegion(
+            session,
+            document,
+            edit.pageIndex,
+            edit.left,
+            edit.top,
+            edit.right,
+            edit.bottom,
+        )
         is PdfContentEdit.ReplaceTextRun -> {
-            // The old glyphs go first: the overlay is written after the redaction, or the redaction would remove the new text
-            // where the two overlap. A missing glyph then fails the whole edit, and the copy is discarded with the file untouched.
-            val redacted = NativePdfEdit.redactRegion(session, document, edit.pageIndex, edit.left, edit.top, edit.right, edit.bottom)
-            if (redacted != 0) {
-                redacted
+            // The old glyphs go first: the overlay is written after them, or the clearing would remove the new text where the two
+            // overlap. A missing glyph then fails the whole edit, and the copy is discarded with the file untouched. The clearing is
+            // a text edit's, not a redaction's: a table rule crossing the run and an image behind it stay (A4b-015).
+            val cleared = NativePdfEdit.clearTextRun(session, document, edit.pageIndex, edit.left, edit.top, edit.right, edit.bottom)
+            if (cleared != 0) {
+                cleared
             } else {
                 NativePdfEdit.addText(
                     session,
@@ -441,19 +488,29 @@ class MuPdfEditor(
         return digest.digest().copyOf(ID_BYTES)
     }
 
-    private companion object {
-        const val ID_BYTES = 16
+    companion object {
+        /**
+         * [epochMillis] as a PDF date in UTC (ISO 32000-1, 7.9.4), "D:YYYYMMDDHHmmSSZ": the form every reader parses, and with no
+         * zone offset to get wrong.
+         */
+        internal fun pdfDate(epochMillis: Long): String {
+            val format = SimpleDateFormat("yyyyMMddHHmmss", Locale.US)
+            format.timeZone = TimeZone.getTimeZone("UTC")
+            return "D:${format.format(Date(epochMillis))}Z"
+        }
+
+        private const val ID_BYTES = 16
         /** Floats per image in [NativePdfEdit.pageImageInfo]. */
-        const val IMAGE_FIELDS = 10
+        private const val IMAGE_FIELDS = 10
         /** Floats per text line in [NativePdfEdit.pageTextLineBoxes]. */
-        const val LINE_FIELDS = 5
-        val MISSING_CODE = Regex("U\\+([0-9A-Fa-f]{4,6})")
-        const val REASON_EDIT = "pdf_edit_failed"
-        const val REASON_ENGINE = "pdf_engine_unavailable"
-        const val REASON_UNREADABLE = "pdf_unreadable"
-        const val REASON_PASSWORD_REQUIRED = "pdf_password_required"
-        const val REASON_WRONG_PASSWORD = "pdf_wrong_password"
-        const val REASON_NO_PAGES = "pdf_no_pages"
-        const val REASON_WRITE = "pdf_write_failed"
+        private const val LINE_FIELDS = 5
+        private val MISSING_CODE = Regex("U\\+([0-9A-Fa-f]{4,6})")
+        private const val REASON_EDIT = "pdf_edit_failed"
+        private const val REASON_ENGINE = "pdf_engine_unavailable"
+        private const val REASON_UNREADABLE = "pdf_unreadable"
+        private const val REASON_PASSWORD_REQUIRED = "pdf_password_required"
+        private const val REASON_WRONG_PASSWORD = "pdf_wrong_password"
+        private const val REASON_NO_PAGES = "pdf_no_pages"
+        private const val REASON_WRITE = "pdf_write_failed"
     }
 }

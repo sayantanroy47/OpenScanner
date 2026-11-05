@@ -86,16 +86,27 @@ object AutomationCommandParser {
     private val packageName = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
     private const val MAX_PACKAGE_LENGTH = 255
 
-    /** Parses the command in [action] with its [extras]. */
-    fun parse(action: String?, extras: CommandExtras): ParseResult {
+    /**
+     * Parses the command in [action] with its [extras].
+     *
+     * A reply package is accepted only when it is in [replyAllowed]: the known automation apps and the packages the person
+     * ticked for events. Any other package refuses the request as `reply_package`, and no answer is sent to it, so a leaked key
+     * cannot turn an export into a file handed to an app the person never chose (A11c-020).
+     */
+    fun parse(action: String?, extras: CommandExtras, replyAllowed: Set<String>): ParseResult {
         val rawRequestId = extras.string(EXTRA_REQUEST_ID)?.takeIf { it.isNotEmpty() }
         val rawReply = extras.string(EXTRA_REPLY_PACKAGE)?.takeIf { it.isNotEmpty() }
         val validRequestId = rawRequestId?.takeIf { requestId.matches(it) }
-        val validReply = rawReply?.takeIf { it.length <= MAX_PACKAGE_LENGTH && packageName.matches(it) }
+        val validReply = rawReply
+            ?.takeIf { it.length <= MAX_PACKAGE_LENGTH && packageName.matches(it) }
+            ?.takeIf { it in replyAllowed }
         fun refuse(field: String) = ParseResult.Invalid(field, validRequestId, validReply)
 
         if (rawRequestId != null && validRequestId == null) return refuse(EXTRA_REQUEST_ID)
-        if (rawReply != null && validReply == null) return refuse(EXTRA_REPLY_PACKAGE)
+        // A malformed or unlisted reply package is refused with no reply: the refusal itself must not go to that package.
+        if (rawReply != null && validReply == null) {
+            return ParseResult.Invalid(EXTRA_REPLY_PACKAGE, validRequestId, replyPackage = null)
+        }
 
         val command: AutomationCommand = when (action) {
             ACTION_SCAN -> {

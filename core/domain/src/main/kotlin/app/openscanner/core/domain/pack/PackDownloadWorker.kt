@@ -95,10 +95,10 @@ class PackDownloadWorker(
         const val REASON_CHECKSUM = "checksum"
         private const val MAX_ATTEMPTS = 3
 
-        fun uniqueName(packId: String) = "openscanner-pack-$packId"
-
-        /** Joins the worker registry beside the other workers. */
+        /** The percentage the work chip reads out of. */
         private const val PERCENT = 100
+
+        fun uniqueName(packId: String) = "openscanner-pack-$packId"
 
         fun resolver(
             manager: () -> LanguagePackManager?,

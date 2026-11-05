@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.history.impl
 
+import androidx.datastore.core.DataStore
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.versions.VersionSettings
 import com.google.common.truth.Truth.assertThat
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -19,6 +23,13 @@ import org.junit.Test
  */
 class VersionRetentionViewModelTest {
     private val store = TypedSettingsStore(MemoryDataStore(VersionSettings.Default), VersionSettings.Default)
+
+    /** A file the disk refuses to write, so every change fails the way a full disk does. */
+    private class RefusingStore<T>(value: T) : DataStore<T> {
+        override val data: Flow<T> = flowOf(value)
+
+        override suspend fun updateData(transform: suspend (t: T) -> T): T = throw IOException("No space left on device")
+    }
 
     @Before
     fun main() {
@@ -94,6 +105,30 @@ class VersionRetentionViewModelTest {
         viewModel.onAction(VersionRetentionAction.SetRemoveOlder(true))
 
         assertThat(stored()).isEqualTo(VersionSettings(keep = 5, removeOlderThanAgeLimit = true))
+    }
+
+    @Test
+    fun `a choice the disk refuses is not shown as saved, and the note can be dismissed`() {
+        val refused = TypedSettingsStore(RefusingStore(VersionSettings.Default), VersionSettings.Default)
+        val viewModel = VersionRetentionViewModel(refused)
+
+        viewModel.onAction(VersionRetentionAction.SetKeep(25))
+
+        assertThat(viewModel.state.value.saveFailed).isTrue()
+        assertThat(viewModel.state.value.settings.keep).isEqualTo(VersionSettings.Default.keep)
+
+        viewModel.onAction(VersionRetentionAction.DismissSaveFailure)
+
+        assertThat(viewModel.state.value.saveFailed).isFalse()
+    }
+
+    @Test
+    fun `a change that is saved leaves no note behind`() {
+        val viewModel = VersionRetentionViewModel(store)
+        viewModel.onAction(VersionRetentionAction.SetKeep(5))
+
+        assertThat(viewModel.state.value.saveFailed).isFalse()
+        assertThat(stored().keep).isEqualTo(5)
     }
 
     @Test

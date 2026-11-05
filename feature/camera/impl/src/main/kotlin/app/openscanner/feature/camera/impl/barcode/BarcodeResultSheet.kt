@@ -39,6 +39,7 @@ import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.engine.barcode.BarcodeContent
 import app.openscanner.engine.barcode.BarcodeValue
+import app.openscanner.engine.barcode.WifiSecurity
 import app.openscanner.feature.camera.impl.R
 
 /**
@@ -149,6 +150,14 @@ private fun ConfirmOpen(action: BarcodeAction.OpenUrl, onConfirm: () -> Unit, on
             color = OsTheme.colors.onGlass,
             style = MaterialTheme.typography.titleSmall,
         )
+        // A look-alike host is spelled out where the person decides, too (A1c-023).
+        spelledHostOf(action.host)?.let { spelled ->
+            Text(
+                text = stringResource(R.string.os_feature_camera_impl_barcode_host_spelled, spelled),
+                color = OsTheme.colors.onGlass,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         // Every character of the address, scrolled rather than cut: the part a clipped line hid could be the real host.
         Text(
             text = action.url,
@@ -177,7 +186,10 @@ private fun ConfirmOpen(action: BarcodeAction.OpenUrl, onConfirm: () -> Unit, on
 private fun Describe(content: BarcodeContent) {
     when (content) {
         is BarcodeContent.Url -> {
-            Headline(browserHostOf(content))
+            val host = browserHostOf(content)
+            Headline(host)
+            // A host whose letters are not what they look like is spelled out under it (A1c-023).
+            spelledHostOf(host)?.let { Detail(stringResource(R.string.os_feature_camera_impl_barcode_host_spelled, it)) }
             Detail(content.url)
         }
 
@@ -186,7 +198,7 @@ private fun Describe(content: BarcodeContent) {
             Detail(
                 stringResource(
                     R.string.os_feature_camera_impl_barcode_wifi_security,
-                    content.security.name,
+                    stringResource(wifiSecurityRes(content.security)),
                 ),
             )
         }
@@ -222,12 +234,16 @@ private fun Describe(content: BarcodeContent) {
 
         is BarcodeContent.CalendarEvent -> {
             Headline(content.summary ?: stringResource(R.string.os_feature_camera_impl_barcode_event))
-            listOfNotNull(content.start, content.location).forEach { Detail(it) }
+            val local = java.time.ZoneId.systemDefault()
+            val start = IcalTime.display(content.start, local, IcalTime.zoneOf(content.startZone) ?: local)
+            listOfNotNull(start, content.location).forEach { Detail(it) }
         }
 
         is BarcodeContent.Payment -> {
             Headline(stringResource(R.string.os_feature_camera_impl_barcode_payment))
             Detail(content.destination)
+            // What the request asks for, before anyone copies the payee (A1c-019).
+            content.amount?.let { Detail(stringResource(R.string.os_feature_camera_impl_barcode_payment_amount, it)) }
             Detail(stringResource(R.string.os_feature_camera_impl_barcode_payment_note))
         }
 
@@ -239,6 +255,14 @@ private fun Describe(content: BarcodeContent) {
             Headline(content.raw, maxLines = MAX_TEXT_LINES)
         }
     }
+}
+
+/** The plain words a Wi-Fi code's security is named by (A1c-027): never the enum's own name. */
+internal fun wifiSecurityRes(security: WifiSecurity): Int = when (security) {
+    WifiSecurity.OPEN -> R.string.os_feature_camera_impl_barcode_security_open
+    WifiSecurity.WEP -> R.string.os_feature_camera_impl_barcode_security_wep
+    WifiSecurity.WPA -> R.string.os_feature_camera_impl_barcode_security_wpa
+    WifiSecurity.WPA3 -> R.string.os_feature_camera_impl_barcode_security_wpa3
 }
 
 @Composable

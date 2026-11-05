@@ -103,7 +103,8 @@ class MessengerPdfWorkerLink private constructor(
         } finally {
             pending.remove(request.requestId)
             // The descriptor was duplicated into the transaction when the message was sent; the app's copy is no longer needed.
-            descriptor?.close()
+            // A close that fails would otherwise replace the reply with an I/O error that escapes the engine (A7b-021).
+            runCatching { descriptor?.close() }
         }
     }
 

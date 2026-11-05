@@ -7,7 +7,10 @@ import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.Page
+import app.openscanner.core.model.Point
+import app.openscanner.core.model.Recipe
 import app.openscanner.engine.ocr.OcrDocumentCodec
+import app.openscanner.engine.ocr.OcrFrameMapping
 import app.openscanner.engine.ocr.OcrOutcome
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrRegion
@@ -160,9 +163,10 @@ class OcrJob(
      *
      * A result that is not a correction is of the render it was read from, so when the render has been changed since
      * (a crop, a turn) it is treated as no result: exported or searched text must not be pinned to boxes that were
-     * read from a different picture. A correction is the person's own words, so it is kept whatever the render, but when the
-     * render is newer its words lose their boxes (a word with no corners has no place, not a wrong one): the text stays searchable
-     * and exportable, and no layer or highlight is drawn over the wrong part of the new picture.
+     * read from a different picture. A correction is the person's own words, so it is kept whatever the render. When the
+     * render is newer, its boxes are carried over to the new picture if the change was a crop or a turn ([placedOn], A3-010);
+     * a word whose box cannot be placed has no place, not a wrong one, so the text stays searchable and exportable, and no
+     * layer or highlight is drawn over the wrong part of the new picture.
      */
     suspend fun readRecorded(page: Page): OcrPageResult? = withContext(dispatchers.io) {
         val file = fileStore.ocrFile(page.documentId, page.id)
@@ -174,10 +178,41 @@ class OcrJob(
         when {
             !stale -> recorded
             !recorded.userEdited -> null
-            else -> recorded.copy(
+            else -> placedOn(recorded, page.recipe)
+        }
+    }
+
+    /**
+     * A correction whose render is newer, with its boxes placed on the picture [recipe] now renders (A3-010).
+     *
+     * The boxes were placed on the picture the correction was saved from, which [OcrPageResult.frame] names. When that frame and
+     * the current one are both known, each corner goes through the mapping between them, and a word whose centre falls off
+     * the new picture loses its box. Otherwise (no frame recorded, or a straightening or edit since) the words lose their boxes,
+     * as they always did.
+     */
+    private fun placedOn(recorded: OcrPageResult, recipe: Recipe): OcrPageResult {
+        val to = OcrFrames.of(recipe)
+        val map = recorded.frame?.let { from -> to?.let { OcrFrameMapping.between(from, it) } }
+        if (map == null) {
+            return recorded.copy(
                 lines = recorded.lines.map { line -> line.copy(words = line.words.map { it.copy(corners = emptyList()) }) },
             )
         }
+        return recorded.copy(
+            frame = to,
+            lines = recorded.lines.map { line ->
+                line.copy(words = line.words.map { word -> word.copy(corners = placeCorners(word.corners, map)) })
+            },
+        )
+    }
+
+    /** A box's corners on the new picture, or none when a corner cannot be placed or the box's centre is off the picture. */
+    private fun placeCorners(corners: List<Point>, toNewPicture: (Point) -> Point?): List<Point> {
+        if (corners.isEmpty()) return corners
+        val mapped = corners.map { toNewPicture(it) ?: return emptyList() }
+        val centreX = mapped.sumOf { it.x.toDouble() } / mapped.size
+        val centreY = mapped.sumOf { it.y.toDouble() } / mapped.size
+        return if (centreX in 0.0..1.0 && centreY in 0.0..1.0) mapped else emptyList()
     }
 
     /**
@@ -239,7 +274,8 @@ class OcrJob(
      * the last word on the page's text.
      */
     suspend fun markEdited(page: Page, result: OcrPageResult): OsResult<Unit> =
-        pageLock(page).withLock { persist(page, result.copy(userEdited = true)) }
+        // The boxes of a correction are on the picture the page renders now, so that picture is recorded with them (A3-010).
+        pageLock(page).withLock { persist(page, result.copy(userEdited = true, frame = OcrFrames.of(page.recipe))) }
 
     private suspend fun persist(page: Page, result: OcrPageResult): OsResult<Unit> =
         withContext(dispatchers.io) {

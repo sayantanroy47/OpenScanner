@@ -53,6 +53,8 @@ interface SuggestionSource {
 class ExtractionSuggestions : SuggestionSource {
     override suspend fun propose(facts: DocumentFacts): List<Proposal> = facts.fields.values.mapNotNull { field ->
         if (field.confidence >= SuggestionPolicy.AUTO_APPLY) return@mapNotNull null
+        // A value an undo settled to nothing (a date the document never had) is no value, so there is nothing to propose.
+        if (field.value.isBlank()) return@mapNotNull null
         val kind = when (field.field) {
             MetadataField.DATE -> SuggestionKinds.DATE
             MetadataField.TITLE -> SuggestionKinds.TITLE
@@ -73,8 +75,8 @@ class ExtractionSuggestions : SuggestionSource {
 /**
  * Correspondents (M6 6.1-04, FR-AI-006). Three ways a document can be tied to one, in order of strength:
  *
- * 1. A validated IBAN or tax ID that a correspondent already holds. That is an exact match on a stored identifier, so the proposal is
- *    validated and may apply on its own.
+ * 1. An IBAN or tax ID that a correspondent already holds. That is an exact match on a stored identifier, so the proposal is validated
+ *    and may apply on its own, but only when the issuer's block prints it. One further down the page waits in the inbox.
  * 2. The issuer read from the letterhead, which is proposed as the correspondent it names. It never applies on its own.
  * 3. An issuer that the other documents of the library name too, which is a weaker signal and is proposed the same way.
  */
@@ -83,6 +85,11 @@ class CorrespondentSuggestions(
 ) : SuggestionSource {
     override suspend fun propose(facts: DocumentFacts): List<Proposal> {
         val proposals = mutableListOf<Proposal>()
+        // An identifier applies on its own only where the issuer's own block prints it. One further down the page is the customer's
+        // account (a footer, a remittance line), and filing on it would be a silent wrong change: it waits in the inbox instead (A9e-017).
+        val block = IssuerBlock.of(facts.text, facts.fields[MetadataField.ISSUER]?.value)
+        val blockIbans = Iban.find(block).mapTo(HashSet()) { it.value }
+        val blockTaxIds = TaxIds.find(block).mapTo(HashSet()) { it.value }
         for (iban in Iban.find(facts.text)) {
             val held = correspondents.findByIdentifier(iban = iban.value, taxId = null) ?: continue
             proposals += Proposal(
@@ -92,7 +99,7 @@ class CorrespondentSuggestions(
                 reason = Reason(Reason.IDENTIFIER_IBAN, iban.value),
                 targetId = held.id,
                 evidence = locate(facts.pages, iban.value),
-                validated = true,
+                validated = iban.value in blockIbans,
             )
         }
         for (tax in TaxIds.find(facts.text)) {
@@ -104,7 +111,7 @@ class CorrespondentSuggestions(
                 reason = Reason(Reason.IDENTIFIER_TAX_ID, tax.value),
                 targetId = held.id,
                 evidence = locate(facts.pages, tax.value),
-                validated = true,
+                validated = tax.value in blockTaxIds,
             )
         }
         // A letterhead that looks like one already held for a correspondent: a reason to propose it, never a reason to file on its own.
@@ -184,8 +191,9 @@ class LearnedSuggestions(
 /**
  * The custom fields of the document's type that the text can fill (M6 6.1-05, FR-AI-007).
  *
- * A date field takes the document's date when one was read. Any other field takes the text after its own name on the page, when the
- * text parses as the field's kind. A field that already has a value is left alone.
+ * A date field takes the document's date when one was read: on its own when its name says it is the document's date, otherwise it
+ * waits in the inbox. Any other field takes the text after its own name on the page, when the text parses as the field's kind. A
+ * field that already has a value is left alone.
  */
 class CustomFieldSuggestions(
     private val fields: CustomFieldRepository,
@@ -200,13 +208,15 @@ class CustomFieldSuggestions(
         if (kind != FieldKind.DATE) return null
         val date = facts.fields[MetadataField.DATE] ?: return null
         val value = CustomFieldRules.normalise(FieldKind.DATE, date.value) ?: return null
+        // A field named as the document's own date ("Invoice date", "Issued") fills on its own. Any other date field ("Expiry date",
+        // "Due date") is not the document's date, so the same value waits in the inbox for a tap (A9e-018).
         return Proposal(
             kind = SuggestionKinds.field(fieldId),
             value = value,
             confidence = date.confidence,
             reason = Reason(Reason.CUSTOM_FROM_DATE, name),
             evidence = Evidence(date.pageId, date.pageIndex, date.box),
-            validated = true,
+            validated = DocumentDateNames.isOwnDate(name),
         )
     }
 
@@ -226,4 +236,43 @@ class CustomFieldSuggestions(
     private companion object {
         const val LABEL_CONFIDENCE = 0.85f
     }
+}
+
+/**
+ * The lines printed beside the issuer's name, joined: the block an issuer's own identifiers sit in (A9e-017). Nothing when the issuer
+ * is not known, because an identifier with no name to be placed by cannot be told apart from the customer's.
+ */
+internal object IssuerBlock {
+    /** How many lines either side of the issuer's name are read as its block. */
+    private const val ISSUER_BLOCK_LINES = 3
+
+    /** Shorter names match too much of any text to say which lines belong to the issuer. */
+    private const val MIN_ISSUER_LENGTH = 3
+
+    fun of(pageText: String, issuer: String?): String {
+        val name = issuer?.trim()?.takeIf { it.length >= MIN_ISSUER_LENGTH } ?: return ""
+        val lines = pageText.lines()
+        return lines.indices
+            .filter { lines[it].contains(name, ignoreCase = true) }
+            .flatMap { named -> (named - ISSUER_BLOCK_LINES..named + ISSUER_BLOCK_LINES).filter { it in lines.indices } }
+            .distinct()
+            .sorted()
+            .joinToString("\n") { lines[it] }
+    }
+}
+
+/**
+ * Whether a date field's name says it is the document's own date (A9e-018). The words are the ones the extractor reads as the document's
+ * date (its positive list), and a name with a word that says otherwise (expiry, due, birth, a period) is not the document's date even
+ * when it also says "date". The lists are kept in step with `MetadataExtractor` by hand.
+ */
+internal object DocumentDateNames {
+    private val OWN_DATE = Regex(
+        """(?iu)(?<!\p{L})(date|datum|dated|issued|issue|fecha|data|émis|emis|emitido|emesso|uitgegeven|ausgestellt|erstellt|printed|rechnungsdatum|factuurdatum)(?!\p{L})""",
+    )
+    private val OTHER_DATE = Regex(
+        """(?iu)(?<!\p{L})(due|fällig|faellig|échéance|echeance|vencimiento|vence|scadenza|expir\w*|valid|valable|jusqu\w*|gültig|gueltig|birth|born|geboren|geburt|naissance|né|née|nacimiento|nascita|dob|until|bis|period|zeitraum|période|periodo|from|von|to|läuft)(?!\p{L})""",
+    )
+
+    fun isOwnDate(name: String): Boolean = OWN_DATE.containsMatchIn(name) && !OTHER_DATE.containsMatchIn(name)
 }

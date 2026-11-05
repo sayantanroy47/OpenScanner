@@ -68,6 +68,14 @@ object MoneyParser {
             fraction = whole.substring(at + 1)
             whole = whole.substring(0, at)
         }
+        // A currency with three minor digits (the dinars) prints its amounts with three decimals, so `12.500` there is twelve and a
+        // half, not twelve thousand five hundred. One mark followed by three digits is its decimal point; two marks are thousands.
+        if (digits == THREE_DIGITS && separator.isEmpty() && marks.length == 1 && marks[0] in ".,") {
+            val at = whole.indexOf(marks[0])
+            separator = marks
+            fraction = whole.substring(at + 1)
+            whole = whole.substring(0, at)
+        }
         val integerDigits = whole.filter { it.isDigit() }
         if (integerDigits.isEmpty() || integerDigits.length > MAX_INTEGER_DIGITS) return null
         val hasDecimals = separator.isNotEmpty()
@@ -100,20 +108,23 @@ object MoneyParser {
     private val CURRENCY_CODE = Regex("""\b[A-Za-z]{3}\b""")
 
     private const val MAX_INTEGER_DIGITS: Int = 12
+    private const val THREE_DIGITS: Int = 3
 
     /** The ISO codes that may sit straight before an amount, `EUR12,50`, as alternatives in a lookbehind. */
     private val CODE_BEFORE: String = Currencies.codes.joinToString("|")
 
     /**
-     * Group 1: an optional minus sign. Group 2: the integer part, with thousands separators or without. Group 3: the decimal
-     * separator, when there is a decimal part. Group 4: the decimal digits.
+     * Group 1: an optional minus sign. Group 2: the integer part, with thousands separators or without; the Indian grouping
+     * (`1,08,892`, lakhs and crores in pairs of digits) is tried first. Group 3: the decimal separator, when there is a decimal
+     * part. Group 4: the decimal digits.
      *
      * The lookbehind keeps the match from starting inside a word, a code or a date (`12.10.2026` is not `12.10`), and the lookahead
      * keeps it from ending in the middle of one. A known currency code or a colon right before the number is allowed as well,
-     * so `EUR12,50` and `Total:12.50` are read; a colon after a digit is still a time or a reference, not a mark.
+     * so `EUR12,50` and `Total:12.50` are read; a colon after a digit is still a time or a reference, not a mark. The rupee's
+     * and the franc's abbreviations with their point (`Rs.250.00`, `RS.250`, `Fr.12.50`) may sit straight before it too.
      */
     private val AMOUNT = Regex(
-        """(?:(?<![\p{L}\d./:#-])|(?<=\b(?:$CODE_BEFORE))|(?<=\p{L}:))""" +
-            """(-|−)?(\d{1,3}(?:[.,'   ]\d{3})+|\d+)(?:([.,])(\d+))?(?![\d]|[.,/:-]\d)""",
+        """(?:(?<![\p{L}\d./:#-])|(?<=\b(?:$CODE_BEFORE))|(?<=\p{L}:)|(?<=\b(?:Rs|RS|Fr)\.))""" +
+            """(-|−)?(\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:[.,'   ]\d{3})+|\d+)(?:([.,])(\d+))?(?![\d]|[.,/:-]\d)""",
     )
 }

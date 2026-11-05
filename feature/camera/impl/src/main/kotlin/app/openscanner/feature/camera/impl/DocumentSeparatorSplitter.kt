@@ -18,6 +18,8 @@ import app.openscanner.engine.barcode.BarcodeDecoder
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.Named
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -36,7 +38,8 @@ class DocumentSeparatorSplitter(
     private val repository: DocumentRepository,
     private val moves: PageMoves,
     private val operations: PageOperations,
-    private val barcodes: BarcodeDecoder,
+    // The thorough reader (tryHarder): the live reader is tuned for a moving viewfinder, and a stored page can afford the slower pass.
+    @Named("thoroughBarcodes") private val barcodes: BarcodeDecoder,
 ) : SeparatorSplitter {
     override suspend fun split(documentId: DocumentId, titleTemplate: String): OsResult<SeparatorCut> {
         // Two pages are read at once: each is a decode of the original at 1600 px, which one after the other made a long
@@ -51,10 +54,13 @@ class DocumentSeparatorSplitter(
         return SeparatorCutter(repository, moves, operations).cut(documentId, readings, titleTemplate)
     }
 
-    /** What a page says about being a separator; a page that will not decode is an ordinary page. */
+    /**
+     * What a page says about being a separator; a page that will not decode is an ordinary page. Cancellation is not a page that
+     * will not decode: it passes on, so a cancelled split does not go on cutting with the pages it had not read.
+     */
     private suspend fun read(page: Page): PageReading = withContext(Dispatchers.Default) {
-        runCatching {
-            val luma = decodeLuma(page.originalPath, EDGE) ?: return@runCatching PageReading()
+        try {
+            val luma = decodeLuma(page.originalPath, EDGE) ?: return@withContext PageReading()
             val reader = barcodes.takeIf { it.isAvailable() }
             val decoded = reader?.decode(luma.luminance, luma.width, luma.height).orEmpty()
             val texts = decoded.map { it.text }
@@ -72,7 +78,11 @@ class DocumentSeparatorSplitter(
                 )
             }
             SeparatorReader.read(texts, patchT = PatchT.detect(cropped), formats = formats)
-        }.getOrDefault(PageReading())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            PageReading()
+        }
     }
 
     private companion object {

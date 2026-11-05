@@ -18,6 +18,8 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import kotlin.math.ceil
 
@@ -91,9 +93,18 @@ class PageRuleReader private constructor(
 ) {
     private val cache = HashMap<Int, List<PageLine>>()
 
-    /** The rules on [page] in points from its top-left corner, found once and then kept. */
-    suspend fun lines(page: Int, pageWidthPt: Float, pageHeightPt: Float): List<PageLine> {
-        cache[page]?.let { return it }
+    /**
+     * One look at the document at a time. A placement and a drag that ends just after it ask for rules from two coroutines on the
+     * default dispatcher; unguarded they shared the cache map and rendered on the document at once, and a close could free the
+     * document under a render.
+     */
+    private val lock = Mutex()
+    private var closed = false
+
+    /** The rules on [page] in points from its top-left corner, found once and then kept. Empty once the reader is closed. */
+    suspend fun lines(page: Int, pageWidthPt: Float, pageHeightPt: Float): List<PageLine> = lock.withLock {
+        if (closed) return@withLock emptyList()
+        cache[page]?.let { return@withLock it }
         val found = try {
             find(page, pageWidthPt, pageHeightPt)
         } catch (cancelled: CancellationException) {
@@ -102,13 +113,17 @@ class PageRuleReader private constructor(
             emptyList()
         }
         cache[page] = found
-        return found
+        found
     }
 
-    /** Releases the document. The reader may not be used afterwards. */
+    /** Releases the document, after any look in progress. The reader finds no more rules afterwards. */
     suspend fun close() {
-        document.close()
-        cache.clear()
+        lock.withLock {
+            if (closed) return@withLock
+            closed = true
+            cache.clear()
+            document.close()
+        }
     }
 
     private suspend fun find(page: Int, pageWidthPt: Float, pageHeightPt: Float): List<PageLine> {

@@ -14,7 +14,6 @@
     <string name="os_feature_inbox_impl_crop_description">The part of the page this was read from</string>
     <string name="os_feature_inbox_impl_confidence">Likely</string>
     <string name="os_feature_inbox_impl_confidence_very_likely">Very likely</string>
-    <string name="os_feature_inbox_impl_document">Document: %1$s</string>
 
     <string name="os_feature_inbox_impl_kind_name">Name</string>
     <string name="os_feature_inbox_impl_kind_date">Date</string>
@@ -69,6 +68,8 @@
     <string name="os_feature_inbox_impl_notice_accepted">Accepted. You can undo it in History.</string>
     <string name="os_feature_inbox_impl_notice_rejected">Rejected. It will not come back for this document.</string>
     <string name="os_feature_inbox_impl_notice_undone">Undone.</string>
+    <string name="os_feature_inbox_impl_taken_accepted">Accepted.</string>
+    <string name="os_feature_inbox_impl_taken_rejected">Rejected.</string>
     <string name="os_feature_inbox_impl_notice_dismiss">Dismiss</string>
     <string name="os_feature_inbox_impl_alternatives">Or file it under</string>
     <string name="os_feature_inbox_impl_choose_another">Choose another</string>

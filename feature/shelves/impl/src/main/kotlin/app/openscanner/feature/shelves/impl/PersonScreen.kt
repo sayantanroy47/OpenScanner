@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.designsystem.component.OsBanner
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
@@ -90,6 +92,9 @@ internal fun PersonContent(
     modifier: Modifier = Modifier,
 ) {
     var expiryFor by remember { mutableStateOf<PersonDocument?>(null) }
+    var renaming by remember { mutableStateOf(false) }
+    // The picker's search, kept across a rotation (A9c-019).
+    var pickerQuery by rememberSaveable { mutableStateOf("") }
 
     val person = state.person
     OsWorkbenchListFrame(
@@ -97,6 +102,11 @@ internal fun PersonContent(
         onBack = onBack,
         modifier = modifier,
         actions = {
+            OsIconButton(
+                icon = OsIcons.Edit,
+                contentDescription = stringResource(R.string.os_feature_shelves_impl_rename_action),
+                onClick = { renaming = true },
+            )
             OsIconButton(
                 icon = OsIcons.Pin,
                 contentDescription = stringResource(
@@ -113,6 +123,14 @@ internal fun PersonContent(
         },
     ) { contentModifier ->
         LazyColumn(contentModifier) {
+            item {
+                OsBanner(visible = state.failed, onDismiss = { onAction(PersonAction.DismissError) }) {
+                    Text(
+                        text = stringResource(R.string.os_feature_shelves_impl_error_generic),
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
             item {
                 ReminderLine(state.reminder)
             }
@@ -152,7 +170,10 @@ internal fun PersonContent(
             item {
                 OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_person_add_documents))
             }
-            items(state.assignable, key = { it.id.value }) { document ->
+            item {
+                PickerSearchField(query = pickerQuery, onQuery = { pickerQuery = it })
+            }
+            items(pickerDocuments(state.assignable, pickerQuery), key = { it.id.value }) { document ->
                 OsListRow(
                     title = document.title,
                     subtitle = stringResource(R.string.os_feature_shelves_impl_person_add_row),
@@ -162,6 +183,17 @@ internal fun PersonContent(
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+
+    if (renaming) {
+        ShelfRenameSheet(
+            initial = person?.name.orEmpty(),
+            onConfirm = {
+                onAction(PersonAction.Rename(it))
+                renaming = false
+            },
+            onDismiss = { renaming = false },
+        )
     }
 
     expiryFor?.let { assigned ->
@@ -229,12 +261,12 @@ private fun AssignedRow(
                 }
                 OsIconButton(
                     icon = OsIcons.Edit,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_expiry_set),
+                    contentDescription = stringResource(R.string.os_feature_shelves_impl_expiry_set_for, assigned.document.title),
                     onClick = onExpiry,
                 )
                 OsIconButton(
                     icon = OsIcons.Remove,
-                    contentDescription = stringResource(R.string.os_feature_shelves_impl_unassign),
+                    contentDescription = stringResource(R.string.os_feature_shelves_impl_unassign_for, assigned.document.title),
                     onClick = onRemove,
                 )
             }

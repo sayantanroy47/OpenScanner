@@ -6,6 +6,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
 import app.openscanner.engine.pdf.form.FormFieldSpec
 import app.openscanner.engine.pdf.form.FormRadioOption
@@ -19,7 +20,9 @@ import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** How opening a PDF for form design went. */
 sealed interface FormDesignOpenResult {
@@ -114,11 +117,14 @@ class FormDesignActions(
     private val dispatchers: AppDispatchers,
 ) : FormDesignApi {
     override suspend fun open(documentId: DocumentId, password: String?): FormDesignOpenResult = withContext(dispatchers.io) {
-        val title = repository.document(documentId)?.title ?: return@withContext FormDesignOpenResult.Failed(REASON_MISSING)
-        val file = repository.pdfFile(documentId) ?: return@withContext FormDesignOpenResult.Failed(REASON_MISSING)
+        val stored = repository.document(documentId) ?: return@withContext FormDesignOpenResult.Failed(REASON_MISSING)
+        // A scan has no PDF until its copy is made, so the designer is told to make it first (A14-011).
+        val file = repository.pdfFile(documentId) ?: return@withContext FormDesignOpenResult.Failed(
+            if (stored.kind == DocumentKind.SCAN) PdfToolActions.REASON_NEEDS_COPY else REASON_MISSING,
+        )
         try {
             val document = engine.openForDesign(file, password)
-            FormDesignOpenResult.Opened(LiveFormDesignSession(title, documentId, document, repository, dispatchers))
+            FormDesignOpenResult.Opened(LiveFormDesignSession(stored.title, documentId, file, document, repository, dispatchers))
         } catch (error: PdfOpenException) {
             when (error.reason) {
                 PdfOpenFailure.PASSWORD_REQUIRED -> FormDesignOpenResult.PasswordRequired
@@ -132,6 +138,7 @@ class FormDesignActions(
     private class LiveFormDesignSession(
         override val title: String,
         private val documentId: DocumentId,
+        private val file: File,
         private val document: PdfFormDesignDocument,
         private val repository: DocumentRepository,
         private val dispatchers: AppDispatchers,
@@ -180,15 +187,20 @@ class FormDesignActions(
         override suspend fun hasUnsavedChanges(): Boolean = document.hasUnsavedChanges()
 
         override suspend fun save(): OsResult<Unit> = withContext(dispatchers.io) {
-            if (!document.hasUnsavedChanges()) return@withContext OsResult.success(Unit)
-            if (repository.documentVersions.snapshotPdf(documentId.value, REASON_DESIGN) == null) return@withContext fail(REASON_SNAPSHOT)
-            val saved = try {
-                document.save()
-            } catch (error: PdfAnnotationException) {
-                return@withContext fail(REASON_SAVE)
+            // The save writes the file in place, so it waits for any other write of the file (see PdfFileLocks).
+            PdfFileLocks.of(file).withLock {
+                if (!document.hasUnsavedChanges()) return@withContext OsResult.success(Unit)
+                if (repository.documentVersions.snapshotPdf(documentId.value, REASON_DESIGN) == null) {
+                    return@withContext fail(REASON_SNAPSHOT)
+                }
+                val saved = try {
+                    document.save()
+                } catch (error: PdfAnnotationException) {
+                    return@withContext fail(REASON_SAVE)
+                }
+                if (!saved) return@withContext fail(REASON_SAVE)
+                repository.refreshPdfCounts(documentId, document.pageCount)
             }
-            if (!saved) return@withContext fail(REASON_SAVE)
-            repository.refreshPdfCounts(documentId, document.pageCount)
         }
 
         override suspend fun close() {

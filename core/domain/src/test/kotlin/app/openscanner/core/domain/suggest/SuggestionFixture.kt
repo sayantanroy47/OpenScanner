@@ -88,6 +88,7 @@ internal class SuggestionFixture(
     fun stage(
         sources: List<SuggestionSource>,
         letterhead: suspend (DocumentId) -> Long? = { null },
+        aiAllowed: () -> Boolean = { true },
     ): SuggestionStage = SuggestionStage(
         documents = documents,
         text = text,
@@ -98,6 +99,7 @@ internal class SuggestionFixture(
         tags = tags,
         sources = sources,
         letterhead = letterhead,
+        aiAllowed = aiAllowed,
     )
 
     fun naming(policy: NamingPolicy = NamingPolicy()): DocumentNamingStage = DocumentNamingStage(

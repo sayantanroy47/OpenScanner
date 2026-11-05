@@ -4,6 +4,7 @@ package app.openscanner.core.domain.naming
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.extract.EVAL_TODAY
+import app.openscanner.core.domain.extract.ExtractionPage
 import app.openscanner.core.domain.extract.MetadataField
 import app.openscanner.core.domain.extract.ocrLine
 import app.openscanner.core.domain.ocr.OcrJob
@@ -105,6 +106,21 @@ class DocumentNamingStageTest {
         val id = document(invoice)
         assertThat(run(id)).isTrue()
         assertThat(titleOf(id)).isEqualTo("2026-03-14 Acme Ltd")
+    }
+
+    @Test
+    fun `a pdf is named from the text it is given, and a person's file name keeps its title but not its values`() = runTest {
+        // A9-D02: a PDF document has no page records; its own text is handed to the stage.
+        val scan = repository.create(title = "scan_0012").id
+        val lease = repository.create(title = "Lease agreement").id
+        val text = listOf(ExtractionPage("pdf:x", 0, OcrPageResult("pdf:x", invoice, "und", "pdf-text-layer", "1")))
+
+        assertThat(naming.runOnText(scan, text, mayRename = true)).isTrue()
+        assertThat(naming.runOnText(lease, text, mayRename = false)).isFalse()
+
+        assertThat(titleOf(scan)).isEqualTo("2026-03-14 Acme Ltd")
+        assertThat(titleOf(lease)).isEqualTo("Lease agreement")
+        assertThat(fields.get(lease).map { it.field }).contains(MetadataField.ISSUER)
     }
 
     @Test

@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -217,13 +219,16 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                 ProfilePasswordField(
                     value = draft.password,
                     onValueChange = viewModel::setPassword,
+                    label = stringResource(R.string.os_feature_sendto_impl_profile_password),
                 )
                 HintText(
                     stringResource(
-                        if (draft.hasPassword && !draft.clearPassword) {
-                            R.string.os_feature_sendto_impl_profile_password_saved
-                        } else {
-                            R.string.os_feature_sendto_impl_profile_password_hint
+                        when {
+                            // X3-007: a restored profile has the flag but not the secret; it does not send until a password is typed.
+                            state.passwordLost && !draft.clearPassword && draft.password.isEmpty() ->
+                                R.string.os_feature_sendto_impl_profile_password_lost
+                            draft.hasPassword && !draft.clearPassword -> R.string.os_feature_sendto_impl_profile_password_saved
+                            else -> R.string.os_feature_sendto_impl_profile_password_hint
                         },
                     ),
                 )
@@ -234,6 +239,13 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                     )
                 }
                 problemText(state.problems, ProfileProblem.PASSWORD, R.string.os_feature_sendto_impl_profile_error_password)
+            } else if (draft.hasPassword && !draft.clearPassword) {
+                // A10b-101: the saved password stays, unused, so switching back to PDF protects the files again.
+                HintText(stringResource(R.string.os_feature_sendto_impl_profile_password_kept))
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_sendto_impl_profile_password_remove),
+                    onClick = viewModel::removePassword,
+                )
             }
 
             FieldLabel(stringResource(R.string.os_feature_sendto_impl_profile_conflict))
@@ -258,6 +270,13 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                 )
             }
 
+            if (state.saveFailed) {
+                Text(
+                    text = stringResource(R.string.os_feature_sendto_impl_profile_save_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OsTheme.colors.error,
+                )
+            }
             Spacer(Modifier.height(OsSpacing.xs))
             OsPrimaryButton(
                 text = stringResource(R.string.os_feature_sendto_impl_profile_save),
@@ -317,7 +336,7 @@ private fun problemText(problems: Set<ProfileProblem>, problem: ProfileProblem, 
 
 /** A password field: the characters are masked, and the keyboard is the password one (FR-PDF-007). */
 @Composable
-private fun ProfilePasswordField(value: String, onValueChange: (String) -> Unit) {
+private fun ProfilePasswordField(value: String, onValueChange: (String) -> Unit, label: String) {
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -328,6 +347,8 @@ private fun ProfilePasswordField(value: String, onValueChange: (String) -> Unit)
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         modifier = Modifier
             .fillMaxWidth()
+            // The field's label is a line of text above it, so the field names itself for TalkBack; its characters stay masked.
+            .semantics { contentDescription = label }
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(OsTheme.shape.chip))
             .background(OsTheme.colors.field)

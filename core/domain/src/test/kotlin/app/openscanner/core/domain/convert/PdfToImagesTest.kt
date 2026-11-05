@@ -11,6 +11,7 @@ import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RasterizedPage
 import app.openscanner.engine.pdf.RgbPage
 import app.openscanner.engine.pdf.RgbPageRasterizer
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertThrows
@@ -42,21 +43,24 @@ class PdfToImagesTest {
     private val dispatchers = TestDispatchers(eager = true)
     private val source = File("unused.pdf")
 
-    /** A document of [pages] pages whose renders are [render], or a real JPEG page when [render] is null. */
+    /**
+     * A document of [pages] pages. Its page count and its open failure come from here; the pages themselves are drawn by
+     * [FakePictures], which is the seam the picture export uses (A5-011).
+     */
     private class FakeRasterizer(
         private val pages: Int,
-        private val failingPages: Set<Int> = emptySet(),
         private val page: ByteArray,
+        private val refusal: PdfOpenFailure? = null,
     ) : DocumentRasterizer {
+        /** The pages the JPEG render was asked for: a picture export must not ask for any. */
         val renderRequests = mutableListOf<Int>()
-        var lastDpi: Int? = null
 
         override suspend fun pageCount(file: File): Int = pages
 
+        override suspend fun openFailure(file: File): PdfOpenFailure? = refusal
+
         override suspend fun render(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage? {
             renderRequests += index
-            lastDpi = dpi
-            if (index in failingPages) return null
             return RasterizedPage(page, 100, 80)
         }
     }
@@ -97,14 +101,23 @@ class PdfToImagesTest {
         return out.toByteArray()
     }
 
-    /** The raw-pixel renderer: every page is a known pattern, so a PNG decoded back can be checked against it. */
-    private class FakePictures(private val pages: Int = 1) : RgbPageRasterizer {
+    /**
+     * The raw-pixel renderer every export draws from: every page is a known pattern, so a PNG decoded back can be checked against it,
+     * and a page in [failingPages] cannot be drawn.
+     */
+    private class FakePictures(
+        private val pages: Int = 1,
+        private val failingPages: Set<Int> = emptySet(),
+    ) : RgbPageRasterizer {
         val renderRequests = mutableListOf<Int>()
+        var lastDpi: Int? = null
 
         override suspend fun pageCount(file: File): Int = pages
 
-        override suspend fun renderRgb(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RgbPage {
+        override suspend fun renderRgb(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RgbPage? {
             renderRequests += index
+            lastDpi = dpi
+            if (index in failingPages) return null
             return RgbPage(PIXEL_WIDTH, PIXEL_HEIGHT, patternOf(index))
         }
     }
@@ -192,32 +205,47 @@ class PdfToImagesTest {
 
     @Test
     fun `a page range renders only the pages it names`() = runTest {
-        val rasterizer = FakeRasterizer(pages = 5, page = jpegPage())
+        val pictures = FakePictures(pages = 5)
         val sink = MemorySink()
 
-        converter(rasterizer).exportFiles(
+        converter(FakeRasterizer(pages = 5, page = jpegPage()), pictures).exportFiles(
             source,
             "Range",
             PdfToImagesOptions(pages = PageRange.parse("2-3")),
             sink,
         )
 
-        assertThat(rasterizer.renderRequests).containsExactly(1, 2).inOrder()
+        assertThat(pictures.renderRequests).containsExactly(1, 2).inOrder()
         assertThat(sink.files.keys).containsExactly("Range_002.jpg", "Range_003.jpg").inOrder()
     }
 
     @Test
-    fun `the chosen resolution reaches the renderer`() = runTest {
-        val rasterizer = FakeRasterizer(pages = 1, page = jpegPage())
+    fun `page numbers are padded to as many digits as the document's pages need, so a long document still sorts in page order`() = runTest {
+        val rasterizer = FakeRasterizer(pages = 1000, page = jpegPage())
+        val sink = MemorySink()
 
         converter(rasterizer).exportFiles(
+            source,
+            "Long",
+            PdfToImagesOptions(pages = PageRange.parse("999-1000")),
+            sink,
+        )
+
+        assertThat(sink.files.keys).containsExactly("Long_0999.jpg", "Long_1000.jpg").inOrder()
+    }
+
+    @Test
+    fun `the chosen resolution reaches the renderer`() = runTest {
+        val pictures = FakePictures(pages = 1)
+
+        converter(FakeRasterizer(pages = 1, page = jpegPage()), pictures).exportFiles(
             source,
             "Dpi",
             PdfToImagesOptions(dpi = 300),
             MemorySink(),
         )
 
-        assertThat(rasterizer.lastDpi).isEqualTo(300)
+        assertThat(pictures.lastDpi).isEqualTo(300)
     }
 
     @Test
@@ -235,7 +263,7 @@ class PdfToImagesTest {
     }
 
     @Test
-    fun `a document with no pages is a NO_PAGES failure`() = runTest {
+    fun `a file that does not open, which reports no pages, is an UNREADABLE_FILE failure`() = runTest {
         val error = assertThrows(ConversionException::class.java) {
             kotlinx.coroutines.runBlocking {
                 converter(FakeRasterizer(pages = 0, page = jpegPage())).exportFiles(
@@ -246,14 +274,32 @@ class PdfToImagesTest {
                 )
             }
         }
-        assertThat(error.failure).isEqualTo(ConversionFailure.NO_PAGES)
+        assertThat(error.failure).isEqualTo(ConversionFailure.UNREADABLE_FILE)
+    }
+
+    @Test
+    fun `a password-protected PDF is a PASSWORD_PROTECTED failure, so the person is told to open it with its password`() = runTest {
+        val error = assertThrows(ConversionException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                converter(FakeRasterizer(pages = 0, page = jpegPage(), refusal = PdfOpenFailure.PASSWORD_REQUIRED)).exportFiles(
+                    source,
+                    "Locked",
+                    PdfToImagesOptions(),
+                    MemorySink(),
+                )
+            }
+        }
+        assertThat(error.failure).isEqualTo(ConversionFailure.PASSWORD_PROTECTED)
     }
 
     @Test
     fun `a page the renderer cannot draw is a RENDER_FAILED failure`() = runTest {
         val error = assertThrows(ConversionException::class.java) {
             kotlinx.coroutines.runBlocking {
-                converter(FakeRasterizer(pages = 2, failingPages = setOf(1), page = jpegPage())).exportFiles(
+                converter(
+                    FakeRasterizer(pages = 2, page = jpegPage()),
+                    FakePictures(pages = 2, failingPages = setOf(1)),
+                ).exportFiles(
                     source,
                     "Broken",
                     PdfToImagesOptions(),
@@ -309,7 +355,8 @@ class PdfToImagesTest {
             output,
         )
 
-        assertThat(written).isEqualTo(2)
+        assertThat(written.written).isEqualTo(2)
+        assertThat(written.complete).isTrue()
         val names = mutableListOf<String>()
         ZipInputStream(output.toByteArray().inputStream()).use { zip ->
             while (true) {

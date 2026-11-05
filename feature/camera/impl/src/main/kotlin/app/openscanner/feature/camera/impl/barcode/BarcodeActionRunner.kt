@@ -163,8 +163,14 @@ internal class BarcodeActionRunner(private val context: Context) {
             event.summary?.let { putExtra(CalendarContract.Events.TITLE, it) }
             event.location?.let { putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
             event.description?.let { putExtra(CalendarContract.Events.DESCRIPTION, it) }
-            IcalTime.parse(event.start)?.let { putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it) }
-            IcalTime.parse(event.end)?.let { putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it) }
+            // A time the code wrote in a named zone is read in that zone, and the calendar is told it (A1c-021); a floating time
+            // is the person's own.
+            val startZone = IcalTime.zoneOf(event.startZone)
+            val endZone = IcalTime.zoneOf(event.endZone) ?: startZone
+            val local = java.time.ZoneId.systemDefault()
+            IcalTime.parse(event.start, startZone ?: local)?.let { putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it) }
+            IcalTime.parse(event.end, endZone ?: local)?.let { putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it) }
+            startZone?.let { putExtra(CalendarContract.Events.EVENT_TIMEZONE, it.id) }
             if (IcalTime.isAllDay(event.start)) putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
         }
     }

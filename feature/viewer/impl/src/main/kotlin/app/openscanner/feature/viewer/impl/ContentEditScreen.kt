@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -52,6 +55,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -175,20 +181,53 @@ private fun ContentEditBody(
     onPickPicture: () -> Unit,
 ) {
     val locked = state.busy
+    // Removing what is under a redaction box is not undone by a later edit, so the save asks first (A4b-014).
+    var confirmRedaction by rememberSaveable { mutableStateOf(false) }
+    val redacting = state.queued.any { it is PendingEdit.Redact }
     ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_intro))
     PageSwitcher(state = state, enabled = !locked, onShow = { onAction(ContentEditAction.ShowPage(it)) })
-    PageCanvas(state = state, onTap = { x, y -> onAction(ContentEditAction.Tap(x, y)) })
+    PageCanvas(
+        state = state,
+        onTap = { x, y -> onAction(ContentEditAction.Tap(x, y)) },
+        onRedact = { left, top, right, bottom -> onAction(ContentEditAction.DrawRedaction(left, top, right, bottom)) },
+    )
     ModeChips(mode = state.mode, enabled = !locked, onMode = { onAction(ContentEditAction.SetMode(it)) })
     ContentIntro(stringResource(modeHintRes(state.mode)))
     ModePanel(state = state, enabled = !locked, onAction = onAction, onPickPicture = onPickPicture)
+    AccessibleTargets(state = state, enabled = !locked, onAction = onAction)
     QueueList(state = state, enabled = !locked, onAction = onAction)
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         OsPrimaryButton(
             text = stringResource(R.string.os_feature_viewer_impl_content_edit_save),
-            onClick = { fontBytes?.let { onAction(ContentEditAction.Save(it)) } },
+            onClick = {
+                if (redacting) confirmRedaction = true else fontBytes?.let { onAction(ContentEditAction.Save(it)) }
+            },
             enabled = !locked && state.queued.isNotEmpty() && fontBytes != null,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (confirmRedaction && redacting) {
+            Text(
+                text = stringResource(R.string.os_feature_viewer_impl_content_edit_redact_confirm),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OsTheme.colors.ink,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            OsPrimaryButton(
+                text = stringResource(R.string.os_feature_viewer_impl_content_edit_redact_remove),
+                onClick = {
+                    confirmRedaction = false
+                    fontBytes?.let { onAction(ContentEditAction.Save(it)) }
+                },
+                enabled = !locked && fontBytes != null,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            OsSecondaryButton(
+                text = stringResource(R.string.os_feature_viewer_impl_content_edit_redact_keep),
+                onClick = { confirmRedaction = false },
+                enabled = !locked,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
         if (state.canUndo) {
             OsSecondaryButton(
                 text = stringResource(R.string.os_feature_viewer_impl_content_edit_undo),
@@ -234,22 +273,69 @@ private fun PageSwitcher(state: ContentEditUiState, enabled: Boolean, onShow: (I
     }
 }
 
+/**
+ * The page's lines (edit text) or pictures (replace picture) as rows, so a screen reader can choose one without a touch on the page
+ * (A7d-021). A row makes the same choice the page does for a tap at the middle of its box.
+ */
+@Composable
+private fun AccessibleTargets(state: ContentEditUiState, enabled: Boolean, onAction: (ContentEditAction) -> Unit) {
+    when (state.mode) {
+        ContentEditMode.EDIT_TEXT -> state.lines.forEachIndexed { index, line ->
+            OsListRow(
+                title = stringResource(R.string.os_feature_viewer_impl_content_edit_line_row, index + 1, line.text),
+                onClick = if (enabled) {
+                    { onAction(ContentEditAction.Tap((line.left + line.right) / 2f, (line.top + line.bottom) / 2f)) }
+                } else {
+                    null
+                },
+            )
+        }
+        ContentEditMode.REPLACE_IMAGE -> state.images
+            .filter { it.displayWidthPt > 0f && it.displayHeightPt > 0f }
+            .forEachIndexed { index, image ->
+                OsListRow(
+                    title = stringResource(R.string.os_feature_viewer_impl_content_edit_picture_row, index + 1),
+                    onClick = if (enabled) {
+                        {
+                            onAction(
+                                ContentEditAction.Tap(
+                                    image.leftPt + image.displayWidthPt / 2f,
+                                    image.topPt + image.displayHeightPt / 2f,
+                                ),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
+        ContentEditMode.ADD_TEXT, ContentEditMode.ADD_IMAGE, ContentEditMode.REDACT -> Unit
+    }
+}
+
 /** The page as drawn, with its text lines and pictures outlined and the chosen ones filled. A tap is reported in page points. */
 @Composable
-private fun PageCanvas(state: ContentEditUiState, onTap: (Float, Float) -> Unit) {
+private fun PageCanvas(state: ContentEditUiState, onTap: (Float, Float) -> Unit, onRedact: (Float, Float, Float, Float) -> Unit) {
     val pageWidth = state.pageWidthPt
     val pageHeight = state.pageHeightPt
     if (pageWidth <= 0f || pageHeight <= 0f) return
     val tile: RenderedTile? = state.page
     // The page is made off the composition: a full page is a large bitmap, and making it while composing stalls the screen.
-    val bitmap: ImageBitmap? = produceState<ImageBitmap?>(initialValue = null, tile) {
-        value = tile?.let { withContext(Dispatchers.Default) { it.toImageBitmap() } }
+    // The value is read once per composition, not through a delegate: the dispose below must recycle the bitmap it was made for.
+    val drawn: Pair<RenderedTile, ImageBitmap>? = produceState<Pair<RenderedTile, ImageBitmap>?>(initialValue = null, tile) {
+        value = tile?.let { it to withContext(Dispatchers.Default) { it.toImageBitmap() } }
     }.value
+    // The picture is shown only for the page the overlay is for. While the next page is made, the old picture would otherwise sit under
+    // the new page's lines and pictures.
+    val bitmap: ImageBitmap? = drawn?.takeIf { it.first === tile }?.second
     // The pixels of a page that is left are held by its bitmap, so that bitmap is recycled rather than left to the collector.
-    DisposableEffect(bitmap) {
-        onDispose { bitmap?.asAndroidBitmap()?.recycle() }
+    DisposableEffect(drawn) {
+        onDispose { drawn?.second?.asAndroidBitmap()?.recycle() }
     }
     var widthPx by remember { mutableIntStateOf(0) }
+    // The box being dragged in redact mode, in pixels of the page picture; null when no drag is under way (A4b-014).
+    var dragStart by remember { mutableStateOf<Offset?>(null) }
+    var dragNow by remember { mutableStateOf<Offset?>(null) }
     val accent = OsTheme.colors.accent
     val ink = OsTheme.colors.ink
     val description = stringResource(R.string.os_feature_viewer_impl_content_edit_page_cd, state.pageIndex + 1)
@@ -264,20 +350,83 @@ private fun PageCanvas(state: ContentEditUiState, onTap: (Float, Float) -> Unit)
                     val scale = widthPx.toFloat() / pageWidth
                     if (scale > 0f) onTap(offset.x / scale, offset.y / scale)
                 }
-            },
+            }
+            .then(
+                if (state.mode == ContentEditMode.REDACT) {
+                    Modifier.pointerInput(pageWidth, pageHeight) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                dragStart = offset
+                                dragNow = offset
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                dragNow = change.position
+                            },
+                            onDragEnd = {
+                                val start = dragStart
+                                val end = dragNow
+                                dragStart = null
+                                dragNow = null
+                                val scale = widthPx.toFloat() / pageWidth
+                                if (start != null && end != null && scale > 0f) {
+                                    onRedact(
+                                        minOf(start.x, end.x) / scale,
+                                        minOf(start.y, end.y) / scale,
+                                        maxOf(start.x, end.x) / scale,
+                                        maxOf(start.y, end.y) / scale,
+                                    )
+                                }
+                            },
+                            onDragCancel = {
+                                dragStart = null
+                                dragNow = null
+                            },
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         if (bitmap != null) {
             Image(bitmap = bitmap, contentDescription = description, modifier = Modifier.fillMaxSize())
         }
         Canvas(Modifier.fillMaxSize()) {
-            drawPageOverlay(state = state, accent = accent, ink = ink, pageWidthPt = pageWidth)
+            drawPageOverlay(state = state, accent = accent, ink = ink, pageWidthPt = pageWidth, dragStart = dragStart, dragNow = dragNow)
         }
     }
 }
 
-private fun DrawScope.drawPageOverlay(state: ContentEditUiState, accent: Color, ink: Color, pageWidthPt: Float) {
+private fun DrawScope.drawPageOverlay(
+    state: ContentEditUiState,
+    accent: Color,
+    ink: Color,
+    pageWidthPt: Float,
+    dragStart: Offset?,
+    dragNow: Offset?,
+) {
     val scale = size.width / pageWidthPt
     val strokeWidth = 1.dp.toPx()
+    // A redaction is drawn as the black box it will leave, so the person sees what goes before they save (A4b-014).
+    state.queued.forEach { edit ->
+        if (edit is PendingEdit.Redact && edit.pageIndex == state.pageIndex) {
+            drawRect(
+                color = Color.Black,
+                topLeft = Offset(edit.left * scale, edit.top * scale),
+                size = Size((edit.right - edit.left) * scale, (edit.bottom - edit.top) * scale),
+            )
+        }
+    }
+    val a = dragStart
+    val b = dragNow
+    if (a != null && b != null) {
+        drawRect(
+            color = accent.copy(alpha = 0.35f),
+            topLeft = Offset(minOf(a.x, b.x), minOf(a.y, b.y)),
+            size = Size(maxOf(a.x, b.x) - minOf(a.x, b.x), maxOf(a.y, b.y) - minOf(a.y, b.y)),
+        )
+    }
     state.lines.forEachIndexed { index, line ->
         val topLeft = Offset(line.left * scale, line.top * scale)
         val box = Size((line.right - line.left) * scale, (line.bottom - line.top) * scale)
@@ -379,6 +528,15 @@ private fun ModePanel(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            ContentEditMode.REDACT -> Text(
+                text = stringResource(
+                    R.string.os_feature_viewer_impl_content_edit_redact_count,
+                    state.queued.count { it is PendingEdit.Redact },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = OsTheme.colors.inkMuted,
+            )
+
             ContentEditMode.REPLACE_IMAGE -> {
                 if (state.selectedImage != null) {
                     OsPrimaryButton(
@@ -414,13 +572,17 @@ private fun QueueList(state: ContentEditUiState, enabled: Boolean, onAction: (Co
             color = OsTheme.colors.ink,
         )
         state.queued.forEachIndexed { index, edit ->
+            val title = queuedTitle(edit)
+            // TalkBack names the edit it removes, since every row's button reads "Remove" otherwise (A7d-022).
+            val removeName = stringResource(R.string.os_feature_viewer_impl_content_edit_remove_named, title)
             OsListRow(
-                title = queuedTitle(edit),
+                title = title,
                 trailing = {
                     OsTextButton(
                         text = stringResource(R.string.os_feature_viewer_impl_content_edit_remove),
                         onClick = { onAction(ContentEditAction.RemoveQueued(index)) },
                         enabled = enabled,
+                        modifier = Modifier.semantics { contentDescription = removeName },
                     )
                 },
             )
@@ -434,14 +596,21 @@ private fun queuedTitle(edit: PendingEdit): String = when (edit) {
     is PendingEdit.ReplaceRun -> stringResource(R.string.os_feature_viewer_impl_content_edit_queued_run, edit.pageIndex + 1)
     is PendingEdit.AddImage -> stringResource(R.string.os_feature_viewer_impl_content_edit_queued_image, edit.pageIndex + 1)
     is PendingEdit.ReplaceImage -> stringResource(R.string.os_feature_viewer_impl_content_edit_queued_replace, edit.pageIndex + 1)
+    is PendingEdit.Redact -> stringResource(R.string.os_feature_viewer_impl_content_edit_queued_redact, edit.pageIndex + 1)
 }
 
 @Composable
 private fun ContentPasswordGate(status: ContentEditStatus, onOpen: (String) -> Unit) {
     var password by remember { mutableStateOf("") }
+    val title = stringResource(R.string.os_feature_viewer_impl_content_edit_password_title)
+    // The password is cleared as it is sent, so it is not kept on the screen once the file has been tried with it.
+    val open = {
+        onOpen(password)
+        password = ""
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Text(
-            text = stringResource(R.string.os_feature_viewer_impl_content_edit_password_title),
+            text = title,
             style = MaterialTheme.typography.titleMedium,
             color = OsTheme.colors.ink,
         )
@@ -460,20 +629,20 @@ private fun ContentPasswordGate(status: ContentEditStatus, onOpen: (String) -> U
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = OsTheme.colors.ink),
             cursorBrush = SolidColor(OsTheme.colors.ink),
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            // The field has no label of its own, so TalkBack is given the title as its name; the keyboard's Done opens the file as the button does.
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (password.isNotEmpty()) open() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp)
+                .semantics { contentDescription = title }
                 .clip(RoundedCornerShape(14.dp))
                 .background(OsTheme.colors.field)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         )
         OsPrimaryButton(
             text = stringResource(R.string.os_feature_viewer_impl_content_edit_password_open),
-            onClick = {
-                onOpen(password)
-                password = ""
-            },
+            onClick = open,
             enabled = password.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
@@ -506,6 +675,7 @@ private fun modeLabelRes(mode: ContentEditMode): Int = when (mode) {
     ContentEditMode.EDIT_TEXT -> R.string.os_feature_viewer_impl_content_edit_mode_edit_text
     ContentEditMode.ADD_IMAGE -> R.string.os_feature_viewer_impl_content_edit_mode_add_image
     ContentEditMode.REPLACE_IMAGE -> R.string.os_feature_viewer_impl_content_edit_mode_replace_image
+    ContentEditMode.REDACT -> R.string.os_feature_viewer_impl_content_edit_mode_redact
 }
 
 private fun modeHintRes(mode: ContentEditMode): Int = when (mode) {
@@ -513,11 +683,13 @@ private fun modeHintRes(mode: ContentEditMode): Int = when (mode) {
     ContentEditMode.EDIT_TEXT -> R.string.os_feature_viewer_impl_content_edit_hint_edit_text
     ContentEditMode.ADD_IMAGE -> R.string.os_feature_viewer_impl_content_edit_hint_add_image
     ContentEditMode.REPLACE_IMAGE -> R.string.os_feature_viewer_impl_content_edit_hint_replace_image
+    ContentEditMode.REDACT -> R.string.os_feature_viewer_impl_content_edit_hint_redact
 }
 
 /** The string for a reason the domain gives. An unknown key reads as a failure, so a new reason still says something. */
 internal fun contentEditErrorRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_missing" -> R.string.os_feature_viewer_impl_content_edit_error_missing
+    "pdf_needs_copy" -> R.string.os_feature_viewer_impl_content_edit_error_needs_copy
     "pdf_unreadable" -> R.string.os_feature_viewer_impl_content_edit_error_unreadable
     "pdf_password_required" -> R.string.os_feature_viewer_impl_content_edit_error_password_required
     "pdf_wrong_password" -> R.string.os_feature_viewer_impl_content_edit_password_wrong

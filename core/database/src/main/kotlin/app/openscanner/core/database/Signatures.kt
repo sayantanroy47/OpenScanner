@@ -97,6 +97,10 @@ interface SignatureDao {
     @Query("SELECT * FROM signature_placement WHERE documentId = :documentId ORDER BY pageIndex, id")
     fun observePlacements(documentId: String): Flow<List<SignaturePlacementEntity>>
 
+    /** The library entry each placement, in every document, uses: one row per placement, for the uses count (A12c-033). */
+    @Query("SELECT assetId FROM signature_placement WHERE assetId IS NOT NULL")
+    fun observePlacedAssetIds(): Flow<List<String>>
+
     @Query("SELECT * FROM signature_placement WHERE documentId = :documentId ORDER BY pageIndex, id")
     suspend fun placements(documentId: String): List<SignaturePlacementEntity>
 

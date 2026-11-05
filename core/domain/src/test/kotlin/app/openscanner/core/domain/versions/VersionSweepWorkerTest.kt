@@ -70,11 +70,11 @@ class VersionSweepWorkerTest {
     private fun idsOf(documentId: String): List<String> = runBlocking { store.list(documentId).map { it.id } }
 
     @Test
-    fun `the daily request runs once a day, only when the phone is idle and the battery is not low`() {
+    fun `the daily request runs once a day, when the battery is not low, and not only when the phone is idle`() {
         val request = VersionSweepWorker.periodicRequest()
 
         assertThat(request.workSpec.intervalDuration).isEqualTo(TimeUnit.DAYS.toMillis(1))
-        assertThat(request.workSpec.constraints.requiresDeviceIdle()).isTrue()
+        assertThat(request.workSpec.constraints.requiresDeviceIdle()).isFalse()
         assertThat(request.workSpec.constraints.requiresBatteryNotLow()).isTrue()
     }
 

@@ -61,6 +61,13 @@ class StampPreviewTest {
     }
 
     @Test
+    fun aWatermarkWhoseNumbersDoNotReadIsNotDrawn() {
+        assertThat(stampPreviewOf(StampForm(watermarkText = "DRAFT", watermarkAngle = "steep"), 1, 1, "").watermark).isNull()
+        assertThat(stampPreviewOf(StampForm(watermarkText = "DRAFT", watermarkOpacity = "faint"), 1, 1, "").watermark).isNull()
+        assertThat(stampPreviewOf(StampForm(watermarkText = "DRAFT"), 1, 1, "").watermark).isEqualTo("DRAFT")
+    }
+
+    @Test
     fun watermarkAngleIsTheAngleTheFormGives() {
         assertThat(stampPreviewOf(StampForm(watermarkText = "DRAFT", watermarkAngle = "30"), 1, 1, "").watermarkRotation)
             .isWithin(1e-6f).of(30f)

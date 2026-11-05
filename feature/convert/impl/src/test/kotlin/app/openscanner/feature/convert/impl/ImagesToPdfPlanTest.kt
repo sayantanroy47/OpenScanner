@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.convert.impl
 
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.domain.convert.ImageSource
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -92,6 +93,14 @@ class ImagesToPdfPlanTest {
     @Test
     fun `an empty plan is named Imported and the time too`() {
         assertThat(ImagesToPdfPlan().titleAt(0L)).startsWith("Imported ")
+    }
+
+    @Test
+    fun `the imported name carries the day and clock in the app's words, not a machine stamp`() {
+        val title = ImagesToPdfPlan.importedTitle(0L)
+
+        assertThat(title).doesNotContainMatch("\\d{4}-\\d{2}-\\d{2}")
+        assertThat(title).endsWith(OsDates.clock(OsDates.at(0L)))
     }
 
     @Test

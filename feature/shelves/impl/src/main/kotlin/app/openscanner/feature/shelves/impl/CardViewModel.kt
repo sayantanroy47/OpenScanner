@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 /**
  * What one card's screen shows.
@@ -47,6 +46,8 @@ data class CardUiState(
     val code: Pair<EncodableFormat, BarcodeGrid>? = null,
     val codeText: String? = null,
     val failed: Boolean = false,
+    /** The card taken off the shelf last, which the snackbar's Undo puts back on it (A9c-018); null when none was. */
+    val removed: CardRemoval? = null,
 ) {
     /**
      * True when the card's contents must stay hidden: it is sensitive, the lock has not been passed on this visit, and there is a
@@ -55,6 +56,12 @@ data class CardUiState(
     val locked: Boolean get() = document?.sensitive == true && !revealed && lockSet
 }
 
+/**
+ * A card taken off the IDs & Cards shelf: the document stays in the library, and [previousMode] is the mode it was on, which the Undo
+ * sets back (A9c-018).
+ */
+data class CardRemoval(val documentId: DocumentId, val previousMode: SourceMode)
+
 /** What the person can do on a card. */
 sealed interface CardAction {
     /** Asks for the app lock, so a sensitive card can be seen. */
@@ -62,6 +69,12 @@ sealed interface CardAction {
 
     /** Marks the card sensitive or ordinary. Turning the protection off needs the card unlocked first. */
     data object ToggleSensitive : CardAction
+
+    /**
+     * Takes the card off the IDs & Cards shelf. The document is not deleted: it becomes an ordinary document in the library, and the
+     * shelf no longer lists it (A9c-018).
+     */
+    data object RemoveFromShelf : CardAction
 
     data object DismissError : CardAction
 }
@@ -99,13 +112,15 @@ class CardViewModel(
     private val revealed = MutableStateFlow(false)
     private val lockSet = MutableStateFlow(true)
     private val failed = MutableStateFlow(false)
+    private val removed = MutableStateFlow<CardRemoval?>(null)
 
     val state: StateFlow<CardUiState> = combine(
         documents.observeDocument(documentId),
         revealed,
         lockSet,
         failed,
-    ) { document, shown, locked, broken ->
+        removed,
+    ) { document, shown, locked, broken, gone ->
         val text = document?.barcode?.takeIf { it.isNotBlank() }
         // The symbology the reader reported when the code was read is used when this build can draw it (schema 21).
         val symbology = BarcodeEncoder.symbologyNamed(document?.barcodeFormat)
@@ -118,6 +133,7 @@ class CardViewModel(
             code = code,
             codeText = text,
             failed = broken,
+            removed = gone,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -128,14 +144,15 @@ class CardViewModel(
     init {
         // The shelf lists documents by the mode they were captured in. "Add to IDs & cards" may open a document captured in another mode,
         // so the card files it under the identity mode it was classified as, and it then appears on the shelf.
-        viewModelScope.launch {
-            val document = documents.observeDocument(documentId).first() ?: return@launch
-            if (document.sourceMode in CARD_SOURCE_MODES) return@launch
+        guardedLaunch(onFailed = { failed.value = true }) {
+            val document = documents.observeDocument(documentId).first() ?: return@guardedLaunch
+            if (document.sourceMode in CARD_SOURCE_MODES) return@guardedLaunch
             val mode = if (document.docType == DocumentType.PASSPORT) SourceMode.PASSPORT else SourceMode.ID_CARD
-            documents.setSourceMode(documentId, mode)
+            failed.value = !documents.setSourceMode(documentId, mode).isSuccess
         }
-        viewModelScope.launch { lockSet.value = appLock.isLockSet() }
-        viewModelScope.launch {
+        // Reading the lock state or watching it cannot fail the screen: a card that cannot read it keeps the defaults.
+        guardedLaunch { lockSet.value = appLock.isLockSet() }
+        guardedLaunch {
             var sawLock = false
             appLock.state.collect { lock ->
                 when (lock) {
@@ -159,32 +176,48 @@ class CardViewModel(
 
     fun onAction(action: CardAction) {
         when (action) {
-            CardAction.Unlock -> viewModelScope.launch {
+            CardAction.Unlock -> guardedLaunch(onFailed = { awaitingUnlock.value = false; failed.value = true }) {
                 if (!appLock.isLockSet()) {
                     lockSet.value = false
-                    return@launch
+                    return@guardedLaunch
                 }
                 awaitingUnlock.value = true
                 appLock.lockNow()
             }
 
-            CardAction.ToggleSensitive -> viewModelScope.launch {
-                val document = state.value.document ?: return@launch
+            CardAction.ToggleSensitive -> guardedLaunch(onFailed = { failed.value = true }) {
+                val document = state.value.document ?: return@guardedLaunch
                 if (!document.sensitive) {
                     if (!appLock.isLockSet()) {
                         lockSet.value = false
-                        return@launch
+                        return@guardedLaunch
                     }
                 } else if (state.value.lockSet && !state.value.revealed) {
                     // With a lock set, a sensitive card can only be made ordinary after the lock has been passed.
-                    return@launch
+                    return@guardedLaunch
                 }
                 failed.value = !cards.setSensitive(document.id, !document.sensitive).isSuccess
+            }
+
+            CardAction.RemoveFromShelf -> guardedLaunch(onFailed = { failed.value = true }) {
+                val document = state.value.document ?: return@guardedLaunch
+                val previous = document.sourceMode
+                if (!documents.setSourceMode(document.id, SourceMode.DOCUMENT).isSuccess) {
+                    failed.value = true
+                    return@guardedLaunch
+                }
+                removed.value = CardRemoval(document.id, previous)
             }
 
             CardAction.DismissError -> failed.value = false
         }
     }
+
+    /**
+     * The Undo of a removal: the document goes back to the mode it was on. A plain suspend call, so it still puts the card back after
+     * the screen has closed, the same as the Trash's Undo does.
+     */
+    suspend fun putBackOnShelf(removal: CardRemoval): Boolean = documents.setSourceMode(removal.documentId, removal.previousMode).isSuccess
 
     companion object {
         /** The extras key the card's document id travels under. */

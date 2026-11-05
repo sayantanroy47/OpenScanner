@@ -66,6 +66,10 @@ class EvidenceService(
         val signer =
             counterSigner ?: return@withContext OsResult.failure(OsError.Failed("evidence_countersign_unavailable"))
         val bundle = bundleOf(documentId) ?: return@withContext OsResult.failure(OsError.NotFound)
+        // A phone with no screen lock cannot make the key, so the attempt would only fail as a signing error: the reason is said first (A1b-024).
+        if (signer.unavailable() == CounterSigner.Unavailable.NO_SCREEN_LOCK) {
+            return@withContext OsResult.failure(OsError.Failed("evidence_countersign_no_lock"))
+        }
         val signature = try {
             signer.sign(bundle.manifest)
         } catch (failure: CounterSigner.NeedsUnlock) {
@@ -97,15 +101,23 @@ class EvidenceService(
         val pages = documents.pages(documentId)
         if (pages.isEmpty()) return@withContext OsResult.failure(OsError.NotFound)
         val note = readNote(documentId)
-        val manifest = EvidenceManifests.build(
-            documentId = documentId.value,
-            createdAt = iso(now()),
-            app = app(),
-            device = device(),
-            location = note?.location,
-            stamp = note?.stamp == true,
-            pages = pages.mapIndexed { index, page -> input(index, page) },
-        )
+        // Hashing the originals reads them from disk: one that has gone (a file removed by hand, a restore that lost it) must end the
+        // seal as a failure. Thrown here, it would end the processing pipeline that seals the document after its text is read.
+        val manifest = runCatching {
+            // The times the pages were taken, as the database has them. A page without one is dated by its file (A8-010).
+            val captured = documents.capturedAtOf(documentId)
+            EvidenceManifests.build(
+                documentId = documentId.value,
+                createdAt = iso(now()),
+                app = app(),
+                device = device(),
+                location = note?.location,
+                stamp = note?.stamp == true,
+                pages = pages.mapIndexed { index, page -> input(index, page, captured[page.id.value]) },
+            )
+        }.getOrElse {
+            return@withContext OsResult.failure(OsError.Failed("evidence_sign_failed", it))
+        }
         val bundle = runCatching { EvidenceSealer.seal(manifest, signer) }.getOrElse {
             return@withContext OsResult.failure(OsError.Failed("evidence_sign_failed", it))
         }
@@ -225,6 +237,12 @@ class EvidenceService(
             bytes.joinToString("") { "%02x".format(it) }
         }
 
+    /**
+     * [ownKeyFingerprint] read on this service's IO dispatcher: the first read can make the key, which is slow on the main thread, so a
+     * screen that asks from its own coroutine does not block it (the dispatcher is the one the rest of this service runs on).
+     */
+    suspend fun ownKeyFingerprintOnIo(): String = withContext(dispatchers.io) { ownKeyFingerprint() }
+
     /** The pages' originals and the record's files as an export's entries: `pages/page-001.jpg` ... and `evidence/...`. */
     suspend fun exportEntries(documentId: DocumentId): List<Pair<String, File>>? = withContext(dispatchers.io) {
         val bundle = bundleOf(documentId) ?: return@withContext null
@@ -255,13 +273,19 @@ class EvidenceService(
         return runCatching { file.readText() }.getOrNull()?.let(EvidenceNote.Companion::decode)
     }
 
-    private fun input(index: Int, page: Page): EvidencePageInput {
+    /**
+     * One page for the manifest. Its time is the capture time the row holds. A page made before the time was kept has its file's time
+     * instead, and is marked [EvidencePageInput.timeFromFile] so the record says where the time came from (A8-010).
+     */
+    private fun input(index: Int, page: Page, capturedAtMillis: Long?): EvidencePageInput {
         val original = File(page.originalPath)
+        val millis = capturedAtMillis ?: original.lastModified().takeIf { it > 0 } ?: now().toEpochMilli()
         return EvidencePageInput(
             index = index,
             original = original,
             recipeSha256 = EvidenceManifests.sha256Hex(page.recipe.contentHash().toByteArray(Charsets.UTF_8)),
-            capturedAt = iso(Instant.ofEpochMilli(original.lastModified().takeIf { it > 0 } ?: now().toEpochMilli())),
+            capturedAt = iso(Instant.ofEpochMilli(millis)),
+            timeFromFile = capturedAtMillis == null,
         )
     }
 

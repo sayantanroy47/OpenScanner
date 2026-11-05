@@ -31,6 +31,8 @@ pdf_obj *os_make_text_font(fz_context *ctx, pdf_document *doc, JNIEnv *env, jbyt
     fz_buffer *map_buffer = NULL;
     fz_buffer *unicode_buffer = NULL;
     pdf_obj *file = NULL, *map = NULL, *unicode = NULL, *descriptor = NULL, *cid = NULL, *font = NULL;
+    jint *ranges = NULL;
+    fz_var(ranges);
     fz_var(program_buffer);
     fz_var(map_buffer);
     fz_var(unicode_buffer);
@@ -84,15 +86,15 @@ pdf_obj *os_make_text_font(fz_context *ctx, pdf_document *doc, JNIEnv *env, jbyt
         // Codes that advance nothing (combining marks, the second half of a surrogate pair), as /W ranges: first, last, 0.
         jsize pairs = (*env)->GetArrayLength(env, zeroWidth) / 2;
         if (pairs > 0) {
-            jint *ranges = (*env)->GetIntArrayElements(env, zeroWidth, NULL);
-            if (ranges == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory reading the widths");
+            // Copied out rather than pinned: the pushes below can throw, and a pinned array would then never be released.
+            ranges = (jint *)fz_malloc(ctx, sizeof(jint) * 2 * (size_t)pairs);
+            (*env)->GetIntArrayRegion(env, zeroWidth, 0, 2 * pairs, ranges);
             pdf_obj *widths = pdf_dict_put_array(ctx, cid, PDF_NAME(W), (int)pairs * 3);
             for (jsize i = 0; i < pairs; i++) {
                 pdf_array_push_int(ctx, widths, ranges[2 * i]);
                 pdf_array_push_int(ctx, widths, ranges[2 * i + 1]);
                 pdf_array_push_int(ctx, widths, 0);
             }
-            (*env)->ReleaseIntArrayElements(env, zeroWidth, ranges, JNI_ABORT);
         }
         pdf_dict_put(ctx, cid, PDF_NAME(CIDToGIDMap), map);
 
@@ -106,6 +108,7 @@ pdf_obj *os_make_text_font(fz_context *ctx, pdf_document *doc, JNIEnv *env, jbyt
         pdf_dict_put(ctx, font, PDF_NAME(ToUnicode), unicode);
     }
     fz_always(ctx) {
+        fz_free(ctx, ranges);
         fz_drop_buffer(ctx, program_buffer);
         fz_drop_buffer(ctx, map_buffer);
         fz_drop_buffer(ctx, unicode_buffer);

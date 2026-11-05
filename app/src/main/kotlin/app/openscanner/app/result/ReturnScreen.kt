@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,12 +52,15 @@ fun ReturnScreen(
 
     LaunchedEffect(state.result) { state.result?.let(onSend) }
 
+    val artifact = state.artifact
     OsScreen(
         title = stringResource(R.string.return_title),
         subtitle = callerName?.let { stringResource(R.string.return_subtitle, it) },
         modifier = modifier,
     ) { contentModifier ->
-        Column(contentModifier.fillMaxSize()) {
+        // OsScreen does not scroll its body. At 200 % text the chips, the size and the switch take more than a screen, and the
+        // Send and Cancel row sits last, so the body scrolls rather than clipping it (A13c-003).
+        Column(contentModifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Text(
                 text = pluralStringResource(R.plurals.return_pages, state.pages, state.pages),
                 color = OsTheme.colors.ink,
@@ -68,7 +73,7 @@ fun ReturnScreen(
             Text(
                 text = when {
                     state.estimating -> stringResource(R.string.return_measuring)
-                    state.artifact != null -> Formatter.formatShortFileSize(context, state.artifact!!.sizeBytes)
+                    artifact != null -> Formatter.formatShortFileSize(context, artifact.sizeBytes)
                     else -> "-"
                 },
                 color = if (state.missedCap) OsTheme.colors.error else OsTheme.colors.ink,

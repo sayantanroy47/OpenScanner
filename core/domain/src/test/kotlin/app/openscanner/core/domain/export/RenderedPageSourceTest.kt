@@ -150,10 +150,38 @@ class RenderedPageSourceTest {
     }
 
     @Test
-    fun a_page_that_cannot_be_rendered_is_left_out_not_exported_blank() = runTest {
+    fun a_page_that_cannot_be_rendered_fails_the_export_and_is_named_not_left_out() = runTest {
         val (doc, pageId) = document()
         java.io.File(repository.page(pageId)!!.originalPath).delete()
-        assertThat(source.pages(doc, ExportSpec(format = ExportFormat.PDF), rendered = true)).isEmpty()
+
+        val failure = runCatching { source.pages(doc, ExportSpec(format = ExportFormat.PDF), rendered = true) }.exceptionOrNull()
+
+        assertThat(failure).isInstanceOf(ExportException::class.java)
+        assertThat((failure as ExportException).reasonKey).isEqualTo(ExportException.REASON_PAGES_NOT_DRAWN)
+        assertThat(failure.pageNumbers).containsExactly(1)
+    }
+
+    @Test
+    fun the_export_reports_the_page_it_could_not_draw_and_exports_without_it_when_asked() = runTest {
+        val (doc, pageId) = document()
+        java.io.File(repository.page(pageId)!!.originalPath).delete()
+        val second = Ids.page()
+        val original = temp.store.originalFile(doc.id, second).apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(6, 6, 6))
+        }
+        repository.addPage(doc.id, original.absolutePath, "h2", "capture", pageId = second, width = 10, height = 20)
+        val twoPages = repository.document(doc.id)!!
+
+        val failed = exportDocument().export(twoPages, ExportSpec(ExportFormat.PDF))
+        assertThat(failed.isSuccess).isFalse()
+        assertThat(failed.errorOrNull()!!.messageKey).isEqualTo(ExportException.REASON_PAGES_NOT_DRAWN)
+        assertThat(failed.errorOrNull()!!.pagesNotDrawn).containsExactly(1)
+
+        val without = exportDocument().export(twoPages, ExportSpec(ExportFormat.PDF, skipPages = setOf(0)))
+        assertThat(without.isSuccess).isTrue()
+        // The one page left is the second page's render.
+        assertThat(java.io.File(without.getOrThrow().path).readBytes().take(3)).containsExactly(6.toByte(), 6.toByte(), 6.toByte())
     }
 
     // ---- the spec is applied to the render (M1 1.11-06)
@@ -172,12 +200,37 @@ class RenderedPageSourceTest {
     }
 
     @Test
-    fun a_lower_quality_re_encodes_once_at_that_quality() = runTest {
-        val (doc, _) = document()
+    fun a_lower_quality_is_drawn_at_that_quality_and_not_encoded_a_second_time() = runTest {
+        val (doc, pageId) = document()
 
         val pages = sized.pages(doc, ExportSpec(ExportFormat.PDF, quality = 60, maxLongEdgePx = 2480), rendered = true)
 
-        assertThat(ops.reencodes).containsExactly(2480 to 60)
+        assertThat(ops.reencodes).isEmpty()
+        assertThat(pages.single().jpeg.toList()).isEqualTo(listOf<Byte>(5, 5, 5, 1))
+        // The page was drawn at 60: its own render beside the one the review screen shows.
+        val page = repository.page(pageId)!!
+        assertThat(temp.store.renderFile(doc.id, pageId, renderer.renderKey(page, page.recipe, 60)).isFile).isTrue()
+    }
+
+    @Test
+    fun the_default_quality_is_drawn_at_its_own_quality_not_the_shipped_render() = runTest {
+        val (doc, pageId) = document()
+
+        sized.pages(doc, ExportSpec(ExportFormat.PDF), rendered = true)
+
+        // The default export must not keep the 92 render: it is drawn at the default quality, a variant of its own, and nothing is re-encoded.
+        assertThat(ops.reencodes).isEmpty()
+        val page = repository.page(pageId)!!
+        assertThat(temp.store.renderFile(doc.id, pageId, renderer.renderKey(page, page.recipe, ExportSpec.DEFAULT_QUALITY)).isFile).isTrue()
+    }
+
+    @Test
+    fun a_render_too_big_for_the_spec_is_scaled_down_once_from_the_shipped_render() = runTest {
+        val (doc, _) = document()
+
+        val pages = sized.pages(doc, ExportSpec(ExportFormat.PDF, quality = 60, maxLongEdgePx = 15), rendered = true)
+
+        assertThat(ops.reencodes).containsExactly(15 to 60)
         assertThat(pages.single().jpeg.last()).isEqualTo(8.toByte())
     }
 

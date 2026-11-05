@@ -70,6 +70,7 @@ class VectorIndex(val dimension: Int, expectedCount: Int = INITIAL_CAPACITY) {
     private var size = 0
     private var chunkIds = LongArray(initial)
     private var pageIds = arrayOfNulls<String>(initial)
+    private var documentIds = arrayOfNulls<String>(initial)
     private var matrix = FloatArray(initial * dimension)
 
     /** How many vectors are held. */
@@ -78,14 +79,16 @@ class VectorIndex(val dimension: Int, expectedCount: Int = INITIAL_CAPACITY) {
     /**
      * Adds one chunk's vector, normalised on the way in.
      *
-     * @return false, and adds nothing, when [vector] does not have [dimension] values.
+     * @return false, and adds nothing, when [vector] does not have [dimension] values or has a value that is not a number. A NaN
+     *   would make every score it touches NaN, and the ranking of the whole index with it.
      */
-    fun add(chunkId: Long, pageId: String, vector: FloatArray): Boolean {
-        if (vector.size != dimension) return false
+    fun add(chunkId: Long, pageId: String, vector: FloatArray, documentId: String = ""): Boolean {
+        if (vector.size != dimension || !vector.all { it.isFinite() }) return false
         ensureCapacity(size + 1)
         VectorMath.normalized(vector).copyInto(matrix, size * dimension)
         chunkIds[size] = chunkId
         pageIds[size] = pageId
+        documentIds[size] = documentId
         size++
         return true
     }
@@ -98,13 +101,16 @@ class VectorIndex(val dimension: Int, expectedCount: Int = INITIAL_CAPACITY) {
      *
      * @throws IllegalArgumentException when [query] does not have [dimension] values.
      */
-    fun topK(query: FloatArray, k: Int): List<VectorHit> {
+    fun topK(query: FloatArray, k: Int, accept: (documentId: String) -> Boolean = { true }): List<VectorHit> {
         require(query.size == dimension) { "query has ${query.size} values, the index holds $dimension" }
         if (k <= 0 || size == 0) return emptyList()
         val unit = VectorMath.normalized(query)
         val heap = PriorityQueue<Scored>(k, compareBy<Scored> { it.score })
         val data = matrix
         for (row in 0 until size) {
+            // A chunk whose document is no longer accepted (a trashed or missing document) takes no place in the best k, so a
+            // live document is not crowded out of the answer by one nobody can open (A9c-D03).
+            if (!accept(documentIds[row].orEmpty())) continue
             val base = row * dimension
             var score = 0f
             for (d in 0 until dimension) score += data[base + d] * unit[d]
@@ -124,6 +130,7 @@ class VectorIndex(val dimension: Int, expectedCount: Int = INITIAL_CAPACITY) {
     fun clear() {
         size = 0
         pageIds.fill(null)
+        documentIds.fill(null)
     }
 
     private fun ensureCapacity(needed: Int) {
@@ -133,6 +140,7 @@ class VectorIndex(val dimension: Int, expectedCount: Int = INITIAL_CAPACITY) {
         val grown = maxOf(needed, capacity + capacity / 2)
         chunkIds = chunkIds.copyOf(grown)
         pageIds = pageIds.copyOf(grown)
+        documentIds = documentIds.copyOf(grown)
         matrix = matrix.copyOf(grown * dimension)
     }
 

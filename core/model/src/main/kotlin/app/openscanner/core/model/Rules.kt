@@ -278,6 +278,12 @@ enum class RuleLogStatus {
 
     /** An applied run the person took back. */
     UNDONE,
+
+    /**
+     * A run that started its steps and did not finish them: the app stopped, or a step failed part way. Nothing is applied or
+     * undone from the log for it, and it counts as done, so its steps are never sent or filed a second time.
+     */
+    PENDING,
 }
 
 /**

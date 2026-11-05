@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsSecondaryButton
@@ -143,9 +144,16 @@ fun FlowToPdfContent(
             phase = state.phase,
             workingTitle = stringResource(R.string.os_feature_convert_impl_flow_working),
             doneTitle = stringResource(R.string.os_feature_convert_impl_flow_done_title),
-            doneWhere = stringResource(R.string.os_feature_convert_impl_flow_done_where),
+            doneWhere = listOfNotNull(
+                stringResource(R.string.os_feature_convert_impl_flow_done_where),
+                // Pictures on other sites are not fetched, so the person is told how many were left out (A5-013).
+                state.picturesSkipped.takeIf { it > 0 }?.let {
+                    pluralStringResource(R.plurals.os_feature_convert_impl_flow_skipped, it, it)
+                },
+            ).joinToString(" "),
             fraction = 0f,
             count = null,
+            onStop = { onAction(FlowToPdfAction.Stop) },
             nextLabel = stringResource(R.string.os_feature_convert_impl_done_back),
             onNext = {
                 onAction(FlowToPdfAction.Reset)

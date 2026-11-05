@@ -4,6 +4,8 @@ package app.openscanner.app.result
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.FailureNotices
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportDocument
@@ -13,13 +15,13 @@ import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.model.DocumentId
 import app.openscanner.feature.camera.contract.ScanFormat
 import app.openscanner.feature.camera.contract.ScanIntents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class ReturnUiState(
@@ -60,7 +62,7 @@ class ReturnViewModel(
     private var building: Job? = null
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ReturnViewModel.init") {
             state.update { it.copy(pages = repository.pages(documentId).size) }
             rebuild()
         }
@@ -80,7 +82,7 @@ class ReturnViewModel(
         val current = state.value
         val artifact = current.artifact ?: return
         state.update { it.copy(sending = true, failed = false) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ReturnViewModel.send") {
             // The copy into the caller's output and the thumbnail decode read whole files, so they run off the main thread.
             val answer = runCatching {
                 withContext(Dispatchers.IO) {
@@ -89,13 +91,21 @@ class ReturnViewModel(
             }
             if (answer.isFailure) {
                 state.update { it.copy(sending = false, failed = true) }
-                return@launch
+                return@launchSafely
             }
             if (!current.keepCopy) {
                 // The exports of a scan the person did not keep must not outlive it in cache, the Fit-under candidates included.
                 // A file the caller reads through a URI grant is left for now: the caller may still be reading it, and deleting it
                 // here would fail that read. The startup sweep of exports whose document is gone removes it later.
-                repository.purge(documentId, deleteExports = !sharesByUri)
+                // A purge that fails does not hold the answer back: the scan is already delivered, so the failure is reported and the
+                // answer goes out (a throw here would leave the sheet spinning on a finished send).
+                try {
+                    repository.purge(documentId, deleteExports = !sharesByUri)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    FailureNotices.report("ReturnViewModel.purge", failure)
+                }
             }
             state.update { it.copy(sending = false, result = answer.getOrNull()) }
         }
@@ -114,11 +124,11 @@ class ReturnViewModel(
     private fun rebuild() {
         building?.cancel()
         state.update { it.copy(estimating = true, failed = false) }
-        building = viewModelScope.launch {
+        building = viewModelScope.launchSafely("ReturnViewModel.rebuild") {
             // A document that vanished (purged or trashed meanwhile) cannot be estimated: say so, rather than leave the spinner.
             val document = repository.document(documentId) ?: run {
                 state.update { it.copy(estimating = false, failed = true) }
-                return@launch
+                return@launchSafely
             }
             val spec = specFor(state.value.maxBytes)
             val exported = exportDocument.export(document, spec)

@@ -38,7 +38,8 @@ class SendQueueTest {
         dao = FakeUploadJobDao()
         source = FakeSendSource(temp.newFolder("exports"))
         scheduler = RecordingScheduler()
-        settings = settingsStore()
+        // A folder is chosen: a send to the folder with none is refused (see the tests on [SendQueue.needsFolder]).
+        settings = settingsStore(SendToSettings(defaultFolderUri = "content://tree/exports"))
         // The export writes 18 bytes (see FakeSendSource.content), so a folder that confirms them is a full confirmation.
         folder = ScriptedDestination(id = DestinationIds.FOLDER, results = mutableListOf(UploadResult.Stored("remote-1", remoteSize = 18)))
         source.documents[docId] = document()
@@ -58,6 +59,30 @@ class SendQueueTest {
     fun `a request for a destination this build does not have is refused`() = runBlocking {
         assertEquals(SendRequest.NoDestination, queue().request(docId, "nowhere"))
         assertTrue(scheduler.scheduled.isEmpty())
+    }
+
+    @Test
+    fun `a send to the folder with no folder chosen is refused and nothing is queued`() = runBlocking {
+        settings.update { it.copy(defaultFolderUri = null) }
+        val queue = queue()
+
+        assertEquals(SendRequest.NoDestination, queue.request(docId, DestinationIds.FOLDER))
+        assertTrue(dao.all().isEmpty())
+        assertTrue(scheduler.scheduled.isEmpty())
+        assertTrue(queue.needsFolder(DestinationIds.FOLDER))
+    }
+
+    @Test
+    fun `a folder send is queued once a folder is chosen, and only the folder needs one`() = runBlocking {
+        val queue = queue()
+        assertFalse(queue.needsFolder(DestinationIds.FOLDER))
+        assertFalse(queue.needsFolder("nowhere"))
+
+        settings.update { it.copy(defaultFolderUri = null) }
+        assertTrue(queue.needsFolder(DestinationIds.FOLDER))
+        settings.update { it.copy(defaultFolderUri = "content://tree/exports") }
+
+        assertTrue(queue.request(docId, DestinationIds.FOLDER) is SendRequest.Queued)
     }
 
     @Test
@@ -198,8 +223,10 @@ class SendQueueTest {
         queue.request(docId, DestinationIds.FOLDER)
         val id = dao.all().single().id
 
+        // The first run moved a byte past where it began, so it is progress and is not counted. Every run after it starts where the last
+        // stopped and moves nothing past that, so each one is counted, and the ninth run is the one given up.
         var last: SendStep? = null
-        repeat(SendQueue.MAX_ATTEMPTS) { last = queue.run(id) }
+        repeat(SendQueue.MAX_ATTEMPTS + 1) { last = queue.run(id) }
 
         assertEquals(SendStep.DONE, last)
         assertEquals(UploadJobState.FAILED.name, dao.all().single().state)

@@ -23,8 +23,12 @@ object PerspectiveGeometry {
      *
      * When the page is nearly square-on the focal length cannot be recovered (the construction divides by something
      * close to zero), and the answer falls back to the average of opposite sides, which is then accurate anyway.
+     *
+     * [focalPx], the camera's focal length in pixels of this picture, replaces the one recovered from the corners when it
+     * is known (from `CameraCharacteristics` or the photo's EXIF). Measured on SmartDoc's A4 pages with good corners, that
+     * takes the median shape error from 1.7 % to 0.4 % (`audit/S1.md`); it must be right to about 5 %, or it does worse.
      */
-    fun estimateAspect(quad: Quad, imageWidth: Int, imageHeight: Int): Float {
+    fun estimateAspect(quad: Quad, imageWidth: Int, imageHeight: Int, focalPx: Double? = null): Float {
         val cx = imageWidth / 2.0
         val cy = imageHeight / 2.0
         // m1 top-left, m2 top-right, m3 bottom-left, m4 bottom-right, centred on the principal point.
@@ -43,21 +47,40 @@ object PerspectiveGeometry {
         val n2 = doubleArrayOf(k2 * m2[0] - m1[0], k2 * m2[1] - m1[1], k2 - 1.0)
         val n3 = doubleArrayOf(k3 * m3[0] - m1[0], k3 * m3[1] - m1[1], k3 - 1.0)
         val denominator = n2[2] * n3[2]
-        if (abs(denominator) < EPSILON) return simple
-        val fSquared = -(n2[0] * n3[0] + n2[1] * n3[1]) / denominator
-        if (fSquared <= 0.0 || fSquared.isNaN()) return simple
-        val f = sqrt(fSquared)
+        val f = if (focalPx != null && focalPx > 0.0) {
+            focalPx
+        } else {
+            // A side parallel to the picture (the phone tipped straight back) gives no focal length: the typical one is taken.
+            val fSquared = if (abs(denominator) < EPSILON) Double.NaN else -(n2[0] * n3[0] + n2[1] * n3[1]) / denominator
+            recoveredFocal(fSquared, maxOf(imageWidth, imageHeight).toDouble())
+        }
 
         val widthSquared = (n2[0] / f) * (n2[0] / f) + (n2[1] / f) * (n2[1] / f) + n2[2] * n2[2]
         val heightSquared = (n3[0] / f) * (n3[0] / f) + (n3[1] / f) * (n3[1] / f) + n3[2] * n3[2]
         if (heightSquared <= 0.0) return simple
         val aspect = sqrt(widthSquared / heightSquared).toFloat()
         if (aspect.isNaN()) return simple
-        // The construction amplifies corner error about four times: with corners 1 % of the picture off, as a detected
-        // outline often is, one page in seven came out stretched or squashed by more than 10 %, while averaging the
-        // sides stayed within 4 %. Even a steep 35-degree tilt moves the side average by under 5 %, so the recovered
-        // shape is used only as a correction of that size; beyond it the answer is the corners' noise, not the page.
+        // The construction amplifies corner error, so the recovered shape is held within [MAX_CORRECTION] of the sides'
+        // average. That bound was 8 %, on the belief that a steep tilt moves the side average by under 5 %; measured on
+        // SmartDoc's A4 pages photographed at real angles it moves it by 15 % at the median, and the 8 % bound left those
+        // pages 5.9 % out of shape at the median. At 25 % the median is 1.7 % there and no worse on Mendeley's photographs
+        // (1.2 %), including pages whose corners are off (`audit/S1.md`, approach 3).
         return aspect.coerceIn(simple / MAX_CORRECTION, simple * MAX_CORRECTION)
+    }
+
+    /**
+     * The focal length the corners give ([fSquared] is its square), or [PRIOR_FOCAL] of [longEdge] when they give none a phone
+     * could have: no real focal length at all, or one outside [MIN_FOCAL]..[MAX_FOCAL] of the long edge. Near square-on the corners
+     * barely constrain it, and a corner a pixel off then sends it anywhere; the side average it fell back to before was itself 5 to
+     * 15 % off on a tilted page. Measured on S1's held-out photographs through the app's chain (`audit3/S7.md`), pages more than 5 %
+     * out of shape went from 19.4 % to 14.4 % on SmartDoc (11 fixed, none broken) and from 34.6 % to 27.8 % on Mendeley. A phone's
+     * main camera lies between 0.7 and 0.9 of the long edge; the two cameras in those sets are both near 0.85, and a prior of 0.75
+     * gained about as much there.
+     */
+    private fun recoveredFocal(fSquared: Double, longEdge: Double): Double {
+        if (fSquared.isNaN() || fSquared <= 0.0) return PRIOR_FOCAL * longEdge
+        val f = sqrt(fSquared)
+        return if (f < MIN_FOCAL * longEdge || f > MAX_FOCAL * longEdge) PRIOR_FOCAL * longEdge else f
     }
 
     private fun simpleAspect(m1: DoubleArray, m2: DoubleArray, m3: DoubleArray, m4: DoubleArray): Float {
@@ -76,5 +99,12 @@ object PerspectiveGeometry {
     private fun dot(a: DoubleArray, b: DoubleArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
     private const val EPSILON = 1e-9
-    private const val MAX_CORRECTION = 1.08f
+    private const val MAX_CORRECTION = 1.25f
+
+    /** The focal lengths, as shares of the picture's long edge, a phone's photograph can have ([recoveredFocal]). */
+    private const val MIN_FOCAL = 0.6
+    private const val MAX_FOCAL = 1.4
+
+    /** The focal length taken when the corners give no believable one, as a share of the long edge. */
+    private const val PRIOR_FOCAL = 0.8
 }

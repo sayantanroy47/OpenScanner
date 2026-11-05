@@ -4,8 +4,10 @@ package app.openscanner.feature.signature.impl
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.engine.pdf.PdfWriteException
+import app.openscanner.engine.signature.InkShapes
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.CancellationException
+import java.io.IOException
 
 /** How Finalize ended. */
 sealed interface FinalizeOutcome {
@@ -46,33 +48,50 @@ class SignatureFinalizer(
         if (rows.isEmpty()) return FinalizeOutcome.NothingPlaced
         val file = files.pdfFile(documentId) ?: return FinalizeOutcome.DocumentMissing
         val pictures = HashMap<String, ByteArray>()
+        // A drawn signature carries its strokes as shapes, which are written as vector paths; the others are placed as pictures (A12a-011).
+        val shapes = HashMap<String, InkShapes>()
         for (assetId in rows.mapNotNull { it.assetId }.distinct()) {
             val png = placements.picture(assetId) ?: return FinalizeOutcome.Failed("The picture of $assetId is missing")
             pictures[assetId] = png
+            SignatureVector.read(png)?.let { shapes[assetId] = it }
         }
         val recolour = RecolourMemo(recolourer)
         val overlays = try {
-            SignatureOverlayModel.overlaysFor(rows, pictures) { png, rgb -> recolour.recolour(png, rgb) }
+            SignatureOverlayModel.overlaysFor(rows, pictures, shapes) { png, rgb -> recolour.recolour(png, rgb) }
         } catch (missing: IllegalStateException) {
             return FinalizeOutcome.Failed(missing.message ?: "A picture is missing")
+        } catch (invalid: IllegalArgumentException) {
+            // A row the overlay refuses (a stamp that is not plain ASCII, a rectangle with no area) fails before anything is touched.
+            return FinalizeOutcome.Failed(invalid.message ?: "A placement cannot be written")
         }
         if (!files.snapshot(documentId, SNAPSHOT_REASON)) return FinalizeOutcome.SnapshotFailed
-        return try {
+        try {
             writer.apply(file, overlays)
-            placements.clear(documentId)
-            // The cover and the size follow the new pages. A cover that cannot be drawn keeps the old one; it does not undo the write.
-            val cover = try {
-                covers.firstPage(file)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                null
-            }
-            files.written(documentId, cover)
-            FinalizeOutcome.Written(overlays.size)
         } catch (refused: PdfWriteException) {
-            FinalizeOutcome.Failed(refused.message ?: "The document could not be written")
+            return FinalizeOutcome.Failed(refused.message ?: "The document could not be written")
+        } catch (io: IOException) {
+            // The copy or the final rename failed on the disk. The writer replaces the file only as its last step, so it is unchanged.
+            return FinalizeOutcome.Failed(io.message ?: "The document could not be written")
         }
+        placements.clear(documentId)
+        // The cover and the size follow the new pages. A cover that cannot be drawn keeps the old one; it does not undo the write.
+        val cover = try {
+            covers.firstPage(file)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            null
+        }
+        // The signatures are in the file and the placements are gone. Reporting a failure now would have the person write nothing
+        // again, so a cover or a library refresh that fails is left at that.
+        try {
+            files.written(documentId, cover)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // The library keeps the old cover until the document is next changed.
+        }
+        return FinalizeOutcome.Written(overlays.size)
     }
 
     companion object {

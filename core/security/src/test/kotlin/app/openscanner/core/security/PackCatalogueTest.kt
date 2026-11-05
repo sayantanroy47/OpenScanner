@@ -83,4 +83,12 @@ class PackCatalogueTest {
             assertThat(yml.size.toLong()).isEqualTo(pinned.bytes)
         }
     }
+
+    @Test
+    fun the_latin_pack_does_not_offer_vietnamese_which_the_recogniser_cannot_read() {
+        // The recogniser refuses "vi" (its dictionary has no stacked tone marks); a catalogue that offered it would install a pack
+        // whose language is then refused as unavailable (X7-028).
+        assertThat(PackCatalogue.LATIN_LANGUAGES).doesNotContain("vi")
+        assertThat(catalogue.first { it.id == "latin" }.languageTags).doesNotContain("vi")
+    }
 }

@@ -2,6 +2,7 @@
 package app.openscanner.feature.migration.impl
 
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -9,6 +10,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -36,6 +38,24 @@ class ZipExtractionTest {
     ): ZipExtractionResult = ZipExtraction.extract(ByteArrayInputStream(bytes), destination, limits, accept)
 
     @Test
+    fun extractionStopsAsSoonAsTheCheckSaysSo() {
+        val bytes = zip("a.jpg" to ByteArray(10), "b.jpg" to ByteArray(10), "c.jpg" to ByteArray(10))
+        var checks = 0
+        assertThrows(CancellationException::class.java) {
+            ZipExtraction.extract(
+                ByteArrayInputStream(bytes),
+                temp.newFolder("cancelled"),
+                accept = { true },
+                checkCancelled = {
+                    checks++
+                    if (checks > 1) throw CancellationException("stopped")
+                },
+            )
+        }
+        assertThat(checks).isEqualTo(2)
+    }
+
+    @Test
     fun extractsFilesUnderTheirFoldersWithTheirBytes() {
         val destination = File(temp.root, "out")
         val payload = ByteArray(10) { it.toByte() }
@@ -48,6 +68,42 @@ class ZipExtractionTest {
         assertThat(File(destination, "Scan/IMG_1.jpg").readBytes()).isEqualTo(payload)
         assertThat(result.files.first().sizeBytes).isEqualTo(10L)
     }
+
+    @Test
+    fun aDamagedEntryIsNamedAndLeftOutAndTheOthersAreStillExtracted() {
+        // A stored entry keeps its bytes as they are, so one byte can be changed in place and the entry's CRC no longer matches.
+        val damaged = "damaged-entry-bytes".toByteArray()
+        val crc = CRC32().apply { update(damaged) }
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(
+                ZipEntry("bad.jpg").apply {
+                    method = ZipEntry.STORED
+                    size = damaged.size.toLong()
+                    compressedSize = size
+                    this.crc = crc.value
+                },
+            )
+            zip.write(damaged)
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("good.jpg"))
+            zip.write(ByteArray(6) { 1 })
+            zip.closeEntry()
+        }
+        val archive = bytes.toByteArray()
+        val at = indexOf(archive, damaged)
+        archive[at] = (archive[at].toInt() xor 0xFF).toByte()
+
+        val destination = File(temp.root, "out")
+        val result = extract(archive, destination)
+
+        assertThat(result.files.map { it.path }).containsExactly("good.jpg")
+        assertThat(result.skipped).containsExactly(SkippedZipEntry("bad.jpg", ZipSkipReason.DAMAGED))
+        assertThat(File(destination, "bad.jpg").exists()).isFalse()
+    }
+
+    private fun indexOf(haystack: ByteArray, needle: ByteArray): Int =
+        (0..haystack.size - needle.size).first { start -> needle.indices.all { haystack[start + it] == needle[it] } }
 
     @Test
     fun aNameThatEscapesTheFolderIsNeverWritten() {
@@ -145,6 +201,15 @@ class ZipExtractionTest {
         assertThat(ZipExtraction.isMacMetadata("__MACOSX/a.jpg")).isTrue()
         assertThat(ZipExtraction.isMacMetadata("dir/._a.jpg")).isTrue()
         assertThat(ZipExtraction.isMacMetadata("dir/a.jpg")).isFalse()
+    }
+
+    @Test
+    fun aNameAlreadyTakenGetsTheFirstFreeCounterBeforeItsExtension() {
+        assertThat(ZipExtraction.uniquePath("Scan/p.jpg", emptySet())).isEqualTo("Scan/p.jpg")
+        assertThat(ZipExtraction.uniquePath("Scan/p.jpg", setOf("Scan/p.jpg"))).isEqualTo("Scan/p (2).jpg")
+        assertThat(ZipExtraction.uniquePath("Scan/p.jpg", setOf("Scan/p.jpg", "Scan/p (2).jpg"))).isEqualTo("Scan/p (3).jpg")
+        assertThat(ZipExtraction.uniquePath("notes", setOf("notes"))).isEqualTo("notes (2)")
+        assertThat(ZipExtraction.uniquePath("Scan/.hidden", setOf("Scan/.hidden"))).isEqualTo("Scan/.hidden (2)")
     }
 
     @Test

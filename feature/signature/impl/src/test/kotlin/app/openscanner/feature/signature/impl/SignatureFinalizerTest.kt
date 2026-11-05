@@ -12,6 +12,7 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 
 class SignatureFinalizerTest {
     private val doc = DocumentId("doc-1")
@@ -40,6 +41,7 @@ class SignatureFinalizerTest {
     private class FakeFiles(
         var file: File? = File("doc-1.pdf"),
         var snapshotOk: Boolean = true,
+        var writtenFailure: Throwable? = null,
     ) : DocumentFiles {
         val snapshots = mutableListOf<String>()
         val writtenCovers = mutableListOf<ByteArray?>()
@@ -55,6 +57,7 @@ class SignatureFinalizerTest {
         override suspend fun written(documentId: DocumentId, cover: ByteArray?) {
             writtenCount++
             writtenCovers += cover
+            writtenFailure?.let { throw it }
         }
     }
 
@@ -297,6 +300,40 @@ class SignatureFinalizerTest {
         assertThat(outcome).isEqualTo(FinalizeOutcome.Written(1))
         assertThat(placements.cleared).isEqualTo(1)
         assertThat(files.writtenCovers.single()).isNull()
+    }
+
+    @Test
+    fun a_stamp_the_writer_cannot_set_fails_before_anything_is_touched() = runTest {
+        // Helvetica in a standard font takes printable ASCII only; a stamp with other text is refused by the overlay itself.
+        val placements = FakePlacements(rows = listOf(row("s1", asset = null, stamp = "17 Okt. 2026 ä")))
+        val files = FakeFiles()
+        val writer = FakeWriter()
+        val outcome = finalizer(placements, files, writer).finalize(doc)
+        assertThat(outcome).isInstanceOf(FinalizeOutcome.Failed::class.java)
+        assertThat(files.snapshots).isEmpty()
+        assertThat(writer.calls).isEmpty()
+        assertThat(placements.cleared).isEqualTo(0)
+    }
+
+    @Test
+    fun a_disk_failure_in_the_write_is_a_failure_and_keeps_the_placements() = runTest {
+        val placements = FakePlacements(rows = listOf(row("p1")), pictures = mutableMapOf("a1" to byteArrayOf(1)))
+        val files = FakeFiles()
+        val writer = FakeWriter(failure = IOException("no space left"))
+        val outcome = finalizer(placements, files, writer).finalize(doc)
+        assertThat(outcome).isEqualTo(FinalizeOutcome.Failed("no space left"))
+        assertThat(placements.cleared).isEqualTo(0)
+        assertThat(files.writtenCount).isEqualTo(0)
+    }
+
+    @Test
+    fun a_library_refresh_that_fails_after_the_write_still_reports_the_write() = runTest {
+        // The signatures are in the file and the placements are cleared: a failure now must not ask the person to write again.
+        val placements = FakePlacements(rows = listOf(row("p1")), pictures = mutableMapOf("a1" to byteArrayOf(1)))
+        val files = FakeFiles(writtenFailure = IllegalStateException("database closed"))
+        val outcome = finalizer(placements, files, FakeWriter()).finalize(doc)
+        assertThat(outcome).isEqualTo(FinalizeOutcome.Written(1))
+        assertThat(placements.cleared).isEqualTo(1)
     }
 
     @Test

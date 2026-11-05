@@ -26,7 +26,9 @@ import java.time.ZoneOffset
 internal object ProactiveIntents {
     /** The intent for a text action from the document's text, or null for a copy (the screen copies that itself). */
     fun forEntityAction(action: EntityAction, calendarTitle: String): Intent? = when (action) {
-        is EntityAction.Call -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:${action.number}"))
+        // A number read from the page can hold a `#` or `*` (a service code). Left raw, `#` would start a fragment and the dialler
+        // would dial a shorter number, so `#` is percent-encoded. `+` and `*` stay readable: the dialler decodes both forms alike.
+        is EntityAction.Call -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(action.number, "+*")))
         is EntityAction.SaveContact -> {
             val phone = ContactPhone(action.number, PhoneLabel.OTHER)
             ContactIntent.insert(ContactDraft(phones = listOf(phone)))

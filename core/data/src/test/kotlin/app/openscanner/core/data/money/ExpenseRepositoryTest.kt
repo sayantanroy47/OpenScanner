@@ -128,16 +128,27 @@ class ExpenseRepositoryTest {
     }
 
     @Test
-    fun a_negative_amount_is_refused_and_nothing_is_written() = runTest {
-        val result = repository.add(draft(amount = -1))
+    fun a_refund_is_stored_as_a_negative_entry_with_its_tax_negative_too() = runTest {
+        val refund = repository.add(draft(amount = -1250, tax = -208)).getOrNull()!!
 
-        assertThat(result.errorOrNull()).isEqualTo(OsError.Failed("error_money_negative"))
+        assertThat(refund.amountMinor).isEqualTo(-1250)
+        assertThat(refund.taxMinor).isEqualTo(-208)
+        assertThat(repository.entry(refund.id)).isEqualTo(refund)
+    }
+
+    @Test
+    fun a_tax_whose_sign_disagrees_with_the_amount_is_refused_and_nothing_is_written() = runTest {
+        assertThat(repository.add(draft(amount = -1250, tax = 208)).errorOrNull()).isEqualTo(OsError.Failed("error_money_tax_sign"))
+        assertThat(repository.add(draft(amount = 1250, tax = -208)).errorOrNull()).isEqualTo(OsError.Failed("error_money_tax_sign"))
         assertThat(store.expenses.entryCount()).isEqualTo(0)
     }
 
     @Test
-    fun a_negative_tax_is_refused() = runTest {
-        assertThat(repository.add(draft(tax = -5)).errorOrNull()).isEqualTo(OsError.Failed("error_money_negative"))
+    fun an_entry_with_no_date_is_refused_so_the_person_enters_one() = runTest {
+        val result = repository.add(draft().copy(occurredOn = null))
+
+        assertThat(result.errorOrNull()).isEqualTo(OsError.Failed("error_expense_needs_date"))
+        assertThat(store.expenses.entryCount()).isEqualTo(0)
     }
 
     @Test

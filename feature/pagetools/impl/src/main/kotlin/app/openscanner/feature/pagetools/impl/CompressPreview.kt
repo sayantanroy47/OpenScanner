@@ -79,6 +79,12 @@ internal object CompressPreview {
         } catch (error: IOException) {
             partial.delete()
             false
+        } finally {
+            // Each picture is made for this one write, so its memory is given back here rather than left to the collector. The
+            // scaled and toned pictures are the decoded one itself when nothing changed, so each is recycled once.
+            if (toned !== scaled) toned.recycle()
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
         }
         return written && partial.renameTo(target)
     }

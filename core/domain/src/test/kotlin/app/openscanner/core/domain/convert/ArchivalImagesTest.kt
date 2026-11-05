@@ -12,6 +12,7 @@ import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RasterizedPage
 import app.openscanner.engine.pdf.RgbPage
 import app.openscanner.engine.pdf.RgbPageRasterizer
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -61,8 +62,10 @@ class ArchivalImagesTest {
         }
     }
 
-    private inner class FakeScans : DocumentRasterizer {
+    private inner class FakeScans(private val refusal: PdfOpenFailure? = null) : DocumentRasterizer {
         override suspend fun pageCount(file: File): Int = 0
+
+        override suspend fun openFailure(file: File): PdfOpenFailure? = refusal
 
         override suspend fun render(file: File, index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage =
             RasterizedPage(jpegPage(), WIDTH, HEIGHT)
@@ -113,9 +116,13 @@ class ArchivalImagesTest {
         throw AssertionError("expected ${type.simpleName}, but nothing was thrown")
     }
 
-    private fun exporter(pictures: RgbPageRasterizer, ops: FakeImageOps = FakeImageOps()) = ArchivalImages(
+    private fun exporter(
+        pictures: RgbPageRasterizer,
+        ops: FakeImageOps = FakeImageOps(),
+        scans: DocumentRasterizer = FakeScans(),
+    ) = ArchivalImages(
         pictures = pictures,
-        scans = FakeScans(),
+        scans = scans,
         binariser = ops,
         workspace = ConversionWorkspace(temp.newFolder("conversions")),
         dispatchers = dispatchers,
@@ -199,12 +206,23 @@ class ArchivalImagesTest {
     }
 
     @Test
-    fun a_document_with_no_pages_is_refused_before_anything_is_written() = runTest {
+    fun a_file_that_reports_no_pages_is_refused_before_anything_is_written() = runTest {
         val sink = MemorySink()
         val refused = refusal(ConversionException::class.java) {
             exporter(FakePictures(pages = 0)).exportPngFiles(source, "Scan", ArchivalOptions(format = ArchivalFormat.PNG), sink)
         }
-        assertThat(refused.failure).isEqualTo(ConversionFailure.NO_PAGES)
+        assertThat(refused.failure).isEqualTo(ConversionFailure.UNREADABLE_FILE)
+        assertThat(sink.files).isEmpty()
+    }
+
+    @Test
+    fun a_password_protected_file_is_a_PASSWORD_PROTECTED_failure() = runTest {
+        val sink = MemorySink()
+        val refused = refusal(ConversionException::class.java) {
+            exporter(FakePictures(pages = 0), scans = FakeScans(PdfOpenFailure.PASSWORD_REQUIRED))
+                .exportPngFiles(source, "Scan", ArchivalOptions(format = ArchivalFormat.PNG), sink)
+        }
+        assertThat(refused.failure).isEqualTo(ConversionFailure.PASSWORD_PROTECTED)
         assertThat(sink.files).isEmpty()
     }
 
@@ -263,6 +281,19 @@ class ArchivalImagesTest {
         assertThat(pages).isEqualTo(2)
         assertThat(ops.bilevels).hasSize(2)
         assertThat(output.closed).isTrue()
+    }
+
+    @Test
+    fun a_black_and_white_tiff_thresholds_each_page_from_its_rgb_and_not_from_a_jpeg_of_it() = runTest {
+        val ops = FakeImageOps()
+        val pictures = FakePictures(pages = 2)
+
+        exporter(pictures, ops).exportTiff(source, ArchivalOptions(format = ArchivalFormat.TIFF_G4), ClosingStream())
+
+        // The page is drawn to RGB at the colour cap, and the engine thresholds those pixels: no JPEG is made on the way.
+        assertThat(pictures.longEdgeCaps).containsExactly(ArchivalImages.COLOUR_LONG_EDGE_PX, ArchivalImages.COLOUR_LONG_EDGE_PX)
+        assertThat(ops.pixelBilevels).containsExactly(WIDTH to HEIGHT, WIDTH to HEIGHT).inOrder()
+        assertThat(ops.bilevels).containsExactly(maxOf(WIDTH, HEIGHT), maxOf(WIDTH, HEIGHT)).inOrder()
     }
 
     @Test

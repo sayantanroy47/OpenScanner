@@ -113,6 +113,19 @@ class SizeOptimizerTest {
     }
 
     @Test
+    fun `a one-bit search spends no builds on quality, which a one-bit page does not have`() = runTest {
+        val base = ExportSpec(format = ExportFormat.PDF, quality = 60, oneBit = true)
+        val recorder = RecordingEncoder(encoder(500_000_000))
+
+        optimizer().fit(base, targetBytes = 10, attempt = recorder.attempt)
+
+        // The base, then resolution steps only: no two attempts are the same file, and none changes only the quality.
+        assertThat(recorder.seen.map { it.maxLongEdgePx to it.oneBit }.distinct()).hasSize(recorder.seen.size)
+        assertThat(recorder.seen.all { it.oneBit }).isTrue()
+        assertThat(recorder.seen.drop(1).all { it.maxLongEdgePx < base.maxLongEdgePx }).isTrue()
+    }
+
+    @Test
     fun `a ZIP is never made bilevel`() = runTest {
         val base = ExportSpec(format = ExportFormat.ZIP)
         val recorder = RecordingEncoder(encoder(200_000_000))
@@ -123,6 +136,19 @@ class SizeOptimizerTest {
 
         // One bit per pixel is a colour-depth change, and a ZIP of JPEGs has no colour depth to change.
         assertThat(recorder.seen.none { it.oneBit }).isTrue()
+    }
+
+    @Test
+    fun `one bit per pixel is still tried when the resolution axis has three steps`() = runTest {
+        // A long edge of 5,000 px gives three resolution steps (3,000, 1,800, 1,080). Those, with the quality steps and the base
+        // attempt, used up the eight attempts before the bilevel axis, which had reserved one, could run.
+        val base = ExportSpec(format = ExportFormat.PDF, quality = 90, maxLongEdgePx = 5_000)
+        val recorder = RecordingEncoder(encoder(200_000_000))
+
+        optimizer().fit(base, targetBytes = 2_500_000, attempt = recorder.attempt)
+
+        assertThat(recorder.seen.any { it.oneBit }).isTrue()
+        assertThat(recorder.seen.size).isAtMost(SizeOptimizer.Config().maxAttempts)
     }
 
     @Test

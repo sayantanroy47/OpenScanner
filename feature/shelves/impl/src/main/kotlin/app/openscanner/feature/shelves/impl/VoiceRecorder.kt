@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -114,24 +115,38 @@ internal class VoiceRecorder(private val context: Context) {
 internal class VoicePlayer {
     private var player: MediaPlayer? = null
 
+    /** Counts the play requests: a file that finishes preparing after a newer request is dropped, so the last note asked for plays. */
+    private var request = 0
+
     /**
      * Starts [path]. [onFinished] runs when it ends, or when it cannot be played. The file is prepared on the IO dispatcher, since reading
      * and decoding it can block (library-organise #22).
      */
     suspend fun play(path: String, onFinished: () -> Unit) {
+        request++
+        val mine = request
         stop()
         val next = MediaPlayer()
-        val ready = withContext(Dispatchers.IO) {
-            try {
-                next.setDataSource(path)
-                next.prepare()
-                true
-            } catch (refused: java.io.IOException) {
-                false
-            } catch (refused: IllegalStateException) {
-                false
+        val ready = try {
+            withContext(Dispatchers.IO) {
+                try {
+                    next.setDataSource(path)
+                    next.prepare()
+                    true
+                } catch (refused: Exception) {
+                    false
+                }
             }
+        } catch (cancelled: CancellationException) {
+            next.release()
+            throw cancelled
         }
+        if (mine != request) {
+            // A newer note was asked for while this one prepared: this player is never started.
+            next.release()
+            return
+        }
+        stop()
         if (!ready) {
             next.release()
             onFinished()

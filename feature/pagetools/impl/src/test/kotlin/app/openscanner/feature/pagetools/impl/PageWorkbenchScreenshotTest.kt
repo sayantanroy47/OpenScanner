@@ -31,7 +31,7 @@ class PageWorkbenchScreenshotTest(private val variant: ThemeVariant) {
         val api = FakePdfWorkbenchApi().apply {
             documents.value = listOf(testDocument("report", "Report"), testDocument("letter", "Letter"))
         }
-        val viewModel = PageWorkbenchViewModel(api)
+        val viewModel = PageWorkbenchViewModel(api, NoPageThumbnails, FakePdfLibrary())
         viewModel.onAction(PageWorkbenchAction.Start(DocumentId("report"), null))
         viewModel.onAction(PageWorkbenchAction.SetTab(tab))
         return viewModel

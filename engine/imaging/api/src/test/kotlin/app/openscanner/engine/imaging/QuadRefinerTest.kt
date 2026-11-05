@@ -8,6 +8,14 @@ import org.junit.Test
 import kotlin.math.hypot
 
 class QuadRefinerTest {
+    @Test
+    fun the_narrow_band_shrinks_with_a_small_outline_and_stops_at_its_limit() {
+        fun square(side: Float) = Quad(Point(0f, 0f), Point(side, 0f), Point(side, side), Point(0f, side))
+        // Half the picture each way is half its diagonal, so 5 % of that is 2.5 % of the diagonal.
+        assertThat(QuadRefiner.narrowBandFor(square(0.5f), 1280, 720)).isWithin(1e-4f).of(0.025f)
+        assertThat(QuadRefiner.narrowBandFor(square(1f), 1280, 720)).isEqualTo(QuadRefiner.NARROW_BAND)
+    }
+
     private val w = 1200
     private val h = 900
 
@@ -96,7 +104,30 @@ class QuadRefinerTest {
     }
 
     @Test
+    fun corners_already_close_are_finished_in_the_narrow_band_without_snapping_to_a_printed_frame() {
+        // What the corner model hands over (S1): every corner a few pixels off.
+        val near = fractions(
+            listOf(Point(314f, 117f), Point(902f, 174f), Point(873f, 803f), Point(256f, 758f)),
+        )
+        assertThat(error(near)).isGreaterThan(4f)
+        assertThat(error(QuadRefiner.refine(scene(ruledBox = true), near, QuadRefiner.NARROW_BAND))).isLessThan(2.5f)
+        assertThat(error(QuadRefiner.refine(scene(), near, QuadRefiner.NARROW_BAND))).isLessThan(2.5f)
+    }
+
+    @Test
     fun an_exact_outline_stays_where_it_is() {
         assertThat(error(QuadRefiner.refine(scene(), fractions(truth)))).isLessThan(2.5f)
+    }
+
+    @Test
+    fun one_still_is_blurred_once_however_many_fits_and_checks_read_it() {
+        val still = scene()
+        val first = QuadRefiner.blurredOnce(still, 1.2)
+        assertThat(QuadRefiner.blurredOnce(still, 1.2)).isSameInstanceAs(first)
+        assertThat(first).isEqualTo(QuadRefiner.gaussianBlur(still, 1.2))
+        // Another picture, or another sigma, is blurred afresh.
+        val other = LumaImage(w, h, still.luminance.copyOf())
+        assertThat(QuadRefiner.blurredOnce(other, 1.2)).isNotSameInstanceAs(first)
+        assertThat(QuadRefiner.blurredOnce(other, 2.0)).isEqualTo(QuadRefiner.gaussianBlur(other, 2.0))
     }
 }

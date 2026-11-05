@@ -2,6 +2,8 @@
 package app.openscanner.core.designsystem.component
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,8 +55,6 @@ import app.openscanner.core.designsystem.glass.TILT_LIGHT_REST
 import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * The Scan orb (PRD §12).
@@ -73,6 +73,9 @@ fun ScanOrb(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // Under reduce motion the press and the busy morph land on their end state at once (a snap), as the motion contract asks:
+    // a fast spring is still a movement.
+    val animate = OsTheme.motion.animationsEnabled
     val morph by animateFloatAsState(
         targetValue = if (pressed) {
             0.82f
@@ -81,12 +84,12 @@ fun ScanOrb(
         } else {
             0f
         },
-        animationSpec = OsTheme.motion.expressive,
+        animationSpec = if (animate) OsTheme.motion.expressive else snap(),
         label = "orbMorph",
     )
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = OsTheme.motion.press,
+        animationSpec = if (animate) OsTheme.motion.press else snap(),
         label = "orbScale",
     )
     val look = OrbLook.of(OsTheme.spec.dark)
@@ -111,7 +114,8 @@ fun ScanOrb(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .semantics { this.contentDescription = contentDescription },
+            .semantics { this.contentDescription = contentDescription }
+            .osFocusRing(interaction, shape),
         contentAlignment = Alignment.Center,
     ) {
         if (label != null) {
@@ -260,7 +264,8 @@ fun OsDockSlot(
             .semantics {
                 this.selected = selected
                 contentDescription = label
-            },
+            }
+            .osFocusRing(interaction, RoundedCornerShape(OsTheme.shape.chip)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
@@ -301,9 +306,14 @@ private const val ORB_TILT_TRAVEL = 0.55f
 /** The auto-capture countdown ring (FR-CAP-003). */
 @Composable
 fun CountdownRing(progress: Float, modifier: Modifier = Modifier, size: Dp = 64.dp) {
+    CountdownRing(progress = { progress }, modifier = modifier, size = size)
+}
+
+/** [CountdownRing] for a progress that changes every frame: [progress] is read while the ring draws, so only the draw repeats. */
+@Composable
+fun CountdownRing(progress: () -> Float, modifier: Modifier = Modifier, size: Dp = 64.dp) {
     val accent = OsTheme.colors.accent
     val track = OsTheme.colors.onGlass
-    val clamped = progress.coerceIn(0f, 1f)
     Box(
         modifier = modifier
             .size(size)
@@ -312,6 +322,8 @@ fun CountdownRing(progress: Float, modifier: Modifier = Modifier, size: Dp = 64.
                 val radius = this.size.minDimension / 2f - stroke / 2f
                 val center = Offset(this.size.width / 2f, this.size.height / 2f)
                 onDrawBehind {
+                    // Read here, in the draw: a moving countdown redraws the ring and recomposes nothing (A13c-040).
+                    val clamped = progress().coerceIn(0f, 1f)
                     drawCircle(
                         color = track.copy(alpha = 0.25f),
                         radius = radius,
@@ -332,22 +344,44 @@ fun CountdownRing(progress: Float, modifier: Modifier = Modifier, size: Dp = 64.
     )
 }
 
-/** The level/tilt indicator's needle (FR-CAP-007). */
+/**
+ * The level's bubble (A1-008): a dot that sits in the middle of a ring while the phone is flat, and moves toward the high side as it
+ * leans, reaching the ring's edge at full scale. It turns the success colour once the phone is level.
+ *
+ * [offsetX] and [offsetY] are the dot's place as shares of the ring's radius, each from -1 to 1 (y down); the caller works them out
+ * from the tilt. The move is a short ease, and none at all when reduce motion is on.
+ */
 @Composable
-fun LevelNeedle(angleDegrees: Float, modifier: Modifier = Modifier) {
+fun LevelBubble(offsetX: Float, offsetY: Float, levelled: Boolean, modifier: Modifier = Modifier) {
+    val spec = if (OsTheme.motion.animationsEnabled) tween<Float>(durationMillis = LEVEL_BUBBLE_MILLIS) else snap<Float>()
+    val x by animateFloatAsState(targetValue = offsetX, animationSpec = spec, label = "levelBubbleX")
+    val y by animateFloatAsState(targetValue = offsetY, animationSpec = spec, label = "levelBubbleY")
     val accent = OsTheme.colors.accent
+    val success = OsTheme.colors.success
     Box(
         modifier = modifier.drawWithCache {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = size.minDimension * 0.42f
-            val radians = Math.toRadians(angleDegrees.toDouble())
-            val tip = Offset(
-                x = center.x + (radius * cos(radians)).toFloat(),
-                y = center.y + (radius * sin(radians)).toFloat(),
-            )
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            val dotRadius = BUBBLE_DOT_DP.dp.toPx()
+            val ringRadius = size.minDimension / 2f - dotRadius - BUBBLE_RING_INSET_DP.dp.toPx()
             onDrawBehind {
-                drawLine(color = accent, start = center, end = tip, strokeWidth = 2f)
+                drawCircle(
+                    color = accent.copy(alpha = BUBBLE_RING_ALPHA),
+                    radius = ringRadius,
+                    center = centre,
+                    style = Stroke(width = BUBBLE_RING_STROKE_DP.dp.toPx()),
+                )
+                drawCircle(
+                    color = if (levelled) success else accent,
+                    radius = dotRadius,
+                    center = Offset(centre.x + x * ringRadius, centre.y + y * ringRadius),
+                )
             }
         },
     )
 }
+
+private const val LEVEL_BUBBLE_MILLIS = 150
+private const val BUBBLE_DOT_DP = 4f
+private const val BUBBLE_RING_INSET_DP = 2f
+private const val BUBBLE_RING_STROKE_DP = 1f
+private const val BUBBLE_RING_ALPHA = 0.5f

@@ -85,6 +85,12 @@ class SuggestionSourcesTest {
     }
 
     @Test
+    fun `a date an undo settled to nothing is not proposed as an empty date`() = runTest {
+        val proposals = ExtractionSuggestions().propose(facts(fields = listOf(field(MetadataField.DATE, "", 0f))))
+        assertThat(proposals).isEmpty()
+    }
+
+    @Test
     fun `a title below the threshold is proposed as a title`() {
         val proposals = runBlocking {
             ExtractionSuggestions().propose(facts(fields = listOf(field(MetadataField.TITLE, "Invoice 7781", 0.6f))))
@@ -117,17 +123,42 @@ class SuggestionSourcesTest {
     }
 
     @Test
-    fun `an IBAN that a correspondent already holds names that correspondent, validated at the auto threshold`() = runTest {
+    fun `an IBAN printed in the issuer's block names the correspondent it is held by, validated at the auto threshold`() = runTest {
         val acme = world.correspondents.ensure("Acme Ltd", iban = "GB82WEST12345698765432")!!
         val proposals = CorrespondentSuggestions(world.correspondents).propose(
-            facts(pages = page("Please pay GB82 WEST 1234 5698 7654 32 by Friday")),
+            facts(
+                fields = listOf(field(MetadataField.ISSUER, "Acme Ltd", 0.8f)),
+                pages = page("Acme Ltd\nPlease pay GB82 WEST 1234 5698 7654 32 by Friday"),
+            ),
         )
-        val proposal = proposals.single()
+        val proposal = proposals.single { it.kind == SuggestionKinds.CORRESPONDENT && it.reason.code == Reason.IDENTIFIER_IBAN }
         assertThat(proposal.targetId).isEqualTo(acme.id)
         assertThat(proposal.validated).isTrue()
         assertThat(proposal.confidence).isEqualTo(0.9f)
         assertThat(proposal.reason).isEqualTo(Reason(Reason.IDENTIFIER_IBAN, "GB82WEST12345698765432"))
         assertThat(proposal.evidence?.pageIndex).isEqualTo(0)
+    }
+
+    @Test
+    fun `an IBAN printed in a footer, far from the issuer's name, names the correspondent but waits for a tap`() = runTest {
+        val acme = world.correspondents.ensure("Acme Ltd", iban = "GB82WEST12345698765432")!!
+        val lines = "Acme Ltd\n" + (1..6).joinToString("\n") { "Item $it, quantity one" } + "\nYour account GB82 WEST 1234 5698 7654 32"
+        val proposals = CorrespondentSuggestions(world.correspondents).propose(
+            facts(fields = listOf(field(MetadataField.ISSUER, "Acme Ltd", 0.8f)), pages = page(lines)),
+        )
+        val proposal = proposals.single { it.reason.code == Reason.IDENTIFIER_IBAN }
+        assertThat(proposal.targetId).isEqualTo(acme.id)
+        assertThat(proposal.validated).isFalse()
+        assertThat(proposal.reason).isEqualTo(Reason(Reason.IDENTIFIER_IBAN, "GB82WEST12345698765432"))
+    }
+
+    @Test
+    fun `an identifier on a document with no issuer read waits for a tap, because no block says whose it is`() = runTest {
+        world.correspondents.ensure("Acme Ltd", iban = "GB82WEST12345698765432")
+        val proposals = CorrespondentSuggestions(world.correspondents).propose(
+            facts(pages = page("Please pay GB82 WEST 1234 5698 7654 32 by Friday")),
+        )
+        assertThat(proposals.single().validated).isFalse()
     }
 
     @Test
@@ -224,8 +255,8 @@ class SuggestionSourcesTest {
     // ------------------------------------------------------------------ custom fields
 
     @Test
-    fun `a date field takes the document's date, validated, at the date's own confidence`() = runTest {
-        val definition = world.fields.addDef("receipt", "Expiry date", FieldKind.DATE)!!
+    fun `a date field named as the document's date takes the document's date, validated, at the date's own confidence`() = runTest {
+        val definition = world.fields.addDef("receipt", "Invoice date", FieldKind.DATE)!!
         val proposals = CustomFieldSuggestions(world.fields).propose(
             facts(fields = listOf(field(MetadataField.DATE, "2026-03-14", 0.9f))),
         )
@@ -234,7 +265,21 @@ class SuggestionSourcesTest {
         assertThat(proposal.value).isEqualTo("2026-03-14")
         assertThat(proposal.confidence).isEqualTo(0.9f)
         assertThat(proposal.validated).isTrue()
-        assertThat(proposal.reason).isEqualTo(Reason(Reason.CUSTOM_FROM_DATE, "Expiry date"))
+        assertThat(proposal.reason).isEqualTo(Reason(Reason.CUSTOM_FROM_DATE, "Invoice date"))
+    }
+
+    @Test
+    fun `a date field named for another date, such as an expiry, is offered the document's date for a tap and not filled`() = runTest {
+        val expiry = world.fields.addDef("receipt", "Expiry date", FieldKind.DATE)!!
+        val due = world.fields.addDef("receipt", "Due date", FieldKind.DATE)!!
+        val proposals = CustomFieldSuggestions(world.fields).propose(
+            facts(fields = listOf(field(MetadataField.DATE, "2026-03-14", 0.9f))),
+        )
+        assertThat(proposals.map { it.kind }).containsExactly(SuggestionKinds.field(expiry.id), SuggestionKinds.field(due.id))
+        assertThat(proposals.map { it.validated }).containsExactly(false, false)
+        val expiryProposal = proposals.single { it.kind == SuggestionKinds.field(expiry.id) }
+        assertThat(expiryProposal.reason).isEqualTo(Reason(Reason.CUSTOM_FROM_DATE, "Expiry date"))
+        assertThat(SuggestionPolicy.route(expiryProposal)).isEqualTo(Route.SUGGEST)
     }
 
     @Test

@@ -185,6 +185,58 @@ class DocxWriterTest {
         assertThat(ilvl(bullets.first())).isEqualTo("0")
     }
 
+    @Test
+    fun a_numbered_list_after_another_block_starts_its_count_again() {
+        val page = OfficePage(
+            index = 0,
+            widthPt = 595f,
+            heightPt = 842f,
+            layout = PageLayout(
+                0,
+                listOf(
+                    Fixtures.block(BlockKind.LIST_ITEM, Fixtures.line("1. first", 0.1f, 0.1f, 0.4f, 0.12f)),
+                    Fixtures.block(BlockKind.LIST_ITEM, Fixtures.line("2. second", 0.1f, 0.13f, 0.4f, 0.15f)),
+                    Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("Between the lists.", 0.1f, 0.2f, 0.6f, 0.22f)),
+                    Fixtures.block(BlockKind.LIST_ITEM, Fixtures.line("1. again", 0.1f, 0.25f, 0.4f, 0.27f)),
+                ),
+                1,
+            ),
+        )
+        val parts = Fixtures.unzip(DocxWriter.write(OfficeDocument("Lists", listOf(page), Fixtures.CREATED)))
+        val document = Fixtures.parse(parts.getValue("word/document.xml"))
+        val numbered = Fixtures.elements(document, Fixtures.W_NS, "p").filter { Fixtures.elements(it, Fixtures.W_NS, "numPr").isNotEmpty() }
+        assertThat(numbered.map { numId(it) }).containsExactly("2", "2", "3").inOrder()
+        // The second list is defined with its count restarted at 1; the first keeps the definition the numbering part gives it.
+        val numbering = Fixtures.parse(parts.getValue("word/numbering.xml"))
+        val restarted = Fixtures.elements(numbering, Fixtures.W_NS, "num").first { it.getAttribute("w:numId") == "3" }
+        assertThat(Fixtures.elements(restarted, Fixtures.W_NS, "startOverride").single().getAttribute("w:val")).isEqualTo("1")
+    }
+
+    @Test
+    fun a_right_to_left_paragraph_is_marked_so_Word_sets_it_right_to_left() {
+        val page = OfficePage(
+            index = 0,
+            widthPt = 595f,
+            heightPt = 842f,
+            layout = PageLayout(
+                0,
+                listOf(
+                    Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("مرحبا بالعالم", 0.1f, 0.1f, 0.6f, 0.12f)),
+                    Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("Hello world", 0.1f, 0.2f, 0.6f, 0.22f)),
+                ),
+                1,
+            ),
+        )
+        val document = Fixtures.parse(
+            Fixtures.unzip(DocxWriter.write(OfficeDocument("RTL", listOf(page), Fixtures.CREATED))).getValue("word/document.xml"),
+        )
+        val (arabic, latin) = Fixtures.elements(document, Fixtures.W_NS, "p")
+        assertThat(Fixtures.elements(arabic, Fixtures.W_NS, "bidi")).hasSize(1)
+        assertThat(Fixtures.elements(arabic, Fixtures.W_NS, "rtl")).hasSize(1)
+        assertThat(Fixtures.elements(latin, Fixtures.W_NS, "bidi")).isEmpty()
+        assertThat(Fixtures.elements(latin, Fixtures.W_NS, "rtl")).isEmpty()
+    }
+
     private fun numId(paragraph: Element): String =
         Fixtures.elements(paragraph, Fixtures.W_NS, "numId").single().getAttribute("w:val")
 

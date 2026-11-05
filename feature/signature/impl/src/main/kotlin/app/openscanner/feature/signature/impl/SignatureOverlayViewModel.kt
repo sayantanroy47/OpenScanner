@@ -41,16 +41,26 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** What the signature layer shows right now, over one document. */
+/** The widest a new initials mark starts on a page, in points (A12c-035). */
+private const val INITIALS_START_WIDTH_PT: Float = 60f
+
+/** The widest a new signature starts on a page, in points, as the placement geometry starts it. */
+private const val SIGNATURE_START_WIDTH_PT: Float = 200f
+
 data class SignatureOverlayState(
     /** The pending placements, with any move or turn in progress applied. */
     val placements: List<SignaturePlacement> = emptyList(),
     val library: List<SignatureAssetRecord> = emptyList(),
+    /** How many placements each library entry has, in every document, by asset id (A12c-033). */
+    val placementUses: Map<String, Int> = emptyMap(),
     /** The library's pictures, decoded for the screen, by asset id. */
     val pictures: Map<String, Bitmap> = emptyMap(),
     val sheet: SignatureSheet = SignatureSheet.NONE,
     val selectedId: String? = null,
     val confirming: Boolean = false,
     val writing: Boolean = false,
+    /** True while a new signature is being cleaned and kept, so Save cannot keep it twice. */
+    val making: Boolean = false,
     val notice: SignatureNotice? = null,
     /** The setting: a confirmation before a signature is placed (FR-SIG-002). Only has effect while [confirmAvailable]. */
     val confirmBeforeUse: Boolean = false,
@@ -104,7 +114,26 @@ sealed interface SignatureOverlayAction {
 
     data class RemoveFromLibrary(val assetId: String) : SignatureOverlayAction
 
+    /** The document has [pageCount] pages: placements on any other page are taken off (A12c-032). */
+    data class PruneOutOfRange(val pageCount: Int) : SignatureOverlayAction
+
+    /**
+     * A placement dragged onto [page] (A12c-038). Its place on the old page, as fractions of it, is kept on the new one, which is
+     * [pageWidthPt] by [pageHeightPt]; [fromWidthPt] and [fromHeightPt] are the old page's size.
+     */
+    data class MoveToPage(
+        val id: String,
+        val page: Int,
+        val fromWidthPt: Float,
+        val fromHeightPt: Float,
+        val pageWidthPt: Float,
+        val pageHeightPt: Float,
+    ) : SignatureOverlayAction
+
     data object DismissNotice : SignatureOverlayAction
+
+    /** Says [notice] once: what a maker tab found before anything reached the ViewModel (no camera app, a picture that would not copy). */
+    data class Notify(val notice: SignatureNotice) : SignatureOverlayAction
 
     /** Gives a library entry a new label (FR-SIG-002). */
     data class Rename(val assetId: String, val label: String) : SignatureOverlayAction
@@ -171,24 +200,33 @@ class SignatureOverlayViewModel(
     /** The placements being moved, turned or resized right now. They replace the stored ones until the gesture is saved. */
     private val live = HashMap<String, SignaturePlacement>()
 
+    /** The page count the layer last reported; a placement that arrives later on a missing page is taken off too (A12c-032). */
+    private var pageCountKnown = 0
+
     private val pictures = HashMap<String, Bitmap>()
     private val readerLock = Mutex()
     private var reader: PageRuleReader? = null
 
     init {
-        viewModelScope.launch {
+        launchSafely {
             signatures.observePlacements(documentId).collect { rows ->
                 stored = rows.map(SignatureOverlayModel::placementOf)
                 publishPlacements()
+                if (pageCountKnown > 0 && stored.any { it.pageIndex >= pageCountKnown }) {
+                    launchSafely { pruneOutOfRange(pageCountKnown) }
+                }
             }
         }
-        viewModelScope.launch {
+        launchSafely {
             signatures.observeLibrary().collect { rows ->
                 mutable.update { it.copy(library = rows) }
                 loadPictures(rows)
             }
         }
-        viewModelScope.launch {
+        launchSafely {
+            signatures.observePlacementUses().collect { uses -> mutable.update { it.copy(placementUses = uses) } }
+        }
+        launchSafely {
             settings.flow.collect { stored ->
                 mutable.update {
                     it.copy(confirmBeforeUse = stored.confirmBeforeUse, dateFormat = DateStampFormat.fromName(stored.dateFormat))
@@ -200,7 +238,7 @@ class SignatureOverlayViewModel(
 
     /** Asks the app lock whether a confirmation can be shown now: the lock may have been set up or removed since the layer opened. */
     private fun refreshConfirmAvailability() {
-        viewModelScope.launch {
+        launchSafely {
             val available = appLockConfirmation.isAvailable()
             mutable.update { it.copy(confirmAvailable = available) }
         }
@@ -225,46 +263,79 @@ class SignatureOverlayViewModel(
     }
 
     fun onAction(action: SignatureOverlayAction) {
+        // While Finalize writes, the placements it read are the ones it will clear. A move saved now would be written back after the
+        // clear and burnt in a second time on the next Finalize, and a new placement would be cleared without being written.
+        if (mutable.value.writing && changesPlacements(action)) return
+        // One signature is kept at a time: a second Save while the first is cleaned would keep it twice.
+        if (mutable.value.making && makesSignature(action)) {
+            // A photo that is not kept is not left behind in the cache either.
+            if (action is SignatureOverlayAction.CreateFromPicture) {
+                launchSafely { withContext(dispatchers.io) { action.file.delete() } }
+            }
+            return
+        }
         when (action) {
             is SignatureOverlayAction.OpenSheet -> {
                 mutable.update { it.copy(sheet = action.sheet, notice = null) }
                 if (action.sheet == SignatureSheet.LIBRARY) refreshConfirmAvailability()
             }
             SignatureOverlayAction.CloseSheet -> mutable.update { it.copy(sheet = SignatureSheet.NONE) }
-            is SignatureOverlayAction.Place -> viewModelScope.launch { place(action) }
+            is SignatureOverlayAction.Place -> launchSafely { place(action) }
             is SignatureOverlayAction.Select -> mutable.update { it.copy(selectedId = action.id) }
             is SignatureOverlayAction.Move -> move(action)
             is SignatureOverlayAction.Resize -> resize(action)
             is SignatureOverlayAction.Turn -> turn(action)
-            is SignatureOverlayAction.EndGesture -> viewModelScope.launch { endGesture(action) }
-            is SignatureOverlayAction.Remove -> viewModelScope.launch { remove(action.id) }
+            is SignatureOverlayAction.EndGesture -> launchSafely { endGesture(action) }
+            is SignatureOverlayAction.Remove -> launchSafely { remove(action.id) }
+            is SignatureOverlayAction.PruneOutOfRange -> launchSafely { pruneOutOfRange(action.pageCount) }
+            is SignatureOverlayAction.MoveToPage -> launchSafely { moveToPage(action) }
             SignatureOverlayAction.AskFinalize -> mutable.update { it.copy(confirming = true) }
             SignatureOverlayAction.CancelFinalize -> mutable.update { it.copy(confirming = false) }
-            SignatureOverlayAction.Finalize -> viewModelScope.launch { finalize() }
-            is SignatureOverlayAction.CreateFromStrokes -> viewModelScope.launch {
+            SignatureOverlayAction.Finalize -> launchSafely { finalize() }
+            is SignatureOverlayAction.CreateFromStrokes -> launchSafely {
                 keep(action.kind, MakerInput.Drawn(action.strokes))
             }
-            is SignatureOverlayAction.CreateFromRendered -> viewModelScope.launch {
+            is SignatureOverlayAction.CreateFromRendered -> launchSafely {
                 keep(action.kind, MakerInput.Typed(action.signature))
             }
-            is SignatureOverlayAction.CreateFromPicture -> viewModelScope.launch {
+            is SignatureOverlayAction.CreateFromPicture -> launchSafely {
                 keep(action.kind, MakerInput.Picture(action.file))
             }
-            is SignatureOverlayAction.RemoveFromLibrary -> viewModelScope.launch { removeFromLibrary(action.assetId) }
+            is SignatureOverlayAction.RemoveFromLibrary -> launchSafely { removeFromLibrary(action.assetId) }
             SignatureOverlayAction.DismissNotice -> mutable.update { it.copy(notice = null) }
-            is SignatureOverlayAction.Rename -> viewModelScope.launch {
+            is SignatureOverlayAction.Notify -> notify(action.notice)
+            is SignatureOverlayAction.Rename -> launchSafely {
                 signatures.renameAsset(action.assetId, action.label)
             }
-            is SignatureOverlayAction.SetColour -> viewModelScope.launch { setColour(action.id, action.rgb) }
-            is SignatureOverlayAction.PlaceDate -> viewModelScope.launch { placeDate(action) }
-            is SignatureOverlayAction.SetConfirmBeforeUse -> viewModelScope.launch {
+            is SignatureOverlayAction.SetColour -> launchSafely { setColour(action.id, action.rgb) }
+            is SignatureOverlayAction.PlaceDate -> launchSafely { placeDate(action) }
+            is SignatureOverlayAction.SetConfirmBeforeUse -> launchSafely {
                 settings.update { it.copy(confirmBeforeUse = action.on) }
             }
-            is SignatureOverlayAction.SetDateFormat -> viewModelScope.launch {
+            is SignatureOverlayAction.SetDateFormat -> launchSafely {
                 settings.update { it.copy(dateFormat = action.format.name) }
             }
         }
     }
+
+    private fun changesPlacements(action: SignatureOverlayAction): Boolean = when (action) {
+        is SignatureOverlayAction.Place,
+        is SignatureOverlayAction.PlaceDate,
+        is SignatureOverlayAction.Move,
+        is SignatureOverlayAction.Resize,
+        is SignatureOverlayAction.Turn,
+        is SignatureOverlayAction.EndGesture,
+        is SignatureOverlayAction.Remove,
+        is SignatureOverlayAction.MoveToPage,
+        is SignatureOverlayAction.SetColour,
+        -> true
+        else -> false
+    }
+
+    private fun makesSignature(action: SignatureOverlayAction): Boolean =
+        action is SignatureOverlayAction.CreateFromStrokes ||
+            action is SignatureOverlayAction.CreateFromRendered ||
+            action is SignatureOverlayAction.CreateFromPicture
 
     private suspend fun setColour(id: String, rgb: Int?) {
         val base = currentOf(id) ?: return
@@ -309,6 +380,8 @@ class SignatureOverlayViewModel(
     private suspend fun place(action: SignatureOverlayAction.Place) {
         val asset = signatures.asset(action.assetId) ?: return
         val aspect = asset.widthPx.toFloat() / asset.heightPx.toFloat()
+        // Initials are a small mark, so they start at their own width rather than a signature's (A12c-035).
+        val maxWidthPt = if (SignatureKind.fromName(asset.kind) == SignatureKind.INITIALS) INITIALS_START_WIDTH_PT else SIGNATURE_START_WIDTH_PT
         val placed = PlacementGeometry.newPlacement(
             id = signatures.newPlacementId(),
             pageIndex = action.page,
@@ -316,6 +389,7 @@ class SignatureOverlayViewModel(
             aspect = aspect,
             pageWidthPt = action.pageWidthPt,
             pageHeightPt = action.pageHeightPt,
+            maxWidthPt = maxWidthPt,
         )
         val rules = rulesOf(action.page, action.pageWidthPt, action.pageHeightPt)
         val final = PlacementGeometry.snapped(placed, rules, action.pageWidthPt, action.pageHeightPt).placement
@@ -343,6 +417,23 @@ class SignatureOverlayViewModel(
         publishPlacements()
     }
 
+    /** The placement moves to [SignatureOverlayAction.MoveToPage]'s page, at the same place on it, and the move is saved (A12c-038). */
+    private suspend fun moveToPage(action: SignatureOverlayAction.MoveToPage) {
+        val base = currentOf(action.id) ?: return
+        if (base.pageIndex == action.page) return
+        val fractionX = if (action.fromWidthPt > 0f) base.centreXPt / action.fromWidthPt else 0.5f
+        val fractionY = if (action.fromHeightPt > 0f) base.centreYPt / action.fromHeightPt else 0.5f
+        val onNewPage = base.copy(
+            pageIndex = action.page,
+            centreXPt = fractionX * action.pageWidthPt,
+            centreYPt = fractionY * action.pageHeightPt,
+        )
+        // Kept on the new page the same way a move is, so it cannot hang off the edge.
+        live[action.id] = PlacementGeometry.moved(onNewPage, 0f, 0f, action.pageWidthPt, action.pageHeightPt)
+        publishPlacements()
+        endGesture(SignatureOverlayAction.EndGesture(action.id, snap = false, action.pageWidthPt, action.pageHeightPt))
+    }
+
     private suspend fun endGesture(action: SignatureOverlayAction.EndGesture) {
         val moved = live[action.id] ?: return
         val final = if (action.snap) {
@@ -356,6 +447,22 @@ class SignatureOverlayViewModel(
         stored = stored.map { if (it.id == final.id) final else it }
         live.remove(action.id)
         publishPlacements()
+    }
+
+    /**
+     * Takes away the placements on pages the document no longer has (A12c-032), such as a page removed in another editor. The person is told
+     * with a notice. Remapping placements when the page tools change the pages is the page tools' job, not this layer's.
+     */
+    private suspend fun pruneOutOfRange(pageCount: Int) {
+        pageCountKnown = pageCount
+        val gone = stored.filter { it.pageIndex >= pageCount }
+        if (gone.isEmpty()) return
+        for (placement in gone) signatures.removePlacement(placement.id)
+        val goneIds = gone.map { it.id }.toSet()
+        stored = stored.filterNot { it.id in goneIds }
+        goneIds.forEach { live.remove(it) }
+        publishPlacements()
+        notify(SignatureNotice.PLACEMENTS_PRUNED)
     }
 
     private suspend fun remove(id: String) {
@@ -383,6 +490,8 @@ class SignatureOverlayViewModel(
                 live.clear()
                 mutable.update { it.copy(writing = false, selectedId = null, notice = SignatureNotice.FINALIZED) }
                 publishPlacements()
+                // The file was replaced. The rule reader still has the old one open, so it is let go and the next snap reads the new pages.
+                dropRuleReader()
             }
             FinalizeOutcome.NothingPlaced -> mutable.update { it.copy(writing = false, notice = SignatureNotice.NOTHING_PLACED) }
             FinalizeOutcome.DocumentMissing,
@@ -394,30 +503,59 @@ class SignatureOverlayViewModel(
 
     /** Keeps what the maker made in the library (through [SignatureSaver]), and goes back to the library with the new entry shown. */
     private suspend fun keep(kind: SignatureKind, input: MakerInput) {
-        when (val outcome = saver.make(kind, input)) {
+        mutable.update { it.copy(making = true, notice = null) }
+        val outcome = try {
+            saver.make(kind, input)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // The secret store or the database refused the entry. Uncaught here, it would end the app; nothing was kept.
+            null
+        } finally {
+            mutable.update { it.copy(making = false) }
+        }
+        when (outcome) {
             is MakeOutcome.Kept -> {
-                pictures[outcome.record.id] = withContext(dispatchers.default) { SignatureImaging.toBitmap(outcome.signature) }
+                val id = outcome.record.id
+                // The library's own update may have decoded the new entry already, while this one was being cleaned.
+                if (!pictures.containsKey(id)) {
+                    pictures[id] = withContext(dispatchers.default) { SignatureImaging.toBitmap(outcome.signature) }
+                }
                 mutable.update {
                     it.copy(sheet = SignatureSheet.LIBRARY, notice = SignatureNotice.SAVED, pictures = pictures.toMap())
                 }
             }
             MakeOutcome.NoInk -> notify(SignatureNotice.NO_INK)
             MakeOutcome.Unreadable -> notify(SignatureNotice.UNREADABLE)
+            null -> notify(SignatureNotice.MAKE_FAILED)
         }
     }
 
     private suspend fun removeFromLibrary(assetId: String) {
         signatures.removeAsset(assetId)
-        pictures.remove(assetId)?.recycle()
+        // The picture is left to the collector, not recycled: a frame that is still drawing the row would fail on a recycled bitmap
+        // (the same rule loadPictures keeps for entries removed elsewhere).
+        pictures.remove(assetId)
         mutable.update { it.copy(pictures = pictures.toMap()) }
     }
 
     private suspend fun loadPictures(rows: List<SignatureAssetRecord>) {
         var changed = false
+        // An entry removed elsewhere is dropped from the screen's pictures; the bitmap is left to the collector, not recycled, since
+        // a frame may still be drawing it.
+        val listed = rows.mapTo(HashSet()) { it.id }
+        if (pictures.keys.retainAll(listed)) changed = true
         for (row in rows) {
             if (pictures.containsKey(row.id)) continue
-            val decoded = withContext(dispatchers.default) {
-                signatures.picture(row.id)?.let { SignatureImaging.decodePng(it) }?.let { SignatureImaging.toBitmap(it) }
+            val decoded = try {
+                withContext(dispatchers.default) {
+                    signatures.picture(row.id)?.let { SignatureImaging.decodePng(it) }?.let { SignatureImaging.toBitmap(it) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (unreadable: Exception) {
+                // A sealed picture that was changed on disk throws. That entry shows no thumbnail; the rest of the library still loads.
+                null
             } ?: continue
             pictures[row.id] = decoded
             changed = true
@@ -435,6 +573,36 @@ class SignatureOverlayViewModel(
     private fun publishPlacements() {
         val shown = stored.map { live[it.id] ?: it }
         mutable.update { it.copy(placements = shown) }
+    }
+
+    /**
+     * Runs [block] in the ViewModel's scope. A failure the storage raises (a write the database or the settings refuse) is said as a
+     * notice. Nothing above this scope catches an exception, so an unguarded one would end the app. Cancellation still goes up.
+     */
+    private fun launchSafely(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                notify(SignatureNotice.CHANGE_FAILED)
+            }
+        }
+    }
+
+    /** Lets go of the rule reader, so the next snap opens the file as it is now. */
+    private fun dropRuleReader() {
+        viewModelScope.launch {
+            val closing = readerLock.withLock { reader.also { reader = null } } ?: return@launch
+            try {
+                closing.close()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (ignored: Exception) {
+                // The old document could not be closed cleanly; it is not used again either way.
+            }
+        }
     }
 
     /** The ruled lines of a page, read from the document once. Empty when the document cannot be read. */

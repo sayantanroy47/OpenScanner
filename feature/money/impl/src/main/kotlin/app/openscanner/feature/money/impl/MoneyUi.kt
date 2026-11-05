@@ -125,6 +125,9 @@ internal fun reportLabels(): ReportLabels = ReportLabels(
     notLinked = stringResource(R.string.os_feature_money_impl_pdf_not_linked),
     generated = stringResource(R.string.os_feature_money_impl_pdf_generated),
     receipts = stringResource(R.string.os_feature_money_impl_pdf_receipts),
+    tax = stringResource(R.string.os_feature_money_impl_pdf_tax),
+    currency = stringResource(R.string.os_feature_money_impl_pdf_currency),
+    note = stringResource(R.string.os_feature_money_impl_pdf_note),
 )
 
 /** The name of a warranty's status, as the screens show it. */

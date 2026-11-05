@@ -91,10 +91,14 @@ class BackupStore(
     /** An id that changes with every passphrase set, so a file made under an earlier one is told apart. Null when none. */
     fun passphraseId(): String? = vault.read(PASSPHRASE_ID_KEY)
 
-    /** Sets the passphrase, with a new id. */
+    /**
+     * Sets the passphrase, with a new id. The id is written first: if the two writes are cut between, the id no longer matches the
+     * passphrase, so a pending file made under the old one is discarded rather than sent. Written the other way round, a file made
+     * under the old passphrase would still match the id and be uploaded, where the cloud copy opens only with the old passphrase.
+     */
     fun setPassphrase(passphrase: String) {
-        vault.write(PASSPHRASE_KEY, passphrase)
         vault.write(PASSPHRASE_ID_KEY, UUID.randomUUID().toString())
+        vault.write(PASSPHRASE_KEY, passphrase)
     }
 
     fun clearPassphrase() {

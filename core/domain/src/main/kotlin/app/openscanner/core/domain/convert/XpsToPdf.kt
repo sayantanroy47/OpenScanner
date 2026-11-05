@@ -20,7 +20,8 @@ class XpsToPdf(
 ) {
     /**
      * Writes the XPS document in [source] to [destination] as a PDF titled [title] and returns what was made. Throws
-     * [ConversionException] when the document cannot be read or the PDF cannot be written.
+     * [ConversionException] when the document cannot be read or the PDF cannot be written, and then no file is left at [destination]:
+     * the engine may have started the PDF before it failed.
      */
     suspend fun convert(
         source: File,
@@ -32,7 +33,10 @@ class XpsToPdf(
             destination.absoluteFile.parentFile?.mkdirs()
             when (val result = converter.convert(source.absolutePath, format, destination.absolutePath, title)) {
                 is PdfConversionResult.Converted -> FlowConversion(result.path, result.pageCount)
-                is PdfConversionResult.Failed -> throw ConversionException(ConversionFailure.UNREADABLE_FILE)
+                is PdfConversionResult.Failed -> {
+                    destination.delete()
+                    throw ConversionException(ConversionFailure.UNREADABLE_FILE)
+                }
             }
         }
     }

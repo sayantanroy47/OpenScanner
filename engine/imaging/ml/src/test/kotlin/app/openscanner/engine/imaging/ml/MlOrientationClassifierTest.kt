@@ -93,6 +93,31 @@ class MlOrientationClassifierTest {
     }
 
     @Test
+    fun the_closer_look_reads_the_three_by_three_lattice_inside_the_page() {
+        // A page 512 wide when drawn: its crops start at the left, the middle and the right, and never leave it.
+        assertThat(MlOrientationClassifier.closeOrigin(0, 512f)).isWithin(1e-3f).of(0f)
+        assertThat(MlOrientationClassifier.closeOrigin(1, 512f)).isWithin(1e-3f).of(144f)
+        assertThat(MlOrientationClassifier.closeOrigin(2, 512f)).isWithin(1e-3f).of(288f)
+        // 724 tall: 4 % in from each end, less half a crop, inside the page.
+        assertThat(MlOrientationClassifier.closeOrigin(0, 724f)).isWithin(1e-3f).of(0f)
+        assertThat(MlOrientationClassifier.closeOrigin(2, 724f)).isWithin(1e-2f).of(500f)
+    }
+
+    @Test
+    fun the_closer_look_sees_a_page_turned_upside_down_more_often_than_one_the_right_way_up() {
+        val classifier = classifier()
+        val upside = pages().count { classifier.confirmsHalfTurnBlocking(turned(it, 2)) }
+        val upright = pages().count { classifier.confirmsHalfTurnBlocking(it) }
+        assertThat(upside).isGreaterThan(upright)
+    }
+
+    @Test
+    fun a_closer_look_that_cannot_run_refuses_the_turn() {
+        val broken = MlOrientationClassifier(runtime, { ByteArray(64) })
+        assertThat(broken.confirmsHalfTurnBlocking(pages().first())).isFalse()
+    }
+
+    @Test
     fun a_picture_too_small_to_read_is_not_classified() {
         assertThat(classifier().classifyBlocking(LumaImage(8, 8, ByteArray(64)))).isNull()
     }

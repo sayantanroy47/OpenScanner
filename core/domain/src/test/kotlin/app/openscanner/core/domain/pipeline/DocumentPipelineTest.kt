@@ -3,6 +3,7 @@ package app.openscanner.core.domain.pipeline
 
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.PipelineStep
 import app.openscanner.core.domain.imaging.RenderPipeline
@@ -109,6 +110,38 @@ class DocumentPipelineTest {
             assertThat(page.thumbPath).isNotNull()
         }
         assertThat(repository.document(id)!!.processingState).isEqualTo(ProcessingState.DONE)
+    }
+
+    @Test
+    fun a_page_an_earlier_build_drew_is_drawn_again_without_its_text_being_read_again() = runTest {
+        val (id, pages) = documentWithPages(2)
+        textStage = PageTextStage { page ->
+            textRead += page.id
+            OsResult.success(Unit)
+        }
+        pipeline().process(id)
+        textRead.clear()
+        thumbnailsMade.clear()
+        // An earlier build's drawing: the first page records another engine version than this build's render key.
+        val stale = repository.pages(id).first()
+        repository.setRender(stale.id, stale.renderPath!!, 100, 200, "warp-0+an-earlier-build")
+
+        val drawn = pipeline().refreshRenders()
+
+        assertThat(drawn).isEqualTo(1)
+        assertThat(thumbnailsMade).containsExactly(pages[0])
+        assertThat(textRead).isEmpty()
+        // Nothing is stale any more, so a second sweep draws nothing.
+        assertThat(pipeline().refreshRenders()).isEqualTo(0)
+    }
+
+    @Test
+    fun a_document_being_processed_is_left_to_its_own_run_by_the_refresh() = runTest {
+        val (id, _) = documentWithPages(1)
+        repository.setProcessingState(id, ProcessingState.PROCESSING)
+
+        assertThat(pipeline().refreshRenders()).isEqualTo(0)
+        assertThat(thumbnailsMade).isEmpty()
     }
 
     @Test
@@ -339,5 +372,73 @@ class DocumentPipelineTest {
         val (id, pages) = documentWithPages(1)
         orientedPipeline(FakeClassifier(PageOrientation(turnedClockwise = 0, confidence = 0.99f))).process(id)
         assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(0)
+    }
+
+    /** A text stage that says every page it reads is upside down, and turns it the way the app's `onTurned` does (A3-003). */
+    private fun turningText(turnsSeen: MutableList<Int>): PageTextStage {
+        val operations = PageOperations(repository)
+        return PageTextStage { page ->
+            textRead += page.id
+            turnsSeen += page.recipe.rotation
+            operations.turnUprightForText(page.id, HALF_TURN)
+            OsResult.success(Unit)
+        }
+    }
+
+    @Test
+    fun a_page_whose_text_reads_upside_down_is_turned_once_rendered_again_and_read_again() = runTest {
+        val (id, pages) = documentWithPages(1)
+        val turnsSeen = mutableListOf<Int>()
+        textStage = turningText(turnsSeen)
+
+        pipeline().process(id)
+
+        val page = repository.page(pages[0])!!
+        assertThat(page.recipe.rotation).isEqualTo(HALF_TURN)
+        assertThat(page.recipe.rotationSource).isEqualTo(RotationSource.AUTO)
+        assertThat(page.recipe.textTurnChecked).isTrue()
+        assertThat(page.recipe.orientationChecked).isTrue()
+        // Rendered and thumbnailed for the turn, and the text read from the upright render.
+        assertThat(stamp.runs).isEqualTo(2)
+        assertThat(thumbnailsMade).containsExactly(pages[0], pages[0])
+        assertThat(turnsSeen).containsExactly(0, HALF_TURN).inOrder()
+        assertThat(repository.document(id)!!.processingState).isEqualTo(ProcessingState.DONE)
+
+        // Running the pipeline again, with the text still "upside down", never turns the page a second time.
+        pipeline().process(id)
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(HALF_TURN)
+        assertThat(stamp.runs).isEqualTo(2)
+    }
+
+    @Test
+    fun the_text_never_turns_a_page_the_person_turned() = runTest {
+        val (id, pages) = documentWithPages(1)
+        repository.updateRecipe(
+            pages[0],
+            repository.page(pages[0])!!.recipe.copy(rotation = 90, rotationSource = RotationSource.USER),
+        )
+        val turnsSeen = mutableListOf<Int>()
+        textStage = turningText(turnsSeen)
+
+        pipeline().process(id)
+
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(90)
+        assertThat(turnsSeen).containsExactly(90)
+        assertThat(stamp.runs).isEqualTo(1)
+    }
+
+    @Test
+    fun a_reset_page_is_not_turned_by_its_text() = runTest {
+        val (id, pages) = documentWithPages(1)
+        PageOperations(repository).resetEdits(pages[0])
+        textStage = turningText(mutableListOf())
+
+        pipeline().process(id)
+
+        assertThat(repository.page(pages[0])!!.recipe.rotation).isEqualTo(0)
+    }
+
+    private companion object {
+        const val HALF_TURN = 180
     }
 }

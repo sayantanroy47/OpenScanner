@@ -3,6 +3,7 @@ package app.openscanner.feature.camera.impl.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import dev.zacsweers.metro.AppScope
@@ -13,7 +14,6 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
  * Scanning settings state (M1 task 1.2-07, FR-CAP-003, FR-CAP-011).
@@ -27,10 +27,13 @@ sealed interface ScanningAction {
     data class SetAutoCaptureMillis(val millis: Int) : ScanningAction
     data class SetShutterSound(val enabled: Boolean) : ScanningAction
     data class SetRememberTorch(val enabled: Boolean) : ScanningAction
-    data class SetContinuationMillis(val millis: Int) : ScanningAction
     data class SetHandsFreeIntervalMillis(val millis: Int) : ScanningAction
-    data class SetDefaultMode(val modeId: String) : ScanningAction
+
+    /** The filter a Document-mode page starts on (A1c-017). */
     data class SetDefaultFilter(val filterId: String) : ScanningAction
+
+    /** Whether Document mode offers the codes it sees in the picture (G-003). */
+    data class SetNoticeCodes(val enabled: Boolean) : ScanningAction
     data class SetContinuousMode(val enabled: Boolean) : ScanningAction
     data class SetCheckCrop(val enabled: Boolean) : ScanningAction
     data class SetSplitAtSeparators(val enabled: Boolean) : ScanningAction
@@ -58,8 +61,9 @@ class ScanningViewModel(
     val state: StateFlow<ScanningSettings> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch { _state.value = store.get() }
-        viewModelScope.launch { store.flow.collect { _state.value = it } }
+        // The window is shown as the camera uses it: a 3.2 s stored under the old default reads as the new one (A1-011).
+        viewModelScope.launchSafely("ScanningViewModel.init") { _state.value = store.get().withCurrentDwell() }
+        viewModelScope.launchSafely("ScanningViewModel.init") { store.flow.collect { _state.value = it.withCurrentDwell() } }
     }
 
     /**
@@ -84,7 +88,7 @@ class ScanningViewModel(
     }
 
     fun onAction(action: ScanningAction) {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ScanningViewModel.onAction") {
             store.update { current ->
                 when (action) {
                     is ScanningAction.SetAutoCapture -> {
@@ -92,7 +96,9 @@ class ScanningViewModel(
                     }
 
                     is ScanningAction.SetAutoCaptureMillis -> {
-                        current.copy(autoCaptureMillis = action.millis.coerceIn(ScanningSettings.AUTO_CAPTURE_RANGE))
+                        // Marked as written under today's defaults, so a 3.2 s chosen here is never mistaken for the old default.
+                        current.withCurrentDwell()
+                            .copy(autoCaptureMillis = action.millis.coerceIn(ScanningSettings.AUTO_CAPTURE_RANGE))
                     }
 
                     is ScanningAction.SetShutterSound -> {
@@ -131,24 +137,18 @@ class ScanningViewModel(
                         current.copy(rememberTorch = action.enabled)
                     }
 
-                    is ScanningAction.SetContinuationMillis -> {
-                        current.copy(
-                            continuationMillis = action.millis.coerceIn(ScanningSettings.CONTINUATION_RANGE),
-                        )
-                    }
-
                     is ScanningAction.SetHandsFreeIntervalMillis -> {
                         current.copy(
                             handsFreeIntervalMillis = action.millis.coerceIn(ScanningSettings.HANDS_FREE_RANGE),
                         )
                     }
 
-                    is ScanningAction.SetDefaultMode -> {
-                        current.copy(defaultModeId = action.modeId)
-                    }
-
                     is ScanningAction.SetDefaultFilter -> {
                         current.copy(defaultFilterId = action.filterId)
+                    }
+
+                    is ScanningAction.SetNoticeCodes -> {
+                        current.copy(noticeCodes = action.enabled)
                     }
                 }
             }

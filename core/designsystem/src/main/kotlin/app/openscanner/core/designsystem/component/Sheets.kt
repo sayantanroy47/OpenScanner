@@ -6,10 +6,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -49,11 +56,15 @@ import app.openscanner.core.designsystem.theme.OsTheme
  *   insets, `safeDrawing`), so a sheet's last button never sits under the system's gesture bar.
  * - **Scrim** in the theme's scrim colour.
  *
- * The content is a [ColumnScope] with 12 dp between parts and the board's 16 dp side inset already applied; a sheet
- * that scrolls puts its own `verticalScroll` inside.
+ * The content is a [ColumnScope] with 12 dp between parts and the board's 16 dp side inset already applied. It scrolls
+ * under the handle and the title when it is taller than the window: a list of documents or folders that did not scroll
+ * ran under the system's back and home buttons with its last rows out of reach (device pass D5-004).
  *
  * @param onDismiss called after a drag down, a scrim tap or Back. The caller hides the sheet by leaving it out.
  * @param dismissible false keeps a scrim tap and Back from closing it (a sheet mid-job); dragging is turned off too.
+ * @param scrollable false for a sheet that scrolls part of its content itself (a `verticalScroll` inside, with a footer
+ *   that stays put): a scroll inside a scroll of the same direction is measured without a height limit, which Compose refuses.
+ *   Such content must also give a direct child a `weight` only when this is false.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +74,7 @@ fun OsBottomSheet(
     title: String? = null,
     subtitle: String? = null,
     dismissible: Boolean = true,
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = OsTheme.colors
@@ -83,17 +95,36 @@ fun OsBottomSheet(
         // Positional: (dismiss on Back, dismiss on a scrim tap). The named form also matches the overload that takes a
         // secure-flag policy first, and positional arguments pick the two-Boolean constructor without ambiguity.
         properties = ModalBottomSheetProperties(dismissible, dismissible),
+        // Material pads the sheet's content for the bottom and top insets outside our glass, and the sheet's own surface is
+        // transparent, so a strip of bare scrim showed under the glass behind the system's back and home buttons (N1). The top
+        // stays with Material; the bottom (navigation bar, keyboard, a bottom cutout) is padded inside the
+        // glass below, so the glass runs to the screen's edge and the content still stops above the bar. The sides stay as Material
+        // leaves them: a sheet is at most 640 dp wide and centred, clear of a navigation bar on the side of a phone held sideways.
+        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Top) },
     ) {
         OsSheetSurface(shape = shape) {
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                     .padding(start = OsSpacing.md, end = OsSpacing.md, bottom = OsSpacing.xl),
                 verticalArrangement = Arrangement.spacedBy(OsSpacing.sm),
             ) {
                 OsSheetHandle(Modifier.align(Alignment.CenterHorizontally))
                 if (title != null) OsSheetTitle(title = title, subtitle = subtitle)
-                content()
+                if (scrollable) {
+                    // At most the room left under the title, and no more than the content needs: a short sheet stays short. The
+                    // bar and keyboard padding sits outside this scroll, so the last row scrolls up to above the keys, not under them.
+                    Column(
+                        Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(OsSpacing.sm),
+                    ) { content() }
+                } else {
+                    content()
+                }
             }
         }
     }

@@ -55,7 +55,9 @@ internal class AutomationDelivery(private val context: Context) {
      */
     fun saveToFolder(folder: Uri, source: File, displayName: String, mime: String): Uri? {
         val treeRoot = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
-        val created = runCatching { DocumentsContract.createDocument(resolver, treeRoot, mime, displayName) }.getOrNull() ?: return null
+        val created = runCatching {
+            DocumentsContract.createDocument(resolver, treeRoot, mime, safeAutomationFileName(displayName))
+        }.getOrNull() ?: return null
         val written = runCatching {
             resolver.openOutputStream(created)?.use { output -> source.inputStream().use { it.copyTo(output) } } != null
         }.getOrDefault(false)
@@ -76,7 +78,7 @@ internal class AutomationDelivery(private val context: Context) {
         val root = File(context.cacheDir, AUTOMATION_FOLDER).apply { mkdirs() }
         removeOld(root)
         val folder = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
-        val target = File(folder, safeName(displayName))
+        val target = File(folder, safeAutomationFileName(displayName))
         source.copyTo(target, overwrite = true)
         val uri = uriOf(target)
         context.grantUriPermission(replyPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -96,14 +98,19 @@ internal class AutomationDelivery(private val context: Context) {
 
     private fun uriOf(file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.automation.files", file)
 
-    private fun safeName(displayName: String): String =
-        displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(MAX_NAME_CHARS).ifBlank { "export" }
-
     private companion object {
         const val AUTOMATION_FOLDER = "automation"
-        const val MAX_NAME_CHARS = 120
 
         /** How long an export stays readable for its reply app: long enough to open it, short enough not to pile up. */
         const val KEEP_MILLIS = 30 * 60_000L
     }
 }
+
+private const val MAX_NAME_CHARS = 120
+
+/**
+ * The file name an export is kept under, in a document provider or the reply cache. Letters, digits, dots, dashes, underscores and
+ * spaces are kept and anything else becomes `_`, so no path separator reaches the provider. A name that cleans to nothing is "export".
+ */
+internal fun safeAutomationFileName(displayName: String): String =
+    displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(MAX_NAME_CHARS).ifBlank { "export" }

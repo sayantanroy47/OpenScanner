@@ -2,7 +2,6 @@
 package app.openscanner.feature.viewer.impl
 
 import app.openscanner.engine.pdf.annot.PdfPoint
-import java.util.Collections
 import kotlin.math.hypot
 
 /**
@@ -27,11 +26,11 @@ internal class InkStroke {
     }
 
     /**
-     * The points, in the order the pen passed them. A live view rather than a copy: a drag asks for the points after every move, and a
-     * copy of the whole stroke each time grows with the stroke. The view grows as the stroke does, so a caller that keeps the points
-     * past the next move takes its own copy.
+     * The points, in the order the pen passed them, as a copy. The copy must not be a live view: the draft keeps the list it was given,
+     * and the screen only redraws when the state it holds is different. A view of the growing stroke would compare equal to the
+     * draft it replaces, so the freehand stroke would not be drawn again until another part of the state changed.
      */
-    fun points(): List<PdfPoint> = Collections.unmodifiableList(points)
+    fun points(): List<PdfPoint> = points.toList()
 
     /** The average pressure of the stroke, or 1 for a stroke with no pressure recorded (a finger or a mouse). */
     fun meanPressure(): Float = if (pressures.isEmpty()) 1f else pressures.average().toFloat()

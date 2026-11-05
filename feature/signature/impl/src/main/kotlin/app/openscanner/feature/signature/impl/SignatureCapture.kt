@@ -63,11 +63,14 @@ class SignatureCapture(
     /** The drawn strokes as a signature in [colour], cut down to the ink, or null when nothing was drawn. */
     suspend fun fromStrokes(strokes: List<InkStroke>, colour: Int = StrokeStyle.DEFAULT_INK): SignatureBitmap? =
         withContext(dispatchers.default) {
-            StrokeRenderer.render(strokes, StrokeStyle(colour = colour))
+            StrokeRenderer.render(strokes, StrokeStyle(colour = colour), scale = DRAWN_SCALE)
         }
 
     companion object {
         /** The longest side a picture is decoded to. A signature is a few hundred pixels; the rest is paper. */
         const val MAX_PICTURE_EDGE_PX: Int = 1600
+
+        /** A drawn signature is rendered at this scale, so it prints crisp at its default width (A12c-030). */
+        const val DRAWN_SCALE: Float = 3f
     }
 }

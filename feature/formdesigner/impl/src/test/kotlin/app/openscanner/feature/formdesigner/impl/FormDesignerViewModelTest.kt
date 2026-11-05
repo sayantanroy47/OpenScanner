@@ -488,6 +488,158 @@ class FormDesignerViewModelTest {
         assertThat(spec.options).containsExactly(FormFieldOption("Red", "Red"), FormFieldOption("Blue", "Blue")).inOrder()
     }
 
+    @Test
+    fun `deleting a radio group takes every box of the group, not only the one that was tapped`() {
+        val model = model()
+        model.onAction(FormDesignerAction.SelectTool(DesignTool.RADIO))
+        model.onAction(FormDesignerAction.Dragged(10f, 10f, 30f, 30f))
+        model.onAction(FormDesignerAction.Dragged(50f, 10f, 70f, 30f))
+        model.onAction(FormDesignerAction.FinishRadioGroup)
+        model.onAction(FormDesignerAction.ApplyDraft)
+        model.onAction(FormDesignerAction.SelectTool(DesignTool.SELECT))
+        model.onAction(FormDesignerAction.Tapped(15f, 15f))
+        assertThat(model.state.value.draft!!.kind).isEqualTo(FormDesignKind.RADIO_GROUP)
+
+        model.onAction(FormDesignerAction.DeleteSelected)
+        assertThat(api.session.calls).containsExactly("group:0:radio_group:2", "delete:0:101", "delete:0:102").inOrder()
+        assertThat(model.state.value.fields).isEmpty()
+        assertThat(model.state.value.notice).isEqualTo(DesignNotice.Deleted)
+    }
+
+    @Test
+    fun `a failure the form raises while a change is applied is said, and the screen is not left busy`() {
+        api.session.put(widget(1, 0, "Name", FormFieldType.TEXT, PdfRect(10f, 10f, 110f, 30f)))
+        val model = model()
+        model.onAction(FormDesignerAction.SelectField(1))
+        api.session.throwOnUpdate = true
+        model.onAction(FormDesignerAction.EditDraft(model.state.value.draft!!.copy(name = "Other")))
+        model.onAction(FormDesignerAction.ApplyDraft)
+        val state = model.state.value
+        assertThat(state.busy).isFalse()
+        assertThat(state.notice).isInstanceOf(DesignNotice.Failed::class.java)
+        assertThat(state.fields.map { it.name }).containsExactly("Name")
+    }
+
+    @Test
+    fun `moving one box of a radio group and undoing it gives back that box, not the first box of the group`() {
+        val model = model()
+        model.onAction(FormDesignerAction.SelectTool(DesignTool.RADIO))
+        model.onAction(FormDesignerAction.Dragged(10f, 10f, 30f, 30f))
+        model.onAction(FormDesignerAction.Dragged(50f, 10f, 70f, 30f))
+        model.onAction(FormDesignerAction.FinishRadioGroup)
+        model.onAction(FormDesignerAction.ApplyDraft)
+        model.onAction(FormDesignerAction.SelectTool(DesignTool.SELECT))
+        val leftBox = model.state.value.fields.first { it.rect.left == 10f }
+        val second = model.state.value.fields.first { it.rect.left == 50f }
+
+        model.onAction(FormDesignerAction.NudgeField(second.id, 20f, 0f))
+        assertThat(api.session.fieldsByPage.values.flatten().first { it.id == second.id }.rect.left).isEqualTo(70f)
+
+        model.onAction(FormDesignerAction.Undo)
+        val after = api.session.fieldsByPage.values.flatten()
+        assertThat(after.first { it.id == second.id }.rect).isEqualTo(PdfRect(50f, 10f, 70f, 30f))
+        assertThat(after.first { it.id == leftBox.id }.rect).isEqualTo(PdfRect(10f, 10f, 30f, 30f))
+    }
+
+    @Test
+    fun `radio boxes drawn but not finished are asked about before the page changes, and dropped only when the person says so`() {
+        val model = model()
+        model.onAction(FormDesignerAction.SelectTool(DesignTool.RADIO))
+        model.onAction(FormDesignerAction.Dragged(10f, 10f, 30f, 30f))
+        model.onAction(FormDesignerAction.GoToPage(1))
+        assertThat(model.state.value.page).isEqualTo(0)
+        assertThat(model.state.value.leaving).isEqualTo(FormDesignerAction.GoToPage(1))
+        assertThat(model.state.value.pendingOptions).hasSize(1)
+
+        model.onAction(FormDesignerAction.LeaveAnyway)
+        assertThat(model.state.value.page).isEqualTo(1)
+        assertThat(model.state.value.pendingOptions).isEmpty()
+    }
+
+    @Test
+    fun `an XFDF file saved with a byte-order mark is still read as XFDF`() {
+        api.session.put(widget(1, 0, "Name", FormFieldType.TEXT, PdfRect(10f, 10f, 110f, 30f)))
+        val xml = """<?xml version="1.0"?><xfdf><fields><field name="Name"><value>Grace</value></field></fields></xfdf>"""
+        val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + xml.toByteArray(Charsets.UTF_8)
+        val model = model()
+        model.onAction(FormDesignerAction.Import(ByteArrayInputStream(bytes)))
+        model.awaitIdle()
+        assertThat(api.session.calls).containsExactly("text:1:Grace")
+        assertThat(model.state.value.notice).isEqualTo(DesignNotice.Imported(applied = 1, unmatched = 0))
+    }
+
+    @Test
+    fun `a value the form does not offer is counted as skipped, so the notice can say it was left out`() {
+        api.session.put(
+            widget(1, 0, "colour", FormFieldType.COMBO_BOX, PdfRect(10f, 10f, 110f, 30f))
+                .copy(options = listOf(FormFieldOption("Red", "Red"))),
+        )
+        val bytes = FdfFormat.write(listOf(FormDataEntry("colour", listOf("Green"))))
+        val model = model()
+        model.onAction(FormDesignerAction.Import(ByteArrayInputStream(bytes)))
+        model.awaitIdle()
+        assertThat(api.session.calls).isEmpty()
+        assertThat(model.state.value.notice).isEqualTo(DesignNotice.Imported(applied = 0, unmatched = 0, skipped = 1))
+    }
+
+    @Test
+    fun `an import larger than any form's data is refused, and nothing is read from it`() {
+        val model = model()
+        model.onAction(FormDesignerAction.Import(ByteArrayInputStream(ByteArray(8 * 1024 * 1024 + 1))))
+        model.awaitIdle()
+        assertThat(model.state.value.notice).isEqualTo(DesignNotice.ImportInvalid)
+        assertThat(api.session.calls).isEmpty()
+    }
+
+    @Test
+    fun `a file the provider will not open is said so, for either direction, and nothing is written`() {
+        val model = model()
+        model.onAction(FormDesignerAction.ImportUnreadable)
+        assertThat(model.state.value.notice).isEqualTo(DesignNotice.ImportInvalid)
+        model.onAction(FormDesignerAction.ExportUnwritable)
+        assertThat(model.state.value.notice).isEqualTo(DesignNotice.ExportFailed)
+        assertThat(api.session.calls).isEmpty()
+    }
+
+    @Test
+    fun `a stream handed over while no document is open is closed, not left open`() {
+        api.answer = { FormDesignOpenResult.PasswordRequired }
+        val model = model()
+        val input = object : ByteArrayInputStream("x".toByteArray()) {
+            var closed = false
+
+            override fun close() {
+                closed = true
+                super.close()
+            }
+        }
+        model.onAction(FormDesignerAction.Import(input))
+        assertThat(input.closed).isTrue()
+
+        val output = object : ByteArrayOutputStream() {
+            var closed = false
+
+            override fun close() {
+                closed = true
+                super.close()
+            }
+        }
+        model.onAction(FormDesignerAction.Export(output, xfdf = false))
+        assertThat(output.closed).isTrue()
+    }
+
+    @Test
+    fun `the sort by position reads a row left to right, though its fields' tops differ a little`() {
+        api.session.put(
+            widget(1, 0, "Right", FormFieldType.TEXT, PdfRect(200f, 100f, 300f, 120f)),
+            widget(2, 0, "Left", FormFieldType.TEXT, PdfRect(10f, 101f, 110f, 121f)),
+        )
+        val model = model()
+        model.onAction(FormDesignerAction.OpenSheet(DesignSheet.TAB_ORDER))
+        model.onAction(FormDesignerAction.SortOrderByPosition)
+        assertThat(model.state.value.orderRows.map { it.name }).containsExactly("Left", "Right").inOrder()
+    }
+
     private companion object {
         const val WAIT_STEPS: Int = 500
         const val WAIT_STEP_MS: Long = 10L

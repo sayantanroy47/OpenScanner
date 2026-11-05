@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.export
 
+import app.openscanner.core.common.OsError
 import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Recipe
 
@@ -44,7 +45,18 @@ data class ExportSpec(
      * A masked export is a different file from the unmasked one, so the masks are part of the cache key.
      */
     val masks: List<PageMask> = emptyList(),
+    /**
+     * Pages of [pageRange] to leave out, 0-based (A4c-010): the person chose "Export without page N" after page N could not be
+     * drawn. Empty for every ordinary export, and then not part of the cache key.
+     */
+    val skipPages: Set<Int> = emptySet(),
 ) {
+    /** The 0-based pages this export covers in a document of [pageCount] pages: [pageRange] without [skipPages]. */
+    fun pageIndices(pageCount: Int): List<Int> {
+        val inRange = pageRange.indices(pageCount)
+        return if (skipPages.isEmpty()) inRange else inRange.filterNot { it in skipPages }
+    }
+
     /**
      * The cache key (ARD 13.1).
      *
@@ -53,6 +65,7 @@ data class ExportSpec(
      */
     fun cacheKey(content: String = ""): String {
         val builder = StringBuilder(96)
+        builder.append(CACHE_VERSION).append('|')
         builder.append(format.id).append('|')
         builder.append(pageRange.key()).append('|')
         builder.append(quality).append('|')
@@ -78,6 +91,7 @@ data class ExportSpec(
                 builder.append(';')
             }
         }
+        if (skipPages.isNotEmpty()) builder.append("|skip=").append(skipPages.sorted().joinToString(","))
         // What the pages are right now: an edit changes this, and with it the key, so a stale export is never reused.
         builder.append('|').append(content)
         return builder.toString().sha256Hex()
@@ -87,10 +101,25 @@ data class ExportSpec(
         /** Mask regions are keyed to a ten-thousandth of the page, which is finer than any pixel a render has. */
         private const val FRACTION_SCALE = 10_000f
 
-        const val DEFAULT_QUALITY = 90
+        /**
+         * The JPEG quality an export is made at unless the person or a preset asks for another (A4a-012). 85 keeps the 300 dpi picture
+         * for OCR and print, at about 28 % fewer bytes per page than 92 for about 1 dB less PSNR (measured on SmartDoc pages).
+         */
+        const val DEFAULT_QUALITY = 85
 
-        /** About 200 DPI on A4: a legible scan that is not a 40 MP file. */
-        const val DEFAULT_MAX_LONG_EDGE = 2480
+        /**
+         * What an export of a spec contains, as a version in every cache key. Bump it when the same spec would come out as different
+         * bytes, so the files made before are not served: 2 is the 85-quality default (A4a-012), which the 92 files were not.
+         */
+        private const val CACHE_VERSION = "2"
+
+        /**
+         * A4's long side at 300 DPI (A4-D2): the scanner standard, and what text recognition wants for small print. The renderer draws
+         * an A4 page at most 2480 x 3508 (RenderSize), so a full-size render goes through untouched and is never encoded a second time,
+         * and a smaller one is never enlarged. Measured on SmartDoc pages drawn at the render cap: 1.5 (q85 renders) to 2 (q92) times the bytes
+         * of the old 2480 default, and 3 to 4 dB closer to the render; the size presets still cap the file.
+         */
+        const val DEFAULT_MAX_LONG_EDGE = 3508
     }
 }
 
@@ -98,10 +127,13 @@ data class ExportSpec(
 enum class ExportFormat(val id: String, val extension: String, val mimeType: String) {
     PDF("pdf", "pdf", "application/pdf"),
     JPG("jpg", "jpg", "image/jpeg"),
+
+    /** One lossless PNG per page, with no alpha channel, for text and line art that must stay sharp (A10a-011). */
+    PNG("png", "png", "image/png"),
     ZIP("zip", "zip", "application/zip"),
     /** One tall image: PDF to long image, FR-CNV-003. */
     LONG_IMAGE("long_image", "jpg", "image/jpeg"),
-    /** Reading-order text, FR-CNV-004; the exporter arrives in Phase 9 with OCR. */
+    /** Reading-order text, FR-CNV-004, written by [TextExporter] from the recognised text. */
     TXT("txt", "txt", "text/plain"),
 
     /** A workbook with a sheet for each table (M1 1.22-03). */
@@ -133,7 +165,10 @@ enum class ExportFormat(val id: String, val extension: String, val mimeType: Str
     ;
 
     val isArchive: Boolean get() = this == ZIP || this == MARKDOWN
-    val isImage: Boolean get() = this == JPG || this == LONG_IMAGE
+    val isImage: Boolean get() = this == JPG || this == PNG || this == LONG_IMAGE
+
+    /** True for a picture export of several pages: one file per page, handed on as a folder (JPG and PNG). */
+    val isPageFolder: Boolean get() = this == JPG || this == PNG
 
     /** True for the formats the office writers make from a page's layout (M5 5.3). */
     val isOffice: Boolean get() = this in OFFICE_FORMATS
@@ -294,6 +329,12 @@ data class ExportArtifact(
     val capBytes: Long? = null,
     /** How many files the export is: more than one when a PDF was cut into parts to fit [capBytes] (M1 1.11-07). */
     val parts: Int = 1,
+    /**
+     * The spec the file was actually built at: under a size cap the optimizer picks the quality, resolution and bit depth, so this can
+     * differ from the spec asked for. Null for a file that no spec built (a PDF document's own file) and for a set of parts, which each
+     * have their own (A10b-201). A size estimate scaled from a preset is taken from this, not from the setting the person asked for.
+     */
+    val effectiveSpec: ExportSpec? = null,
 ) {
     /** The `FileProvider` URI path segment, relative to the export cache root. */
     val fileName: String get() = path.substringAfterLast('/')
@@ -309,7 +350,24 @@ data class ExportArtifact(
 class ExportException(
     val reasonKey: String,
     override val cause: Throwable? = null,
-) : Exception(reasonKey, cause)
+    /** The 1-based pages the failure is about: for [REASON_PAGES_NOT_DRAWN], the pages whose render failed. */
+    val pageNumbers: List<Int> = emptyList(),
+) : Exception(reasonKey, cause) {
+    companion object {
+        /**
+         * One or more pages could not be drawn (A4c-010). The export fails rather than leave them out silently; the sheet names them
+         * and offers Retry, or the export again with [ExportSpec.skipPages] set to them.
+         */
+        const val REASON_PAGES_NOT_DRAWN = "export_pages_not_drawn"
+    }
+}
+
+/**
+ * The 1-based pages an export failure names (A4c-010): the pages that could not be drawn, for the sheet's "Export without page N".
+ * Empty for any other failure.
+ */
+val OsError.pagesNotDrawn: List<Int>
+    get() = ((this as? OsError.Engine)?.cause as? ExportException)?.pageNumbers.orEmpty()
 
 private fun String.sha256Hex(): String {
     val digest = java.security.MessageDigest.getInstance("SHA-256")

@@ -460,6 +460,11 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun makePdfCopy(container: AppContainer): MakePdfCopy = container.makePdfCopy
 
+    /** The PDF an automation or recipe run reads for a document: its own file, or a scan's export kept for the run (X7-011). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun runSourcePdfs(container: AppContainer): app.openscanner.core.domain.export.RunSourcePdfs = container.runSourcePdfs
+
     @Provides
     @SingleIn(AppScope::class)
     fun presetRepository(container: AppContainer): PresetRepository = container.presetRepository
@@ -479,6 +484,12 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pickedFiles(container: AppContainer): PickedFiles = container.pickedFiles
+
+    /** PDF to document's remembered check of scanned text (C4). */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun scannedTextChecks(container: AppContainer): app.openscanner.feature.convert.impl.ScannedTextChecks =
+        container.scannedTextChecks
 
     @Provides
     @SingleIn(AppScope::class)
@@ -746,6 +757,15 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun barcodeDecoder(container: AppContainer): BarcodeDecoder = container.barcodeDecoder
 
+    /**
+     * The thorough reader, for the split at separator sheets, which reads stored pages (A1c-026). Qualified, because the live
+     * reader above is already bound without a qualifier, and Metro refuses two unqualified bindings of one type.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    @Named("thoroughBarcodes")
+    fun thoroughBarcodeDecoder(container: AppContainer): BarcodeDecoder = container.thoroughBarcodeDecoder
+
     @Provides
     @SingleIn(AppScope::class)
     fun barcodeHistory(container: AppContainer): BarcodeHistory = container.barcodeHistory
@@ -852,6 +872,7 @@ interface AppGraph : ViewModelGraph {
 
     /** The clock the lock reads. A value with no state, so it is the device's own clock every time. */
     @Provides
+    @SingleIn(AppScope::class)
     fun lockClock(): LockClock = SystemLockClock
 
     /**
@@ -870,6 +891,14 @@ interface AppGraph : ViewModelGraph {
     @Named("egressConsentSink")
     fun consentSink(container: AppContainer): (EgressConsent) -> Unit =
         { consent -> container.setEgressConsent(consent) }
+
+    /**
+     * The consent write that says whether it was kept (X7-010): a screen that changes consent injects this and shows "Could not save"
+     * on false, rather than the fire-and-forget [consentSink]. Its own type, so it needs no qualifier.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun consentWriter(container: AppContainer): app.openscanner.core.security.EgressConsentWriter = container.egressConsentWriter
 
     /**
      * The filename template the share sheet previews (FR-PDF-005).
@@ -952,10 +981,12 @@ interface AppGraph : ViewModelGraph {
 
     /** Whether Wi-Fi transfer to a computer may run: not in the offline build, and not when the organisation turned it off (M7 7.4, 7.6). */
     @Provides
+    @SingleIn(AppScope::class)
     fun transferPolicy(container: AppContainer): TransferPolicy = TransferPolicy { container.enterprisePolicy.value.wifiTransferAllowed }
 
     /** A debug build's transfer server also listens on loopback, so `adb forward` reaches it on an emulator (M7 7.4). */
     @Provides
+    @SingleIn(AppScope::class)
     fun transferDebugLoopback(): TransferDebugLoopback = TransferDebugLoopback { BuildConfig.DEBUG }
 
     /** The send settings, for the organisation's default "email to myself" address at start (M7 7.6). */

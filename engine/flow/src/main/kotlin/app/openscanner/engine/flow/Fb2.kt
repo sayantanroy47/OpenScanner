@@ -45,6 +45,8 @@ object Fb2 {
         var sectionDepth = 0
         var block: StringBuilder? = null
         var blockName: String? = null
+        // Pictures met inside a paragraph or heading, placed after it: a picture is never dropped for sitting in a line of text.
+        val inlinePictures = ArrayList<String>()
         var binaryId: String? = null
         val binaryText = StringBuilder()
 
@@ -66,8 +68,11 @@ object Fb2 {
                         }
 
                         name == "section" -> sectionDepth++
-                        name == "image" -> if (block == null) {
-                            hrefOf(parser)?.let { blocks += Fb2Block.Picture(it) }
+                        name == "image" -> {
+                            val id = hrefOf(parser)
+                            if (id != null) {
+                                if (block == null) blocks.add(Fb2Block.Picture(id)) else inlinePictures.add(id)
+                            }
                         }
 
                         block == null && name in BLOCKS -> {
@@ -111,6 +116,8 @@ object Fb2 {
                                     Fb2Block.Paragraph(text)
                                 }
                             }
+                            inlinePictures.forEach { blocks += Fb2Block.Picture(it) }
+                            inlinePictures.clear()
                             block = null
                             blockName = null
                         }

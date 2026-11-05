@@ -19,6 +19,7 @@ import org.junit.Test
 class PageOrganizeViewModelTest {
     private val id = DocumentId("doc")
     private lateinit var tools: FakePdfToolApi
+    private val library = FakePdfLibrary()
 
     @Before
     fun setUp() {
@@ -31,7 +32,7 @@ class PageOrganizeViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun organizer(pages: Int = 3) = PageOrganizeViewModel(id, tools).also {
+    private fun organizer(pages: Int = 3) = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library).also {
         tools.inspectAnswer = { _, _ -> PdfOpenResult.Opened(testInfo(pages)) }
         it.onAction(PageOrganizeAction.Unlock(""))
     }
@@ -41,7 +42,7 @@ class PageOrganizeViewModelTest {
     @Test
     fun `a document opens with its pages in the order the file has them`() {
         tools.inspectAnswer = { _, _ -> PdfOpenResult.Opened(testInfo(3)) }
-        val model = PageOrganizeViewModel(id, tools)
+        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
 
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.READY)
         assertThat(model.state.value.title).isEqualTo("Contract")
@@ -55,7 +56,7 @@ class PageOrganizeViewModelTest {
             if (password == "pw") PdfOpenResult.Opened(testInfo(2)) else PdfOpenResult.PasswordRequired
         }
 
-        val model = PageOrganizeViewModel(id, tools)
+        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.PASSWORD_REQUIRED)
 
         model.onAction(PageOrganizeAction.Move(0, 1))
@@ -70,7 +71,7 @@ class PageOrganizeViewModelTest {
     fun `a wrong password is reported and the document stays closed`() {
         tools.inspectAnswer = { _, _ -> PdfOpenResult.WrongPassword }
 
-        val model = PageOrganizeViewModel(id, tools)
+        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
 
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.WRONG_PASSWORD)
         assertThat(model.state.value.pages).isEmpty()
@@ -80,7 +81,7 @@ class PageOrganizeViewModelTest {
     fun `a file that cannot be read shows its failure reason`() {
         tools.inspectAnswer = { _, _ -> PdfOpenResult.Unreadable("pdf_unreadable") }
 
-        val model = PageOrganizeViewModel(id, tools)
+        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
 
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.FAILED)
         assertThat(model.state.value.errorKey).isEqualTo("pdf_unreadable")
@@ -227,7 +228,7 @@ class PageOrganizeViewModelTest {
     @Test
     fun `the password is passed to every save, since the file needs it to change`() {
         tools.inspectAnswer = { _, password -> if (password == "pw") PdfOpenResult.Opened(testInfo(2)) else PdfOpenResult.PasswordRequired }
-        val model = PageOrganizeViewModel(id, tools)
+        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
         model.onAction(PageOrganizeAction.Unlock("pw"))
         model.onAction(PageOrganizeAction.Move(0, 1))
 
@@ -268,11 +269,25 @@ class PageOrganizeViewModelTest {
     }
 
     @Test
-    fun `the picker lists the library's PDF documents other than this one`() {
-        tools.add(testDocument("other", "Appendix"))
+    fun `the picker lists the library's documents other than this one`() {
+        // The organised document is `id` (the "doc" of this class's setUp); it is in the library too, and must not be offered.
+        library.library.value = listOf(testDocument("other", "Appendix"), testDocument(id.value, "Contract"))
         val model = organizer()
 
         assertThat(model.state.value.library.map { it.id.value }).containsExactly("other")
+    }
+
+    @Test
+    fun `a scan is inserted through its PDF copy, and the copy's pages are the ones placed`() {
+        library.library.value = listOf(testScan("scan", "Receipt"))
+        library.copies[DocumentId("scan")] = testDocument("scan-copy", "Receipt (PDF)").copy(pdfCopyOf = DocumentId("scan"))
+        val model = organizer()
+
+        model.onAction(PageOrganizeAction.InsertFrom(DocumentId("scan")))
+
+        assertThat(library.copyRequests).containsExactly(DocumentId("scan"))
+        assertThat(model.state.value.pages.count { it.document == DocumentId("scan-copy") }).isEqualTo(3)
+        assertThat(model.state.value.pages.none { it.document == DocumentId("scan") }).isTrue()
     }
 
     @Test
@@ -390,5 +405,43 @@ class PageOrganizeViewModelTest {
             .containsExactly(0, 2, 1).inOrder()
         assertThat(PageOrganizeViewModel.rotated(pages, position = 1, quarterTurns = 1)[1].rotation).isEqualTo(180)
         assertThat(PageOrganizeViewModel.rotated(pages, position = 9, quarterTurns = 1)).isEqualTo(pages)
+    }
+
+    @Test
+    fun `rotate and remove act on every selected page, and one undo takes the change back`() {
+        val model = organizer(pages = 4)
+        model.onAction(PageOrganizeAction.ToggleSelect(0))
+        model.onAction(PageOrganizeAction.ToggleSelect(2))
+
+        model.onAction(PageOrganizeAction.Rotate(0, 1))
+        assertThat(model.state.value.pages.map { it.rotation }).containsExactly(90, 0, 90, 0).inOrder()
+        assertThat(model.state.value.undoSteps).isEqualTo(1)
+
+        model.onAction(PageOrganizeAction.Undo)
+        model.onAction(PageOrganizeAction.ToggleSelect(0))
+        model.onAction(PageOrganizeAction.ToggleSelect(2))
+        model.onAction(PageOrganizeAction.Remove(2))
+        assertThat(model.indexes()).containsExactly(1, 3).inOrder()
+    }
+
+    @Test
+    fun `a removal that would take every page is refused, and a selection that is every page counts as every page`() {
+        val model = organizer(pages = 2)
+        model.onAction(PageOrganizeAction.ToggleSelect(0))
+        model.onAction(PageOrganizeAction.ToggleSelect(1))
+
+        model.onAction(PageOrganizeAction.Remove(0))
+
+        assertThat(model.indexes()).containsExactly(0, 1).inOrder()
+        assertThat(model.state.value.errorKey).isEqualTo(PageOrganizeViewModel.REASON_LAST_PAGE)
+    }
+
+    @Test
+    fun `a page's turn is shown beyond the rotation its file gives it`() {
+        assertThat(shownQuarterTurns(rotation = 90, fileRotation = 0)).isEqualTo(1)
+        assertThat(shownQuarterTurns(rotation = 0, fileRotation = 90)).isEqualTo(3)
+        assertThat(shownQuarterTurns(rotation = 180, fileRotation = 270)).isEqualTo(3)
+        assertThat(PageOrganizeViewModel.removed(listOf(OutputPage(0, 0), OutputPage(1, 0), OutputPage(2, 0)), setOf(1)).map { it.sourceIndex })
+            .containsExactly(0, 2).inOrder()
     }
 }

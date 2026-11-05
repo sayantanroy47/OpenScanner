@@ -16,18 +16,22 @@ import kotlinx.coroutines.flow.Flow
  */
 @Dao
 interface ExpenseDao {
-    @Query("SELECT * FROM expense_category ORDER BY sortOrder ASC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM expense_category ORDER BY sortOrder ASC, sortKey ASC, name ASC, id ASC")
     fun observeCategories(): Flow<List<ExpenseCategoryEntity>>
 
-    @Query("SELECT * FROM expense_category ORDER BY sortOrder ASC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM expense_category ORDER BY sortOrder ASC, sortKey ASC, name ASC, id ASC")
     suspend fun categories(): List<ExpenseCategoryEntity>
 
     @Query("SELECT * FROM expense_category WHERE id = :id")
     suspend fun category(id: String): ExpenseCategoryEntity?
 
-    /** A category with this name, ignoring case: a second `Travel` is refused rather than filed twice. */
-    @Query("SELECT * FROM expense_category WHERE name = :name COLLATE NOCASE LIMIT 1")
-    suspend fun categoryNamed(name: String): ExpenseCategoryEntity?
+    /**
+     * The categories whose name has this sort key (schema 29): the candidates for "a category with this name". The repository picks
+     * the one whose name is the same to a person (`NameSortKey.sameName`), so a second `Travel` or `Café` is refused rather than filed
+     * twice.
+     */
+    @Query("SELECT * FROM expense_category WHERE sortKey = :sortKey ORDER BY name ASC, id ASC")
+    suspend fun categoriesWithSortKey(sortKey: String): List<ExpenseCategoryEntity>
 
     /** Adds the categories whose ids are not there yet; a built-in category that exists is left as it is. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -36,8 +40,9 @@ interface ExpenseDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCategory(category: ExpenseCategoryEntity)
 
-    @Query("UPDATE expense_category SET name = :name WHERE id = :id")
-    suspend fun renameCategory(id: String, name: String)
+    /** Renames a category; [sortKey] is `NameSortKey.of(name)`, written with it (schema 29). */
+    @Query("UPDATE expense_category SET name = :name, sortKey = :sortKey WHERE id = :id")
+    suspend fun renameCategory(id: String, name: String, sortKey: String)
 
     /** Removes a category; its entries stay, with no category (the foreign key clears them). */
     @Query("DELETE FROM expense_category WHERE id = :id")

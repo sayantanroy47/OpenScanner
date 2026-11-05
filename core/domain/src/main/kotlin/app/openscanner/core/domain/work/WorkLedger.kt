@@ -79,6 +79,9 @@ enum class FailReason(val key: String) {
 
     /** The destination said no (a full drive, a rejected file). */
     REFUSED("refused"),
+
+    /** A send to the folder ran with no folder chosen (F2): the person has to choose one in Settings. */
+    NO_FOLDER("no_folder"),
     UNKNOWN("unknown"),
     ;
 
@@ -138,11 +141,15 @@ data class WorkCounts(
     val failed: Int = 0,
     val done: Int = 0,
 ) {
-    /** Running, waiting or queued: the chip's "3 working". */
-    val active: Int get() = running + waiting + queued
+    /**
+     * Running: the chip's "3 working". A job that waits (for the charger, Wi-Fi, a retry) or is queued is idle until its condition
+     * holds, so it is on the sheet but is not working; the reading that waits for the charger on an unplugged phone was "1 working"
+     * for a whole session (D5-007).
+     */
+    val active: Int get() = running
 
-    /** The chip shows while anything is active or has failed (P2), and hides otherwise. */
-    val showsChip: Boolean get() = active > 0 || failed > 0
+    /** The chip shows while a job runs or has failed (P2), and hides otherwise. */
+    val showsChip: Boolean get() = running > 0 || failed > 0
 
     companion object {
         fun of(items: List<WorkItem>): WorkCounts = WorkCounts(

@@ -3,6 +3,7 @@ package app.openscanner.core.domain.pii
 
 import app.openscanner.core.domain.extract.DateParser
 import app.openscanner.core.domain.extract.MrzFinder
+import app.openscanner.core.domain.proactive.EntityFinder
 import app.openscanner.engine.imaging.RedactRegion
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrWord
@@ -13,7 +14,8 @@ import java.util.Locale
  * The kinds of personal data the share-safe check looks for (FR-AI-018, FR-SND-018).
  *
  * The declaration order is the priority order: when two findings claim the same characters, the earlier kind wins. A
- * passport zone is the most certain thing on a page, and a date of birth is the least, because a date is a date.
+ * passport zone is the most certain thing on a page, and a date of birth is the least certain of the numbers, because a date is a
+ * date. A postal address is last: it has no check digit, so any number the other kinds claim is theirs.
  */
 enum class PiiKind {
     PASSPORT_ZONE,
@@ -25,6 +27,14 @@ enum class PiiKind {
     EMAIL,
     PHONE,
     DATE_OF_BIRTH,
+
+    /**
+     * A street address, or a postcode written the way one country writes it (A3-015). Found by its shape alone, with no check digit,
+     * so it is offered for the person to keep or untick like every finding, and only the shapes that a reference number does not
+     * share are taken: a street word after a house number, a British, Canadian or Dutch postcode, a US state and ZIP after a city,
+     * and five or four digits before a town only on the line next to a street.
+     */
+    POSTAL_ADDRESS,
 }
 
 /**
@@ -48,7 +58,9 @@ data class PiiFinding(
  *
  * The recogniser gives words with boxes, so a finding is reported only when every word it covers has a box: a number the
  * masked copy cannot paint over is not offered as masked. Every kind is accepted only when its published check passes
- * (see [PiiValidators]); a bare pattern never reports. Passport zones are found by their check digits, through [MrzFinder].
+ * (see [PiiValidators]); a bare pattern never reports. Passport zones are found by their check digits, through [MrzFinder]. The one
+ * exception is [PiiKind.POSTAL_ADDRESS], which has no check to pass: only shapes a reference number does not share are taken, it
+ * loses every overlap to the other kinds, and, like every finding, it is a mask the person can untick (A3-015).
  */
 object PiiDetector {
     /** Padding around a located word, as a fraction of the page, so the black box covers the ink's edges. */
@@ -67,6 +79,8 @@ object PiiDetector {
     private val PHONE = Regex("(?<![A-Za-z0-9+])\\+?\\(?\\d[\\d ().\\-]{5,20}\\d(?![A-Za-z0-9])")
     private val GROUPED_PHONE = Regex("\\(\\d{3}\\)\\s?\\d{3}[-. ]\\d{4}|\\d{3}[-. ]\\d{3}[-. ]\\d{4}|\\d{5}[ -]\\d{5}")
     private val PHONE_WORD = Regex("\\b(tel|telephone|phone|mobile|mob|fax|whatsapp|contact|cell)\\b", RegexOption.IGNORE_CASE)
+    /** A run of digits in day, month, year or year, month, day order: a date, which a phone label beside it does not make a number. */
+    private val DATE_SHAPED = Regex("\\d{1,2}[.\\-]\\d{1,2}[.\\-]\\d{2,4}|\\d{4}[.\\-]\\d{1,2}[.\\-]\\d{1,2}")
     private val SSN = Regex("(?<![\\d-])\\d{3}-\\d{2}-\\d{4}(?![\\d-])")
     private val PAN = Regex("(?<![A-Za-z0-9])[A-Z]{5}\\d{4}[A-Z](?![A-Za-z0-9])")
     private val IBAN_HEAD = Regex("[A-Z]{2}\\d{2}")
@@ -81,6 +95,32 @@ object PiiDetector {
     // Letters, not only A-Z: the month of a German, French or Portuguese date carries umlauts and accents (`März`, `février`).
     private val DAY_MONTH_YEAR = Regex("(?<![\\p{L}\\d])(\\d{1,2})\\s+(\\p{L}{3,12})\\.?,?\\s+(\\d{4})(?!\\d)")
     private val MONTH_DAY_YEAR = Regex("(?<![\\p{L}\\d])(\\p{L}{3,12})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})(?!\\d)")
+    // Postcodes by country, each a shape a reference number does not have. Upper case as the post office writes them.
+    /** A British postcode in its written form, outward and inward parts with their space (`SW1A 1AA`, `M1 1AE`). */
+    private val UK_POSTCODE = Regex("""(?<![A-Za-z0-9])(?:GIR 0AA|[A-PR-UWYZ][A-HK-Y]?\d[A-Z\d]? \d[ABD-HJLNP-UW-Z]{2})(?![A-Za-z0-9])""")
+
+    /** A Canadian postal code, with its space (`K1A 0B1`): letters D, F, I, O, Q and U are never used. */
+    private val CA_POSTCODE = Regex("""(?<![A-Za-z0-9])[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z] \d[ABCEGHJ-NPRSTV-Z]\d(?![A-Za-z0-9])""")
+
+    /**
+     * A US city, its state and its ZIP code (`Springfield, IL 62701`, `Austin, TX 78701-1234`). The comma is required: `ID 12345` on its
+     * own is an identity number as often as it is Idaho.
+     */
+    private val US_CITY_STATE_ZIP = Regex(
+        """(?<![\p{L}\d])\p{Lu}[\p{L}.'\-]*(?: \p{Lu}[\p{L}.'\-]*){0,2}, """ +
+            """(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|""" +
+            """PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY) \d{5}(?:-\d{4})?(?!\d)""",
+    )
+
+    /** A Dutch postcode and its town (`1012 AB Amsterdam`): four digits, two capitals, and the town, which a reference does not have. */
+    private val NL_POSTCODE = Regex("""(?<![\p{L}\d])[1-9]\d{3} ?(?!SA|SD|SS)[A-Z]{2} \p{Lu}\p{Ll}+""")
+
+    /**
+     * Five or four digits and a town (`10115 Berlin`, `75008 Paris`, `1010 Wien`): the form most of Europe uses, and also the form of
+     * `2024 Annual`, so it is taken only on a line next to a street.
+     */
+    private val TOWN_POSTCODE = Regex("""(?<![\p{L}\d])\d{4,5} \p{Lu}\p{Ll}+(?:[ \-]\p{Lu}\p{Ll}+)?""")
+
     private val MONTH_NAMES = listOf(
         "january", "february", "march", "april", "may", "june",
         "july", "august", "september", "october", "november", "december",
@@ -96,6 +136,8 @@ object PiiDetector {
         val zoneLines = passportZone(page, findings, pageIndex)
         // One check digit cannot tell an Aadhaar number from a reference number, so the card's own wording has to be on the page.
         val aadhaarContext = AADHAAR_WORDS.containsMatchIn(page.text)
+        // The lines that hold a street, so a town and its postcode on the line next to one is read as the rest of the address.
+        val streetLines = page.lines.indices.filterTo(HashSet()) { EntityFinder.STREET.containsMatchIn(page.lines[it].text) }
         page.lines.forEachIndexed { lineIndex, line ->
             if (lineIndex in zoneLines) return@forEachIndexed
             val text = LineText(line.words)
@@ -103,7 +145,8 @@ object PiiDetector {
             val labelNear = (lineIndex - 1..lineIndex + 1).any { index ->
                 page.lines.getOrNull(index)?.let { DOB_KEYWORD.containsMatchIn(it.text) } == true
             }
-            resolve(spansOf(text, today, aadhaarContext, labelNear)).forEach { span ->
+            val streetNear = (lineIndex - 1..lineIndex + 1).any { it in streetLines }
+            resolve(spansOf(text, today, aadhaarContext, labelNear, streetNear)).forEach { span ->
                 val region = regionOf(text, span) ?: return@forEach
                 findings += PiiFinding(
                     id = "$pageIndex-${findings.size}",
@@ -172,7 +215,13 @@ object PiiDetector {
         }
     }
 
-    private fun spansOf(line: LineText, today: LocalDate, aadhaarContext: Boolean, labelNear: Boolean): List<Span> = buildList {
+    private fun spansOf(
+        line: LineText,
+        today: LocalDate,
+        aadhaarContext: Boolean,
+        labelNear: Boolean,
+        streetNear: Boolean,
+    ): List<Span> = buildList {
         addAll(emailSpans(line))
         addAll(phoneSpans(line))
         addAll(ssnSpans(line))
@@ -181,6 +230,28 @@ object PiiDetector {
         addAll(ibanSpans(line))
         if (aadhaarContext) addAll(aadhaarSpans(line))
         addAll(birthDateSpans(line, today, labelNear))
+        addAll(addressSpans(line, streetNear))
+    }
+
+    /**
+     * The parts of a postal address on one line (A3-015): a street with its number, and a postcode in a shape only a postcode has. A
+     * town after five or four digits is taken only when [streetNear] says a street is on this line or the next.
+     */
+    private fun addressSpans(line: LineText, streetNear: Boolean): List<Span> {
+        val patterns = buildList {
+            add(EntityFinder.STREET)
+            add(UK_POSTCODE)
+            add(CA_POSTCODE)
+            add(US_CITY_STATE_ZIP)
+            add(NL_POSTCODE)
+            if (streetNear) add(TOWN_POSTCODE)
+        }
+        return patterns.flatMap { pattern ->
+            pattern.findAll(line.text).map { match ->
+                val shown = match.value.trimEnd()
+                Span(PiiKind.POSTAL_ADDRESS, match.range.first, match.range.first + shown.length, last4 = "")
+            }.toList()
+        }
     }
 
     /** Keeps the highest-priority span wherever spans overlap, so one number is reported once. */
@@ -219,7 +290,7 @@ object PiiDetector {
     private fun phoneSpans(line: LineText): List<Span> {
         val keyword = PHONE_WORD.containsMatchIn(line.text)
         return PHONE.findAll(line.text)
-            .filter { match -> phoneAccepted(match.value, keyword) }
+            .filter { match -> !DATE_SHAPED.matches(match.value) && phoneAccepted(match.value, keyword) }
             .map { Span(PiiKind.PHONE, it.range.first, it.range.last + 1, last4 = digitsOf(it.value).takeLast(4)) }
             .toList()
     }

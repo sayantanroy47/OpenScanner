@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.data.versions.VersionRecord
 import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsEmptyState
@@ -45,8 +48,8 @@ import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.osAssistedViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.util.Date
+import java.time.ZoneId
+import java.util.Locale
 
 /**
  * The versions of one document (FR-LIB-012, phase 5.5, R.14a): every saved version, newest first, on the workbench list frame, with a
@@ -115,7 +118,11 @@ fun HistoryContent(
 @Composable
 private fun HistoryBody(state: HistoryUiState, onAction: (HistoryAction) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    // The picked version's preview and Restore sit below the list; when one is picked the screen scrolls down to them (A9e-020).
+    val selectedRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(state.selectedId) {
+        if (state.selectedId != null) selectedRequester.bringIntoView()
+    }
     Column(
         modifier
             .verticalScroll(rememberScrollState())
@@ -144,7 +151,7 @@ private fun HistoryBody(state: HistoryUiState, onAction: (HistoryAction) -> Unit
                     title = stringResource(
                         R.string.os_feature_history_impl_row_title,
                         stringResource(toolLabelRes(version.tool)),
-                        dateFormat.format(Date(version.createdAt)),
+                        versionStamp(version.createdAt),
                     ),
                     subtitle = Formatter.formatShortFileSize(context, version.sizeBytes),
                     onClick = { onAction(HistoryAction.Select(version.id)) },
@@ -153,12 +160,14 @@ private fun HistoryBody(state: HistoryUiState, onAction: (HistoryAction) -> Unit
         }
 
         state.versions.firstOrNull { it.id == state.selectedId }?.let { selected ->
-            SelectedVersion(
-                version = selected,
-                preview = state.preview,
-                confirming = state.confirmingDelete,
-                onAction = onAction,
-            )
+            Column(Modifier.fillMaxWidth().bringIntoViewRequester(selectedRequester)) {
+                SelectedVersion(
+                    version = selected,
+                    preview = state.preview,
+                    confirming = state.confirmingDelete,
+                    onAction = onAction,
+                )
+            }
         }
 
         state.message
@@ -212,9 +221,7 @@ private fun SelectedVersion(
     if (confirming) {
         // A version has no Trash: deleting one is for good, so it asks, naming the version and the space it frees (Y1).
         val context = LocalContext.current
-        val made = remember(version.createdAt) {
-            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(version.createdAt))
-        }
+        val made = remember(version.createdAt) { versionStamp(version.createdAt) }
         ConfirmSheet(
             title = stringResource(R.string.os_feature_history_impl_delete_title, made),
             consequence = stringResource(
@@ -261,3 +268,16 @@ private fun PagePreview(page: HistoryPreview.Page) {
 
 /** A preview once it is decoded. [bitmap] is null when the bytes would not decode. */
 private class DecodedPreview(val bitmap: ImageBitmap?)
+
+/**
+ * When a version was made, as "Oct 26, 2026, 4:57 PM": the medium date, with its year (an old version needs it), and the clock time,
+ * both in the words the rest of the app uses (OsDates). Pure, so the layout is tested on the host.
+ */
+internal fun versionStamp(
+    createdAt: Long,
+    locale: Locale = Locale.getDefault(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val time = OsDates.at(createdAt, zone)
+    return "${OsDates.date(time.toLocalDate(), locale)}, ${OsDates.clock(time, locale)}"
+}

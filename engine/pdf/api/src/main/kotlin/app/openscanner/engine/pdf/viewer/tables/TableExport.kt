@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.viewer.tables
 
+import app.openscanner.core.model.CsvCell
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -55,10 +56,14 @@ object TableExport {
         return out.toString()
     }
 
-    /** A CSV field: quoted when it holds a separator, a quote or a line break. */
+    /**
+     * A CSV field: neutralised against spreadsheet formulas by the app's one rule ([CsvCell.safe], A4a-006: a cell read off a PDF
+     * that starts with `=` would run as a formula in Excel), then quoted when it holds a separator, a quote or a line break.
+     */
     internal fun csvField(value: String): String {
-        val needsQuotes = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
-        return if (needsQuotes) "\"" + value.replace("\"", "\"\"") + "\"" else value
+        val safe = CsvCell.safe(value)
+        val needsQuotes = safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        return if (needsQuotes) "\"" + safe.replace("\"", "\"\"") + "\"" else safe
     }
 
     /** XML text: the five predefined escapes, and characters XML cannot carry dropped. */

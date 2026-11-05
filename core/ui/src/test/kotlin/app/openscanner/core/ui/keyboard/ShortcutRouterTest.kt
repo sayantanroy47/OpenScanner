@@ -50,6 +50,71 @@ class ShortcutRouterTest {
     }
 
     @Test
+    fun undo_is_answered_when_no_text_field_has_focus() {
+        val router = ShortcutRouter(canGoBack = { true }, back = {})
+        var undone = 0
+        router.dispatcher.register {
+            if (it == OsShortcut.UNDO) undone++
+            it == OsShortcut.UNDO
+        }
+
+        assertTrue(router.handle(OsShortcut.UNDO))
+        assertEquals(1, undone)
+    }
+
+    @Test
+    fun a_focused_text_field_keeps_undo_delete_and_escape() {
+        var backs = 0
+        val router = ShortcutRouter(canGoBack = { true }, back = { backs++ })
+        var offered = 0
+        router.dispatcher.register {
+            offered++
+            true
+        }
+        router.dispatcher.textFieldFocus.enter()
+
+        assertFalse(router.handle(OsShortcut.UNDO))
+        assertFalse(router.handle(OsShortcut.DELETE))
+        assertFalse(router.handle(OsShortcut.BACK))
+        assertEquals(0, offered)
+        assertEquals(0, backs)
+    }
+
+    @Test
+    fun a_focused_text_field_still_lets_the_navigation_chords_answer() {
+        val router = ShortcutRouter(canGoBack = { true }, back = {})
+        var searched = 0
+        router.dispatcher.register {
+            if (it == OsShortcut.SEARCH) searched++
+            it == OsShortcut.SEARCH
+        }
+        router.dispatcher.textFieldFocus.enter()
+
+        assertTrue(router.handle(OsShortcut.SEARCH))
+        assertEquals(1, searched)
+    }
+
+    @Test
+    fun undo_is_answered_again_once_the_field_lets_go() {
+        val router = ShortcutRouter(canGoBack = { true }, back = {})
+        var undone = 0
+        router.dispatcher.register {
+            if (it == OsShortcut.UNDO) undone++
+            it == OsShortcut.UNDO
+        }
+        router.dispatcher.textFieldFocus.enter()
+        router.dispatcher.textFieldFocus.enter()
+        router.dispatcher.textFieldFocus.leave()
+
+        assertFalse(router.handle(OsShortcut.UNDO))
+
+        router.dispatcher.textFieldFocus.leave()
+
+        assertTrue(router.handle(OsShortcut.UNDO))
+        assertEquals(1, undone)
+    }
+
+    @Test
     fun escape_is_never_offered_to_the_claims() {
         val router = ShortcutRouter(canGoBack = { true }, back = {})
         var offered = 0

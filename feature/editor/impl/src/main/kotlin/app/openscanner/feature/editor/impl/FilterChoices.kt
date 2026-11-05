@@ -6,7 +6,7 @@ import androidx.compose.ui.res.stringResource
 import app.openscanner.core.model.FilterIds
 
 /**
- * The five looks the review offers as single-tap chips under the page (R.11, R2): Auto, Original, Colour, Gray and B&W.
+ * The common looks the review offers first as single-tap chips under the page (R.11, R2): Auto, Original, Colour, Gray and B&W.
  * Any other filter the app registers stays reachable by its id, so a filter module is still a module rather than an edit here.
  */
 internal val FILTER_CHOICES: List<String> = listOf(

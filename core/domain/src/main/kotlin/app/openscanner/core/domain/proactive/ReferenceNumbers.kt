@@ -37,7 +37,7 @@ object ReferenceNumbers {
     }
 
     private val LABELLED = Regex(
-        """(?i)(?<!\p{L})(?:invoice|inv|rechnung|rechnungs-?nr|policy|police|order|bestell\w*|booking|reference|ref|referenz|""" +
+        """(?iu)(?<!\p{L})(?:invoice|inv|rechnung|rechnungs-?nr|policy|police|order|bestell\w*|booking|reference|ref|referenz|""" +
             """contract|vertrag|claim|schaden|account|konto|customer|kunde|case|ticket|serial|serien|facture|factura|""" +
             """fattura|number|nummer|no|nr|número|numero)\b\.?\s*""" +
             """(?:(?:no|nr|number|nummer|num|id|n°|#)\.?\s*)?[:#]?\s*""" +

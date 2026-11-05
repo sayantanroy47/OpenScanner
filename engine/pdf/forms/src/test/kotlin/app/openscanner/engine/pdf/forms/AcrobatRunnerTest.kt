@@ -24,14 +24,17 @@ class AcrobatRunnerTest {
 
     @Test
     fun `the percent format call writes the number with a sign`() {
-        assertThat(AcrobatRunner.format("AFPercent_Format(2, 0);", "15")).isEqualTo(ScriptOutcome.Ran("15.00%"))
+        assertThat(AcrobatRunner.format("AFPercent_Format(2, 0);", "15")).isEqualTo(ScriptOutcome.Ran("1,500.00%"))
+        assertThat(AcrobatRunner.format("AFPercent_Format(2, 0);", "15%")).isEqualTo(ScriptOutcome.Ran("15.00%"))
     }
 
     @Test
     fun `the date format calls write the value in the named or indexed pattern`() {
         assertThat(AcrobatRunner.format("AFDate_FormatEx(\"mm/dd/yyyy\");", "3/4/2026")).isEqualTo(ScriptOutcome.Ran("03/04/2026"))
-        assertThat(AcrobatRunner.format("AFDate_Format(0);", "3/4/2026")).isEqualTo(ScriptOutcome.Ran("3/4"))
-        assertThat(AcrobatRunner.format("AFDate_Format(9);", "3/4/2026")).isEqualTo(ScriptOutcome.Ran("March-26"))
+        // A numeric date in another pattern could be March or April, so it is left as typed (A12b-023); an ISO date cannot be misread.
+        assertThat(AcrobatRunner.format("AFDate_Format(0);", "3/4/2026")).isEqualTo(ScriptOutcome.Ran("3/4/2026"))
+        assertThat(AcrobatRunner.format("AFDate_Format(0);", "2026-03-04")).isEqualTo(ScriptOutcome.Ran("3/4"))
+        assertThat(AcrobatRunner.format("AFDate_Format(9);", "2026-03-04")).isEqualTo(ScriptOutcome.Ran("March-26"))
         assertThat(AcrobatRunner.format("AFDate_Format(40);", "3/4/2026")).isEqualTo(ScriptOutcome.Ran("3/4/2026"))
     }
 
@@ -58,7 +61,7 @@ class AcrobatRunnerTest {
 
     @Test
     fun `the first format call of a script decides`() {
-        assertThat(AcrobatRunner.format("AFPercent_Format(0, 0); AFNumber_Format(2);", "7")).isEqualTo(ScriptOutcome.Ran("7%"))
+        assertThat(AcrobatRunner.format("AFPercent_Format(0, 0); AFNumber_Format(2);", "7%")).isEqualTo(ScriptOutcome.Ran("7%"))
     }
 
     // --- keystroke and commit ------------------------------------------------------------------

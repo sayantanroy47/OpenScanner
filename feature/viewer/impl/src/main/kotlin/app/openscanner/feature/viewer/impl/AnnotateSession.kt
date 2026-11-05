@@ -14,9 +14,12 @@ import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
 import app.openscanner.engine.pdf.annot.PdfTextQuads
 import app.openscanner.engine.pdf.annot.ReviewStatus
+import app.openscanner.engine.pdf.forms.FormScripts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +50,15 @@ internal class AnnotateSession(
     private val snapshot: suspend () -> Boolean,
     /** The moment a dynamic stamp is placed at; the viewer passes the clock, a test passes a fixed time. */
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
+    /** The height of a page in points, so a new callout's pointer stays on the page; null when it is not known. */
+    private val pageHeightOf: (Int) -> Float? = { null },
+    /**
+     * Keeps every annotation of the document while changes are not saved, so a process killed before the next save does not lose
+     * them (A7b-014). Called on the queue once the person has paused after a change; not called when nothing is unsaved.
+     */
+    private val keepUnsaved: suspend (List<PdfAnnotation>) -> Unit = {},
+    /** Forgets the kept copy once the changes are in the file (A7b-014). Called after a write that succeeded, never after a failed one. */
+    private val forgetUnsaved: suspend () -> Unit = {},
 ) {
     private val mutable = MutableStateFlow(
         AnnotateUi(
@@ -61,6 +73,12 @@ internal class AnnotateSession(
 
     private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private val history = UndoHistory<AnnotateEdit>()
+
+    /** The keep waiting for the person to pause; each change starts it again, so it runs once the changes have settled. */
+    private var keepJob: Job? = null
+
+    /** The keep as a step on the queue, one instance, so the queue can tell it from a change. */
+    private val keepStep: suspend () -> Unit = { keepNow() }
 
     /**
      * The annotations of each page as last read. Only the queue touches it. A page not kept is read from the document again, which
@@ -93,6 +111,9 @@ internal class AnnotateSession(
             for (step in queue) {
                 try {
                     step()
+                    // Any change, from any step, leaves the document with unsaved changes until it is saved; the keep is then due. The keep
+                    // itself changes nothing, so it does not start the keep again: that would rewrite the copy every pause until a save.
+                    if (step !== keepStep && document.hasUnsavedChanges()) scheduleKeep()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failed: Exception) {
@@ -116,6 +137,9 @@ internal class AnnotateSession(
             is AnnotateAction.SetOpacity -> send { setOpacity(action.opacity) }
             is AnnotateAction.SetFill -> send { setFill(action.color) }
             AnnotateAction.ToggleFingerDraws -> mutable.update { it.copy(fingerDraws = !it.fingerDraws) }
+            // Palm rejection for a stylus user, once: the person can turn finger drawing back on with the Finger chip (D3-017).
+            AnnotateAction.StylusSeen -> mutable.update { if (it.stylusSeen) it else it.copy(stylusSeen = true, fingerDraws = false) }
+            AnnotateAction.CancelGesture -> send { cancelGesture() }
             AnnotateAction.FinishShape -> send { finishPoly() }
             AnnotateAction.SaveFavourite -> send { saveFavourite() }
             is AnnotateAction.UseFavourite -> send { useFavourite(action.index) }
@@ -159,21 +183,68 @@ internal class AnnotateSession(
      * Writes what is unsaved, for when the viewer closes. It is awaited by the caller, so it runs even after the screen's scope
      * has been cancelled, and the steps still queued are run first, in the order they were sent: the queue itself stops with that
      * scope. Returns false when the changes were not saved; the file is then as it was before the failed write.
+     *
+     * A failed close keeps the edits in memory, marked unsaved, with [AnnotateMessage.SAVE_FAILED] on the state, so the failure is
+     * visible and nothing is lost. Calling [finish] again tries the same write again.
      */
     suspend fun finish(): Boolean {
         drainQueue()
         if (!document.hasUnsavedChanges()) return true
         // The version comes first, as in save(): when it cannot be kept the file is not written (FR-LIB-012).
-        if (!snapshot()) return false
+        if (!snapshot()) return failedClose()
         return try {
             document.save()
+            forgetKept()
             true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failed: Exception) {
             OsLog.e("AnnotateSession", "save on close failed", failed)
-            false
+            failedClose()
         }
+    }
+
+    /**
+     * Every annotation of the document as it is now, saved or not, for a recovery copy when the save on close keeps failing (A7-011).
+     * It is read after [finish] has failed, so the list is the one the person would have saved.
+     */
+    suspend fun unsavedAnnotations(): List<PdfAnnotation> = allAnnotations()
+
+    /**
+     * Starts the keep again: it runs once no change has come for [KEEP_DELAY_MS], as a step on the queue, so it reads the annotations
+     * in the order the changes were made.
+     */
+    private fun scheduleKeep() {
+        keepJob?.cancel()
+        keepJob = scope.launch {
+            delay(KEEP_DELAY_MS)
+            send(keepStep)
+        }
+    }
+
+    /** Keeps every annotation of the document if the changes are still unsaved. A failed read or keep is logged; the save still runs. */
+    private suspend fun keepNow() {
+        if (!document.hasUnsavedChanges()) return
+        try {
+            keepUnsaved(allAnnotations())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            OsLog.w("AnnotateSession", "the unsaved annotations could not be kept: ${failed.javaClass.simpleName}")
+        }
+    }
+
+    /** The changes are in the file, so the kept copy is no longer needed: a keep that is still waiting is dropped too. */
+    private suspend fun forgetKept() {
+        keepJob?.cancel()
+        keepJob = null
+        forgetUnsaved()
+    }
+
+    /** The close could not write the changes: they stay in the document and on the state, marked unsaved, and the person is told. */
+    private fun failedClose(): Boolean {
+        mutable.update { it.copy(unsaved = true, message = AnnotateMessage.SAVE_FAILED) }
+        return false
     }
 
     /** Runs the steps still in the queue, in order. A step that fails leaves the document as it was, as it does while the queue runs. */
@@ -230,8 +301,13 @@ internal class AnnotateSession(
                 selection = if (tool == AnnotateTool.SELECT) it.selection else null,
                 picture = if (tool == AnnotateTool.IMAGE) it.picture else null,
                 voice = null,
-                // The arrow tool draws its line with an arrow at the finish; the other tools keep the ends the person chose.
-                lineEnd = if (tool.lineEnding != PdfLineEnding.NONE) tool.lineEnding else it.lineEnd,
+                // The arrow tool draws its line with an arrow at the finish. Leaving it puts the finish back to none, so the Line tool
+                // does not keep that arrow; the other tools keep the ends the person chose.
+                lineEnd = when {
+                    tool.lineEnding != PdfLineEnding.NONE -> tool.lineEnding
+                    it.tool.lineEnding != PdfLineEnding.NONE -> PdfLineEnding.NONE
+                    else -> it.lineEnd
+                },
             )
         }
         stroke = null
@@ -335,7 +411,12 @@ internal class AnnotateSession(
             AnnotateGesture.TEXT_MARKUP -> {
                 val kind = tool.kind ?: return
                 val text = charactersOf(action.page)
-                val at = AnnotateTextSelection.nearestCharacter(text, action.point) ?: return
+                val at = AnnotateTextSelection.nearestCharacter(text, action.point)
+                if (at == null) {
+                    // A scanned page with no text layer has nothing to mark: the person is told, not left with a tool that does nothing.
+                    mutable.update { it.copy(message = AnnotateMessage.NO_TEXT_TO_MARK) }
+                    return
+                }
                 markupAnchor = at
                 val quads = AnnotateTextSelection.quadsBetween(text, at, at)
                 mutable.update { it.copy(draft = AnnotateDraft.Markup(action.page, kind, quads)) }
@@ -345,6 +426,16 @@ internal class AnnotateSession(
             AnnotateGesture.TAP, AnnotateGesture.POLY, AnnotateGesture.PLACE_IMAGE -> Unit
             AnnotateGesture.PLACE_STAMP, AnnotateGesture.PLACE_VOICE -> Unit
         }
+    }
+
+    /**
+     * Drops the gesture in progress without writing it: a second finger came down, so the touch is a scroll or a zoom (D3-017). A
+     * polyline being built a tap at a time keeps its vertices.
+     */
+    private fun cancelGesture() {
+        stroke = null
+        gestureStart = null
+        mutable.update { if (it.draft == null || it.draft is AnnotateDraft.Poly) it else it.copy(draft = null) }
     }
 
     private suspend fun drag(action: AnnotateAction.Drag) {
@@ -513,6 +604,12 @@ internal class AnnotateSession(
                     StampContext(date = moment.toLocalDate(), time = moment.toLocalTime(), author = s.recent.reviewer, page = action.page),
                 ).trim()
                 if (text.isEmpty()) return
+                // The page font cannot draw every script; a stamp in one is refused here with the reason, as a typed comment is, rather than
+                // by the native writer with a generic refusal (A7b-004).
+                if (!FormScripts.canDraw(text)) {
+                    mutable.update { it.copy(message = AnnotateMessage.COMMENT_SCRIPT_NOT_DRAWABLE) }
+                    return
+                }
                 addAnnotation(
                     PdfAnnotation(
                         id = 0,
@@ -640,11 +737,16 @@ internal class AnnotateSession(
         setNumber(rawEdit.live, 0)
         val added = try {
             document.add(shape)
-        } catch (refused: PdfAnnotationException) {
-            // The shape was refused: the rough stroke goes back, so the page is as it was.
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (refused: Exception) {
+            // The shape was refused, or the write failed in another way: the rough stroke goes back, so the page is as it was. The
+            // rough stroke was already removed above, so any failure here must restore it, not only a refusal (A7b-002).
             val restored = try {
                 document.add(raw)
-            } catch (again: PdfAnnotationException) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (again: Exception) {
                 null
             }
             setNumber(rawEdit.live, restored?.id ?: 0)
@@ -705,6 +807,9 @@ internal class AnnotateSession(
         return true
     }
 
+    /** A gesture that writes nothing (a drag too small to be a shape) takes its drawn-on-release copy off the screen, which it was given. */
+    private fun unsettle() = mutable.update { it.copy(settling = null) }
+
     private suspend fun commitShape(draft: AnnotateDraft.Shape) {
         val tool = mutable.value.tool
         val box = AnnotateGeometry.normalized(draft.from, draft.to)
@@ -722,7 +827,7 @@ internal class AnnotateSession(
             }
             AnnotationKind.LINE -> {
                 val length = AnnotateGeometry.distance(draft.from, draft.to)
-                if (length < AnnotateGeometry.MIN_DRAG) return
+                if (length < AnnotateGeometry.MIN_DRAG) return unsettle()
                 val color = mutable.value.color
                 val width = mutable.value.width
                 val ends = listOf(draft.from, draft.to)
@@ -744,7 +849,7 @@ internal class AnnotateSession(
                 remember(color = color, width = width)
             }
             AnnotationKind.RECTANGLE, AnnotationKind.ELLIPSE -> {
-                if (tiny) return
+                if (tiny) return unsettle()
                 val color = mutable.value.color
                 val width = mutable.value.width
                 addAnnotation(
@@ -765,7 +870,7 @@ internal class AnnotateSession(
             }
             AnnotationKind.LINK -> {
                 // A link needs its address before it can be written, so the box is drawn first and the address typed into it.
-                if (tiny) return
+                if (tiny) return unsettle()
                 mutable.update { it.copy(pending = PendingText(draft.page, box, AnnotationKind.LINK, "")) }
             }
             else -> Unit
@@ -901,6 +1006,12 @@ internal class AnnotateSession(
             mutable.update { it.copy(message = AnnotateMessage.LINK_ADDRESS_INVALID) }
             return
         }
+        // A comment in a script the page font cannot draw is refused by the native writer, so it is refused here first: the box stays
+        // open with the text in it, and the person can change the words (the page font has no glyph for them).
+        if (pending.kind == AnnotationKind.FREE_TEXT && text.isNotEmpty() && !FormScripts.canDraw(text)) {
+            mutable.update { it.copy(message = AnnotateMessage.COMMENT_SCRIPT_NOT_DRAWABLE) }
+            return
+        }
         mutable.update { it.copy(pending = null) }
         if (text.isEmpty()) return
         val editing = pending.editing
@@ -931,7 +1042,7 @@ internal class AnnotateSession(
                 color = if (isNote) reviewerColor(s) else s.color,
                 contents = text,
                 fontSize = fontSizeFor(s.width),
-                callout = if (pending.callout) AnnotateGeometry.defaultCallout(pending.rect) else emptyList(),
+                callout = if (pending.callout) AnnotateGeometry.defaultCallout(pending.rect, pageHeightOf(pending.page)) else emptyList(),
                 author = if (isNote) s.recent.reviewer else "",
                 inReplyTo = pending.replyTo ?: 0,
             ),
@@ -1107,7 +1218,7 @@ internal class AnnotateSession(
             true
         }
         if (!flattened) {
-            mutable.update { it.copy(message = AnnotateMessage.NOTHING_TO_REMOVE) }
+            mutable.update { it.copy(message = AnnotateMessage.NOTHING_TO_FLATTEN) }
             return
         }
         history.clear()
@@ -1270,8 +1381,17 @@ internal class AnnotateSession(
             mutable.update {
                 it.copy(unsaved = false, message = if (quietWhenClean) null else AnnotateMessage.SAVED)
             }
+            forgetKept()
             true
         } catch (refused: PdfAnnotationException) {
+            mutable.update { it.copy(message = AnnotateMessage.SAVE_FAILED) }
+            false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            // A write that fails for another reason (the disk, a closed file) is a save that failed: the changes stay unsaved and
+            // the person is told so, not "a write was refused" with the unsaved mark left on.
+            OsLog.e("AnnotateSession", "save failed", failed)
             mutable.update { it.copy(message = AnnotateMessage.SAVE_FAILED) }
             false
         }
@@ -1344,6 +1464,9 @@ internal class AnnotateSession(
 
         /** How many pages' annotations and text are kept for the page being worked on and the ones next to it. */
         private const val PAGE_CACHE = 64
+
+        /** How long the person must pause after a change before the unsaved annotations are kept (A7b-014). */
+        private const val KEEP_DELAY_MS = 1_500L
 
         /** The least opacity a person can choose: an annotation that is almost invisible is not an annotation anyone can find. */
         private const val MIN_OPACITY = 0.1f

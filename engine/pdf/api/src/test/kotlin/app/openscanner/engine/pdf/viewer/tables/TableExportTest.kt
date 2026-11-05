@@ -117,4 +117,12 @@ class TableExportTest {
 
         assertThat(parts["xl/worksheets/sheet1.xml"]).contains("<sheetData></sheetData>")
     }
+
+    @Test
+    fun a_csv_field_that_a_spreadsheet_would_run_as_a_formula_is_written_as_text() {
+        assertThat(TableExport.csvField("=HYPERLINK(\"http://x\")")).isEqualTo("\"'=HYPERLINK(\"\"http://x\"\")\"")
+        assertThat(TableExport.csvField("@SUM(A1)")).isEqualTo("'@SUM(A1)")
+        // A negative amount stays a number a spreadsheet can add up.
+        assertThat(TableExport.csvField("-12.50")).isEqualTo("-12.50")
+    }
 }

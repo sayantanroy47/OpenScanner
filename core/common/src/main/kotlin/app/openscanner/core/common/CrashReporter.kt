@@ -58,7 +58,13 @@ class CrashReporter(
     override fun uncaughtException(thread: Thread, failure: Throwable) {
         // A crash handler that crashes hides the first crash: whatever goes wrong here is swallowed.
         runCatching { if (consent()) write(thread.name, failure) }
-        previous?.uncaughtException(thread, failure)
+        // With no handler before this one, the thread group prints the crash as the JVM would. Passing nothing on hid it.
+        val before = previous
+        if (before != null) {
+            before.uncaughtException(thread, failure)
+        } else {
+            thread.threadGroup?.uncaughtException(thread, failure)
+        }
     }
 
     /** Writes a report for [failure]; returns its file. Public so a test (and a handled failure) can ask for one. */

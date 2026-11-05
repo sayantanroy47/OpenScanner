@@ -26,7 +26,8 @@ class AcrobatDateTimeTest {
     fun `a date is written in the pattern`() {
         assertThat(AcrobatDateTime.formatDate("3/4/2026", "mm/dd/yyyy")).isEqualTo("03/04/2026")
         assertThat(AcrobatDateTime.formatDate("3/4/2026", "m/d/yyyy")).isEqualTo("3/4/2026")
-        assertThat(AcrobatDateTime.formatDate("3/4/2026", "dd-mm-yy")).isEqualTo("04-03-26")
+        // A numeric date is not read in another day and month order: the typed text is left as it is (A12b-023).
+        assertThat(AcrobatDateTime.formatDate("3/4/2026", "dd-mm-yy")).isEqualTo("3/4/2026")
     }
 
     @Test

@@ -56,6 +56,11 @@
     <string name="os_feature_pagetools_impl_organize_drop_here">Tap where the page should go. Tap it again to put it back.</string>
     <string name="os_feature_pagetools_impl_organize_save">Save changes</string>
     <string name="os_feature_pagetools_impl_organize_saved">Saved to this document.</string>
+    <!-- A signature on a page that was turned is taken off, because its corners are not turned with it: it is placed again (X7-006). -->
+    <plurals name="os_feature_pagetools_impl_organize_saved_signatures_taken">
+        <item quantity="one">Saved to this document. A signature on a turned page was taken off, so place it again.</item>
+        <item quantity="other">Saved to this document. %1$d signatures on turned pages were taken off, so place them again.</item>
+    </plurals>
     <string name="os_feature_pagetools_impl_menu_duplicate">Duplicate page</string>
     <string name="os_feature_pagetools_impl_menu_insert_blank">Insert blank page after</string>
     <string name="os_feature_pagetools_impl_menu_insert_document">Insert pages from a document</string>
@@ -71,8 +76,10 @@
     <string name="os_feature_pagetools_impl_merge_title">Merge documents</string>
     <string name="os_feature_pagetools_impl_merge_default_title">Merged document</string>
     <string name="os_feature_pagetools_impl_merge_add_header">Add documents</string>
-    <string name="os_feature_pagetools_impl_merge_empty">Add two or more PDF documents, then put them in the order their pages should follow.</string>
-    <string name="os_feature_pagetools_impl_merge_none_available">There are no other PDF documents in the library.</string>
+    <string name="os_feature_pagetools_impl_merge_empty">Add two or more documents, then put them in the order their pages should follow. A scan joins as its PDF copy.</string>
+    <string name="os_feature_pagetools_impl_merge_none_available">There are no other documents in the library to add.</string>
+    <string name="os_feature_pagetools_impl_merge_making_copy">Making a PDF copy of %1$s, so it can join the merge.</string>
+    <string name="os_feature_pagetools_impl_pdf_copy_name">%1$s (PDF)</string>
     <string name="os_feature_pagetools_impl_merge_output_header">The merged document</string>
     <string name="os_feature_pagetools_impl_merge_output_title">Title</string>
     <string name="os_feature_pagetools_impl_merge_per_file">One bookmark per file</string>
@@ -102,7 +109,14 @@
     <string name="os_feature_pagetools_impl_split_every_label">Pages in each part</string>
     <string name="os_feature_pagetools_impl_split_size_label">Largest part, in megabytes</string>
     <string name="os_feature_pagetools_impl_split_bookmarks_hint">Each top-level bookmark starts a part, and the pages before the first bookmark form one.</string>
-    <string name="os_feature_pagetools_impl_split_parts">%1$d parts</string>
+    <plurals name="os_feature_pagetools_impl_split_parts">
+        <item quantity="one">%1$d part</item>
+        <item quantity="other">%1$d parts</item>
+    </plurals>
+    <plurals name="os_feature_pagetools_impl_split_left_out">
+        <item quantity="one">Page %1$s is not in any part, so it is left out.</item>
+        <item quantity="other">Pages %1$s are not in any part, so they are left out.</item>
+    </plurals>
     <string name="os_feature_pagetools_impl_split_run">Split into parts</string>
     <string name="os_feature_pagetools_impl_split_unchanged">They are in your library. The original is unchanged.</string>
     <plurals name="os_feature_pagetools_impl_split_done">
@@ -164,7 +178,7 @@
 
     <!-- Tools hub entries (FR-LIB-009) -->
     <string name="os_feature_pagetools_impl_tool_merge_title">Merge documents</string>
-    <string name="os_feature_pagetools_impl_tool_merge_subtitle">Join several PDF documents into one, in order</string>
+    <string name="os_feature_pagetools_impl_tool_merge_subtitle">Join several documents, scans too, into one PDF, in order</string>
     <string name="os_feature_pagetools_impl_tool_split_title">Split PDF</string>
     <string name="os_feature_pagetools_impl_tool_split_subtitle">Cut a PDF by pages, size or bookmarks</string>
     <string name="os_feature_pagetools_impl_tool_compress_title">Make smaller</string>
@@ -240,6 +254,8 @@
     <string name="os_feature_pagetools_impl_workbench_images_done">%1$d images saved</string>
     <string name="os_feature_pagetools_impl_error_workbench_text">A stamp uses a character Helvetica cannot draw. Use plain Western characters.</string>
     <string name="os_feature_pagetools_impl_error_workbench_form">A number on this form does not read.</string>
+    <string name="os_feature_pagetools_impl_error_workbench_watermark">The watermark\'s opacity, angle or picture width is not a number. Fix it under Advanced, then run again.</string>
+    <string name="os_feature_pagetools_impl_organize_selected">Selected</string>
     <string name="os_feature_pagetools_impl_error_workbench_unknown_token">The header or footer has a token this tool does not know. Insert tokens with the chips under the field.</string>
     <string name="os_feature_pagetools_impl_error_crop_invalid">The crop margins leave no room for the page. Make them smaller.</string>
     <string name="os_feature_pagetools_impl_error_workbench_grid_changed">This tool works on the pages as the file has them. Make a new document from the pages first, then use the tool on it.</string>
@@ -260,6 +276,15 @@
     <string name="os_feature_pagetools_impl_error_workbench_nothing_to_split">There is no break page to split at.</string>
     <string name="os_feature_pagetools_impl_error_workbench_separators">Separator sheets need the barcode reader, which is not available on this device.</string>
     <string name="os_feature_pagetools_impl_error_workbench_ocr">No text recogniser is installed on this device, so the text layer cannot be made.</string>
+    <string name="os_feature_pagetools_impl_error_needs_copy">This is a scan. Make a PDF copy of it first, then open the tool on the copy. The scan is unchanged.</string>
+    <string name="os_feature_pagetools_impl_error_copy_failed">The PDF copy could not be made. The scan is unchanged.</string>
+    <string name="os_feature_pagetools_impl_error_source_denies_assembly">The owner of this file does not allow its pages to be taken out. Nothing was made.</string>
+    <string name="os_feature_pagetools_impl_error_merge_protected">These files have different passwords, so they cannot be merged into one protected file. Remove the passwords first.</string>
+    <string name="os_feature_pagetools_impl_error_edit_failed">The change could not be made. The document is unchanged.</string>
+    <string name="os_feature_pagetools_impl_error_restore_failed">The earlier version could not be put back. The file is unchanged.</string>
+    <string name="os_feature_pagetools_impl_error_engine">The PDF engine could not start on this phone, so nothing was changed.</string>
+    <string name="os_feature_pagetools_impl_error_export_format">That format is not available on this phone.</string>
+    <string name="os_feature_pagetools_impl_error_export_pdf_only">A PDF document can only be shared as a PDF.</string>
     <string name="os_feature_pagetools_impl_workbench_redo">Redo</string>
     <string name="os_feature_pagetools_impl_workbench_pick">Move this page</string>
     <string name="os_feature_pagetools_impl_workbench_drop_here">Drop before the tapped page</string>
@@ -338,6 +363,7 @@
         <item quantity="one">Merge %1$d document</item>
         <item quantity="other">Merge %1$d documents</item>
     </plurals>
+    <string name="os_feature_pagetools_impl_merge_add_one_more">Add one more document to merge.</string>
     <string name="os_feature_pagetools_impl_merge_order_header">Order of the pages</string>
     <string name="os_feature_pagetools_impl_merge_add_button">Add a document</string>
     <string name="os_feature_pagetools_impl_merge_advanced_names">Page ranges and passwords</string>
@@ -356,6 +382,7 @@
     <string name="os_feature_pagetools_impl_unlock_badge_open">No password</string>
     <string name="os_feature_pagetools_impl_unlock_desk_description">The first page, with its password state</string>
     <string name="os_feature_pagetools_impl_organize_working">Saving the page order</string>
+    <string name="os_feature_pagetools_impl_organize_extracting">Making the new document from the selected pages</string>
     <string name="os_feature_pagetools_impl_organize_desk_page">Page %1$d of %2$d</string>
     <string name="os_feature_pagetools_impl_organize_advanced_names">Duplicate, insert and extract</string>
     <string name="os_feature_pagetools_impl_organize_saved_title">Changes saved</string>
@@ -381,4 +408,13 @@
     <string name="os_feature_pagetools_impl_workbench_stamps_header">Stamps</string>
     <string name="os_feature_pagetools_impl_workbench_watermark_header">Watermark</string>
     <string name="os_feature_pagetools_impl_workbench_zip_done">The pages are unchanged. The ZIP holds their pictures.</string>
+    <string name="os_feature_pagetools_impl_organize_pick_up">Pick up page</string>
+    <string name="os_feature_pagetools_impl_error_stopped">Stopped. Nothing was changed.</string>
+    <string name="os_feature_pagetools_impl_workbench_footer_switch">Page numbers in the footer</string>
+    <string name="os_feature_pagetools_impl_workbench_also_writes">Also writes: %1$s.</string>
+    <string name="os_feature_pagetools_impl_workbench_also_header">the header</string>
+    <string name="os_feature_pagetools_impl_workbench_also_footer">page numbers</string>
+    <string name="os_feature_pagetools_impl_workbench_also_bates">Bates numbers</string>
+    <string name="os_feature_pagetools_impl_workbench_also_exhibit">exhibit labels</string>
+    <string name="os_feature_pagetools_impl_workbench_also_watermark">the watermark</string>
 </resources>

@@ -309,6 +309,8 @@ private fun Project.addHostTestDependencies() {
             add("testImplementation", catalog.findAlias(alias) ?: error("Missing alias '$alias'"))
         }
     }
+    // Robolectric 4.17 needs conscrypt-openjdk-uber on the classpath (its injector names OpenSSLProvider), so the artifact stays. The
+    // switch that matters is the sandbox's: see ROBOLECTRIC_JVM_ARGS, which turns Robolectric's Conscrypt installation off.
 }
 
 private val HOST_TEST_ALIASES = listOf(
@@ -380,6 +382,11 @@ private val ROBOLECTRIC_JVM_ARGS = listOf(
     "-XX:+EnableDynamicAgentLoading",
     "-Dfile.encoding=UTF-8",
     "-Djdk.attach.allowAttachSelf=true",
+    // Robolectric installs Conscrypt as a JCA provider in a test JVM once a Robolectric test has run. JDK 24's JarVerifier cannot
+    // initialise through Conscrypt's X.509 check, so every later javax.crypto lookup in that JVM (HmacSHA256 for backup keys and PDF
+    // owner passwords) fails with ExceptionInInitializerError. Host tests use the JDK's own providers, so Robolectric's Conscrypt
+    // installation is off for every test JVM (core:domain PdfPasswordsTest, ProtectionKeyTest).
+    "-Drobolectric.conscryptMode=OFF",
 )
 
 /**

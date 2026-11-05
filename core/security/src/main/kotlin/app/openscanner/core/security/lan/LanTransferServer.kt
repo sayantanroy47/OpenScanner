@@ -16,6 +16,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Collections
@@ -30,6 +31,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 /** Why a transfer server stopped (FR-SND-016). The screen says each one in its own words. */
 enum class LanStopReason {
@@ -55,13 +60,18 @@ interface LanServerEvents {
     fun onStopped(reason: LanStopReason) {}
 }
 
-/** Where a started server can be reached, and the PIN that opens it. */
+/** Where a started server can be reached, the PIN that opens it, and the certificate the browser should be shown. */
 class LanEndpoint(
-    /** `http://<Wi-Fi address>:<port>/`, the address the phone shows and puts in the QR code. */
+    /** `https://<Wi-Fi address>:<port>/`, the address the phone shows and puts in the QR code. */
     val url: String,
     val port: Int,
     /** Six digits, made with [SecureRandom]. */
     val pin: String,
+    /**
+     * The SHA-256 fingerprint of this session's certificate, as browsers show it: 32 upper-case hex pairs joined by colons
+     * (`3F:9A:...`). The phone shows it so the person can compare it with the browser's certificate viewer before typing the PIN.
+     */
+    val fingerprint: String,
 )
 
 /**
@@ -71,10 +81,17 @@ class LanEndpoint(
  * Stop or the screen leaves. Everything about it is chosen so that, while it runs, only the computer the person is sitting at
  * can take those files, and only those files:
  *
+ * - **It speaks HTTPS only** (A10-101). Each session makes a new P-256 key and a self-signed certificate for the Wi-Fi address
+ *   ([LanCertificate]), held in memory and gone when the server stops. The PIN, the session cookie and the files travel inside
+ *   TLS 1.2 or 1.3, so someone who can see the Wi-Fi's frames (an open network, a shared password) sees none of them. There is no
+ *   plain-HTTP port and no fallback: a browser that asks for `http://` gets no answer. The browser warns once per session that no
+ *   authority vouches for the certificate; the phone shows the certificate's fingerprint so the person can check it before they
+ *   go on (see [LanEndpoint.fingerprint]). The session cookie is `Secure`.
  * - **It listens on the Wi-Fi address alone**, on a random port. A loopback, unspecified or public address is refused, so it is
  *   never reachable from the mobile network or from another app through `localhost` (the debug-build [adbLoopback] listener
  *   aside, which exists only for the emulator).
- * - **It answers only its own subnet.** A peer outside the Wi-Fi's prefix is closed before a byte of its request is read.
+ * - **It answers only its own subnet.** A peer outside the Wi-Fi's prefix (never wider than a /16, see [LanAddress.sameSubnet])
+ *   is closed before a byte of its request is read, and before any TLS is spoken.
  * - **It asks for a PIN.** Six random digits shown on the phone; the browser posts them once and gets an `HttpOnly`,
  *   `SameSite=Strict` session cookie of 128 random bits. Five wrong PINs stop the server, and the screen says why.
  * - **It expires.** Ten minutes without a request (and with no download running), or an hour in all, stops it.
@@ -101,6 +118,11 @@ class LanTransferServer internal constructor(
      */
     private val adbLoopback: Boolean,
     private val clock: () -> Long,
+    /**
+     * The calendar time, for the certificate's validity only. Every timer (idle, one hour, request deadline, write stall) runs on
+     * [clock], which must not move when the person sets the calendar: a clock set back would otherwise extend the hour.
+     */
+    private val wallClock: () -> Long = clock,
     private val random: SecureRandom,
     private val tickMillis: Long,
     private val loopbackForTests: Boolean,
@@ -108,6 +130,10 @@ class LanTransferServer internal constructor(
     private enum class State { NEW, RUNNING, STOPPED }
 
     private class Listener(val socket: ServerSocket, val accepts: (ByteArray) -> Boolean)
+
+    /** This session's TLS, made in [start]: the socket factory that wraps each accepted connection. */
+    @Volatile
+    private var tls: SSLSocketFactory? = null
 
     private val state = AtomicReference(State.NEW)
     private val listeners = Collections.synchronizedList(mutableListOf<Listener>())
@@ -175,6 +201,18 @@ class LanTransferServer internal constructor(
             require(!inet.isAnyLocalAddress && !inet.isMulticastAddress) { "Not a unicast address" }
             require(loopbackForTests || (!inet.isLoopbackAddress && !address.isLoopback)) { "Loopback is never served" }
 
+            // The key and certificate first: a phone that cannot make them serves nothing rather than serving in the clear.
+            val certificate = LanCertificate.create(
+                commonName = "OpenScanner ${address.dotted}",
+                ipAddresses = if (adbLoopback && !address.isLoopback) listOf(address.octets, LOOPBACK) else listOf(address.octets),
+                dnsNames = if (adbLoopback) listOf("localhost") else emptyList(),
+                now = wallClock(),
+                random = random,
+            )
+            tls = tlsContext(certificate).socketFactory
+
+            // The listener is a plain socket: TLS is started on the pool thread that serves each connection, so a peer that is slow
+            // to finish its handshake holds one of the MAX_CONNECTIONS slots, never the accept loop.
             val main = ServerSocket()
             main.reuseAddress = false
             main.bind(InetSocketAddress(inet, 0), BACKLOG)
@@ -204,7 +242,12 @@ class LanTransferServer internal constructor(
             }
             ticker.scheduleWithFixedDelay({ checkExpiry() }, tickMillis, tickMillis, TimeUnit.MILLISECONDS)
             OsLog.i(TAG, "Serving ${tokens.size} files on port $port")
-            return LanEndpoint(url = "http://${address.dotted}:$port/", port = port, pin = pin)
+            return LanEndpoint(
+                url = "https://${address.dotted}:$port/",
+                port = port,
+                pin = pin,
+                fingerprint = LanCertificate.hexPairs(certificate.fingerprint),
+            )
         } catch (failure: Exception) {
             shutDown()
             state.set(State.STOPPED)
@@ -282,36 +325,41 @@ class LanTransferServer internal constructor(
             try {
                 pool.execute { serve(socket, peer) }
             } catch (full: RejectedExecutionException) {
-                busy(socket)
+                // A 503 would need a TLS handshake first, and doing one here would let a slow peer stall the accept loop. The fifth
+                // connection is closed instead; the browser shows it as a failed request, as it showed the 503 before.
+                runCatching { socket.close() }
             }
         }
     }
 
-    private fun busy(socket: Socket) {
-        runCatching {
-            socket.use {
-                it.soTimeout = READ_TIMEOUT_MILLIS
-                LanHttp.writeHead(
-                    it.getOutputStream(),
-                    LanHttp.SERVICE_UNAVAILABLE,
-                    listOf("Content-Length" to "0", "Connection" to "close", "Retry-After" to "2"),
-                )
-            }
-        }
-    }
-
+    /**
+     * Serves one connection. [socket] is the accepted TCP socket: it is what the stop sweep and the stall check close, because
+     * closing it ends a blocked TLS read or write at once, where closing the TLS layer would first try to send its own goodbye.
+     */
     private fun serve(socket: Socket, peer: ByteArray) {
         active += socket
+        // A stop that came after the accept but before this connection was registered closed the connections it knew about, not this
+        // one. The state is set before the sweep, so a connection registered after the sweep sees the stop here and is closed.
+        if (state.get() != State.RUNNING) {
+            active -= socket
+            runCatching { socket.close() }
+            return
+        }
         serving.incrementAndGet()
         var outcome = Outcome(stopAfter = null)
-        val counted = CountingOutputStream(StallWatch(socket, NoCloseOutputStream(socket)))
+        var secure: SSLSocket? = null
+        var counted: CountingOutputStream? = null
         var received = 0L
         var errorKey: String? = null
         try {
             socket.soTimeout = READ_TIMEOUT_MILLIS
             socket.tcpNoDelay = true
+            val channel = handshake(socket)
+            secure = channel
+            val out = CountingOutputStream(StallWatch(socket, NoCloseOutputStream(channel)))
+            counted = out
             val input = BufferedInputStream(
-                DeadlineInputStream(socket.getInputStream(), clock, clock() + REQUEST_DEADLINE_MILLIS),
+                DeadlineInputStream(channel.getInputStream(), clock, clock() + REQUEST_DEADLINE_MILLIS),
                 INPUT_BUFFER_BYTES,
             )
             val request = try {
@@ -319,11 +367,12 @@ class LanTransferServer internal constructor(
             } catch (refused: LanHttpException) {
                 received = refused.bytesRead
                 errorKey = ERROR_BAD_REQUEST
-                respondText(counted, refused.status)
-                counted.flush()
+                respondText(out, refused.status)
+                out.flush()
                 // The rest of an oversized request is still unread. Closing on it would reset the connection and the browser could
-                // lose the error it was just sent, so the reply is finished first and a bounded remainder is read and dropped.
-                socket.shutdownOutput()
+                // lose the error it was just sent, so the reply is finished first and a bounded remainder is read and dropped. A TLS
+                // stack that cannot half-close (Android's Conscrypt says so with an exception) skips the first step; the drain runs.
+                runCatching { channel.shutdownOutput() }
                 socket.soTimeout = DISCARD_TIMEOUT_MILLIS
                 discard(input)
                 null
@@ -331,23 +380,62 @@ class LanTransferServer internal constructor(
             if (request != null) {
                 received = request.bytesRead
                 lastActivity.set(clock())
-                outcome = handle(request, counted)
+                outcome = handle(request, out)
             }
-            counted.flush()
+            out.flush()
         } catch (failure: IOException) {
-            // A timeout, a reset, a browser's speculative connection that never sent anything: nothing more to answer.
+            // A timeout, a reset, a browser's speculative connection that never sent anything, a browser that turned the certificate
+            // down (it ends the handshake and asks the person first): nothing more to answer.
+            errorKey = ERROR_IO
+        } catch (failure: RuntimeException) {
+            // A TLS stack that refuses a setting or a malformed handshake with an unchecked exception: on a pool thread it would
+            // otherwise end the process, so it ends this connection instead.
+            OsLog.w(TAG, "Connection failed: ${failure.javaClass.simpleName}")
             errorKey = ERROR_IO
         } finally {
             lastActivity.set(clock())
             serving.decrementAndGet()
+            val sent = counted?.count ?: 0L
             // The row is written, and a lockout takes effect, before the connection closes: a browser that has read the whole reply
             // finds the ledger and the server's state already as the reply left them.
-            if (received > 0 || counted.count > 0) record(peer, counted.count, received, errorKey)
+            if (received > 0 || sent > 0) record(peer, sent, received, errorKey)
             outcome.stopAfter?.let { stop(it) }
             writingSince.remove(socket)
             active -= socket
+            // The TLS layer first, so a browser that read the whole reply also gets TLS's close_notify; then the socket, always.
+            runCatching { secure?.close() }
             runCatching { socket.close() }
         }
+    }
+
+    /**
+     * Wraps [socket] in this session's TLS as the server side and completes the handshake. The handshake is watched like a write,
+     * so a peer that starts one and never finishes it is closed by [checkExpiry] after [WRITE_STALL_MILLIS]; each of its reads is
+     * also bounded by the socket's read timeout.
+     */
+    private fun handshake(socket: Socket): SSLSocket {
+        val factory = tls ?: throw IOException("The server has no certificate")
+        val secure = factory.createSocket(socket, address.dotted, socket.port, true) as SSLSocket
+        secure.useClientMode = false
+        secure.enabledProtocols = secure.supportedProtocols.filter { it in TLS_PROTOCOLS }.toTypedArray()
+        writingSince[socket] = clock()
+        try {
+            secure.startHandshake()
+        } finally {
+            writingSince.remove(socket)
+        }
+        return secure
+    }
+
+    /** An SSLContext that presents [certificate] with its key, from a key store that exists only in memory. */
+    private fun tlsContext(certificate: LanCertificate): SSLContext {
+        val password = CharArray(0)
+        val store = KeyStore.getInstance(KeyStore.getDefaultType())
+        store.load(null, null)
+        store.setKeyEntry(KEY_ALIAS, certificate.keyPair.private, password, arrayOf(certificate.certificate))
+        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+        keys.init(store, password)
+        return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, random) }
     }
 
     private class Outcome(val stopAfter: LanStopReason?)
@@ -446,7 +534,7 @@ class LanTransferServer internal constructor(
                     out,
                     LanHttp.OK,
                     LanPages.login(strings, wrongPin = false, signedOut = true),
-                    extra = listOf("Set-Cookie" to "$COOKIE=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"),
+                    extra = listOf("Set-Cookie" to "$COOKIE=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"),
                 )
                 Outcome(null)
             }
@@ -465,7 +553,7 @@ class LanTransferServer internal constructor(
 
     private fun login(request: LanRequest, out: OutputStream, host: String): Outcome {
         val origin = request.header("origin")
-        if (origin != null && origin.lowercase() != "http://$host") {
+        if (origin != null && origin.lowercase() != "https://$host") {
             respondText(out, LanHttp.FORBIDDEN)
             return Outcome(null)
         }
@@ -475,33 +563,43 @@ class LanTransferServer internal constructor(
             respondHtml(out, LanHttp.UNAUTHORIZED, LanPages.login(strings, wrongPin = true, signedOut = false))
             return Outcome(null)
         }
-        return synchronized(loginLock) {
-            if (wrongPins.get() >= MAX_WRONG_PINS) {
-                respondText(out, LanHttp.FORBIDDEN)
-                return Outcome(LanStopReason.TOO_MANY_PINS)
-            }
+        // The verdict is decided under the lock: the counter and the session change there. The reply is written after the lock is
+        // left, so a peer that stops reading cannot hold every other PIN attempt back for the length of a stalled write (A10-201).
+        val verdict = synchronized(loginLock) {
+            if (wrongPins.get() >= MAX_WRONG_PINS) return@synchronized PinVerdict.LockedOut
             val right = MessageDigest.isEqual(typed.toByteArray(Charsets.US_ASCII), pin.toByteArray(Charsets.US_ASCII))
-            if (!right) {
-                val wrong = wrongPins.incrementAndGet()
-                respondHtml(out, LanHttp.UNAUTHORIZED, LanPages.login(strings, wrongPin = true, signedOut = false))
-                return Outcome(if (wrong >= MAX_WRONG_PINS) LanStopReason.TOO_MANY_PINS else null)
-            }
+            if (!right) return@synchronized PinVerdict.Wrong(wrongPins.incrementAndGet())
             val session = randomHex(SESSION_BYTES)
             synchronized(sessions) {
                 // The oldest sign-in makes way: a person who signed in on eight browsers is not locked out of a ninth.
                 if (sessions.size >= MAX_SESSIONS) sessions.firstOrNull()?.let { oldest -> sessions.remove(oldest) }
                 sessions += session
             }
-            LanHttp.writeHead(
-                out,
-                LanHttp.SEE_OTHER,
-                commonHeaders() + listOf(
-                    "Location" to "/",
-                    "Set-Cookie" to "$COOKIE=$session; Path=/; HttpOnly; SameSite=Strict",
-                    "Content-Length" to "0",
-                ),
-            )
-            Outcome(null)
+            PinVerdict.Right(session)
+        }
+        return when (verdict) {
+            PinVerdict.LockedOut -> {
+                respondText(out, LanHttp.FORBIDDEN)
+                Outcome(LanStopReason.TOO_MANY_PINS)
+            }
+
+            is PinVerdict.Wrong -> {
+                respondHtml(out, LanHttp.UNAUTHORIZED, LanPages.login(strings, wrongPin = true, signedOut = false))
+                Outcome(if (verdict.count >= MAX_WRONG_PINS) LanStopReason.TOO_MANY_PINS else null)
+            }
+
+            is PinVerdict.Right -> {
+                LanHttp.writeHead(
+                    out,
+                    LanHttp.SEE_OTHER,
+                    commonHeaders() + listOf(
+                        "Location" to "/",
+                        "Set-Cookie" to "$COOKIE=${verdict.session}; Path=/; Secure; HttpOnly; SameSite=Strict",
+                        "Content-Length" to "0",
+                    ),
+                )
+                Outcome(null)
+            }
         }
     }
 
@@ -657,8 +755,8 @@ class LanTransferServer internal constructor(
         override fun close() = delegate.close()
     }
 
-    /** The socket's stream, fetched once; closing the socket is [serve]'s job, so a close here does nothing. */
-    private class NoCloseOutputStream(socket: Socket) : OutputStream() {
+    /** The TLS socket's stream, fetched once; closing the socket is [serve]'s job, so a close here does nothing. */
+    private class NoCloseOutputStream(socket: SSLSocket) : OutputStream() {
         private val delegate = socket.getOutputStream()
 
         override fun write(b: Int) = delegate.write(b)
@@ -702,6 +800,8 @@ class LanTransferServer internal constructor(
         private const val FILES_PREFIX = "/files/"
         private const val ERROR_BAD_REQUEST = "error_lan_bad_request"
         private const val ERROR_IO = "error_lan_connection"
+        private const val KEY_ALIAS = "session"
+        private val TLS_PROTOCOLS = setOf("TLSv1.3", "TLSv1.2")
         private val TOKEN_PATTERN = Regex("[0-9a-f]{32}")
         private val LOOPBACK = byteArrayOf(127, 0, 0, 1)
 
@@ -724,10 +824,21 @@ class LanTransferServer internal constructor(
             auditLog = auditLog,
             events = events,
             adbLoopback = adbLoopback,
-            clock = System::currentTimeMillis,
+            // Monotonic for every timer (a calendar change must not move the limits); the calendar only dates the certificate.
+            clock = { System.nanoTime() / 1_000_000L },
+            wallClock = System::currentTimeMillis,
             random = SecureRandom(),
             tickMillis = TICK_MILLIS,
             loopbackForTests = false,
         )
     }
+}
+
+/** The decision a PIN attempt reaches under the login lock; the reply to it is written once the lock is left. */
+private sealed interface PinVerdict {
+    data object LockedOut : PinVerdict
+
+    data class Wrong(val count: Int) : PinVerdict
+
+    data class Right(val session: String) : PinVerdict
 }

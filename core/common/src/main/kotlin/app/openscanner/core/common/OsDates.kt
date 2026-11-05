@@ -36,6 +36,22 @@ object OsDates {
     fun date(day: LocalDate, locale: Locale = Locale.getDefault()): String =
         DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(day)
 
+    /** The month's name on its own, standalone form: "October" or "octobre". */
+    fun month(day: LocalDate, locale: Locale = Locale.getDefault()): String =
+        DateTimeFormatter.ofPattern("LLLL", locale).format(day)
+
+    /** The month's short name, standalone: "Oct" or "oct." (the library's month chip; X6-004). */
+    fun monthShort(day: LocalDate, locale: Locale = Locale.getDefault()): String =
+        DateTimeFormatter.ofPattern("LLL", locale).format(day)
+
+    /** The month and the year, with no day: "October 2026" or "octobre 2026". */
+    fun monthYear(day: LocalDate, locale: Locale = Locale.getDefault()): String =
+        DateTimeFormatter.ofPattern(monthYearPattern(locale), locale).format(day)
+
+    /** The day of the week: "Monday" or, when [short], "Mon". */
+    fun weekday(day: LocalDate, locale: Locale = Locale.getDefault(), short: Boolean = false): String =
+        DateTimeFormatter.ofPattern(if (short) "EEE" else "EEEE", locale).format(day)
+
     /** [epochMillis] in the phone's time zone, for the functions above. */
     fun at(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): ZonedDateTime = Instant.ofEpochMilli(epochMillis).atZone(zone)
 
@@ -52,6 +68,20 @@ object OsDates {
             .ifEmpty { "d MMM" }
     }
 
+    /**
+     * The language's long date with its day taken out: "MMMM d, y" becomes "MMMM y", "d MMMM y" becomes "MMMM y" and
+     * "y年M月d日" becomes "y年M月". The month and the year keep the language's order.
+     */
+    internal fun monthYearPattern(locale: Locale): String {
+        val long = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.LONG, null, IsoChronology.INSTANCE, locale)
+        return long
+            .replace(DAY, " ")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+            .ifEmpty { "MMMM y" }
+    }
+
     private val YEAR_AFTER = Regex("""[\s,.\-/]*[yu]+[年년.]?\s*$""")
     private val YEAR_BEFORE = Regex("""^[yu]+[年년.\-/,\s]*""")
+    private val DAY = Regex("""[\s,.\-/]*d+[日일]?[\s,.\-/]*""")
 }

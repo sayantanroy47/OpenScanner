@@ -4,6 +4,7 @@ package app.openscanner.feature.document.impl.viewer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.search.FtsQuery
@@ -31,7 +32,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
@@ -181,7 +181,7 @@ class PageViewerViewModel(
     private val edits = Mutex()
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("PageViewerViewModel.init") {
             val pages = repository.pages(documentId)
             val start = startPageId?.let { id -> pages.indexOfFirst { it.id == id } }?.takeIf { it >= 0 } ?: 0
             mutable.update { it.copy(loading = false, pages = pages, index = start) }
@@ -192,7 +192,18 @@ class PageViewerViewModel(
     fun onAction(action: PageViewerAction) {
         when (action) {
             is PageViewerAction.Show -> {
-                mutable.update { it.copy(index = action.index, selection = null) }
+                // A word being checked or a text being edited belongs to the page it was opened on. The screen does not let the pages
+                // turn while one is open, and this closes them too, so Use or Save can never write that page's text into the next one.
+                mutable.update {
+                    it.copy(
+                        index = action.index,
+                        selection = null,
+                        checking = null,
+                        candidates = emptyList(),
+                        rereading = false,
+                        editing = null,
+                    )
+                }
                 cancelReadsExcept(mutable.value.page?.id)
                 startRead(action.index)
             }
@@ -235,7 +246,7 @@ class PageViewerViewModel(
             }
 
             is PageViewerAction.SaveText -> {
-                viewModelScope.launch { save(action.text) }
+                viewModelScope.launchSafely("PageViewerViewModel.onAction") { save(action.text) }
             }
 
             PageViewerAction.ToggleProofreading -> {
@@ -263,15 +274,15 @@ class PageViewerViewModel(
             }
 
             PageViewerAction.ReReadWord -> {
-                viewModelScope.launch { reRead() }
+                viewModelScope.launchSafely("PageViewerViewModel.onAction") { reRead() }
             }
 
             PageViewerAction.JoinWithNext -> {
-                viewModelScope.launch { changeWord(OcrEdit::joinWithNext) }
+                viewModelScope.launchSafely("PageViewerViewModel.onAction") { changeWord(OcrEdit::joinWithNext) }
             }
 
             is PageViewerAction.ApplyWord -> {
-                viewModelScope.launch { applyWord(action.text) }
+                viewModelScope.launchSafely("PageViewerViewModel.onAction") { applyWord(action.text) }
             }
         }
     }
@@ -361,7 +372,7 @@ class PageViewerViewModel(
         val page = mutable.value.pages.getOrNull(index) ?: return
         if (page.id in mutable.value.results) return
         if (reads[page.id]?.isActive == true) return
-        reads[page.id] = viewModelScope.launch { read(page) }
+        reads[page.id] = viewModelScope.launchSafely("PageViewerViewModel.startRead") { read(page) }
     }
 
     /**

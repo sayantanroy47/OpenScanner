@@ -32,6 +32,9 @@ data class Page(
     /** True when the quality check found something and the user has not waved it away. */
     val needsRetake: Boolean get() = qualityFlags != 0 && !qualityDismissed
 
+    /** True when the page's outline should be looked at before it is trusted, and the user has not said it is fine. */
+    val cropDoubtful: Boolean get() = qualityFlags and QualityFlag.CROP_DOUBTFUL != 0 && !qualityDismissed
+
     /** The cache key of the current render (ARD §7.4). */
     val renderRevision: String get() = "${recipe.contentHash()}:$engineVersion"
 }
@@ -83,9 +86,13 @@ object QualityFlag {
     /** The page runs off the edge of the picture. */
     const val CUT_OFF: Int = 4
 
+    /** The outline found in an imported picture is probably not the page: a wrong object, a second sheet, a page half missed. */
+    const val CROP_DOUBTFUL: Int = 8
+
     fun names(flags: Int): List<String> = buildList {
         if (flags and BLURRY != 0) add("blurry")
         if (flags and GLARE != 0) add("glare")
         if (flags and CUT_OFF != 0) add("cut_off")
+        if (flags and CROP_DOUBTFUL != 0) add("crop_doubtful")
     }
 }

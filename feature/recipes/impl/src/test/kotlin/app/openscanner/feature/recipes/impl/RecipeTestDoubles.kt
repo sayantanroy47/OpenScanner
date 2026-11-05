@@ -129,6 +129,8 @@ fun recipeNamed(name: String, vararg steps: app.openscanner.core.domain.recipe.R
 class FakeRecipeDocuments(
     private val titles: Map<String, String>,
     private val files: Map<String, File>,
+    /** The PDF each scan exports to for a run, by id; a scan not listed cannot be exported. */
+    private val exports: Map<String, File> = emptyMap(),
 ) : RecipeDocuments {
     override suspend fun document(id: DocumentId): Document? = titles[id.value]?.let {
         Document(
@@ -141,6 +143,8 @@ class FakeRecipeDocuments(
     }
 
     override suspend fun pdfFile(id: DocumentId): File? = files[id.value]
+
+    override suspend fun sourceFor(id: DocumentId, runId: String): File? = files[id.value] ?: exports[id.value]
 
     override suspend fun recent(limit: Int): List<Document> = titles.keys.mapNotNull { document(DocumentId(it)) }.take(limit)
 }
@@ -180,6 +184,8 @@ class InMemoryRuleStore : RuleStore {
     override suspend fun append(entry: RuleLogEntry): Long = -1
 
     override suspend fun updateEntry(entry: RuleLogEntry) = Unit
+
+    override suspend fun removeEntry(id: Long) = Unit
 
     override suspend fun entry(id: Long): RuleLogEntry? = null
 

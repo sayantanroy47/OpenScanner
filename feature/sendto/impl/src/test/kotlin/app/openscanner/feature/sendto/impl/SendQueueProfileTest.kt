@@ -47,7 +47,8 @@ class SendQueueProfileTest {
         dao = FakeUploadJobDao()
         source = FakeSendSource(temp.newFolder("exports"))
         scheduler = RecordingScheduler()
-        settings = settingsStore()
+        // A folder is chosen, so a profile that sends to the folder can be queued.
+        settings = settingsStore(SendToSettings(defaultFolderUri = "content://tree/exports"))
         vault = MemorySecretVault()
         profiles = profileStore(vault = vault)
         folder = ScriptedDestination(
@@ -138,7 +139,7 @@ class SendQueueProfileTest {
 
     @Test
     fun `a profile that names no template takes the template from the send settings`() = runBlocking {
-        settings = settingsStore(SendToSettings(filenameTemplate = "Receipt {title}"))
+        settings = settingsStore(SendToSettings(defaultFolderUri = "content://tree/exports", filenameTemplate = "Receipt {title}"))
         val accounts = profile(template = null)
         val queue = queue()
         queue.request(docId, accounts.ref())
@@ -148,7 +149,7 @@ class SendQueueProfileTest {
 
     @Test
     fun `a profile writes its own format, not the one the settings ask for`() = runBlocking {
-        settings = settingsStore(SendToSettings(sendFormat = "pdf"))
+        settings = settingsStore(SendToSettings(defaultFolderUri = "content://tree/exports", sendFormat = "pdf"))
         val accounts = profile(format = ExportFormat.ZIP)
         val queue = queue()
         queue.request(docId, accounts.ref())

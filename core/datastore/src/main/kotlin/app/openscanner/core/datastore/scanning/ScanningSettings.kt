@@ -32,11 +32,18 @@ data class ScanningSettings(
     /**
      * The auto-capture window, in milliseconds.
      *
-     * 3.2 s, matching `DEFAULT_AUTO_CAPTURE_MILLIS` in the design system: long enough to steady a phone and
-     * short enough not to feel like a wait. Stored rather than constant because the board's row is a setting,
-     * and a *range* rather than free text because the ring's meaning depends on it being a plausible duration.
+     * 1.5 s (A1-011, the owner's pick), matching `DEFAULT_AUTO_CAPTURE_MILLIS` in the design system: the page must also pass
+     * the guidance engine's sharpness gate for the whole window, and the shot is taken at the window's sharpest frame, so a
+     * shorter wait does not mean a softer page. 3.2 s felt like a wait on every page of a batch. Stored rather than constant
+     * because the board's row is a setting, and a *range* rather than free text because the ring's meaning depends on it
+     * being a plausible duration.
      */
     val autoCaptureMillis: Int = DEFAULT_AUTO_CAPTURE_MILLIS,
+    /**
+     * Which default [autoCaptureMillis] was stored under: 0 for a file from before A1-011, whose 3.2 s is most likely the old
+     * default rather than a choice; [DWELL_DEFAULTS] once [withCurrentDwell] has moved it.
+     */
+    val dwellDefaults: Int = 0,
     /**
      * The shutter sound.
      *
@@ -56,26 +63,11 @@ data class ScanningSettings(
     /** Whether the torch was on when the camera last closed; only read when [rememberTorch] is on. */
     val lastTorchOn: Boolean = false,
     /**
-     * How long a finished session waits for another page before it ends.
+     * The filter a page taken in Document mode starts on (A1c-017); every other mode keeps the filter it sets itself.
      *
-     * The board's "continuation window": the gap after a capture in which a second page joins the same document
-     * rather than starting a new one. 4 s is long enough to turn a page and short enough that two unrelated
-     * documents do not merge.
-     */
-    val continuationMillis: Int = DEFAULT_CONTINUATION_MILLIS,
-    /**
-     * The capture mode the camera opens in.
-     *
-     * Empty means "the registry's first mode", which is what the app did before this setting existed. Storing
-     * the *id* rather than an enum keeps this schema free of the camera contract, and means a mode contributed
-     * by a module the store has never heard of round-trips through it unchanged.
-     */
-    val defaultModeId: String = "",
-    /**
-     * The filter a freshly captured page starts on.
-     *
-     * `auto`, matching `DocumentCaptureMode`'s own default. A filter id rather than a value, for the same
-     * reason as [defaultModeId].
+     * `auto`, matching `DocumentCaptureMode`'s own default. A filter id rather than a value, so a filter added later
+     * round-trips through this schema unchanged. (The "continuation window" and the default capture mode were here too; nothing
+     * read either, so both went, and a file that still holds them reads as before.)
      */
     val defaultFilterId: String = "auto",
     /** Continuous mode (M1 1.16-01): the next page is taken at its sharpest, with no dwell, and repeats are skipped. */
@@ -100,29 +92,59 @@ data class ScanningSettings(
      * camera outlined wrongly was otherwise found only in the review, after the whole stack was taken.
      */
     val checkCropAfterShot: Boolean = true,
+    /**
+     * Document mode looks for a QR code or barcode in the picture and offers it in a small chip (G-003), as the platform
+     * cameras do, without switching to the barcode mode; off, nothing is looked for.
+     */
+    val noticeCodes: Boolean = true,
+    /**
+     * The grid of thirds in the viewfinder, remembered between sessions (A1-011). Off, as it was before the choice was kept.
+     */
+    val gridVisible: Boolean = false,
+    /**
+     * The level in the viewfinder, remembered between sessions (A1-011). On, as it was before the choice was kept.
+     */
+    val levelVisible: Boolean = true,
 ) {
+    /**
+     * These settings with the auto-capture window moved off the old 3.2 s default (A1-011): a stored 3.2 s from before the
+     * change is taken to be that default and becomes the new one; any other window is the person's and is kept.
+     */
+    fun withCurrentDwell(): ScanningSettings = if (dwellDefaults >= DWELL_DEFAULTS) {
+        this
+    } else {
+        copy(
+            autoCaptureMillis = if (autoCaptureMillis == OLD_DEFAULT_AUTO_CAPTURE_MILLIS) {
+                DEFAULT_AUTO_CAPTURE_MILLIS
+            } else {
+                autoCaptureMillis
+            },
+            dwellDefaults = DWELL_DEFAULTS,
+        )
+    }
+
     companion object {
         val Default = ScanningSettings()
 
         /**
          * The auto-capture window's default, in milliseconds.
          *
-         * **The same 3.2 s as `DEFAULT_AUTO_CAPTURE_MILLIS` in the design system, and deliberately a separate
+         * **The same 1.5 s as `DEFAULT_AUTO_CAPTURE_MILLIS` in the design system, and deliberately a separate
          * constant.** The design system cannot depend on `core:datastore` (it is the wrong direction), and this
          * module cannot depend on the design system (a settings schema does not need a theme). A test asserts
          * the two agree, so the duplication cannot drift silently — which is the only reason a duplication this
          * small is acceptable at all.
          */
-        const val DEFAULT_AUTO_CAPTURE_MILLIS: Int = 3200
+        const val DEFAULT_AUTO_CAPTURE_MILLIS: Int = 1500
 
-        /** Long enough to turn a page, short enough that two documents do not merge. */
-        const val DEFAULT_CONTINUATION_MILLIS: Int = 4000
+        /** The default before A1-011, which [withCurrentDwell] moves a stored window off. */
+        const val OLD_DEFAULT_AUTO_CAPTURE_MILLIS: Int = 3200
+
+        /** The defaults [dwellDefaults] says a stored window was written under: 1 is A1-011's 1.5 s. */
+        const val DWELL_DEFAULTS: Int = 1
 
         /** The window's bounds, so a stored value cannot make the ring meaningless. */
         val AUTO_CAPTURE_RANGE: IntRange = 1_000..10_000
-
-        /** The continuation window's bounds. */
-        val CONTINUATION_RANGE: IntRange = 1_000..15_000
 
         /** The same 7 s as `PageTurnPolicy.DEFAULT_INTERVAL_MILLIS`, which this module cannot see. */
         const val DEFAULT_HANDS_FREE_MILLIS: Int = 7000

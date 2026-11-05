@@ -28,14 +28,32 @@ object TotalFinder {
     )
 
     private val PART_OF_TOTAL = Regex(
-        """(?i)(?<!\p{L})(sub ?total|tax|vat|mwst|ust|tip|change|cash|card|rounding|discount|savings|saved|points|item|items|qty)(?!\p{L})""",
+        """(?i)(?<!\p{L})(tax|vat|mwst|ust|tip|change|cash|card|rounding|discount|savings|saved|points|item|items|qty)(?!\p{L})""",
     )
 
     /**
-     * A run of digits with the separators an amount uses; the parser decides what it means. A digit run that is part of a date or
-     * a time (`05/10/2026`, `2026-10-05`, `18:30`) is not an amount, so it is not taken.
+     * A line that names a total which is not the amount to pay: a subtotal (`Subtotal`, `Sub-total`, `Sub total`), an amount without
+     * tax (`excl. VAT`, `HT`, `hors taxes`). Such a line is never the total, even when it has a strong label (A11e).
      */
-    private val AMOUNT_TOKEN = Regex("""(?<![\d/:\-])\d[\d.,']*\d(?![\d/:\-])|(?<![\d/:\-])\d(?![\d/:\-])""")
+    private val NOT_THE_TOTAL = Regex(
+        """(?i)(?<!\p{L})(sub[ -]?total|excl|excluding|ht|hors taxes)(?!\p{L})""",
+    )
+
+    /** A total written with its tax in: `Total incl. VAT`, `Total TTC`. Its tax word does not make it a part of the total (A11e). */
+    private val INCLUSIVE = Regex("""(?i)(?<!\p{L})(incl|inkl|including|inclusive|included|ttc)(?!\p{L})""")
+
+    /**
+     * A run of digits with the separators an amount uses; the parser decides what it means. A digit run that is part of a date or
+     * a time (`05/10/2026`, `2026-10-05`, `18:30`) is not an amount, so it is not taken. Thousands may be grouped with a space or a
+     * thin space, as French and Nordic receipts do (`1 234,50 €`), so the group is one amount, not `234,50` (A11e).
+     */
+    private val AMOUNT_TOKEN = Regex(
+        """(?<![\d/:\-])\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?:[.,]\d{1,2})?(?![\d/:\-])""" +
+            """|(?<![\d/:\-])\d[\d.,']*\d(?![\d/:\-])|(?<![\d/:\-])\d(?![\d/:\-])""",
+    )
+
+    /** The spaces an amount may group its thousands with; removed before the amount is parsed. */
+    private val GROUPING_SPACE = Regex("[ \u00A0\u202F]")
 
     /** The total read from [lines] (the text of each line, in reading order), or null when no line gives one. */
     fun find(lines: List<String>): ExtractedValue? {
@@ -48,8 +66,12 @@ object TotalFinder {
 
     private fun candidate(line: String, index: Int, count: Int): Candidate? {
         if (!TOTAL_LABEL.containsMatchIn(line)) return null
-        val amount = AMOUNT_TOKEN.findAll(line).mapNotNull { Amounts.parse(it.value) }.lastOrNull() ?: return null
-        if (PART_OF_TOTAL.containsMatchIn(line) && !STRONG_LABEL.containsMatchIn(line)) return null
+        if (NOT_THE_TOTAL.containsMatchIn(line)) return null
+        val amount = AMOUNT_TOKEN.findAll(line)
+            .mapNotNull { Amounts.parse(it.value.replace(GROUPING_SPACE, "")) }
+            .lastOrNull() ?: return null
+        val inclusive = INCLUSIVE.containsMatchIn(line)
+        if (PART_OF_TOTAL.containsMatchIn(line) && !STRONG_LABEL.containsMatchIn(line) && !inclusive) return null
         var confidence = BASE
         if (STRONG_LABEL.containsMatchIn(line)) confidence += STRONG_BONUS
         // A total is near the foot of a receipt: the later the line, the surer it is.

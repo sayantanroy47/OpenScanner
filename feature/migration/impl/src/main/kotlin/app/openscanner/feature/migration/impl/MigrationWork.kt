@@ -45,6 +45,12 @@ sealed interface WorkProgress<out T> {
 
     /** Stopped without a result. */
     data object Failed : WorkProgress<Nothing>
+
+    /**
+     * Stopped on a condition the person can fix (folder access lost, phone storage full). The manifest is kept, so [jobId] can be
+     * resumed from where it stopped (A11b-023).
+     */
+    data class Stopped(val reason: MigrationStoppedException.Reason, val jobId: String) : WorkProgress<Nothing>
 }
 
 /**
@@ -60,6 +66,10 @@ class MigrationScheduler(private val context: Context) {
 
     @Volatile
     private var startedImport: UUID? = null
+
+    /** The job of [startedImport], so Stop can ask it to end (A11a-011). */
+    @Volatile
+    private var startedJob: String? = null
 
     /** Saves [job]'s plan as its manifest and queues the import. Returns the id to watch it by. */
     fun startImport(job: ScanJob, keepInNewFolder: Boolean): UUID {
@@ -83,6 +93,7 @@ class MigrationScheduler(private val context: Context) {
             request,
         )
         startedImport = request.id
+        startedJob = job.jobId
         return request.id
     }
 
@@ -95,13 +106,83 @@ class MigrationScheduler(private val context: Context) {
     /** Forgets the import [lastImport] names, when the person starts a new choice of source. */
     fun forgetImport() {
         startedImport = null
+        startedJob = null
+    }
+
+    /**
+     * Asks the import this process started to stop at its next batch (A11a-011). Its manifest and copies are kept, and the work ends
+     * as a stop that Resume and Discard can act on. Does nothing when no import is running.
+     */
+    fun requestStopOfLastImport() {
+        startedJob?.let { store.requestStop(it) }
+    }
+
+    /**
+     * Queues the import [jobId] again from where its manifest says it stopped (A11b-023). Its documents and files stay as they are;
+     * nothing is imported twice. Returns the id to watch it by.
+     */
+    fun resumeImport(jobId: String): UUID {
+        // A stop asked for the run that is being resumed must not stop this one before it starts (A11a-011).
+        store.clearStopRequest(jobId)
+        val request = OneTimeWorkRequestBuilder<MigrationImportWorker>()
+            .setInputData(workDataOf(MigrationImportWorker.KEY_JOB to jobId))
+            .apply { WorkTags.tags(WorkKind.IMPORT).forEach { addTag(it) } }
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            MigrationImportWorker.uniqueName(jobId),
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+        startedImport = request.id
+        startedJob = jobId
+        return request.id
+    }
+
+    /**
+     * Removes the import [jobId] that stopped: its manifest, its copies, and the real titles of the documents it made. It runs as
+     * work, so it finishes even when the screen that asked has gone.
+     */
+    fun discardImport(jobId: String) {
+        val request = OneTimeWorkRequestBuilder<MigrationImportWorker>()
+            .setInputData(workDataOf(MigrationImportWorker.KEY_JOB to jobId, MigrationImportWorker.KEY_DISCARD to true))
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            MigrationImportWorker.uniqueName(jobId),
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+    }
+
+    /**
+     * An import that stopped on a condition the person can fix and is still kept on the phone, or null. It is found from the
+     * manifests and their work, so a screen opened after the app restarted can still offer Resume (A11b-023). Blocks on the work
+     * lookup: call it off the main thread.
+     */
+    fun stoppedImport(): WorkProgress.Stopped? {
+        val manager = WorkManager.getInstance(context)
+        for (jobId in store.jobIds()) {
+            val infos = manager.getWorkInfosForUniqueWork(MigrationImportWorker.uniqueName(jobId)).get()
+            infos.firstNotNullOfOrNull { it.stoppedProgress() }?.let { return it }
+        }
+        return null
     }
 
     /** The state of the import with [id], as it changes. */
     fun watchImport(id: UUID): Flow<WorkProgress<MigrationOutcome>> =
         WorkManager.getInstance(context).getWorkInfoByIdFlow(id).map { info ->
-            info?.toProgress { output -> output.toMigrationOutcome() } ?: WorkProgress.Failed
+            info?.stoppedProgress()
+                ?: info?.toProgress { output -> output.toMigrationOutcome() }
+                ?: WorkProgress.Failed
         }
+
+    /** A failed import that said why it stopped, as the stop; null for any other result. */
+    private fun WorkInfo.stoppedProgress(): WorkProgress.Stopped? {
+        if (state != WorkInfo.State.FAILED) return null
+        val reason = outputData.getString(MigrationImportWorker.KEY_STOP) ?: return null
+        val jobId = outputData.getString(MigrationImportWorker.KEY_JOB) ?: return null
+        val stop = runCatching { MigrationStoppedException.Reason.valueOf(reason) }.getOrNull() ?: return null
+        return WorkProgress.Stopped(stop, jobId)
+    }
 
     /**
      * Queues the export of the whole library into the folder [treeUri] names. The grant to write there is kept, so a worker
@@ -190,6 +271,10 @@ class MigrationImportWorker(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val jobId = inputData.getString(KEY_JOB) ?: return Result.failure()
+        if (inputData.getBoolean(KEY_DISCARD, false)) {
+            importer.discard(jobId)
+            return Result.success()
+        }
         runCatching { setForeground(notifications.importProgress(0, 0)) }
         val outcome: MigrationOutcome? = try {
             importer.run(jobId) { done, total ->
@@ -206,7 +291,16 @@ class MigrationImportWorker(
             // last one the import is reported as failed and its files are removed: no code resumes a failed import, and the
             // extracted copy would otherwise stay in the app's storage for good.
             OsLog.w("Migration", "import stopped: ${failure::class.simpleName}; attempt ${runAttemptCount + 1} of $MAX_ATTEMPTS")
+            // The person pressed Stop: the manifest and copies are kept, and the stop is reported at once, not retried (A11a-011).
+            if (failure is MigrationStoppedException && failure.reason == MigrationStoppedException.Reason.STOPPED_BY_PERSON) {
+                return Result.failure(workDataOf(KEY_JOB to jobId, KEY_STOP to failure.reason.name))
+            }
             if (runAttemptCount + 1 < MAX_ATTEMPTS) return Result.retry()
+            // A stop the person can fix (folder access, free space) keeps the manifest and its copies, and says why, so Resume
+            // continues the import from the last batch saved (A11b-023). Any other failure is discarded, as before.
+            if (failure is MigrationStoppedException) {
+                return Result.failure(workDataOf(KEY_JOB to jobId, KEY_STOP to failure.reason.name))
+            }
             importer.discard(jobId)
             return Result.failure()
         }
@@ -230,6 +324,12 @@ class MigrationImportWorker(
 
     companion object {
         const val KEY_JOB = "job"
+
+        /** Input: discard the import's manifest and copies instead of running it (see [MigrationScheduler.discardImport]). */
+        const val KEY_DISCARD = "discard"
+
+        /** Output of a stopped import: the [MigrationStoppedException.Reason] name. */
+        const val KEY_STOP = "stop"
 
         /** Tries before an import that keeps failing is reported as failed, and its manifest and files are removed. */
         const val MAX_ATTEMPTS = 4

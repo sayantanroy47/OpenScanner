@@ -13,6 +13,7 @@ import app.openscanner.core.model.Automation
 import app.openscanner.core.model.AutomationConversion
 import app.openscanner.core.model.AutomationId
 import app.openscanner.core.model.DocumentId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
@@ -147,9 +148,10 @@ class RecipeFilesOnDisk(
 ) : RecipeFiles {
     override fun workFile(runId: String, documentId: String): File = File(File(workRoot, runId), "$documentId.pdf")
 
-    override suspend fun stage(sourcePath: String, workFile: File): Boolean {
+    /** The copy of a whole PDF is file I/O, so it runs on the IO dispatcher whatever the run was started on. */
+    override suspend fun stage(sourcePath: String, workFile: File): Boolean = withContext(Dispatchers.IO) {
         workFile.parentFile?.mkdirs()
-        return try {
+        try {
             Files.copy(File(sourcePath).toPath(), workFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
             true
         } catch (failure: java.io.IOException) {

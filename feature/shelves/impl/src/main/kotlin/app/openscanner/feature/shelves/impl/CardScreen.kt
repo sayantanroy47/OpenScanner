@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -25,10 +28,12 @@ import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSwitchRow
+import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
@@ -51,11 +56,23 @@ fun CardScreen(
         extras = documentId.asCardExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val undoHost = LocalUndoHost.current
+    val removedMessage = stringResource(R.string.os_feature_shelves_impl_card_removed)
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    // Taken off the shelf at once: the screen closes, and the snackbar behind it offers the card back (A9c-018). The Undo is a plain
+    // suspend call on the view model, so it still works after the screen has gone.
+    LaunchedEffect(state.removed) {
+        val removal = state.removed ?: return@LaunchedEffect
+        undoHost?.showUndo(removedMessage, undoLabel) { viewModel.putBackOnShelf(removal) }
+        onBack()
+    }
     CardContent(
         state = state,
+        onDismissError = { viewModel.onAction(CardAction.DismissError) },
         onBack = onBack,
         onUnlock = { viewModel.onAction(CardAction.Unlock) },
         onToggleSensitive = { viewModel.onAction(CardAction.ToggleSensitive) },
+        onRemove = { viewModel.onAction(CardAction.RemoveFromShelf) },
         onOpenDocument = onOpenDocument,
         modifier = modifier,
     )
@@ -70,6 +87,9 @@ internal fun CardContent(
     onToggleSensitive: () -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
     modifier: Modifier = Modifier,
+    onDismissError: (() -> Unit)? = null,
+    /** Takes the card off the shelf; the button is not drawn when this is not given. */
+    onRemove: (() -> Unit)? = null,
 ) {
     val document = state.document
     val title = when {
@@ -82,8 +102,9 @@ internal fun CardContent(
         onBack = onBack,
         modifier = modifier,
     ) { contentModifier ->
-        Column(contentModifier.padding(horizontal = 22.dp)) {
-            OsBanner(visible = state.failed) {
+        // Scrolls: a code and a picture together are taller than a small screen at a large font, and the frame does not scroll for its body.
+        Column(contentModifier.padding(horizontal = 22.dp).verticalScroll(rememberScrollState())) {
+            OsBanner(visible = state.failed, onDismiss = onDismissError) {
                 Text(
                     text = stringResource(R.string.os_feature_shelves_impl_error_generic),
                     modifier = Modifier.padding(16.dp),
@@ -118,6 +139,7 @@ internal fun CardContent(
                     state = state,
                     onToggleSensitive = onToggleSensitive,
                     onOpenDocument = { onOpenDocument(document.id) },
+                    onRemove = onRemove,
                 )
             }
         }
@@ -130,6 +152,7 @@ private fun CardBody(
     state: CardUiState,
     onToggleSensitive: () -> Unit,
     onOpenDocument: () -> Unit,
+    onRemove: (() -> Unit)?,
 ) {
     val kind = stringResource(cardKindLabel(document.sourceMode))
     Row(Modifier.fillMaxWidth()) {
@@ -181,6 +204,13 @@ private fun CardBody(
         text = stringResource(R.string.os_feature_shelves_impl_card_open_document),
         onClick = onOpenDocument,
     )
+    if (onRemove != null) {
+        OsTextButton(
+            text = stringResource(R.string.os_feature_shelves_impl_card_remove),
+            onClick = onRemove,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
 }
 
 /** The unlock button, as the empty state's action. Its own function so the composable lambda has one explicit type. */

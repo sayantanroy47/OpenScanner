@@ -152,4 +152,17 @@ class InkExtractionTest {
         assertThat(cleaned.width).isEqualTo(source.width)
         assertThat(cleaned.height).isEqualTo(source.height)
     }
+
+    @Test
+    fun a_large_photo_keeps_the_ink_and_drops_the_rules_as_a_small_one_does() {
+        // 1200 by 900 points of paper with one rule and a pen line: the byte planes must give the same answer at this size (X3-021).
+        val width = 1200
+        val height = 900
+        val pixels = IntArray(width * height) { paper }
+        for (y in 400..401) for (x in 0 until width) pixels[y * width + x] = rule
+        paint(pixels, width, height, 200f, 200f, 260f, 700f)
+        val cleaned = InkExtraction.extract(SignatureBitmap(width, height, pixels))
+        assertThat(cleaned.alphaAt(900, 400)).isEqualTo(0)
+        assertThat(cleaned.alphaAt(212, 300)).isGreaterThan(128)
+    }
 }

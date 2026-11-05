@@ -405,4 +405,15 @@ class AnnotationExchangeTest {
         assertThat(FdfCodec.read(FdfCodec.write(all, heights), heights)).isEqualTo(all)
         assertThat(XfdfCodec.read(XfdfCodec.write(all, heights), heights)).isEqualTo(all)
     }
+
+    @Test
+    fun an_fdf_nested_thousands_deep_is_refused_rather_than_overflowing_the_stack() {
+        val deep = "%FDF-1.2 1 0 obj << /FDF << /Annots " + "[".repeat(50_000) + "]".repeat(50_000) + " >> >> endobj"
+        try {
+            FdfCodec.read(deep.toByteArray(Charsets.ISO_8859_1), heights)
+            fail("a file nested that deep must be refused")
+        } catch (refused: AnnotationExchangeException) {
+            assertThat(refused.message).contains("nests deeper")
+        }
+    }
 }

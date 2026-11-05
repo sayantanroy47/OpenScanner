@@ -25,11 +25,23 @@ object CombCells {
     }
 
     /**
-     * The characters of [text] in their cells: one character per cell from the left, each cell holding at most one. Characters past
-     * the last cell are dropped, so a long entry is cut rather than drawn over the next field.
+     * The characters of [text] in their cells: one character per cell from the left, each cell holding at most one. A character outside
+     * the Basic Multilingual Plane (an emoji, a rare kanji) is one character and stays whole in its cell, so its two halves never split
+     * across cells. Characters past the last cell are dropped, so a long entry is cut rather than drawn over the next field.
      */
-    fun layout(text: String, rect: PdfRect, count: Int): List<Pair<Char, PdfRect>> {
+    fun layout(text: String, rect: PdfRect, count: Int): List<Pair<String, PdfRect>> {
         val boxes = cells(rect, count)
-        return text.take(boxes.size).mapIndexed { index, char -> char to boxes[index] }
+        val out = ArrayList<Pair<String, PdfRect>>(boxes.size)
+        var index = 0
+        while (index < text.length && out.size < boxes.size) {
+            val end = if (Character.isHighSurrogate(text[index]) && index + 1 < text.length && Character.isLowSurrogate(text[index + 1])) {
+                index + 2
+            } else {
+                index + 1
+            }
+            out += text.substring(index, end) to boxes[out.size]
+            index = end
+        }
+        return out
     }
 }

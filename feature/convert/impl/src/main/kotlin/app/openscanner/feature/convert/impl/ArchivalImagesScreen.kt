@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.convert.impl
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,8 +70,11 @@ fun ArchivalImagesContent(
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) onAction(ArchivalImagesAction.SavePngFiles(FolderPictureSink(resolver, tree)))
     }
+    // A TIFF that fails to save is removed again, so no empty file is left under the name the person chose.
+    val tiffDestination = remember(resolver) { SaveDestination(resolver) }
+    LaunchedEffect(state.phase) { tiffDestination.onPhase(state.phase) }
     val tiffSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/tiff")) { uri ->
-        if (uri != null) resolver.openOutputStream(uri)?.let { onAction(ArchivalImagesAction.SaveTiff(it)) }
+        if (uri != null) tiffDestination.open(uri)?.let { onAction(ArchivalImagesAction.SaveTiff(it)) }
     }
 
     val working = state.phase == ConvertPhase.Working

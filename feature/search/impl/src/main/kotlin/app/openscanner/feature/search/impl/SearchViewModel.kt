@@ -33,11 +33,13 @@ import kotlinx.coroutines.launch
 
 /**
  * A smart folder as the search screen shows it: its name and the number of documents its query finds now. The count is null
- * when it could not be read, so the chip shows the name alone rather than a count that is wrong.
+ * when it could not be read, so the chip shows the name alone rather than a count that is wrong. [capped] is set when the count stopped at
+ * the count cap, so the chip says "500+" rather than the exact figure (A9d-021).
  */
 data class SmartFolderRow(
     val folder: SmartFolder,
     val count: Int?,
+    val capped: Boolean = false,
 )
 
 /**
@@ -70,6 +72,10 @@ data class SearchUiState(
     val smartFolders: List<SmartFolderRow> = emptyList(),
     /** The smart folder whose query is on screen, or null when the person typed the query. */
     val openSmartFolderId: String? = null,
+    /** How many results the question asks for: [SearchViewModel.RESULT_LIMIT], more after "Show more" (A9-D04). */
+    val limit: Int = SearchViewModel.RESULT_LIMIT,
+    /** What the person probably meant, when the question found nothing and the index knows a close word (A9-D05). */
+    val suggestion: String? = null,
 ) {
     val filtering: Boolean get() = tagFilter != null || folderFilter != null
 
@@ -78,6 +84,9 @@ data class SearchUiState(
 
     /** True when the library has nothing indexed at all, which is a different message again. */
     val isIndexEmpty: Boolean get() = indexedPages == 0
+
+    /** True when the search stopped at [limit]: at least that many results match, and not all are listed. */
+    val capped: Boolean get() = results.size >= limit
 
     /** True when the query is blank, which is the state a fresh screen is in. */
     val isPrompt: Boolean get() = query.isBlank() && !hasSearched
@@ -124,6 +133,9 @@ sealed interface SearchAction {
 
     /** Removes the smart folder whose query is on screen. The results stay on screen as a plain query. */
     data object RemoveFolder : SearchAction
+
+    /** Lists the next [SearchViewModel.RESULT_LIMIT] results of the question on screen (A9-D04). */
+    data object ShowMore : SearchAction
 }
 
 /** The tags and folders a search can be narrowed to, as the library keeps them. */
@@ -222,6 +234,9 @@ class SearchViewModel(
         }
         viewModelScope.launch {
             libraryChanges.collect {
+                // The indexed-page count drives the "nothing scanned yet" message, so a first scan that lands while this screen is open
+                // must clear it without a Retry (A9b-003).
+                refreshIndexCount()
                 val query = state.value.query.trim()
                 if (state.value.isSavedQuery && query.isNotEmpty()) run(query)
             }
@@ -231,7 +246,14 @@ class SearchViewModel(
     fun onAction(action: SearchAction) {
         when (action) {
             is SearchAction.SetQuery -> {
-                state.value = state.value.copy(query = action.query, messageKey = null, openSmartFolderId = null)
+                // A new question starts at the first page of results again.
+                state.value = state.value.copy(
+                    query = action.query,
+                    messageKey = null,
+                    openSmartFolderId = null,
+                    limit = SearchViewModel.RESULT_LIMIT,
+                    suggestion = null,
+                )
                 queryFlow.value = action.query
             }
 
@@ -316,8 +338,15 @@ class SearchViewModel(
                     query = row.folder.query,
                     openSmartFolderId = row.folder.id,
                     messageKey = null,
+                    limit = SearchViewModel.RESULT_LIMIT,
+                    suggestion = null,
                 )
                 queryFlow.value = row.folder.query
+            }
+
+            SearchAction.ShowMore -> {
+                state.value = state.value.copy(limit = state.value.limit + SearchViewModel.RESULT_LIMIT)
+                run(state.value.query.trim())
             }
 
             SearchAction.RemoveFolder -> {
@@ -351,6 +380,7 @@ class SearchViewModel(
                 messageKey = null,
                 parsed = null,
                 answer = null,
+                suggestion = null,
             )
             return
         }
@@ -358,12 +388,14 @@ class SearchViewModel(
         state.value = state.value.copy(searching = true)
         // The previous results stay on screen while this runs: blanking the list on every keystroke makes
         // the screen flicker and loses the user's place.
-        val outcome = search.ask(trimmed, limit = RESULT_LIMIT, within = scopeOf(state.value))
+        val outcome = search.ask(trimmed, limit = state.value.limit, within = scopeOf(state.value))
         // The person may have typed on while this ran. Its answer is for text no longer in the box, so it is not shown; the question
         // they typed is already on its way.
         if (state.value.query.trim() != trimmed) return
         state.value = if (outcome.isSuccess) {
             val results = outcome.getOrNull()!!
+            // Only a question that found nothing is given a suggestion: a search with results does not need one (A9-D05).
+            val suggestion = if (results.hits.isEmpty()) searchProvider.spellingSuggestion(trimmed) else null
             state.value.copy(
                 results = results.hits,
                 parsed = results.parsed,
@@ -371,6 +403,7 @@ class SearchViewModel(
                 searching = false,
                 hasSearched = true,
                 messageKey = null,
+                suggestion = suggestion,
             )
         } else {
             state.value.copy(
@@ -385,7 +418,8 @@ class SearchViewModel(
     private suspend fun refreshSmartFolders(list: List<SmartFolder>) {
         val rows = list.map { folder ->
             val count = search.ask(folder.query, limit = COUNT_CAP).getOrNull()?.hits?.size
-            SmartFolderRow(folder, count)
+            // The search stops at COUNT_CAP, so a count at the cap is "that many or more", not an exact figure.
+            SmartFolderRow(folder, count, capped = count != null && count >= COUNT_CAP)
         }
         state.value = state.value.copy(smartFolders = rows)
     }
@@ -407,8 +441,11 @@ class SearchViewModel(
     /** The headings the list uses, so the screen does not decide them. */
     fun headingFor(hit: SearchHit): SearchHeading = when {
         hit.matchedInTitle -> SearchHeading.TITLE_MATCH
-        hit.source != SearchSource.WORD -> SearchHeading.CONTAINS
-        else -> SearchHeading.BODY_MATCH
+        hit.source == SearchSource.WORD -> SearchHeading.BODY_MATCH
+        hit.source == SearchSource.TRIGRAM || hit.source == SearchSource.SCAN -> SearchHeading.CONTAINS
+        // A passage found by its meaning, or a document found by its filters alone, does not contain the words: it must not say so.
+        hit.source == SearchSource.VECTOR -> SearchHeading.MEANING
+        else -> SearchHeading.FILTER
     }
 
     internal companion object {
@@ -425,6 +462,7 @@ class SearchViewModel(
         /** How long the library must stay still before the smart folders are counted again. */
         internal const val SMART_COUNT_DEBOUNCE_MS = 400L
 
+        /** How many results one page of a question lists; "Show more" adds this many (A9-D04). */
         const val RESULT_LIMIT = 60
 
         /** The most documents a folder's count reads. A count above this is shown as this, which no library reaches soon. */
@@ -440,6 +478,12 @@ enum class SearchHeading {
     /** The query matched the page's recognised text, ranked by the word index. */
     BODY_MATCH,
 
-    /** The page contains the query as a literal run of characters, found by the substring pass. */
+    /** The page contains the query as a literal run of characters, found by the substring pass or the short-query scan. */
     CONTAINS,
+
+    /** The passage is close in meaning to the question, and may share none of its words. */
+    MEANING,
+
+    /** The document matched the question's filters alone; there were no words to find. */
+    FILTER,
 }

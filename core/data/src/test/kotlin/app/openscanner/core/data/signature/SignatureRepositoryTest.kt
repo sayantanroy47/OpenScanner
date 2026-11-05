@@ -207,6 +207,8 @@ class SignatureRepositoryTest {
         private val assets = MutableStateFlow<Map<String, SignatureAssetEntity>>(emptyMap())
         private val placements = MutableStateFlow<Map<String, SignaturePlacementEntity>>(emptyMap())
 
+        override fun observePlacedAssetIds(): Flow<List<String>> = placements.map { all -> all.values.mapNotNull { it.assetId } }
+
         override fun observeAssets(): Flow<List<SignatureAssetEntity>> =
             assets.map { map -> sortedAssets(map) }
 

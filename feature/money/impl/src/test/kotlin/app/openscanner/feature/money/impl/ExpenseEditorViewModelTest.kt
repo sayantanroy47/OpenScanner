@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
+import java.util.Locale
 
 /** M2 6.2-03, FR-AI-012: the entry form — what is refused, what is written, what a read pre-fills, and the delete that can be undone. */
 class ExpenseEditorViewModelTest {
@@ -28,14 +29,25 @@ class ExpenseEditorViewModelTest {
         reads = fixture.reads,
         today = { fixture.today },
         defaultCurrency = "EUR",
+        locale = Locale.US,
     )
+
+    @Test
+    fun a_typed_change_marks_the_form_changed_and_a_new_form_is_not() = runTest {
+        val vm = editor()
+        assertThat(vm.state.first { it.loaded }.changed).isFalse()
+
+        vm.onField(ExpenseField.VENDOR, "Corner Shop")
+
+        assertThat(vm.state.value.changed).isTrue()
+    }
 
     @Test
     fun a_new_entry_opens_on_today_in_the_default_currency() = runTest {
         val state = editor().state.first { it.loaded }
 
         assertThat(state.isNew).isTrue()
-        assertThat(state.date).isEqualTo("2026-10-17")
+        assertThat(MoneyFormat.parseDate(state.date, Locale.US)).isEqualTo(LocalDate.of(2026, 10, 17))
         assertThat(state.currency).isEqualTo("EUR")
     }
 
@@ -95,15 +107,54 @@ class ExpenseEditorViewModelTest {
     }
 
     @Test
-    fun a_negative_amount_is_refused_as_an_amount_problem() = runTest {
+    fun a_refund_typed_with_a_minus_sign_is_saved_as_a_negative_entry() = runTest {
         val vm = editor()
         vm.state.first { it.loaded }
         vm.onField(ExpenseField.VENDOR, "Acme")
-        vm.onField(ExpenseField.AMOUNT, "-5")
+        vm.onField(ExpenseField.AMOUNT, "-12,50")
+
+        vm.save()
+        vm.state.first { it.saved }
+
+        val written = fixture.expenses.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31)).single()
+        assertThat(written.amountMinor).isEqualTo(-1250L)
+    }
+
+    @Test
+    fun a_refund_whose_tax_is_positive_is_refused_as_a_tax_problem() = runTest {
+        val vm = editor()
+        vm.state.first { it.loaded }
+        vm.onField(ExpenseField.VENDOR, "Acme")
+        vm.onField(ExpenseField.AMOUNT, "-12,50")
+        vm.onField(ExpenseField.TAX, "2,08")
 
         vm.save()
 
-        assertThat(vm.state.value.problem).isEqualTo(FormProblem.AMOUNT)
+        assertThat(vm.state.first { it.problem != null }.problem).isEqualTo(FormProblem.TAX)
+        assertThat(fixture.expenses.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31))).isEmpty()
+    }
+
+    @Test
+    fun a_receipt_with_no_date_leaves_the_date_blank_and_saving_asks_for_one() = runTest {
+        fixture.reads.save(
+            DocumentId("undated"),
+            FinancialRead(
+                source = FinancialSource.OCR,
+                vendor = ReadText("Acme", 0.8f),
+                currency = ReadText("EUR", 0.9f),
+                total = ReadAmount(1250, 0.85f),
+            ),
+        )
+        val vm = editor(document = "undated")
+        val state = vm.state.first { it.loaded && it.prefilled }
+
+        assertThat(state.date).isEmpty()
+        assertThat(state.amount).isEqualTo("12.50")
+
+        vm.save()
+
+        assertThat(vm.state.value.problem).isEqualTo(FormProblem.DATE)
+        assertThat(fixture.expenses.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31))).isEmpty()
     }
 
     @Test
@@ -188,7 +239,7 @@ class ExpenseEditorViewModelTest {
         val state = editor(document = "doc").state.first { it.loaded && it.prefilled }
 
         assertThat(state.vendor).isEqualTo("Acme")
-        assertThat(state.date).isEqualTo("2026-10-03")
+        assertThat(MoneyFormat.parseDate(state.date, Locale.US)).isEqualTo(LocalDate.of(2026, 10, 3))
         assertThat(state.amount).isEqualTo("12.50")
         assertThat(state.documentId).isEqualTo(DocumentId("doc"))
     }
@@ -248,5 +299,34 @@ class ExpenseEditorViewModelTest {
         vm.state.first { it.saved }
 
         assertThat(fixture.expenses.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31))).hasSize(1)
+    }
+
+    @Test
+    fun an_unchanged_amount_in_a_three_decimal_currency_is_saved_as_it_was() = runTest {
+        val existing = fixture.add(LocalDate.of(2026, 10, 2), 12500, currency = "BHD", vendor = "Hotel")
+        val vm = editor(entry = existing.id.value)
+        val loaded = vm.state.first { it.loaded && it.vendor.isNotEmpty() }
+        assertThat(loaded.amount).isEqualTo("12.500")
+
+        vm.onField(ExpenseField.NOTE, "Paid by card")
+        vm.save()
+        vm.state.first { it.saved }
+
+        // The text `12.500` reads back as thousands; the entry must keep the 12.500 it was filled with, not 12,500.
+        assertThat(fixture.expenses.entry(existing.id)!!.amountMinor).isEqualTo(12500L)
+    }
+
+    @Test
+    fun a_delete_of_an_entry_that_is_already_gone_says_it_is_no_longer_there() = runTest {
+        val existing = fixture.add(LocalDate.of(2026, 10, 2), 1250)
+        val vm = editor(entry = existing.id.value)
+        vm.state.first { it.loaded && it.entryId != null }
+        fixture.expenses.delete(existing.id)
+
+        vm.delete()
+        val state = vm.state.first { it.problem == FormProblem.NOT_FOUND }
+
+        assertThat(state.deleted).isNull()
+        assertThat(state.saving).isFalse()
     }
 }

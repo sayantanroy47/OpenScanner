@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -251,8 +252,34 @@ private fun Verdict(state: VerifyUiState) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+        // Integrity and trust are different facts: an intact record can still come from a key whose chain does not hold (A8b-020).
+        if (state.hasRecord && chainWarning(state.attestation)) {
+            androidx.compose.foundation.layout.Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.Icon(
+                    imageVector = OsIcons.Warning,
+                    contentDescription = null,
+                    tint = OsTheme.colors.warning,
+                )
+                Text(
+                    text = stringResource(R.string.os_feature_document_impl_verify_chain_warning),
+                    color = OsTheme.colors.warning,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
     }
 }
+
+/**
+ * Whether the verdict carries the warning that the key's certificate chain does not hold (A8b-020): the chain is broken, or it is
+ * not rooted in Google's roots. A record with no chain at all is not warned about here, as it was never claimed to be in hardware.
+ */
+internal fun chainWarning(attestation: app.openscanner.core.evidence.AttestationCheck.Result): Boolean =
+    attestation == app.openscanner.core.evidence.AttestationCheck.Result.INVALID ||
+        attestation == app.openscanner.core.evidence.AttestationCheck.Result.OTHER_ROOT
 
 @Composable
 private fun problemText(problem: EvidenceProblem): String = when (problem) {
@@ -277,17 +304,31 @@ private fun problemText(problem: EvidenceProblem): String = when (problem) {
     }
 
     is EvidenceProblem.PageMissing -> {
-        stringResource(R.string.os_feature_document_impl_verify_problem_missing, problem.file)
+        stringResource(R.string.os_feature_document_impl_verify_problem_missing, pageNumberOf(problem.file))
     }
 
     is EvidenceProblem.PageChanged -> {
-        stringResource(R.string.os_feature_document_impl_verify_problem_changed, problem.file)
+        stringResource(R.string.os_feature_document_impl_verify_problem_changed, pageNumberOf(problem.file))
     }
 
     is EvidenceProblem.PageExtra -> {
-        stringResource(R.string.os_feature_document_impl_verify_problem_extra, problem.file)
+        stringResource(R.string.os_feature_document_impl_verify_problem_extra, pageNumberOf(problem.file))
     }
 }
+
+/**
+ * The page a record names by its file: `pages/page-003.jpg` and `added/page-4.jpg` are pages 3 and 4. The screen says the page, not
+ * the file's path inside the record; a name that is not of that shape is shown as it is.
+ */
+internal fun pageNumberOf(file: String): String =
+    PAGE_FILE.find(file)?.groupValues?.get(1)?.toIntOrNull()?.toString() ?: file
+
+private val PAGE_FILE = Regex("""page-(\d+)\.jpg$""")
+
+/** When the record was signed, in the phone's own words for a day and a clock time; the text as it is when it does not read as a time. */
+private fun signedAtText(createdAt: String): String = runCatching {
+    OsDates.dayMonthClock(OsDates.at(java.time.Instant.parse(createdAt).toEpochMilli()))
+}.getOrDefault(createdAt)
 
 @Composable
 private fun Details(
@@ -297,7 +338,11 @@ private fun Details(
         app.openscanner.core.evidence.AttestationCheck.Result.NONE,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Line(R.string.os_feature_document_impl_verify_signed_at, manifest.createdAt)
+        // The time is the phone's own clock, not a time-stamp authority's: the line says so (A8b-019).
+        Line(
+            R.string.os_feature_document_impl_verify_signed_at,
+            stringResource(R.string.os_feature_document_impl_verify_signed_phone_clock, signedAtText(manifest.createdAt)),
+        )
         Line(R.string.os_feature_document_impl_verify_pages, manifest.pages.size.toString())
         Line(
             R.string.os_feature_document_impl_verify_device,

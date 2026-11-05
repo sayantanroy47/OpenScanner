@@ -2,28 +2,36 @@
 package app.openscanner.core.designsystem.component
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,10 +40,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.motion.OsSpringSwitch
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
 
@@ -59,52 +71,78 @@ fun OsEmptyState(
     /** A paper-cut picture in place of [icon] (idea board 04), for an empty state without a scene of its own. */
     art: PaperCutArt? = null,
 ) {
-    Column(
-        modifier = modifier.padding(horizontal = 32.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        if (scene != null) {
-            EmptySceneArt(scene)
-            Spacer(Modifier.height(18.dp))
-        } else if (art != null) {
-            PaperCutIcon(art, size = 104.dp, float = true)
-            Spacer(Modifier.height(18.dp))
-        } else if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = OsTheme.colors.inkFaint,
-                modifier = Modifier.size(40.dp),
-            )
-            Spacer(Modifier.height(16.dp))
-        }
-        // A picture above gets the wide heading; either way the lines are balanced, so a two-line heading never
-        // leaves one word on its own.
-        val headline = if (scene != null || art != null) {
-            MaterialTheme.typography.titleLarge
-        } else {
-            MaterialTheme.typography.titleMedium
-        }
-        Text(
-            title,
-            color = OsTheme.colors.ink,
-            style = headline.copy(lineBreak = LineBreak.Heading),
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = message,
-            color = OsTheme.colors.inkMuted,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-        )
-        if (action != null) {
-            Spacer(Modifier.height(20.dp))
-            action()
+    // A short window (a phone on its side, split screen, a screen with a sheet peeking below) has too little height for the
+    // picture and the words. There the picture is left out and the rest scrolls, so the words are never clipped to nothing.
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val bounded = constraints.hasBoundedHeight
+        val compact = bounded && maxHeight < EMPTY_STATE_FULL_HEIGHT
+        Column(
+            modifier = Modifier
+                .then(if (bounded) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 32.dp, vertical = if (compact) 12.dp else 48.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            EmptyStateBody(title, message, icon, action, scene.takeUnless { compact }, art.takeUnless { compact }, compact)
         }
     }
 }
+
+/** The empty state's picture and words; without the picture when [compact] (see [OsEmptyState]). */
+@Composable
+private fun EmptyStateBody(
+    title: String,
+    message: String,
+    icon: ImageVector?,
+    action: (@Composable () -> Unit)?,
+    scene: EmptyScene?,
+    art: PaperCutArt?,
+    compact: Boolean,
+) {
+    if (scene != null) {
+        EmptySceneArt(scene)
+        Spacer(Modifier.height(18.dp))
+    } else if (art != null) {
+        PaperCutIcon(art, size = 104.dp, float = true)
+        Spacer(Modifier.height(18.dp))
+    } else if (icon != null && !compact) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = OsTheme.colors.inkFaint,
+            modifier = Modifier.size(40.dp),
+        )
+        Spacer(Modifier.height(16.dp))
+    }
+    // A picture above gets the wide heading; either way the lines are balanced, so a two-line heading never
+    // leaves one word on its own.
+    val headline = if (scene != null || art != null) {
+        MaterialTheme.typography.titleLarge
+    } else {
+        MaterialTheme.typography.titleMedium
+    }
+    Text(
+        title,
+        color = OsTheme.colors.ink,
+        style = headline.copy(lineBreak = LineBreak.Heading),
+        textAlign = TextAlign.Center,
+        modifier = Modifier.semantics { heading() },
+    )
+    Spacer(Modifier.height(6.dp))
+    Text(
+        text = message,
+        color = OsTheme.colors.inkMuted,
+        style = MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center,
+    )
+    if (action != null) {
+        Spacer(Modifier.height(if (compact) 12.dp else 20.dp))
+        action()
+    }
+}
+
+/** The height below which an empty state leaves its picture out: the picture, the heading, two lines and their padding. */
+private val EMPTY_STATE_FULL_HEIGHT = 340.dp
 
 /**
  * The page-stack thumbnail the library shows for a document: up to three sheets fanned out, with
@@ -281,7 +319,22 @@ fun StatusBadge(
 
 enum class BadgeTone { NEUTRAL, ACTIVE, SUCCESS, ERROR }
 
-/** A settings row with a switch; the whole row is the target, not just the switch (FR-UX-009). */
+/**
+ * True inside an [OsSettingsSectionFrame] card (A13b-040). The frame insets its content 16 dp on each side, so the rows in it
+ * ([OsListRow], [OsSwitchRow]) drop their own horizontal inset: the title and the switch line up with the frame's content, and a
+ * divider runs inset from the card's edges like the other rows.
+ */
+val LocalInSettingsFrame = staticCompositionLocalOf { false }
+
+/**
+ * A settings row with a switch; the whole row is the target, not just the switch (FR-UX-009).
+ *
+ * The row is **one** switch for TalkBack: it carries the switch role and its on or off state, and the switch drawn at its end is
+ * only the knob. Before this, the row was a button that merged the switch into itself, so TalkBack said "Button" and never said
+ * whether the setting was on. A disabled row is not a control: a tap on it does nothing.
+ *
+ * The switch is [app.openscanner.core.designsystem.motion.OsSpringSwitch], the app's one switch style (A13b-042).
+ */
 @Composable
 fun OsSwitchRow(
     title: String,
@@ -291,28 +344,43 @@ fun OsSwitchRow(
     subtitle: String? = null,
     enabled: Boolean = true,
 ) {
-    OsListRow(
-        title = title,
-        subtitle = subtitle,
-        modifier = modifier.fillMaxWidth(),
-        trailing = {
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    // Inside a settings card the frame supplies the inset (A13b-040).
+    val inset = if (LocalInSettingsFrame.current) 0.dp else 16.dp
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 58.dp)
+            .osHoverTint(hovered)
+            .osPointer(interaction, enabled)
+            .toggleable(
+                value = checked,
+                interactionSource = interaction,
+                indication = null,
                 enabled = enabled,
-                colors = SwitchDefaults.colors(
-                    // The board's switch: a white knob on both sides, saffron track when on, a hairline track when off.
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = OsTheme.colors.accent,
-                    checkedBorderColor = Color.Transparent,
-                    uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = OsTheme.colors.outline,
-                    uncheckedBorderColor = Color.Transparent,
-                ),
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
             )
-        },
-        onClick = { onCheckedChange(!checked) },
-    )
+            .osFocusRing(interaction, RoundedCornerShape(OsTheme.shape.row))
+            .padding(horizontal = inset, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
+        }
+        Spacer(Modifier.size(12.dp))
+        // The row is the control; the knob has no callback of its own, so TalkBack reads one switch, not two.
+        OsSpringSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
 }
 
 /** A segmented control; Settings uses it for the theme and glass choices (FR-UX-018). */
@@ -330,11 +398,13 @@ fun <T> OsSegmentedControl(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(OsTheme.colors.field)
-            .padding(3.dp),
+            .padding(3.dp)
+            .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEach { option ->
             val isSelected = option == selected
+            val source = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .weight(1f, fill = true)
@@ -348,7 +418,17 @@ fun <T> OsSegmentedControl(
                             Modifier.clip(RoundedCornerShape(11.dp))
                         },
                     )
-                    .clickable(enabled = !isSelected) { onSelect(option) }
+                    // A radio in a group: TalkBack hears the option and whether it is the chosen one, and each option is a
+                    // 48 dp target (FR-UX-009), the track's padding included. The press ripple stays, and so does the focus ring.
+                    .selectable(
+                        selected = isSelected,
+                        interactionSource = source,
+                        indication = LocalIndication.current,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(option) },
+                    )
+                    .osFocusRing(source, RoundedCornerShape(11.dp))
+                    .defaultMinSize(minHeight = 48.dp)
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

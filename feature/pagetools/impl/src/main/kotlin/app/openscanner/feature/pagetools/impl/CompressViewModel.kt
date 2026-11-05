@@ -4,6 +4,7 @@ package app.openscanner.feature.pagetools.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.pdf.CompressFit
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.DocumentId
@@ -16,11 +17,11 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * What the compress screen shows (FR-PDF-004, R.14a).
@@ -43,6 +44,9 @@ data class CompressUiState(
     val predictedBytes: Long? = null,
     val targetReached: Boolean = true,
     val busy: Boolean = false,
+    /** Pages written so far in the compress, out of [progressTotal] (both zero until the write has counted them). */
+    val progressDone: Int = 0,
+    val progressTotal: Int = 0,
     val errorKey: String? = null,
     val resultDocumentId: String? = null,
     /** The size of the copy that was written, once it is; the screen reports this, not the size before. */
@@ -50,6 +54,9 @@ data class CompressUiState(
 )
 
 sealed interface CompressAction {
+    /** Stops the compressed copy that is being written (A6b-020). */
+    data object Stop : CompressAction
+
     data class Unlock(val password: String) : CompressAction
 
     /** Picks the quality; the setting is the quality in the chosen colour, and its size is predicted at once. */
@@ -91,6 +98,26 @@ class CompressViewModel(
 
     private var opened: OpenedPdf? = null
 
+    /** The size prediction of the setting now chosen, if one is being measured. */
+    private var predicting: Job? = null
+
+    /** The write running now, so Stop can cancel it (A6b-020). */
+    private var writing: Job? = null
+
+    /** The search for the setting that fits a target size, which writes scratch copies, so Stop can cancel it too (A6b-031). */
+    private var searching: Job? = null
+
+    /** Stops the compressed copy that is being written, or the search for a target: cancelled, and the screen says nothing was changed. */
+    private fun stop() {
+        // A stop is offered only while a write or a search is running; a job that has finished has nothing left to stop.
+        if (!screen.value.busy) return
+        val job = writing ?: searching ?: return
+        writing = null
+        searching = null
+        job.cancel()
+        screen.update { it.copy(busy = false, progressDone = 0, progressTotal = 0, errorKey = REASON_STOPPED) }
+    }
+
     init {
         open(password = null)
     }
@@ -115,13 +142,14 @@ class CompressViewModel(
             is CompressAction.SetTargetMb -> screen.update { it.copy(targetMbText = action.text) }
             CompressAction.ApplyTarget -> applyTarget()
             CompressAction.Compress -> compress()
+            CompressAction.Stop -> stop()
             CompressAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
         }
     }
 
     private fun open(password: String?) {
         screen.update { it.copy(status = OrganizeStatus.LOADING, errorKey = null) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("CompressViewModel.open") {
             when (val result = tools.openForTool(documentId, password)) {
                 is OpenState.Ready -> {
                     opened = result.opened
@@ -151,7 +179,10 @@ class CompressViewModel(
         val current = screen.value
         val setting = CompressChoice(current.quality, current.colour).setting
         screen.update { it.copy(targetMode = false, chosen = setting, predictedBytes = null, targetReached = true, errorKey = null) }
-        viewModelScope.launch {
+        // A measurement of a setting that has been left is not wanted, so a newer choice stops it rather than letting each tap's
+        // full write to a scratch file run to the end.
+        predicting?.cancel()
+        predicting = viewModelScope.launchSafely("CompressViewModel.choose") {
             val result = tools.predictCompression(documentId, document.password, document.info, setting)
             // A prediction for a setting the person has since left is dropped, so the size on screen is the one for the choice shown.
             result.onSuccess { bytes ->
@@ -164,15 +195,21 @@ class CompressViewModel(
 
     private fun applyTarget() {
         val document = opened ?: return
+        if (screen.value.busy) return
         val targetBytes = targetBytesOf(screen.value.targetMbText)
         if (targetBytes <= 0L) {
             screen.update { it.copy(errorKey = REASON_TARGET) }
             return
         }
-        viewModelScope.launch {
-            val fit = tools.fitToTarget(documentId, document.password, document.info, targetBytes).getOrNull()
+        screen.update { it.copy(busy = true, errorKey = null, progressDone = 0, progressTotal = 0) }
+        searching = viewModelScope.launchSafely("CompressViewModel.applyTarget") {
+            val fit = tools.fitToTarget(documentId, document.password, document.info, targetBytes) { done, total ->
+                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            }.getOrNull()
+            searching = null
+            screen.update { it.copy(busy = false, progressDone = 0, progressTotal = 0) }
             // An answer for a target the person has since left is dropped, so the quality chips and the copy agree.
-            if (!screen.value.targetMode) return@launch
+            if (!screen.value.targetMode) return@launchSafely
             when (fit) {
                 is CompressFit.Fits -> screen.update {
                     it.copy(chosen = fit.setting, predictedBytes = fit.predictedBytes, targetReached = true, errorKey = null)
@@ -192,9 +229,11 @@ class CompressViewModel(
         val current = screen.value
         val setting = current.chosen ?: return
         if (current.busy || current.status != OrganizeStatus.READY) return
-        screen.update { it.copy(busy = true, errorKey = null) }
-        viewModelScope.launch {
-            val result = tools.compress(documentId, document.password, document.info, setting)
+        screen.update { it.copy(busy = true, errorKey = null, progressDone = 0, progressTotal = 0) }
+        writing = viewModelScope.launchSafely("CompressViewModel.compress") {
+            val result = tools.compress(documentId, document.password, document.info, setting) { done, total ->
+                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            }
             result.onSuccess { created ->
                 screen.update { it.copy(busy = false, resultDocumentId = created.id.value, resultBytes = created.sizeBytes) }
             }

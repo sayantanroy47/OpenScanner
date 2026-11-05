@@ -9,6 +9,7 @@ import app.openscanner.core.data.versions.VersionStore
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
+import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfContentEdit
@@ -93,6 +94,7 @@ class HistoryViewModelTest {
         versions = versions,
         editor = editor,
         rasterizer = rasterizer,
+        dispatchers = TestDispatchers(eager = true),
     )
 
     @Test

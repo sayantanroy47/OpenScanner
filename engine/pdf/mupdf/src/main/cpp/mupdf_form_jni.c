@@ -22,6 +22,7 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
+#include "jni_text.h"
 #include "mupdf_reader.h"
 
 // The values of one widget in the array `widgets` returns, in this order. The Kotlin side reads the same indices.
@@ -65,8 +66,10 @@ typedef struct {
     fz_point origin;
 } FormPage;
 
+// Keeps the caught error's message and marks the error handled (fz_catch does not, and the next throw would log the old
+// error as unhandled).
 static void form_remember_error(PdfReader *r) {
-    const char *message = fz_caught_message(r->ctx);
+    const char *message = fz_convert_error(r->ctx, NULL);
     strncpy(r->error, message ? message : "unknown error", sizeof(r->error) - 1);
     r->error[sizeof(r->error) - 1] = '\0';
 }
@@ -144,6 +147,7 @@ static char *script_of(fz_context *ctx, pdf_obj *obj, const char *key) {
                 fz_free(ctx, text);
             }
             fz_catch(ctx) {
+                fz_report_error(ctx);
                 copy = NULL;
             }
             return copy;
@@ -166,6 +170,7 @@ static char *name_of(fz_context *ctx, pdf_obj *obj) {
         fz_free(ctx, raw);
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         copy = strdup("");
     }
     return copy ? copy : strdup("");
@@ -474,6 +479,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfFo
                 form_read(ctx, &p, widget, &values[i]);
             }
             fz_catch(ctx) {
+                fz_report_error(ctx);
                 form_values_free(&values[i]);
                 values[i].id = 0;
             }
@@ -491,7 +497,11 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfFo
     {
         int i;
         for (i = 0; i < count && values != NULL; i++) {
-            if (values[i].id != 0) form_store(env, &values[i], result, i * FORM_STRIDE);
+            // A failed allocation leaves the exception pending, and no JNI call but a release may follow it (M2-004); the C
+            // copies are still released.
+            if (values[i].id != 0 && result != NULL && !(*env)->ExceptionCheck(env)) {
+                form_store(env, &values[i], result, i * FORM_STRIDE);
+            }
             form_values_free(&values[i]);
         }
     }
@@ -500,7 +510,8 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfFo
 }
 
 // Sets the text of text widget `id` on page `index`, and regenerates its appearance. The value is stored as given: the Kotlin side
-// has checked it. False when the widget is gone or MuPDF refuses.
+// has checked it. False when the widget is gone, MuPDF refuses, or the text uses a script the appearance cannot draw (A4e-D1); the
+// reason is kept for the error message.
 JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_setText(
     JNIEnv *env, jclass clazz, jlong handle, jint index, jint id, jbyteArray text) {
     (void)clazz;
@@ -518,6 +529,8 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
         form_page_open(ctx, r, index, &p);
         widget = form_find(ctx, &p, id);
         if (widget == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "widget %d is not on page %d", id, index);
+        // Refused before anything is written: a value whose appearance cannot be drawn would show the old text in every other reader.
+        if (!os_standard_font_drawable(value)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "this text uses a script the form cannot draw yet");
         ok = pdf_set_annot_field_value(ctx, p.doc, widget, value, 1) ? JNI_TRUE : JNI_FALSE;
         pdf_update_page(ctx, p.pdf);
     }
@@ -624,6 +637,8 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfFo
 
     fz_var(doc);
     fz_var(count);
+    // Allocated inside the try and read after a throw (the names so far are kept), so it must not live in a register.
+    fz_var(names);
     fz_try(ctx) {
         pdf_obj *order;
         int i;
@@ -644,7 +659,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfFo
     result = (*env)->NewObjectArray(env, count, object_class, NULL);
     {
         int i;
-        for (i = 0; i < count && names != NULL; i++) {
+        for (i = 0; i < count && names != NULL && result != NULL; i++) {
             jbyteArray name = bytes_out(env, names[i]);
             (*env)->SetObjectArrayElement(env, result, i, name);
             (*env)->DeleteLocalRef(env, name);
@@ -652,6 +667,38 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfFo
     }
     strings_free(names, count);
     return result;
+}
+
+// True when the form is a dynamic XFA form (A12a-017): its catalogue's AcroForm carries an `XFA` entry and either the catalogue says
+// the pages must be drawn from the XFA (`NeedsRendering` true) or the AcroForm lists no fields. Such a form is laid out by Adobe's XFA
+// engine, which this app does not run, so its fields cannot be filled here. A static ("hybrid") XFA form keeps a full AcroForm beside
+// its XFA and fills like any other form, so it is not reported. Reads only; a document MuPDF cannot read reports false.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_dynamicXfa(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    jboolean dynamic = JNI_FALSE;
+
+    fz_var(dynamic);
+    fz_try(ctx) {
+        pdf_document *doc = pdf_document_from_fz_document(ctx, r->doc);
+        if (doc != NULL) {
+            pdf_obj *root = pdf_dict_gets(ctx, pdf_trailer(ctx, doc), "Root");
+            pdf_obj *acroform = pdf_dict_gets(ctx, root, "AcroForm");
+            pdf_obj *xfa = pdf_dict_gets(ctx, acroform, "XFA");
+            if (xfa != NULL && !pdf_is_null(ctx, xfa)) {
+                int needs_rendering = pdf_to_bool(ctx, pdf_dict_gets(ctx, root, "NeedsRendering"));
+                int fields = pdf_array_len(ctx, pdf_dict_gets(ctx, acroform, "Fields"));
+                if (needs_rendering || fields == 0) dynamic = JNI_TRUE;
+            }
+        }
+    }
+    fz_catch(ctx) {
+        form_remember_error(r);
+        dynamic = JNI_FALSE;
+    }
+    return dynamic;
 }
 
 // Clears every field of the form to its default value and regenerates the appearances of every page (FR-FRM-003, reset form).
@@ -701,7 +748,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
     (void)clazz;
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     fz_context *ctx = r->ctx;
-    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    char *file = os_utf8_of(env, path);  // standard UTF-8, as MuPDF opens it (see jni_text.h)
     jboolean ok = JNI_FALSE;
 
     fz_var(ok);
@@ -716,7 +763,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
         ok = JNI_TRUE;
     }
     fz_always(ctx) {
-        if (file != NULL) (*env)->ReleaseStringUTFChars(env, path, file);
+        free(file);
     }
     fz_catch(ctx) {
         form_remember_error(r);
@@ -732,12 +779,12 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
     JNIEnv *env, jclass clazz, jstring path, jint pages, jfloat widthPt, jfloat heightPt) {
     (void)clazz;
     fz_context *ctx = fz_new_context(NULL, NULL, FZ_STORE_DEFAULT);
-    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    char *file = os_utf8_of(env, path);  // standard UTF-8, as MuPDF opens it (see jni_text.h)
     jboolean ok = JNI_FALSE;
     pdf_document *doc = NULL;
 
     if (ctx == NULL) {
-        (*env)->ReleaseStringUTFChars(env, path, file);
+        free(file);
         return JNI_FALSE;
     }
     fz_var(doc);
@@ -770,9 +817,10 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
     }
     fz_always(ctx) {
         if (doc != NULL) pdf_drop_document(ctx, doc);
-        if (file != NULL) (*env)->ReleaseStringUTFChars(env, path, file);
+        free(file);
     }
     fz_catch(ctx) {
+        fz_report_error(ctx);
         ok = JNI_FALSE;
     }
     fz_drop_context(ctx);
@@ -806,30 +854,34 @@ static pdf_obj *ensure_acroform(fz_context *ctx, pdf_document *doc) {
     }
     font = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, resources, "Font"));
     if (pdf_dict_gets(ctx, font, "Helv") == NULL) {
-        helvetica = pdf_add_new_dict(ctx, doc, 4);
+        // Made in place, as put_script's action is: the font resource owns the new object from the start, so an entry that fails
+        // to go in part-way leaves nothing unowned (M2-019).
+        pdf_dict_puts_drop(ctx, font, "Helv", pdf_add_new_dict(ctx, doc, 4));
+        helvetica = pdf_resolve_indirect(ctx, pdf_dict_gets(ctx, font, "Helv"));
         pdf_dict_puts_drop(ctx, helvetica, "Type", pdf_new_name(ctx, "Font"));
         pdf_dict_puts_drop(ctx, helvetica, "Subtype", pdf_new_name(ctx, "Type1"));
         pdf_dict_puts_drop(ctx, helvetica, "BaseFont", pdf_new_name(ctx, "Helvetica"));
         pdf_dict_puts_drop(ctx, helvetica, "Encoding", pdf_new_name(ctx, "WinAnsiEncoding"));
-        pdf_dict_puts_drop(ctx, font, "Helv", pdf_add_object_drop(ctx, doc, helvetica));
     }
     return acroform;
 }
 
 // Puts the script `js` under `key` (K, F, V or C) of the widget's additional-actions dictionary, as a JavaScript action.
 static void put_script(fz_context *ctx, pdf_document *doc, pdf_obj *obj, const char *key, const char *js) {
-    pdf_obj *action = pdf_new_dict(ctx, doc, 2);
+    pdf_obj *aa;
+    pdf_obj *action;
+    if (pdf_dict_gets(ctx, obj, "AA") == NULL) pdf_dict_puts_drop(ctx, obj, "AA", pdf_new_dict(ctx, doc, 4));
+    aa = pdf_dict_gets(ctx, obj, "AA");
+    // Made in place: the action is the dictionary's from the start, so a failure part-way leaves nothing unowned.
+    pdf_dict_puts_drop(ctx, aa, key, pdf_new_dict(ctx, doc, 2));
+    action = pdf_dict_gets(ctx, aa, key);
     pdf_dict_puts_drop(ctx, action, "S", pdf_new_name(ctx, "JavaScript"));
     pdf_dict_puts_drop(ctx, action, "JS", pdf_new_text_string(ctx, js));
-    if (pdf_dict_gets(ctx, obj, "AA") == NULL) pdf_dict_puts_drop(ctx, obj, "AA", pdf_new_dict(ctx, doc, 4));
-    pdf_dict_puts_drop(ctx, pdf_dict_gets(ctx, obj, "AA"), key, action);
 }
 
 // Gives a button widget an on-state appearance (`on`, and Off), so MuPDF has the state names it draws from. The two streams are empty:
 // MuPDF synthesises the box and the tick when it regenerates the appearance.
 static void seed_button_appearance(fz_context *ctx, pdf_document *doc, pdf_obj *obj, const char *on) {
-    pdf_obj *ap = pdf_new_dict(ctx, doc, 1);
-    pdf_obj *normal = pdf_new_dict(ctx, doc, 2);
     fz_buffer *empty = NULL;
     pdf_obj *yes = NULL;
     pdf_obj *off = NULL;
@@ -840,10 +892,11 @@ static void seed_button_appearance(fz_context *ctx, pdf_document *doc, pdf_obj *
         empty = fz_new_buffer(ctx, 0);
         yes = pdf_add_stream(ctx, doc, empty, NULL, 0);
         off = pdf_add_stream(ctx, doc, empty, NULL, 0);
+        // Made in place, as put_script's action is: each dictionary is owned by the one that holds it from the start.
+        pdf_obj *ap = pdf_dict_put_dict(ctx, obj, PDF_NAME(AP), 1);
+        pdf_obj *normal = pdf_dict_put_dict(ctx, ap, PDF_NAME(N), 2);
         pdf_dict_puts(ctx, normal, on, yes);
         pdf_dict_puts(ctx, normal, "Off", off);
-        pdf_dict_puts_drop(ctx, ap, "N", normal);
-        pdf_dict_puts_drop(ctx, obj, "AP", ap);
         pdf_dict_puts_drop(ctx, obj, "AS", pdf_new_name(ctx, "Off"));
     }
     fz_always(ctx) {
@@ -875,14 +928,16 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_crea
     char **option_text = strings_in(env, options, &option_count);
     char **script_text = strings_in(env, scripts, &script_count);
     jfloat box[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    // The reference pdf_create_annot hands back is the caller's to drop (MuPDF 1.18 on), on every path (M2-001).
+    pdf_annot *annot = NULL;
     int id = 0;
 
     memset(&p, 0, sizeof(p));
     if (rect != NULL && (*env)->GetArrayLength(env, rect) == 4) (*env)->GetFloatArrayRegion(env, rect, 0, 4, box);
     fz_var(id);
+    fz_var(annot);
     fz_try(ctx) {
         static const char *const keys[4] = {"K", "F", "V", "C"};
-        pdf_annot *annot;
         pdf_obj *obj;
         pdf_obj *fields;
         pdf_obj *acroform;
@@ -934,9 +989,9 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_crea
         if (kind == KIND_TEXT && maxLength > 0) pdf_dict_puts_drop(ctx, obj, "MaxLen", pdf_new_int(ctx, maxLength));
         if (tip[0] != '\0') pdf_dict_puts_drop(ctx, obj, "TU", pdf_new_text_string(ctx, tip));
         if ((kind == KIND_COMBO || kind == KIND_LIST) && option_count > 0) {
-            pdf_obj *opt = pdf_new_array(ctx, p.doc, option_count);
+            // Made in place, so the array is owned by the widget even when a push fails.
+            pdf_obj *opt = pdf_dict_put_array(ctx, obj, PDF_NAME(Opt), option_count);
             for (i = 0; i < option_count; i++) pdf_array_push_drop(ctx, opt, pdf_new_text_string(ctx, option_text[i]));
-            pdf_dict_puts_drop(ctx, obj, "Opt", opt);
         }
         if (script_count == 4) {
             for (i = 0; i < 4; i++) {
@@ -959,6 +1014,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_crea
         id = pdf_to_num(ctx, obj);
     }
     fz_always(ctx) {
+        pdf_drop_annot(ctx, annot);
         form_page_close(ctx, &p);
         free(field_name);
         free(value_text);
@@ -1034,12 +1090,15 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_crea
     float *boxes = (float *)malloc(sizeof(float) * (size_t)(box_count > 0 ? box_count : 1));
     pdf_obj *group = NULL;
     pdf_obj *kids = NULL;
+    // The option being made: pdf_create_annot's reference is the caller's, dropped once the option is placed or on a throw (M2-001).
+    pdf_annot *option = NULL;
     int id = 0;
 
     memset(&p, 0, sizeof(p));
     if (boxes != NULL && box_count > 0) (*env)->GetFloatArrayRegion(env, rects, 0, box_count, (jfloat *)boxes);
     fz_var(group);
     fz_var(kids);
+    fz_var(option);
     fz_var(id);
     fz_try(ctx) {
         pdf_obj *acroform;
@@ -1062,23 +1121,27 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_crea
         kids = pdf_new_array(ctx, p.doc, state_count > 0 ? state_count : 1);
         pdf_dict_puts(ctx, group, "Kids", kids);
         for (i = 0; i < state_count; i++) {
-            pdf_annot *annot = pdf_create_annot(ctx, p.pdf, PDF_ANNOT_WIDGET);
-            pdf_obj *obj = pdf_annot_obj(ctx, annot);
+            pdf_obj *obj;
             fz_rect page_box;
+            option = pdf_create_annot(ctx, p.pdf, PDF_ANNOT_WIDGET);
+            obj = pdf_annot_obj(ctx, option);
             page_box.x0 = boxes[4 * i + 0] + p.origin.x;
             page_box.y0 = boxes[4 * i + 1] + p.origin.y;
             page_box.x1 = boxes[4 * i + 2] + p.origin.x;
             page_box.y1 = boxes[4 * i + 3] + p.origin.y;
             pdf_dict_puts(ctx, obj, "Parent", group);
             seed_button_appearance(ctx, p.doc, obj, states[i][0] != '\0' ? states[i] : "Yes");
-            pdf_set_annot_rect(ctx, annot, page_box);
+            pdf_set_annot_rect(ctx, option, page_box);
             pdf_array_push(ctx, kids, obj);
+            pdf_drop_annot(ctx, option);
+            option = NULL;
         }
         pdf_array_push(ctx, fields, group);
         pdf_update_page(ctx, p.pdf);
         id = pdf_to_num(ctx, group);
     }
     fz_always(ctx) {
+        pdf_drop_annot(ctx, option);
         form_page_close(ctx, &p);
         if (kids != NULL) pdf_drop_obj(ctx, kids);
         if (group != NULL) pdf_drop_obj(ctx, group);
@@ -1160,9 +1223,9 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
         }
         pdf_dict_dels(ctx, holder, "Opt");
         if (option_count > 0) {
-            pdf_obj *opt = pdf_new_array(ctx, p.doc, option_count);
+            // Made in place, so the array is owned by the field even when a push fails.
+            pdf_obj *opt = pdf_dict_put_array(ctx, holder, PDF_NAME(Opt), option_count);
             for (i = 0; i < option_count; i++) pdf_array_push_drop(ctx, opt, pdf_new_text_string(ctx, option_text[i]));
-            pdf_dict_puts_drop(ctx, holder, "Opt", opt);
         }
         pdf_dict_dels(ctx, holder, "AA");
         if (script_count == 4) {
@@ -1250,15 +1313,18 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
     int id_count = 0;
     int *wanted = ints_in(env, ids, &id_count);
     unsigned char *taken = NULL;
+    // The new list, owned here until it is handed to the page: a push that throws part-way no longer leaks it (M2-005).
+    pdf_obj *order = NULL;
     jboolean ok = JNI_FALSE;
 
     memset(&p, 0, sizeof(p));
     fz_var(ok);
     fz_var(taken);
+    fz_var(order);
     fz_try(ctx) {
         pdf_obj *page_obj;
         pdf_obj *annots;
-        pdf_obj *order;
+        pdf_obj *handed;
         int count;
         int i;
         int j;
@@ -1287,12 +1353,16 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
         }
         free(taken);
         taken = NULL;
-        pdf_dict_puts_drop(ctx, page_obj, "Annots", order);
+        // pdf_dict_puts_drop releases the list even when it throws, so it is handed over before the call.
+        handed = order;
+        order = NULL;
+        pdf_dict_puts_drop(ctx, page_obj, "Annots", handed);
         pdf_dict_puts_drop(ctx, page_obj, "Tabs", pdf_new_name(ctx, "A"));
         pdf_update_page(ctx, p.pdf);
         ok = JNI_TRUE;
     }
     fz_always(ctx) {
+        pdf_drop_obj(ctx, order);
         form_page_close(ctx, &p);
         free(taken);
         free(wanted);
@@ -1304,8 +1374,45 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
     return ok;
 }
 
-// Sets the calculation order (`/CO`) of the form to the fields `ids`, in that order. An empty list removes the array, so the
-// calculations run in the order the fields appear. False when MuPDF refuses.
+// The object number of the field widget `num` belongs to: the widget itself when it carries the field's name (a field and its one
+// widget merged in one dictionary), otherwise the nearest parent that does, which is the group of a radio option or the field of a
+// widget kid. /CO lists fields, not widgets (ISO 32000-1, 12.7.2), and the field is where /V and the calculate script live. 0 when
+// `num` is not an object of `doc` or no field holds it.
+static int field_number_of(fz_context *ctx, pdf_document *doc, int num) {
+    pdf_obj *ref = NULL;
+    int field = 0;
+    fz_var(ref);
+    fz_var(field);
+    if (num <= 0 || num >= pdf_xref_len(ctx, doc)) return 0;
+    fz_try(ctx) {
+        pdf_obj *holder;
+        int depth;
+        ref = pdf_new_indirect(ctx, doc, num, 0);
+        holder = ref;
+        for (depth = 0; depth < 16 && holder != NULL && pdf_is_dict(ctx, holder); depth++) {
+            if (pdf_dict_gets(ctx, holder, "T") != NULL) {
+                // A field is an indirect object; a direct one has no number to list.
+                if (pdf_is_indirect(ctx, holder) && pdf_dict_gets_inheritable(ctx, holder, "FT") != NULL) {
+                    field = pdf_to_num(ctx, holder);
+                }
+                break;
+            }
+            holder = pdf_dict_gets(ctx, holder, "Parent");
+        }
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, ref);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        field = 0;
+    }
+    return field;
+}
+
+// Sets the calculation order (`/CO`) of the form to the fields of the widgets `ids`, in that order. Each id is turned into its
+// field's object (see field_number_of), a field is listed once however many of its widgets are given, and an id that is no field
+// is left out. An empty list removes the array, so the calculations run in the order the fields appear. False when MuPDF refuses.
 JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_setCalculationOrder(
     JNIEnv *env, jclass clazz, jlong handle, jintArray ids) {
     (void)clazz;
@@ -1314,30 +1421,44 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
     pdf_document *doc = NULL;
     int id_count = 0;
     int *wanted = ints_in(env, ids, &id_count);
+    pdf_obj *order = NULL;
     jboolean ok = JNI_FALSE;
 
     fz_var(doc);
+    fz_var(order);
     fz_var(ok);
     fz_try(ctx) {
         pdf_obj *acroform;
-        pdf_obj *order;
         int i;
+        int listed = 0;
         doc = pdf_document_from_fz_document(ctx, r->doc);
         if (doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
         if (wanted == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
         acroform = ensure_acroform(ctx, doc);
-        if (id_count == 0) {
+        // The fields, in order and without repeats, written over `wanted` (a field is never ahead of the id it came from).
+        for (i = 0; i < id_count; i++) {
+            int field = field_number_of(ctx, doc, wanted[i]);
+            int j;
+            int seen = 0;
+            if (field == 0) continue;
+            for (j = 0; j < listed; j++) {
+                if (wanted[j] == field) seen = 1;
+            }
+            if (!seen) wanted[listed++] = field;
+        }
+        if (listed == 0) {
             pdf_dict_dels(ctx, acroform, "CO");
         } else {
-            order = pdf_new_array(ctx, doc, id_count);
-            for (i = 0; i < id_count; i++) {
+            order = pdf_new_array(ctx, doc, listed);
+            for (i = 0; i < listed; i++) {
                 pdf_array_push_drop(ctx, order, pdf_new_indirect(ctx, doc, wanted[i], 0));
             }
-            pdf_dict_puts_drop(ctx, acroform, "CO", order);
+            pdf_dict_puts(ctx, acroform, "CO", order);
         }
         ok = JNI_TRUE;
     }
     fz_always(ctx) {
+        pdf_drop_obj(ctx, order);
         free(wanted);
     }
     fz_catch(ctx) {
@@ -1543,7 +1664,7 @@ JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfFor
         count = 0;
     }
     result = (*env)->NewFloatArray(env, 5 * count);
-    if (count > 0 && items != NULL) (*env)->SetFloatArrayRegion(env, result, 0, 5 * count, items);
+    if (result != NULL && count > 0 && items != NULL) (*env)->SetFloatArrayRegion(env, result, 0, 5 * count, items);
     free(items);
     return result;
 }

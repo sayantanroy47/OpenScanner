@@ -134,7 +134,12 @@ internal object LanHttp {
             if (key == "content-length" && previous != null && previous != value) {
                 throw LanHttpException(BAD_REQUEST, "Conflicting lengths", counter[0].toLong())
             }
-            headers[key] = if (previous == null || key == "content-length") value else "$previous, $value"
+            // A repeated Cookie header is joined with the separator cookies use, so the session cookie is still found after another one.
+            headers[key] = when {
+                previous == null || key == "content-length" -> value
+                key == "cookie" -> "$previous; $value"
+                else -> "$previous, $value"
+            }
         }
 
         if (headers.containsKey("transfer-encoding")) {

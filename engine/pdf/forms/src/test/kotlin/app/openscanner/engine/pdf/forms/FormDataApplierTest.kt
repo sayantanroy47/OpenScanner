@@ -37,6 +37,16 @@ class FormDataApplierTest {
     )
 
     @Test
+    fun `a text value the standard fonts cannot draw is left out and counted, not sent to the writer`() {
+        val plan = FormDataApplier.plan(
+            listOf(field(1, "Name", FormFieldType.TEXT)),
+            listOf(FormDataEntry("Name", listOf("山田太郎"))),
+        )
+        assertThat(plan.actions).isEmpty()
+        assertThat(plan.skipped).containsExactly("Name")
+    }
+
+    @Test
     fun `a text value goes to the text field of that name`() {
         val fields = listOf(field(1, "given", FormFieldType.TEXT))
         val plan = FormDataApplier.plan(fields, listOf(FormDataEntry("given", listOf("Ada"))))

@@ -2,6 +2,7 @@
 package app.openscanner.feature.pagetools.impl
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +36,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.ConfirmSheet
@@ -123,6 +128,8 @@ fun PageWorkbenchScreen(
     WorkbenchContent(
         state = state,
         onAction = viewModel::onAction,
+        pictureOf = viewModel::pagePicture,
+        turns = viewModel::quarterTurnsShown,
         onBack = onBack,
         onOpenDocument = onOpenDocument,
         onOrganize = onOrganize,
@@ -142,6 +149,8 @@ fun PageWorkbenchScreen(
 private fun WorkbenchContent(
     state: PageWorkbenchUiState,
     onAction: (PageWorkbenchAction) -> Unit,
+    pictureOf: suspend (WorkbenchCell, Int) -> String?,
+    turns: (WorkbenchCell) -> Int,
     onBack: () -> Unit,
     onOpenDocument: (String) -> Unit,
     onOrganize: ((DocumentId) -> Unit)?,
@@ -159,8 +168,13 @@ private fun WorkbenchContent(
         }
     }
     var confirmDiscard by remember { mutableStateOf(false) }
+    // Leaving with changes asks first, as the organizer does: the grid and the forms are only in this screen until Run writes them.
+    var confirmLeave by rememberSaveable { mutableStateOf(false) }
+    val leave: () -> Unit = {
+        if (state.hasChanges) confirmLeave = true else onBack()
+    }
+    BackHandler(enabled = state.hasChanges) { confirmLeave = true }
     val first = state.pages.firstOrNull()
-    val firstFile = state.files.firstOrNull { it.documentId == first?.documentId }
     val working = workingJobOrNull(
         title = stringResource(R.string.os_feature_pagetools_impl_workbench_working),
         busy = state.busy,
@@ -211,11 +225,11 @@ private fun WorkbenchContent(
 
     OsWorkbench(
         title = stringResource(R.string.os_feature_pagetools_impl_workbench_title),
-        onBack = onBack,
+        onBack = leave,
         primaryLabel = runLabel,
         onPrimary = { onAction(PageWorkbenchAction.Run) },
         primaryEnabled = !state.busy && state.pages.isNotEmpty(),
-        page = { WorkbenchDesk(state = state, first = first, firstFile = firstFile) },
+        page = { WorkbenchDesk(state = state, first = first, pictureOf = pictureOf, turns = turns) },
         options = {
             WorkbenchOptions(
                 state = state,
@@ -232,7 +246,11 @@ private fun WorkbenchContent(
         modifier = modifier,
         meta = workbenchMeta(state),
         job = job,
-        belowPage = if (state.pages.isNotEmpty()) ({ PageStrip(state = state, onAction = onAction) }) else null,
+        belowPage = if (state.pages.isNotEmpty()) {
+            ({ PageStrip(state = state, onAction = onAction, pictureOf = pictureOf, turns = turns) })
+        } else {
+            null
+        },
         advancedInside = listOf(
             stringResource(R.string.os_feature_pagetools_impl_workbench_tab_layout),
             stringResource(R.string.os_feature_pagetools_impl_workbench_adv_scan),
@@ -256,6 +274,19 @@ private fun WorkbenchContent(
             onDismiss = { confirmDiscard = false },
         )
     }
+    if (confirmLeave) {
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_pagetools_impl_workbench_discard_title),
+            consequence = stringResource(R.string.os_feature_pagetools_impl_workbench_discard_body),
+            confirmLabel = stringResource(R.string.os_feature_pagetools_impl_workbench_discard),
+            keepLabel = stringResource(R.string.os_feature_pagetools_impl_organize_keep_editing),
+            onConfirm = {
+                confirmLeave = false
+                onBack()
+            },
+            onDismiss = { confirmLeave = false },
+        )
+    }
 }
 
 /** The meta line: the one document's title, or how many documents and pages the grid holds. */
@@ -275,7 +306,12 @@ private fun workbenchMeta(state: PageWorkbenchUiState): String? {
  * first page is the first page of its file; otherwise the paper shows. An empty grid says what to do.
  */
 @Composable
-private fun WorkbenchDesk(state: PageWorkbenchUiState, first: WorkbenchCell?, firstFile: WorkbenchFile?) {
+private fun WorkbenchDesk(
+    state: PageWorkbenchUiState,
+    first: WorkbenchCell?,
+    pictureOf: suspend (WorkbenchCell, Int) -> String?,
+    turns: (WorkbenchCell) -> Int,
+) {
     if (first == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
             Text(
@@ -295,18 +331,17 @@ private fun WorkbenchDesk(state: PageWorkbenchUiState, first: WorkbenchCell?, fi
         pages = state.outputPageCount(),
         title = state.files.firstOrNull()?.title.orEmpty(),
     )
-    val cover = if (first.documentId != null && first.pageIndex == 0) firstFile?.thumbPath else null
-    // The image watermark is decoded off the main thread, once per picture and tab, and only on a tab whose run writes it.
-    val writesWatermark = state.tab != WorkbenchTab.ORDER
-    val watermark by produceState<ImageBitmap?>(initialValue = null, state.watermarkImage, writesWatermark) {
-        value = if (!writesWatermark) {
-            null
-        } else {
-            state.watermarkImage?.let { image -> withContext(Dispatchers.Default) { decodeWatermark(image.jpeg) } }
-        }
+    // The first page is drawn from its file as the person has turned it; a blank page, or one whose file cannot be drawn, is paper.
+    val picture by produceState<String?>(null, state.revision, first) {
+        value = pictureOf(first, DESK_PICTURE_PX)
+    }
+    // The image watermark is decoded off the main thread, once per picture: every run writes it, on whichever tab is showing (A6-012).
+    val watermark by produceState<ImageBitmap?>(initialValue = null, state.watermarkImage) {
+        value = state.watermarkImage?.let { image -> withContext(Dispatchers.Default) { decodeWatermark(image.jpeg) } }
     }
     StampedDesk(
-        thumbPath = cover,
+        thumbPath = picture,
+        quarterTurns = turns(first),
         preview = preview,
         description = stringResource(R.string.os_feature_pagetools_impl_workbench_desk_description),
         modifier = Modifier.fillMaxSize(),
@@ -314,24 +349,46 @@ private fun WorkbenchDesk(state: PageWorkbenchUiState, first: WorkbenchCell?, fi
     )
 }
 
-/** The page grid under the desk: each page a chip, tapped to choose it for the order actions. */
+/**
+ * The page grid under the desk: each page a tile with its picture, tapped to choose it for the order actions (A6-010). Only the tiles on
+ * screen are drawn, and each picture is drawn the first time its tile shows.
+ */
 @Composable
-private fun PageStrip(state: PageWorkbenchUiState, onAction: (PageWorkbenchAction) -> Unit) {
+private fun PageStrip(
+    state: PageWorkbenchUiState,
+    onAction: (PageWorkbenchAction) -> Unit,
+    pictureOf: suspend (WorkbenchCell, Int) -> String?,
+    turns: (WorkbenchCell) -> Int,
+) {
     LazyRow(
         Modifier.fillMaxWidth().height(PAGE_STRIP_HEIGHT),
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         items(state.pages, key = { it.key }) { cell ->
-            OsChip(
-                text = pageLabel(cell),
-                onClick = {
-                    onAction(
-                        if (state.picked != null) PageWorkbenchAction.DropBefore(cell.key) else PageWorkbenchAction.ToggleSelect(cell.key),
+            val picture by produceState<String?>(null, state.revision, cell) {
+                value = pictureOf(cell, STRIP_PICTURE_PX)
+            }
+            val label = pageLabel(cell)
+            val chosen = cell.key in state.selected
+            PageTile(
+                picture = picture,
+                quarterTurns = turns(cell),
+                number = if (cell.documentId == null) "" else "${cell.pageIndex + 1}",
+                chosen = chosen,
+                marked = false,
+                modifier = Modifier
+                    .size(width = PAGE_TILE_WIDTH, height = PAGE_TILE_HEIGHT)
+                    .selectable(
+                        selected = chosen,
+                        onClick = {
+                            onAction(
+                                if (state.picked != null) PageWorkbenchAction.DropBefore(cell.key) else PageWorkbenchAction.ToggleSelect(cell.key),
+                            )
+                        },
                     )
-                },
-                selected = cell.key in state.selected,
+                    .semantics { contentDescription = label },
             )
         }
     }
@@ -373,6 +430,8 @@ private fun ColumnScope.WorkbenchOptions(
 @Composable
 private fun ColumnScope.OrderOptions(state: PageWorkbenchUiState, onAction: (PageWorkbenchAction) -> Unit) {
     PdfIntro(stringResource(R.string.os_feature_pagetools_impl_workbench_order_hint))
+    // The run on this tab writes the stamps and the watermark set on the other tabs too, so the tab says so (A6-012, A6b-021).
+    alsoWritesOf(state)?.let { PdfIntro(it) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OsSecondaryButton(
             text = stringResource(R.string.os_feature_pagetools_impl_workbench_reverse),
@@ -410,30 +469,36 @@ private fun ColumnScope.OrderOptions(state: PageWorkbenchUiState, onAction: (Pag
         PdfIntro(stringResource(R.string.os_feature_pagetools_impl_workbench_selected, state.selected.size))
     }
     val single = state.selected.singleOrNull()
-    if (single != null) {
+    // Rotate and Remove act on the whole selection: the first chosen tile names it (A6-014).
+    val chosen = state.selected.firstOrNull()
+    if (single != null || chosen != null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_pagetools_impl_workbench_earlier),
-                onClick = { onAction(PageWorkbenchAction.MovePage(single, -1)) },
-            )
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_pagetools_impl_workbench_later),
-                onClick = { onAction(PageWorkbenchAction.MovePage(single, 1)) },
-            )
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_pagetools_impl_workbench_rotate),
-                onClick = { onAction(PageWorkbenchAction.RotatePage(single, 1)) },
-            )
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_pagetools_impl_workbench_remove_page),
-                onClick = { onAction(PageWorkbenchAction.RemovePage(single)) },
-            )
+            if (single != null) {
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_pagetools_impl_workbench_earlier),
+                    onClick = { onAction(PageWorkbenchAction.MovePage(single, -1)) },
+                )
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_pagetools_impl_workbench_later),
+                    onClick = { onAction(PageWorkbenchAction.MovePage(single, 1)) },
+                )
+            }
+            if (chosen != null) {
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_pagetools_impl_workbench_rotate),
+                    onClick = { onAction(PageWorkbenchAction.RotatePage(chosen, 1)) },
+                )
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_pagetools_impl_workbench_remove_page),
+                    onClick = { onAction(PageWorkbenchAction.RemovePage(chosen)) },
+                )
+            }
             if (state.picked != null) {
                 OsSecondaryButton(
                     text = stringResource(R.string.os_feature_pagetools_impl_workbench_cancel_move),
                     onClick = { onAction(PageWorkbenchAction.CancelPick) },
                 )
-            } else {
+            } else if (single != null) {
                 OsSecondaryButton(
                     text = stringResource(R.string.os_feature_pagetools_impl_workbench_pick),
                     onClick = { onAction(PageWorkbenchAction.PickUp(single)) },
@@ -462,10 +527,36 @@ private fun ColumnScope.OrderOptions(state: PageWorkbenchUiState, onAction: (Pag
     }
 }
 
+/**
+ * The stamps and watermark a run on the Order tab writes as well, named for the line on that tab, or null when there are none. Stamps set
+ * on another tab are written on every run (A6-012), so the person sees them before they run.
+ */
+@Composable
+private fun alsoWritesOf(state: PageWorkbenchUiState): String? {
+    val form = state.stampsApplied()
+    val parts = buildList {
+        if (form.headerText.isNotBlank()) add(stringResource(R.string.os_feature_pagetools_impl_workbench_also_header))
+        if (form.footerText.isNotBlank()) add(stringResource(R.string.os_feature_pagetools_impl_workbench_also_footer))
+        if (form.batesOn) add(stringResource(R.string.os_feature_pagetools_impl_workbench_also_bates))
+        if (form.exhibitOn) add(stringResource(R.string.os_feature_pagetools_impl_workbench_also_exhibit))
+        if (state.watermarkImage != null || form.watermarkText.isNotBlank()) {
+            add(stringResource(R.string.os_feature_pagetools_impl_workbench_also_watermark))
+        }
+    }
+    if (parts.isEmpty()) return null
+    return stringResource(R.string.os_feature_pagetools_impl_workbench_also_writes, parts.joinToString(", "))
+}
+
 /** The numbering mode: the footer line, and whether pages get Bates numbers. The header and the rest sit under Advanced. */
 @Composable
 private fun ColumnScope.NumberOptions(state: PageWorkbenchUiState, onAction: (PageWorkbenchAction) -> Unit) {
     val form = state.stamps
+    // Opening this tab writes nothing: the footer is written only once the switch is on, and it starts from the usual page numbers (A6b-021).
+    OsSwitchRow(
+        title = stringResource(R.string.os_feature_pagetools_impl_workbench_footer_switch),
+        checked = form.footerText.isNotBlank(),
+        onCheckedChange = { on -> onAction(PageWorkbenchAction.EditStamps(form.copy(footerText = if (on) DEFAULT_FOOTER else ""))) },
+    )
     // The footer is a template: its tokens show as labelled chips, never braces (the R.13b rule the naming template follows).
     val choices = footerTokenChoices()
     TemplateTokenField(
@@ -899,7 +990,9 @@ private fun fontLabel(font: StampFont): Int = when (font) {
     StampFont.COURIER -> R.string.os_feature_pagetools_impl_workbench_font_courier
 }
 
-private val PAGE_STRIP_HEIGHT = 56.dp
+private val PAGE_STRIP_HEIGHT = 72.dp
+private val PAGE_TILE_WIDTH = 48.dp
+private val PAGE_TILE_HEIGHT = 60.dp
 
 /** The image watermark decoded for the desk, or null when the picture does not decode. */
 private fun decodeWatermark(jpeg: ByteArray): ImageBitmap? = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap()

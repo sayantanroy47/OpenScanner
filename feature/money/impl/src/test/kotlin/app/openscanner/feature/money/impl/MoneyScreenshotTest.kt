@@ -87,7 +87,6 @@ class MoneyScreenshotTest(
             documentId = null,
             expenses = fixture.expenses,
             reads = fixture.reads,
-            today = { today },
             defaultCurrency = "EUR",
         )
         screenshot.setContent { ExpenseEditorScreen(viewModel = viewModel, onDone = {}) }
@@ -102,7 +101,6 @@ class MoneyScreenshotTest(
             warranties = store.warranties,
             dispatchers = app.openscanner.core.testing.TestDispatchers(eager = true),
             now = { 1L },
-            today = { today },
         )
         runBlocking {
             warranties.save(
@@ -153,7 +151,6 @@ class MoneyScreenshotTest(
             expenses = fixture.expenses,
             documentList = flowOf(emptyList()),
             defaultCurrency = "INR",
-            today = { today },
         )
         screenshot.setContent {
             FinancialReadScreen(viewModel = viewModel, onBack = {}, onOpenLedger = {}, onEditFirst = {})
@@ -174,7 +171,6 @@ class MoneyScreenshotTest(
             ),
             documentList = flowOf(emptyList()),
             actions = FakeMoneyUseCases(),
-            today = { today },
         )
         screenshot.setContent { WarrantyEditorScreen(viewModel = viewModel, onDone = {}) }
         screenshot.capture("money_warranty_new")

@@ -31,11 +31,10 @@ class DockAndWorkChipRulesTest {
     }
 
     @Test
-    fun the_bar_is_56_dp_at_rest_and_44_dp_slimmed() {
+    fun the_bar_is_56_dp_at_rest_and_52_dp_slimmed() {
         assertThat(DOCK_BAR_HEIGHT.value).isEqualTo(56f)
-        assertThat(DOCK_BAR_SLIM_HEIGHT.value).isEqualTo(44f)
+        assertThat(DOCK_BAR_SLIM_HEIGHT.value).isEqualTo(52f)
     }
-
     @Test
     fun the_ring_is_empty_while_no_job_can_count() {
         val items = listOf(item("a", WorkState.Queued), item("b", WorkState.Running))
@@ -55,11 +54,44 @@ class DockAndWorkChipRulesTest {
     }
 
     @Test
+    fun a_job_that_only_waits_does_not_move_the_ring() {
+        val items = listOf(
+            item("a", WorkState.Waiting(app.openscanner.core.domain.work.WaitReason.CHARGING), WorkCount(done = 3, total = 4)),
+            item("b", WorkState.Running, WorkCount(done = 1, total = 4)),
+        )
+
+        assertThat(workChipRing(items)).isWithin(0.0001f).of(0.25f)
+    }
+
+    @Test
     fun the_chip_shows_while_work_runs_or_has_failed_and_not_otherwise() {
         assertThat(WorkCounts(running = 1).showsChip).isTrue()
         assertThat(WorkCounts(failed = 1).showsChip).isTrue()
         assertThat(WorkCounts(done = 4).showsChip).isFalse()
     }
+
+    @Test
+    fun the_failed_chip_shows_only_on_a_screen_without_the_dock_and_not_on_camera_or_review() {
+        assertThat(failedChipShows(dockShown = false, cameraOrReview = false, unacknowledged = 1)).isTrue()
+        assertThat(failedChipShows(dockShown = true, cameraOrReview = false, unacknowledged = 1)).isFalse()
+        assertThat(failedChipShows(dockShown = false, cameraOrReview = true, unacknowledged = 1)).isFalse()
+        assertThat(failedChipShows(dockShown = false, cameraOrReview = false, unacknowledged = 0)).isFalse()
+    }
+
+    @Test
+    fun a_dismissed_failure_leaves_the_chip_but_stays_on_the_sheet_list() {
+        val items = listOf(
+            failed("a"),
+            failed("b"),
+            item("c", WorkState.Running),
+        )
+
+        assertThat(unacknowledgedFailureKeys(items, dismissed = emptySet())).containsExactly("wm:a", "wm:b")
+        assertThat(unacknowledgedFailureKeys(items, dismissed = setOf("wm:a"))).containsExactly("wm:b")
+        assertThat(unacknowledgedFailureKeys(items, dismissed = setOf("wm:a", "wm:b"))).isEmpty()
+    }
+
+    private fun failed(key: String) = item(key, WorkState.Failed(app.openscanner.core.domain.work.FailReason.UNKNOWN))
 
     private fun item(key: String, state: WorkState, progress: WorkCount? = null) = WorkItem(
         key = "wm:$key",

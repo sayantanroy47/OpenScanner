@@ -38,24 +38,92 @@ internal object OfficeText {
 
     /**
      * The runs of a block's text: one run per line, a space between two lines, and each run bold when its line is. A list
-     * item's marker is taken off its first line, because the list itself says it.
+     * item's marker is taken off its first line, because the list itself says it, unless [keepMarker] says the output does not
+     * draw the list. A word split across a line end is made whole (see [joinsToNext]): the hyphen at the end of the line is dropped
+     * and no space is put in.
      */
-    fun runs(block: LayoutBlock): List<TextRun> {
+    fun runs(block: LayoutBlock, keepMarker: Boolean = false): List<TextRun> {
         val runs = ArrayList<TextRun>()
         block.lines.forEachIndexed { index, line ->
-            if (index > 0) runs += TextRun(" ", false)
             var text = line.text
-            if (index == 0 && block.kind == BlockKind.LIST_ITEM) text = listMarker(text)?.text ?: text
+            if (index == 0 && block.kind == BlockKind.LIST_ITEM && !keepMarker) text = listMarker(text)?.text ?: text
+            if (index > 0) {
+                if (joinsToNext(block.lines[index - 1].text, text)) {
+                    // The run written last is the previous line's own run: one run a line, and a space run only between lines.
+                    val previous = runs.removeAt(runs.lastIndex)
+                    runs += TextRun(unhyphenated(previous.text), previous.bold)
+                } else {
+                    runs += TextRun(" ", false)
+                }
+            }
             runs += TextRun(text, line.bold)
         }
         return runs
     }
 
-    /** The text of a block with its lines joined by a space, a list marker left in place. */
-    fun plainText(block: LayoutBlock): String = block.lines.joinToString(" ") { it.text.trim() }.trim()
+    /** The text of a block with its lines joined, a list marker left in place. A word split across a line end is made whole. */
+    fun plainText(block: LayoutBlock): String = joinLines(block.lines.map { it.text.trim() }).trim()
+
+    /**
+     * The lines joined into one run of prose. Two lines are joined with a space, except where the first ends in a hyphen that splits a
+     * word and the second goes on with a lower-case letter: then the hyphen is dropped and the word is made whole (A5-014). The
+     * lowercase rule is the usual one for a PDF's line ends: "docu-" then "ment" is one word, and "Well-" then "Known" is not.
+     */
+    fun joinLines(lines: List<String>): String {
+        val out = StringBuilder()
+        lines.forEachIndexed { index, line ->
+            if (index > 0) {
+                if (joinsToNext(lines[index - 1], line)) {
+                    val kept = unhyphenated(out.toString())
+                    out.setLength(0)
+                    out.append(kept)
+                } else {
+                    out.append(' ')
+                }
+            }
+            out.append(line)
+        }
+        return out.toString()
+    }
+
+    /**
+     * Whether [next] carries on the word that [previous] ends with a hyphen: the previous line ends in a letter and a hyphen (or a soft
+     * hyphen), and the next line starts with a lower-case letter. A hyphen after a digit or a space, or a line that starts with a capital,
+     * is kept as written.
+     */
+    fun joinsToNext(previous: String, next: String): Boolean {
+        val before = previous.trimEnd()
+        val after = next.trimStart()
+        if (before.length < 2 || after.isEmpty()) return false
+        val hyphen = before.last()
+        if (hyphen != '-' && hyphen != SOFT_HYPHEN) return false
+        if (!before[before.length - 2].isLetter()) return false
+        return after[0].isLetter() && after[0].isLowerCase()
+    }
+
+    /** [text] without the hyphen (or soft hyphen) that ends it, and the spaces after the word. [text] unchanged when it ends in neither. */
+    private fun unhyphenated(text: String): String {
+        val trimmed = text.trimEnd()
+        val ends = trimmed.isNotEmpty() && (trimmed.last() == '-' || trimmed.last() == SOFT_HYPHEN)
+        return if (ends) trimmed.dropLast(1) else text
+    }
 
     /** Whether a list block is ordered, by its first item's marker. A list with no readable marker is a bullet list. */
     fun isOrdered(block: LayoutBlock): Boolean = listMarker(block.lines.firstOrNull()?.text.orEmpty())?.ordered ?: false
+
+    /**
+     * Whether [text] reads right to left, which is decided by its first letter that has a direction: Arabic and Hebrew read right to
+     * left, Latin and most other scripts left to right. Digits, spaces and punctuation have none and are passed over.
+     */
+    fun isRightToLeft(text: String): Boolean {
+        for (ch in text) {
+            when (Character.getDirectionality(ch)) {
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+                Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+            }
+        }
+        return false
+    }
 
     /** A heading level in range: at least 1 and at most [MAX_HEADING_LEVEL]. */
     fun headingLevel(level: Int): Int = level.coerceIn(1, MAX_HEADING_LEVEL)
@@ -96,4 +164,7 @@ internal object OfficeText {
     fun singleLine(text: String): String = text.replace(Regex("\\s*[\\r\\n]+\\s*"), " ").trim()
 
     private const val MAX_SLUG = 60
+
+    /** The soft hyphen a PDF's text sometimes carries at a line end (U+00AD). */
+    private const val SOFT_HYPHEN = '­'
 }

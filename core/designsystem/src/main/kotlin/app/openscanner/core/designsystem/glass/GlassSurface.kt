@@ -57,6 +57,8 @@ fun Modifier.glassSource(state: GlassState): Modifier = hazeSource(state = state
  *
  * @param tierOverride used by the camera controls, which are always frosted.
  * @param colorOverride a tint other than the theme's, e.g. the saffron orb.
+ * @param minTintAlpha a floor for the tint's opacity, for a surface that must read as nearly solid over what is behind it (the
+ * viewer's bars over a page of text). The tier's own alpha is kept when it is higher. Null leaves the tier's alpha alone.
  */
 @Composable
 fun GlassSurface(
@@ -65,14 +67,14 @@ fun GlassSurface(
     shape: Shape = RoundedCornerShape(OsTheme.shape.panel),
     tierOverride: GlassTier? = null,
     colorOverride: Color? = null,
+    minTintAlpha: Float? = null,
     borderWidth: Dp = 1.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val spec = OsTheme.spec
     val requestedTier = tierOverride ?: spec.glass.tier
-    val resolved = remember(requestedTier, spec.colors, spec.dark, colorOverride) {
-        val base = GlassTokens.forTier(requestedTier, spec.colors, spec.dark)
-        if (colorOverride != null) base.copy(tint = colorOverride) else base
+    val resolved = remember(requestedTier, spec.colors, spec.dark, colorOverride, minTintAlpha) {
+        resolvedGlass(GlassTokens.forTier(requestedTier, spec.colors, spec.dark), colorOverride, minTintAlpha)
     }
 
     val blurModifier = if (resolved.blurs) {
@@ -159,6 +161,15 @@ fun GlassSurface(
             },
         content = content,
     )
+}
+
+/**
+ * The tokens a surface is drawn with: the tier's, with the tint replaced by [colorOverride] when one is given, and the tint's
+ * opacity raised to [minTintAlpha] when that is higher. Pure, so the rule is tested without a composition.
+ */
+internal fun resolvedGlass(base: GlassTokens, colorOverride: Color?, minTintAlpha: Float?): GlassTokens {
+    val tinted = if (colorOverride != null) base.copy(tint = colorOverride) else base
+    return if (minTintAlpha != null) tinted.copy(tintAlpha = maxOf(tinted.tintAlpha, minTintAlpha)) else tinted
 }
 
 /** How bright the tilt light's pool is under the rim: faint on dark glass, a touch more on light. */

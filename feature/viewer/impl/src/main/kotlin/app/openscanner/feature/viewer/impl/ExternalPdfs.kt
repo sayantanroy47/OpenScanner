@@ -41,10 +41,25 @@ interface ExternalPdfs {
     suspend fun remember(uri: String, displayName: String, readPersisted: Boolean)
 
     /**
-     * Copies [uri] into the library through the import queue (FR-VWR-008: import is optional, and the person chose it). True when
-     * the import was queued.
+     * Copies [uri] into the library through the import queue (FR-VWR-008: import is optional, and the person chose it). The result says
+     * whether it was queued, and when not, why.
      */
-    suspend fun addToLibrary(uri: String): Boolean
+    suspend fun addToLibrary(uri: String): AddToLibraryResult
+}
+
+/** What became of asking to copy an outside file into the library (A9b-X03). */
+enum class AddToLibraryResult {
+    /** The copy is in the import queue. */
+    QUEUED,
+
+    /** The phone had no room for the copy. */
+    NO_SPACE,
+
+    /** The file could not be read, so there was nothing to copy. */
+    UNREADABLE,
+
+    /** The file was copied, but the import queue did not take it. */
+    NOT_QUEUED,
 }
 
 /** [ExternalPdfs] over the content resolver, the recent list and the import queue. */
@@ -92,9 +107,13 @@ class ContentExternalPdfs(
         recents.opened(uri, displayName, readPersisted)
     }
 
-    override suspend fun addToLibrary(uri: String): Boolean = withContext(dispatchers.io) {
-        val staged = stager.stage(listOf(Uri.parse(uri)))
-        if (staged.isEmpty()) return@withContext false
-        scheduler.enqueue(ImportRequest(staged)) != null
+    override suspend fun addToLibrary(uri: String): AddToLibraryResult = withContext(dispatchers.io) {
+        val batch = stager.stageAll(listOf(Uri.parse(uri)))
+        when {
+            batch.files.isEmpty() && batch.noSpace -> AddToLibraryResult.NO_SPACE
+            batch.files.isEmpty() -> AddToLibraryResult.UNREADABLE
+            scheduler.enqueue(ImportRequest(batch.files)) != null -> AddToLibraryResult.QUEUED
+            else -> AddToLibraryResult.NOT_QUEUED
+        }
     }
 }

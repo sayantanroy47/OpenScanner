@@ -19,6 +19,9 @@ import app.openscanner.core.model.SourceMode
 import app.openscanner.core.presets.IdPhotoPreset
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -37,9 +40,14 @@ class IdPhotoMaker(
     private val fileStore: FileStore,
     private val dispatchers: AppDispatchers,
     private val processing: ProcessingRequester = ProcessingRequester.None,
+    /** Finds the faces to frame the picture on; null when the picture is framed by hand only (A12c-315). */
+    private val faceFinder: FaceFinder? = null,
 ) {
-    /** The picture to frame: its pixels, and a JPEG of it the screen can show. */
-    class Source(val image: PixelImage, val displayPath: String)
+    /**
+     * The picture to frame: its pixels, a JPEG of it the screen can show, and the faces found in it when a finder is given. [faces] is null
+     * when no finder was given or it could not look, so the screen can tell those apart from a picture with no face.
+     */
+    class Source(val image: PixelImage, val displayPath: String, val faces: List<Face>? = null)
 
     /** What a run made. */
     class Made(
@@ -56,6 +64,9 @@ class IdPhotoMaker(
         val belowMinimum: Boolean,
         val sheetJpeg: ByteArray?,
         val sheetFile: File?,
+        /** The sheet's size in pixels, so that filing it needs no decode of a picture the size of a page; 0 with no sheet. */
+        val sheetWidth: Int,
+        val sheetHeight: Int,
         /** How many copies are on the sheet. */
         val copies: Int,
         val backgroundReplaced: Boolean,
@@ -75,12 +86,37 @@ class IdPhotoMaker(
             unknownOps = emptyList(),
             pageSize = Recipe().pageSize,
         )
-        val rendered = renderer.render(page.copy(recipe = plain)).getOrNull()
+        // The unturned variant is not the page's own render, so it does not replace that render and prune it away (A2-C02).
+        val rendered = renderer.render(page.copy(recipe = plain), current = false).getOrNull()
             ?: return@withContext OsResult.failure(OsError.Failed("idphoto_unreadable"))
         val bytes = runCatching { File(rendered.path).readBytes() }.getOrNull()
             ?: return@withContext OsResult.failure(OsError.NotFound)
-        val image = codec.decode(bytes) ?: return@withContext OsResult.failure(OsError.Failed("idphoto_unreadable"))
-        OsResult.success(Source(image, rendered.path))
+        // Decoded no larger than the cap, so a large photograph is never held at full size (CROSS-X8c-6).
+        val decoded = codec.decode(bytes, MAX_SOURCE_EDGE)
+            ?: return@withContext OsResult.failure(OsError.Failed("idphoto_unreadable"))
+        val image = IdPhotoRenderer.capLongEdge(decoded, MAX_SOURCE_EDGE)
+        // A finder that throws is a finder that could not look: the picture still opens and the frame is set by hand. Losing the picture
+        // to a fault in the detector would take the whole photograph away (A12d-003).
+        val faces = faceFinder?.let { finder ->
+            try {
+                finder.find(image)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+        // A render larger than the cap was cut down by the decode above, so the copy below is what the screen shows.
+        val capped = maxOf(rendered.widthPx, rendered.heightPx) > MAX_SOURCE_EDGE
+        if (!capped) return@withContext OsResult.success(Source(image, rendered.path, faces))
+        // A capped copy is what the screen draws as well as what the crop cuts, so the picture shown and the crop agree. It is kept
+        // beside the page, not in the share folder: it is a working copy.
+        val jpeg = codec.encode(image, SOURCE_QUALITY)
+            ?: return@withContext OsResult.failure(OsError.Failed("idphoto_unreadable"))
+        val copy = File(fileStore.pageDir(page.documentId, page.id), "idphoto-source.jpg")
+        fileStore.writeAtomically(copy, jpeg).getOrNull()
+            ?: return@withContext OsResult.failure(OsError.Failed("idphoto_write"))
+        OsResult.success(Source(image, copy.absolutePath, faces))
     }
 
     /** Cuts [crop] out of [source] for [preset], with [background], and makes the file and, if asked, the sheet. */
@@ -92,8 +128,12 @@ class IdPhotoMaker(
         sheet: PrintSheet.Sheet?,
     ): OsResult<Made> = withContext(dispatchers.io) {
         val rendered = IdPhotoRenderer.render(source, crop, preset, background)
+        // The cut and the background are the long part and cannot stop half way; a screen that has gone by then must not have
+        // its files written, or overwrite the ones a newer run made.
+        ensureActive()
         val exported = exporter.export(rendered.image, preset)
             ?: return@withContext OsResult.failure(OsError.Failed("idphoto_encode"))
+        ensureActive()
         val photoFile = fileStore.sharedFile("${preset.id}.jpg")
         fileStore.writeAtomically(photoFile, exported.jpeg).getOrNull()
             ?: return@withContext OsResult.failure(OsError.Failed("idphoto_write"))
@@ -101,17 +141,22 @@ class IdPhotoMaker(
         var sheetJpeg: ByteArray? = null
         var sheetFile: File? = null
         var copies = 0
+        var sheetWidth = 0
+        var sheetHeight = 0
         if (sheet != null) {
             val layout = PrintSheet.layout(preset, sheet)
             if (layout != null) {
                 val printed = PrintSheet.render(rendered.image, layout)
-                val jpeg = codec.encode(printed, SHEET_QUALITY)
+                // The sheet carries the preset's dpi too, so a print from the shared file comes out at the copies' true size.
+                val jpeg = codec.encode(printed, SHEET_QUALITY)?.let { JpegDensity.withDpi(it, preset.dpi) }
                 if (jpeg != null) {
                     val file = fileStore.sharedFile("${preset.id}-${sheet.name.lowercase()}.jpg")
                     if (fileStore.writeAtomically(file, jpeg).getOrNull() != null) {
                         sheetJpeg = jpeg
                         sheetFile = file
                         copies = layout.count
+                        sheetWidth = printed.width
+                        sheetHeight = printed.height
                     }
                 }
             }
@@ -127,6 +172,8 @@ class IdPhotoMaker(
                 belowMinimum = exported.belowMinimum,
                 sheetJpeg = sheetJpeg,
                 sheetFile = sheetFile,
+                sheetWidth = sheetWidth,
+                sheetHeight = sheetHeight,
                 copies = copies,
                 backgroundReplaced = rendered.backgroundReplaced,
                 backgroundFailure = rendered.backgroundFailure,
@@ -144,19 +191,29 @@ class IdPhotoMaker(
         )
         val pictures = listOfNotNull(
             Triple(made.photoJpeg, made.photo.width, made.photo.height),
-            made.sheetJpeg?.let { jpeg -> codec.decode(jpeg)?.let { Triple(jpeg, it.width, it.height) } },
+            made.sheetJpeg?.takeIf { made.sheetWidth > 0 && made.sheetHeight > 0 }
+                ?.let { jpeg -> Triple(jpeg, made.sheetWidth, made.sheetHeight) },
         )
-        for ((jpeg, width, height) in pictures) {
-            val page = repository.addPageFromBytes(document.id, jpeg, width, height).getOrNull()
-            if (page == null) {
-                repository.purge(document.id)
-                return@withContext OsResult.failure(OsError.Failed("idphoto_write"))
+        try {
+            for ((jpeg, width, height) in pictures) {
+                val page = repository.addPageFromBytes(document.id, jpeg, width, height).getOrNull()
+                if (page == null) {
+                    repository.purge(document.id)
+                    return@withContext OsResult.failure(OsError.Failed("idphoto_write"))
+                }
+                // The pixels are exactly what the portal wants: no document filter, no straightening, no turning.
+                repository.updateRecipe(
+                    page.id,
+                    page.recipe.copy(filter = FilterRef(FilterIds.ORIGINAL), orientationChecked = true),
+                )
             }
-            // The pixels are exactly what the portal wants: no document filter, no straightening, no turning.
-            repository.updateRecipe(
-                page.id,
-                page.recipe.copy(filter = FilterRef(FilterIds.ORIGINAL), orientationChecked = true),
-            )
+        } catch (cancelled: CancellationException) {
+            // A cancelled save still removes the half-filed picture, so no empty photo is left in the library (A12d-004).
+            withContext(NonCancellable) { repository.purge(document.id) }
+            throw cancelled
+        } catch (_: Exception) {
+            repository.purge(document.id)
+            return@withContext OsResult.failure(OsError.Failed("idphoto_write"))
         }
         processing.request(document.id)
         OsResult.success(document.id)
@@ -164,5 +221,9 @@ class IdPhotoMaker(
 
     private companion object {
         const val SHEET_QUALITY = 92
+
+        /** The longest edge a picture is worked from. A 50-megapixel photograph kept at full size is 150 MB before a crop is cut (A12c-316). */
+        const val MAX_SOURCE_EDGE = 4096
+        const val SOURCE_QUALITY = 95
     }
 }

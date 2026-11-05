@@ -53,6 +53,24 @@ internal object NativePdfEditor {
     ): Int
 
     /**
+     * Draws filled shapes over page [pageIndex] (A12a-011). [points] holds every shape's points in turn, two floats each, in the unit
+     * square of the box; [counts] gives the number of points of each shape. The box ([x0], [y0], [width], [height]) is in points from
+     * the page's top-left corner and turns by [degrees] about its centre, and the shapes are filled in [rgb] (0xRRGGBB).
+     */
+    @JvmStatic external fun addPaths(
+        handle: Long,
+        pageIndex: Int,
+        points: FloatArray,
+        counts: IntArray,
+        x0: Float,
+        y0: Float,
+        width: Float,
+        height: Float,
+        degrees: Float,
+        rgb: Int,
+    ): Int
+
+    /**
      * Writes the document to [destination]. [incremental] appends the changes to the file the editor was opened from, so
      * [destination] must be that same path; otherwise a complete new file is written.
      */

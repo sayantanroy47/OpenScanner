@@ -52,14 +52,18 @@ object ReceiptReader {
     fun read(pages: List<ExtractionPage>, locale: Locale, today: LocalDate): FinancialRead {
         val rows = pages.map { page -> ExtractionPage(page.pageId, page.pageIndex, rowsOf(page.text)) }
         val lines = receiptLinesOf(rows)
-        val extraction = MetadataExtractor.extract(rows, locale, today)
+
+        val firstCurrencyLine = lines.firstOrNull { Currencies.detect(it.text) != null }
+        val printedCurrency = firstCurrencyLine?.let { Currencies.detect(it.text) }
+        // A yen sign on a page whose totals carry decimals is the yuan: yen has no minor digits, so a total with decimals cannot be yen.
+        val yuan = printedCurrency?.literal == YEN_SIGN && totalsWithDecimals(lines)
+        val documentCurrency = printedCurrency?.let { currencyAs(it, yuan) }
+        val digits = Currencies.minorDigits(documentCurrency?.code.orEmpty())
+
+        val extraction = MetadataExtractor.extract(rows, dateOrderLocale(locale, documentCurrency?.code), today)
         var ungrounded = extraction.ungrounded
         val vendor = extraction.fields[MetadataField.ISSUER]?.toText() ?: heading(lines)
         val date = extraction.fields[MetadataField.DATE]?.toText()
-
-        val firstCurrencyLine = lines.firstOrNull { Currencies.detect(it.text) != null }
-        val documentCurrency = firstCurrencyLine?.let { Currencies.detect(it.text) }
-        val digits = Currencies.minorDigits(documentCurrency?.code.orEmpty())
 
         val totals = ArrayList<Candidate>()
         val subtotals = ArrayList<Candidate>()
@@ -67,26 +71,40 @@ object ReceiptReader {
         lines.forEachIndexed { index, line ->
             val kind = kindOf(line.text)
             if (kind == LineKind.OTHER) return@forEachIndexed
-            val last = statedAmount(kind, line.text, MoneyParser.find(line.text, digits)) ?: return@forEachIndexed
-            val lineCurrency = Currencies.detect(line.text)
-            // A total is written with its decimals, or next to a currency mark. A bare integer on a total line is a count
-            // (`Total items 3`), and a count is not an amount. A tax line is taken either way.
-            if (!last.hasDecimals && lineCurrency == null && kind != LineKind.TAX) return@forEachIndexed
-            val box = line.boxOf(last.start, last.end)
-            if (box == null || !Grounding.literalAt(line.page.text, box, last.literal)) {
+            // A total line that names a count (`TOTAL 3 ITEMS 14.98`) states its money with decimals; the bare integer beside the
+            // count word is the count, and a line with no amount but the count (`Total items 3`) is not a total.
+            val countLine = kind == LineKind.TOTAL && ITEM_COUNT_LABEL.containsMatchIn(line.text)
+            // A total whose label runs into its amount (`TOTAL14.98`) is read with the label's last letter blanked. Every position is kept,
+            // so the box the amount is cited to is still the one on the page.
+            val scanned = if (kind.isTotal) unglued(line.text) else line.text
+            val amounts = MoneyParser.find(scanned, digits).let { found -> if (countLine) found.filter { it.hasDecimals } else found }
+            // A total label with no amount on its own line takes the amount on the next line, as narrow receipts print it.
+            val stated = statedAmount(kind, scanned, amounts)?.let { Stated(it, line, reduced = false) }
+                ?: if (kind.isTotal && !countLine) nextLineAmount(lines, index, digits) else null
+            if (stated == null) return@forEachIndexed
+            val last = stated.found
+            val amountLine = stated.line
+            val lineCurrency = (Currencies.detect(line.text) ?: Currencies.detect(amountLine.text))?.let { currencyAs(it, yuan) }
+            // A total is written with its decimals, or next to a currency mark. A currency with no minor digits (yen, won) never
+            // prints decimals, so there an integer is the amount. A tax line is taken either way.
+            if (!last.hasDecimals && lineCurrency == null && digits > 0 && kind != LineKind.TAX) return@forEachIndexed
+            val box = amountLine.boxOf(last.start, last.end)
+            if (box == null || !Grounding.literalAt(amountLine.page.text, box, last.literal)) {
                 ungrounded += 1
                 return@forEachIndexed
             }
-            val position = if (line.top > BOTTOM_HALF) BOTTOM_BONUS else 0f
+            val position = if (amountLine.top > BOTTOM_HALF) BOTTOM_BONUS else 0f
+            val base = if (stated.reduced) kind.base * NEXT_LINE_FACTOR else kind.base
             val candidate = Candidate(
                 amount = ReadAmount(
                     minor = last.minor,
-                    confidence = (kind.base + position).coerceAtMost(1f),
-                    pageIndex = line.page.pageIndex,
+                    confidence = (base + position).coerceAtMost(1f),
+                    pageIndex = amountLine.page.pageIndex,
                     box = box.toReadBox(),
                     literal = last.literal.trim(),
                 ),
                 lineIndex = index,
+                line = amountLine,
                 currency = lineCurrency,
             )
             when (kind) {
@@ -97,16 +115,17 @@ object ReceiptReader {
             }
         }
 
-        val chosenTotal = pick(totals)
-        val total = chosenTotal?.amount?.takeIf { it.confidence >= MIN_CONFIDENCE }
         val subtotal = pick(subtotals)?.amount?.takeIf { it.confidence >= MIN_CONFIDENCE }
         val (taxFound, taxUngrounded) = taxAmount(taxes, lines)
         val tax = taxFound?.takeIf { it.confidence >= MIN_CONFIDENCE }
         if (taxUngrounded) ungrounded += 1
 
+        val chosenTotal = pickTotal(totals, subtotal, tax, lines, digits)
+        val total = chosenTotal?.amount?.takeIf { it.confidence >= MIN_CONFIDENCE }
+
         // The currency the total's own line names; failing that, the first one the receipt names anywhere.
         val currencyFromTotal = chosenTotal?.let { candidate ->
-            candidate.currency?.let { currencyText(it, lines.getOrNull(candidate.lineIndex)) }
+            candidate.currency?.let { currencyText(it, candidate.line) }
         }
         val currencyFromDocument = documentCurrency?.let { currencyText(it, firstCurrencyLine) }
         val currency = (currencyFromTotal ?: currencyFromDocument)?.takeIf { it.confidence >= MIN_CONFIDENCE }
@@ -130,16 +149,65 @@ object ReceiptReader {
 
     // ------------------------------------------------------------------ amounts on lines
 
-    /** An amount on a line, with the line it came from and the currency the line names, if it names one. */
+    /**
+     * An amount on a line, with the line it came from and the currency the line names, if it names one. [lineIndex] is the label's line
+     * (the line the row starts on), and [line] the line the amount is written on, which is the next line for a label printed above its amount.
+     */
     private class Candidate(
         val amount: ReadAmount,
         val lineIndex: Int,
+        val line: ReceiptLine,
         val currency: Currencies.Detected?,
     )
+
+    /** An amount a total or subtotal states: the amount, the line it is written on, and whether it came from the line after its label. */
+    private class Stated(val found: MoneyParser.Found, val line: ReceiptLine, val reduced: Boolean)
 
     /** The candidate most worth keeping: the most confident, and of equal confidence the one lowest on the page. */
     private fun pick(candidates: List<Candidate>): Candidate? =
         candidates.maxWithOrNull(compareBy<Candidate> { it.amount.confidence }.thenBy { it.lineIndex })
+
+    /**
+     * The total the receipt states. Among the candidates within [NEAR_TOTAL] of the most confident one, those the rest of the receipt agrees with
+     * win: the subtotal plus the tax makes the total, or the items above it add up to it. Of those the largest is taken, and then the one lowest on
+     * the page. With none agreeing, the choice is the one it has always been (A12c-106).
+     */
+    private fun pickTotal(
+        totals: List<Candidate>,
+        subtotal: ReadAmount?,
+        tax: ReadAmount?,
+        lines: List<ReceiptLine>,
+        digits: Int,
+    ): Candidate? {
+        val top = totals.maxOfOrNull { it.amount.confidence } ?: return null
+        val near = totals.filter { top - it.amount.confidence <= NEAR_TOTAL + FLOAT_SLACK }
+        val agreeing = near.filter { agrees(it, subtotal, tax, lines, digits) }
+        return if (agreeing.isNotEmpty()) {
+            agreeing.maxWithOrNull(compareBy<Candidate> { it.amount.minor }.thenBy { it.lineIndex })
+        } else {
+            pick(totals)
+        }
+    }
+
+    /** True when the subtotal plus the tax is [candidate], or the items above it add up to it within rounding. */
+    private fun agrees(candidate: Candidate, subtotal: ReadAmount?, tax: ReadAmount?, lines: List<ReceiptLine>, digits: Int): Boolean {
+        val wanted = candidate.amount.minor
+        if (subtotal != null && tax != null && abs(subtotal.minor + tax.minor - wanted) <= ROUNDING_MINOR) return true
+        val items = readItems(lines, digits, candidate.lineIndex).items
+        return items.isNotEmpty() && abs(items.sumOf { it.amountMinor } - wanted) <= items.size + ROUNDING_MINOR
+    }
+
+    /**
+     * The amount on the line after a total label that has none, when that line is nothing but an amount with at most a currency mark beside
+     * it. Narrow receipts print `TOTAL` above its figure; the amount is read at a lower confidence than one on the label's own line.
+     */
+    private fun nextLineAmount(lines: List<ReceiptLine>, index: Int, digits: Int): Stated? {
+        val line = lines[index]
+        val next = lines.getOrNull(index + 1)?.takeIf { it.page.pageIndex == line.page.pageIndex } ?: return null
+        val found = MoneyParser.find(next.text, digits).singleOrNull() ?: return null
+        val rest = next.text.substring(0, found.start) + next.text.substring(found.end)
+        return if (TAIL.matches(rest.trim())) Stated(found, next, reduced = true) else null
+    }
 
     /**
      * The tax the receipt states. A printed total of the tax is the value; so is a receipt with one tax line. Several rate lines with no
@@ -176,6 +244,9 @@ object ReceiptReader {
         SUBTOTAL(SUBTOTAL_BASE),
         TAX(TAX_BASE),
         OTHER(0f),
+        ;
+
+        val isTotal: Boolean get() = this == TOTAL_STRONG || this == TOTAL
     }
 
     private fun kindOf(text: String): LineKind {
@@ -185,9 +256,63 @@ object ReceiptReader {
             !TAX_NUMBER_LABEL.containsMatchIn(text) &&
             (!TOTAL_LABEL.containsMatchIn(text) || TAX_TOTAL_LABEL.containsMatchIn(text))
         if (isTax) return LineKind.TAX
-        if (STRONG_TOTAL_LABEL.containsMatchIn(text)) return LineKind.TOTAL_STRONG
-        if (TOTAL_LABEL.containsMatchIn(text) && !ITEM_COUNT_LABEL.containsMatchIn(text)) return LineKind.TOTAL
+        if (taxIncludedInTotal(text)) return LineKind.OTHER
+        val strong = STRONG_TOTAL_LABEL.containsMatchIn(text)
+        val generic = TOTAL_LABEL.containsMatchIn(text)
+        // Savings, discounts, tenders and payments carry a total label too (`Total savings 2.00`); they are not the total.
+        if ((strong || generic) && NOT_A_TOTAL.containsMatchIn(text)) return LineKind.OTHER
+        if (strong) return LineKind.TOTAL_STRONG
+        if (generic) return LineKind.TOTAL
         return LineKind.OTHER
+    }
+
+    /**
+     * True when a tax word comes before the total word and the line says the amount is included, as `GST included in total 1.36` does. That
+     * figure is the tax inside the total, not the total, and a total word after it does not make it one (A12c-106).
+     */
+    private fun taxIncludedInTotal(text: String): Boolean {
+        val tax = TAX_LABEL.find(text)?.range?.first ?: return false
+        val total = TOTAL_LABEL.find(text)?.range?.first ?: return false
+        return tax < total && INCLUDED_LABEL.containsMatchIn(text)
+    }
+
+    /**
+     * True when a total on the page is written with two decimals. A yen sign on such a page is the yuan, since yen has no decimals (A12c-109).
+     */
+    private fun totalsWithDecimals(lines: List<ReceiptLine>): Boolean =
+        lines.any { line ->
+            kindOf(line.text).isTotal && MoneyParser.find(unglued(line.text), TWO_DIGITS).any { it.hasDecimals }
+        }
+
+    /** The currency a printed symbol stands for. A yen sign is the yuan on a page whose totals carry decimals (A12c-109). */
+    private fun currencyAs(detected: Currencies.Detected, yuan: Boolean): Currencies.Detected =
+        if (yuan && detected.literal == YEN_SIGN && detected.code == "JPY") {
+            Currencies.Detected(YUAN_CODE, Currencies.UNSURE, YEN_SIGN)
+        } else {
+            detected
+        }
+
+    /**
+     * The locale whose day and month order is used for a numeric date both of whose first parts are 12 or less (A12c-110). A part over 12
+     * settles the order by itself, whatever the locale says. Otherwise the currency the receipt prints says where it was written, and only then
+     * the phone's locale: a pound, euro, rupee or Australian dollar is day first, a dollar is month first.
+     */
+    private fun dateOrderLocale(locale: Locale, currency: String?): Locale = when (currency.orEmpty()) {
+        in DAY_FIRST_CURRENCIES -> Locale.UK
+        USD_CODE -> Locale.US
+        else -> locale
+    }
+
+    /**
+     * [text] with the last letter of a total word blanked when a digit runs straight on from it (`TOTAL14.98`, as OCR sometimes joins a label to
+     * its amount). The text keeps its length, so every position in it is still the position on the page.
+     */
+    private fun unglued(text: String): String {
+        val glued = GLUED_TOTAL.findAll(text).toList()
+        if (glued.isEmpty()) return text
+        val chars = text.toCharArray()
+        glued.forEach { chars[it.range.last] = ' ' }
+        return String(chars)
     }
 
     private fun currencyText(detected: Currencies.Detected, line: ReceiptLine?): ReadText {
@@ -244,7 +369,7 @@ object ReceiptReader {
             if (index >= totalIndex || items.size >= MAX_LINE_ITEMS) return@forEachIndexed
             val text = line.text
             if (ITEM_EXCLUDED.containsMatchIn(text)) return@forEachIndexed
-            val amounts = MoneyParser.find(text, digits)
+            val amounts = itemAmounts(text, digits)
             val last = amounts.lastOrNull() ?: return@forEachIndexed
             if (!last.hasDecimals) return@forEachIndexed
             // The amount ends the line: what follows it may only be a tax code letter or a currency code.
@@ -256,8 +381,9 @@ object ReceiptReader {
             val leadingUnit = afterQuantity?.let { UNIT_FIRST.find(it) }
             // A price column before the amount: `Cappuccino 2 x 3.50 7.00`, `Printer paper 2 24.90 49.80`, `Toner 89.00 89.00`.
             val priced = if (quantity == null) PRICE_BEFORE.find(head) else null
+            // A currency mark before the amount (`Tea ¥6.50`) is not part of the name.
             val description = (leadingUnit?.groupValues?.get(2) ?: afterQuantity ?: priced?.groupValues?.get(1) ?: head)
-                .trim().trimEnd('×', '*', '-', ':', ' ')
+                .trim().trimEnd('×', '*', '-', ':', '¥', '€', '£', '$', '₹', ' ')
             if (description.count { it.isLetter() } < MIN_DESCRIPTION_LETTERS) return@forEachIndexed
             val box = line.boxOf(last.start, last.end)
             if (box == null || !Grounding.literalAt(line.page.text, box, last.literal)) {
@@ -284,6 +410,21 @@ object ReceiptReader {
             )
         }
         return ItemRead(items, ungrounded)
+    }
+
+    /**
+     * The amounts on an item line, found as [MoneyParser.find] finds them, except that a figure written with a space as its thousands
+     * separator (`1 189.00`) with another amount after it is a quantity and a price: the space is a column gap. Without this, `Toner 1 189.00
+     * 189.00` read the unit price as 1189.00. The replacement keeps every position, so the boxes and the literal the item is cited to are the
+     * page's own; only the amounts come from the replaced text, and the last amount, which is never replaced, is the item's amount.
+     */
+    private fun itemAmounts(text: String, digits: Int): List<MoneyParser.Found> {
+        val found = MoneyParser.find(text, digits)
+        val split = found.dropLast(1).filter { it.hasDecimals && it.literal.contains(' ') }
+        if (split.isEmpty()) return found
+        val chars = text.toCharArray()
+        split.forEach { amount -> for (at in amount.start until amount.end) if (chars[at] == ' ') chars[at] = COLUMN_GAP }
+        return MoneyParser.find(String(chars), digits)
     }
 
     // ------------------------------------------------------------------ checks
@@ -341,6 +482,22 @@ object ReceiptReader {
     private const val MAX_HEADING_DIGITS: Int = 3
     private const val MAX_HEADING_WORDS: Int = 6
 
+    /** How far below the most confident total a candidate may sit and still be weighed by the arithmetic (A12c-106). */
+    private const val NEAR_TOTAL: Float = 0.1f
+
+    /** Float slack for [NEAR_TOTAL], so a candidate exactly 0.1 below the top is inside it. */
+    private const val FLOAT_SLACK: Float = 0.001f
+
+    /** The confidence a total read from the line after its label keeps, as a share of the label's own (A12c-108). */
+    private const val NEXT_LINE_FACTOR: Float = 0.85f
+
+    private const val TWO_DIGITS: Int = 2
+    private const val COLUMN_GAP: Char = '|'
+    private const val YEN_SIGN: String = "¥"
+    private const val YUAN_CODE: String = "CNY"
+    private const val USD_CODE: String = "USD"
+    private val DAY_FIRST_CURRENCIES: Set<String> = setOf("GBP", "EUR", "INR", "AUD")
+
     private fun PageBox.toReadBox(): ReadBox = ReadBox(left, top, right, bottom)
 
     private fun ExtractedField.toText(): ReadText = ReadText(
@@ -374,7 +531,17 @@ object ReceiptReader {
         """(?i)(grand\s+total|total\s+due|amount\s+due|balance\s+due|amount\s+payable|total\s+payable|to\s+pay|zu\s+zahlen|gesamtbetrag|endbetrag|total\s+ttc|montant\s+(?:total|à\s+payer)|total\s+a\s+pagar|importo\s+totale|totale\s+da\s+pagare|total\s+(?:eur|chf|usd|gbp|inr|jpy)|total\s+amount|te\s+betalen|valor\s+total|importe\s+a\s+pagar)""",
     )
 
-    private val TOTAL_LABEL = Regex("""(?i)(\btotal\b|summe|gesamt|\btotale\b|\bimporte\b|\bmontant\b|\bbetrag\b|\bsaldo\b|totaal|valor\s+total|कुल)""")
+    /** A total label, also where a digit runs straight on from it (`TOTAL14.98`, which OCR joins when the gap is narrow). */
+    private val TOTAL_LABEL = Regex("""(?i)(\btotal(?:\b|(?=\d))|summe|gesamt|\btotale\b|\bimporte\b|\bmontant\b|\bbetrag\b|\bsaldo\b|totaal|valor\s+total|कुल)""")
+
+    /** The total words a digit may run straight on from, which [unglued] blanks. */
+    private val GLUED_TOTAL = Regex("""(?i)\b(?:total|summe|gesamt|totale|totaal)(?=\d)""")
+
+    /**
+     * Words that say a line with a total word is about money that is not the total: savings, a discount, a tender, a payment, points, a gratuity
+     * or rounding. `Total savings 2.00` is not the amount the person pays.
+     */
+    private val NOT_A_TOTAL = Regex("""(?i)(saving|discount|tender|\bpaid\b|points|gratuity|rounding|rabatt|ersparnis|gespart)""")
 
     private val ITEM_COUNT_LABEL = Regex("""(?i)(items?\b|articles?\b|artikel|pieces|\bqty\b|quantity|anzahl|st[üu]ck|\bcount\b)""")
 

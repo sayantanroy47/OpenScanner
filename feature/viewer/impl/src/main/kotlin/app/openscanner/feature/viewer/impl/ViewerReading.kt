@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -301,7 +302,14 @@ fun TextActionsPanel(text: String) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = { TextHandoff.launch(context, handler, text) })
+                    .clickable(
+                        role = Role.Button,
+                        onClick = {
+                            if (!TextHandoff.launch(context, handler, text)) {
+                                Toast.makeText(context, ViewerR.string.os_feature_viewer_impl_text_actions_gone, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                    )
                     .padding(vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

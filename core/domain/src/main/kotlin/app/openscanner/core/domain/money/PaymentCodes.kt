@@ -81,23 +81,27 @@ object PaymentCodes {
      * The EPC069-12 layout, one value per line: `BCD`, the version (`001` or `002`), the character set (`1`, UTF-8), `SCT`, the BIC
      * (optional in version 2), the beneficiary's name, its IBAN, `EUR` and the amount, the purpose, the structured and the
      * unstructured remittance information, and the beneficiary's note.
+     *
+     * The character set is any of the eight the standard numbers (1 is UTF-8, 2 to 8 are ISO 8859 sets); the scanner has already
+     * decoded the text, so the number only has to be one of them. The elements after the last one that holds a value are left
+     * out of the code altogether, so a code may end at the IBAN or the amount; the ones it leaves out are read as empty.
      */
     private fun epc(text: String): FinancialRead? {
         val lines = text.split('\n').map { it.trimEnd('\r') }
         if (lines.size < EPC_MIN_LINES) return null
-        if (lines[0] != "BCD" || lines[1] !in setOf("001", "002") || lines[2] != "1" || lines[3] != "SCT") return null
+        if (lines[0] != "BCD" || lines[1] !in setOf("001", "002") || lines[2] !in EPC_CHARSETS || lines[3] != "SCT") return null
         val name = lines[5].trim().takeIf { it.isNotEmpty() } ?: return null
         val iban = Iban.normalize(lines[6])
         if (!Iban.isValid(iban)) return null
-        val amountLine = lines[7].trim()
+        val amountLine = lines.getOrElse(7) { "" }.trim()
         val amount = if (amountLine.isEmpty()) {
             null
         } else {
             if (!amountLine.startsWith("EUR")) return null
             decimalMinor(amountLine.removePrefix("EUR"), Currencies.minorDigits("EUR")) ?: return null
         }
-        val structured = lines[9].trim().takeIf { it.isNotEmpty() }
-        val unstructured = lines[10].trim().takeIf { it.isNotEmpty() }
+        val structured = lines.getOrElse(9) { "" }.trim().takeIf { it.isNotEmpty() }
+        val unstructured = lines.getOrElse(10) { "" }.trim().takeIf { it.isNotEmpty() }
         return FinancialRead(
             source = FinancialSource.EPC,
             vendor = certain(name),
@@ -109,7 +113,9 @@ object PaymentCodes {
         )
     }
 
-    private const val EPC_MIN_LINES: Int = 11
+    /** `BCD` to the IBAN: the elements every EPC code must carry. */
+    private const val EPC_MIN_LINES: Int = 7
+    private val EPC_CHARSETS: Set<String> = setOf("1", "2", "3", "4", "5", "6", "7", "8")
 
     // ------------------------------------------------------------------ Swiss QR-bill
 

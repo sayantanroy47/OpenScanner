@@ -44,29 +44,14 @@ class TextExporter(
             FilenameTemplate.resolve(spec.filename ?: FilenameTemplate.DEFAULT, document, pages.size),
         )
         val target = File(destination)
-        target.parentFile?.mkdirs()
         val body = texts.joinToString(app.openscanner.engine.ocr.OcrText.PAGE_SEPARATOR)
-        val written = writeTextAtomically(target, body)
+        AtomicFile.write(target) { temp -> temp.writeText(body, Charsets.UTF_8) }
         ExportArtifact(
-            path = written,
+            path = target.absolutePath,
             format = format,
             mimeType = format.mimeType,
             sizeBytes = target.length(),
             displayName = FilenameTemplate.withExtension(stem, format),
         )
-    }
-
-    /** The same tmp-then-rename discipline the rest of the app uses (ARD 7.5). */
-    private fun writeTextAtomically(target: File, body: String): String {
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        temp.writeText(body, Charsets.UTF_8)
-        if (!temp.renameTo(target)) {
-            target.delete()
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                throw ExportException("export_write_failed")
-            }
-        }
-        return target.absolutePath
     }
 }

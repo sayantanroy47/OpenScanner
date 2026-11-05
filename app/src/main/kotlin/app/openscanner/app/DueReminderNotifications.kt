@@ -8,13 +8,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.domain.proactive.DueReminderNotifier
 import app.openscanner.core.domain.proactive.ReminderData
 import app.openscanner.core.domain.proactive.ReminderSource
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
 
 /**
  * The notification a due-date reminder shows when its time comes (M6 6.3, FR-AI-011).
@@ -32,16 +30,20 @@ class DueReminderNotifications(private val context: Context) : DueReminderNotifi
         } else {
             val kind = kindLabel(data.kind)
             val date = data.date.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            val dateText = date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
-                ?: data.date
+            // The app's one date style, as the rest of the app writes a day ("Oct 26, 2026" in English).
+            val dateText = date?.let { OsDates.date(it) } ?: data.date
             context.getString(R.string.due_reminder_title, kind, dateText)
         }
         val text = context.getString(R.string.due_reminder_text, data.literal)
-        val contentIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
+        // A tap opens the document the reminder came from (A13a-023). A reminder with no document, made before the document was kept,
+        // opens the app as it did.
+        val launch: Intent? = data.documentId?.let { LaunchRoutes.openIntent(context.packageName, it) }
+            ?: context.packageManager.getLaunchIntentForPackage(context.packageName)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val contentIntent = launch?.let { target ->
             PendingIntent.getActivity(
                 context,
                 data.id.toInt(),
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                target,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }

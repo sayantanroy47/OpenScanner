@@ -107,6 +107,19 @@ class ProtectViewModelTest {
     }
 
     @Test
+    fun `the passwords leave the screen once the protected copy is written`() {
+        val model = ProtectViewModel(id, tools)
+        model.onAction(ProtectAction.SetUserPassword("open"))
+        model.onAction(ProtectAction.SetConfirmation("open"))
+
+        model.onAction(ProtectAction.Protect)
+
+        assertThat(model.state.value.resultDocumentId).isEqualTo("protected")
+        assertThat(model.state.value.userPassword).isEmpty()
+        assertThat(model.state.value.confirmation).isEmpty()
+    }
+
+    @Test
     fun `protect does nothing while the rules are not met`() {
         val model = ProtectViewModel(id, tools)
         model.onAction(ProtectAction.SetUserPassword("open"))

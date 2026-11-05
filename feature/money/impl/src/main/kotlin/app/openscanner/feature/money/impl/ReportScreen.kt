@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.money.impl
 
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,14 +17,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.ChipTone
 import app.openscanner.core.designsystem.component.OsChip
@@ -31,7 +38,11 @@ import app.openscanner.core.designsystem.component.OsSegmentedControl
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.money.LedgerFormat
 import app.openscanner.core.ui.OsWorkbenchListFrame
+import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The MIME type a report of [format] is shared as. */
 internal fun mimeOf(format: LedgerFormat): String = when (format) {
@@ -39,6 +50,15 @@ internal fun mimeOf(format: LedgerFormat): String = when (format) {
     LedgerFormat.XLSX -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     LedgerFormat.PDF -> "application/pdf"
 }
+
+/**
+ * Copies the report at [path] into the document the person chose. False when either side cannot be read or written.
+ */
+private fun copyToDocument(context: Context, path: String, target: Uri): Boolean = runCatching {
+    context.contentResolver.openOutputStream(target)?.use { output ->
+        File(path).inputStream().use { input -> input.copyTo(output) }
+    } != null
+}.getOrDefault(false)
 
 /**
  * The expense report (M2 6.2-04, FR-AI-012): a period and categories, the totals they give, and the export of the report.
@@ -54,6 +74,20 @@ fun ReportScreen(viewModel: ReportViewModel, onBack: () -> Unit) {
     val labels = reportLabels()
     val uncategorised = stringResource(R.string.os_feature_money_impl_category_none)
     val report = state.report
+    val scope = rememberCoroutineScope()
+    var saveFailed by remember { mutableStateOf(false) }
+    val exportedNow = state.exported
+    // The copy goes where the person chooses in the system's Save dialog, not only to the share sheet (A12c-217).
+    val saver = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(exportedNow?.let { mimeOf(it.format) } ?: "*/*"),
+    ) { target: Uri? ->
+        val source = exportedNow?.path
+        if (target != null && source != null) {
+            scope.launch {
+                saveFailed = !withContext(Dispatchers.IO) { copyToDocument(context, source, target) }
+            }
+        }
+    }
 
     OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_money_impl_report_title),
@@ -112,6 +146,13 @@ fun ReportScreen(viewModel: ReportViewModel, onBack: () -> Unit) {
                         text = pluralStringResource(R.plurals.os_feature_money_impl_count, report.count, report.count),
                         color = OsTheme.colors.inkMuted,
                         style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                if (report.totalsByCurrency.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.os_feature_money_impl_totals),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = OsTheme.colors.inkMuted,
                     )
                 }
                 report.totalsByCurrency.forEach { (currency, total) ->
@@ -188,9 +229,24 @@ fun ReportScreen(viewModel: ReportViewModel, onBack: () -> Unit) {
                 OsPrimaryButton(
                     text = stringResource(R.string.os_feature_money_impl_export_share),
                     onClick = {
-                        context.startActivity(shareIntent(context, exported.path, mimeOf(exported.format)))
+                        startIfHandled(context, shareIntent(context, exported.path, mimeOf(exported.format)))
                     },
                     modifier = Modifier.fillMaxWidth(),
+                )
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_money_impl_export_save_files),
+                    onClick = {
+                        saveFailed = false
+                        saver.launch(File(exported.path).name)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (saveFailed) {
+                Text(
+                    text = stringResource(R.string.os_feature_money_impl_export_save_failed),
+                    color = OsTheme.colors.accent,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }

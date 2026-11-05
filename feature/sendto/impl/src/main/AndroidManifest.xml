@@ -28,6 +28,17 @@
         <receiver
             android:name=".ShareChoiceReceiver"
             android:exported="false" />
+
+        <!--
+          "Save to phone" in the share chooser (DF1-024, Android 14+). The chooser starts it through its own PendingIntent, so it is not
+          exported. It has no screen of its own: the system's save picker is the screen, so it is translucent and leaves no entry behind.
+        -->
+        <activity
+            android:name=".SaveCopyActivity"
+            android:label="@string/os_feature_sendto_impl_save_to_phone"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 
 </manifest>

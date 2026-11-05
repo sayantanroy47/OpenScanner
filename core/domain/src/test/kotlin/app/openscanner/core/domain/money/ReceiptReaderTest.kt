@@ -406,6 +406,38 @@ class ReceiptReaderTest {
     }
 
     @Test
+    fun a_quantity_and_price_split_by_a_space_are_not_one_amount_so_the_unit_price_is_right() {
+        // `1 189.00` is a quantity of one and a price of 189.00 with another amount after it, not one amount of 1189.00 (A12d-001).
+        val lines = listOf(
+            "Corner Shop",
+            "Lobby Box 12.50",
+            "Toner 1 189.00 189.00",
+            "Total 201.50",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.lines.map { it.description }).containsExactly("Lobby Box", "Toner").inOrder()
+        assertThat(read.lines[1].quantityText).isEqualTo("1")
+        assertThat(read.lines[1].unitMinor).isEqualTo(18900L)
+        assertThat(read.lines[1].amountMinor).isEqualTo(18900L)
+        assertThat(read.checks.first { it.rule == CheckRule.LINES_SUM }.passed).isTrue()
+    }
+
+    @Test
+    fun a_single_space_grouped_amount_with_no_other_amount_on_the_line_is_still_one_amount() {
+        val lines = listOf(
+            "Corner Shop",
+            "Laptop 1 899.00",
+            "Total 1 899.00",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.lines.map { it.description }).containsExactly("Laptop").inOrder()
+        assertThat(read.lines[0].amountMinor).isEqualTo(189900L)
+        assertThat(read.lines[0].unitMinor).isNull()
+    }
+
+    @Test
     fun a_receipt_whose_items_add_up_passes_the_line_sum_check() {
         val read = readOf(corpus.first { it.id == "uk-supermarket" })
 
@@ -526,6 +558,155 @@ class ReceiptReaderTest {
         val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
 
         assertThat(read.subtotal?.minor).isEqualTo(1000L)
+    }
+
+    @Test
+    fun a_total_line_that_also_counts_the_items_is_read_as_the_total() {
+        val lines = listOf(
+            "CORNER MARKET INC",
+            "03/14/2026",
+            "Milk 2.49",
+            "Bread 3.49",
+            "TOTAL 2 ITEMS 5.98",
+            "CASH 10.00",
+            "CHANGE 4.02",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-US"), today)
+
+        assertThat(read.total?.minor).isEqualTo(598L)
+        assertThat(read.total?.literal).isEqualTo("5.98")
+        assertThat(read.checks.first { it.rule == CheckRule.LINES_SUM }.passed).isTrue()
+    }
+
+    @Test
+    fun a_rupee_total_in_lakhs_written_after_rs_and_its_point_is_read_whole() {
+        val lines = listOf(
+            "Sharma Electronics Pvt Ltd",
+            "Laptop 1,08,892.00",
+            "Grand Total Rs.1,08,892.00",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-IN"), today)
+
+        assertThat(read.total?.minor).isEqualTo(10889200L)
+        assertThat(read.currency?.value).isEqualTo("INR")
+        assertThat(read.lines.single().amountMinor).isEqualTo(10889200L)
+    }
+
+    @Test
+    fun a_whole_rupee_total_after_rs_is_a_total_not_a_count() {
+        val lines = listOf("Ganesh Kirana Store", "Atta 180.00", "Dal 70.00", "Total Rs 250")
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-IN"), today)
+
+        assertThat(read.total?.minor).isEqualTo(25000L)
+        assertThat(read.currency?.value).isEqualTo("INR")
+    }
+
+    @Test
+    fun a_yen_total_has_no_decimals_and_is_still_the_total() {
+        val lines = listOf("Lawson Store", "Onigiri ¥150", "Green tea ¥160", "Total 310")
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("ja-JP"), today)
+
+        assertThat(read.total?.minor).isEqualTo(310L)
+        assertThat(read.currency?.value).isEqualTo("JPY")
+    }
+
+    @Test
+    fun a_dinar_receipt_reads_three_decimals_as_fils_not_thousands() {
+        val lines = listOf("Sultan Center", "Milk 0.750", "Bread 1.250", "Total KWD 2.000")
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("ar-KW"), today)
+
+        assertThat(read.total?.minor).isEqualTo(2000L)
+        assertThat(read.lines.map { it.amountMinor }).containsExactly(750L, 1250L).inOrder()
+        assertThat(read.checks.first { it.rule == CheckRule.LINES_SUM }.passed).isTrue()
+    }
+
+    @Test
+    fun a_gst_figure_that_is_included_in_the_total_is_not_the_total() {
+        // An Australian receipt: the GST line names the total, sits lower on the page, and used to win over TOTAL 14.98 (A12c-106).
+        val lines = listOf(
+            "CORNER CAFE PTY LTD",
+            "12/03/2026",
+            "Flat white 4.50",
+            "Sandwich 10.48",
+            "TOTAL 14.98",
+            "GST included in total 1.36",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-AU"), today)
+
+        assertThat(read.total?.minor).isEqualTo(1498L)
+        assertThat(read.tax).isNull()
+        assertThat(read.checks.first { it.rule == CheckRule.LINES_SUM }.passed).isTrue()
+    }
+
+    @Test
+    fun a_total_line_about_savings_tender_or_a_discount_is_not_the_total() {
+        val lines = listOf(
+            "Pharmacy Plus",
+            "Vitamin C 6.99",
+            "Plaster 3.01",
+            "TOTAL 10.00",
+            "Total savings 2.50",
+            "Total tendered 20.00",
+        )
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.total?.minor).isEqualTo(1000L)
+        assertThat(read.checks.first { it.rule == CheckRule.LINES_SUM }.passed).isTrue()
+    }
+
+    @Test
+    fun among_equal_totals_the_one_the_items_add_up_to_beats_a_later_one_they_do_not() {
+        val lines = listOf("Corner Shop", "Milk 4.49", "Bread 10.49", "Total 14.98", "Total 15.98")
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.total?.minor).isEqualTo(1498L)
+        assertThat(read.checks.first { it.rule == CheckRule.LINES_SUM }.passed).isTrue()
+    }
+
+    @Test
+    fun a_total_label_with_its_amount_on_the_next_line_is_read_at_a_lower_confidence() {
+        val lines = listOf("Narrow Shop", "Milk 4.49", "Bread 10.49", "TOTAL", "14.98")
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.total?.minor).isEqualTo(1498L)
+        assertThat(read.total?.literal).isEqualTo("14.98")
+        assertThat(read.total!!.confidence).isLessThan(0.7f)
+        assertThat(read.total!!.confidence).isAtLeast(ReceiptReader.MIN_CONFIDENCE)
+    }
+
+    @Test
+    fun a_total_joined_to_its_amount_by_the_recogniser_is_read() {
+        val lines = listOf("Narrow Shop", "Milk 4.49", "Bread 10.49", "TOTAL14.98")
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.total?.minor).isEqualTo(1498L)
+        assertThat(read.total?.literal).isEqualTo("14.98")
+    }
+
+    @Test
+    fun a_yen_sign_on_a_receipt_with_decimal_totals_is_yuan_and_the_item_names_lose_the_sign() {
+        val lines = listOf("Mini Mart", "Tea ¥6.50", "Bun ¥5.00", "TOTAL ¥11.50")
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("zh-CN"), today)
+
+        assertThat(read.currency?.value).isEqualTo("CNY")
+        assertThat(read.total?.minor).isEqualTo(1150L)
+        assertThat(read.lines.map { it.description }).containsExactly("Tea", "Bun").inOrder()
+    }
+
+    @Test
+    fun an_ambiguous_date_on_a_pound_receipt_is_day_first_on_any_phone() {
+        val lines = listOf("TESCO STORES LTD", "03/04/2026", "Milk 1.45", "TOTAL £1.45")
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-US"), today)
+
+        assertThat(read.date?.value).isEqualTo("2026-04-03")
+    }
+
+    @Test
+    fun an_ambiguous_date_on_a_dollar_receipt_is_month_first_on_a_uk_phone() {
+        val lines = listOf("CORNER MARKET", "03/04/2026", "Milk $1.45", "TOTAL $1.45")
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.date?.value).isEqualTo("2026-03-04")
     }
 
     private fun ReadBox.toPageBox(): PageBox = PageBox(left, top, right, bottom)

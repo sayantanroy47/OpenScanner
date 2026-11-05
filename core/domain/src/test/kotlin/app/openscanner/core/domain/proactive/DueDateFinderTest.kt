@@ -158,4 +158,12 @@ class DueDateFinderTest {
         assertThat(DueDateFinder.find(emptyList(), gb, today)).isEmpty()
         assertThat(find(page(""))).isEmpty()
     }
+
+    @Test
+    fun an_expiry_line_in_capitals_with_an_umlaut_gives_a_due_date() {
+        val found = find(page("GÜLTIG BIS 17.10.2027"))
+
+        assertThat(found).hasSize(1)
+        assertThat(found.single().kind).isEqualTo(DueKind.EXPIRY)
+    }
 }

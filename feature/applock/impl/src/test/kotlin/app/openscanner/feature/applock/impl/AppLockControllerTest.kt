@@ -319,6 +319,19 @@ class AppLockControllerTest {
     }
 
     @Test
+    fun `turning the lock off forgets a wrong-PIN wait that is running`() = runBlocking {
+        boot()
+        enableLock()
+        // The proof is taken before the wrong PINs: a PIN check is refused during the wait, and a biometric is not proof.
+        val auth = authorize()
+        lock.lockNow()
+        repeat(5) { lock.verifyPin(newPin) }
+        assertTrue(fixture.secrets.contains(AppLockController.WAIT_NAME))
+        assertTrue(lock.disable(auth))
+        assertFalse(fixture.secrets.contains(AppLockController.WAIT_NAME))
+    }
+
+    @Test
     fun `an authorization lasts two minutes and then expires`() = runBlocking {
         boot()
         enableLock()
@@ -347,11 +360,12 @@ class AppLockControllerTest {
     fun `changing the PIN clears the wrong-PIN count`() = runBlocking {
         boot()
         enableLock()
+        // The proof is taken before the wrong PINs: a PIN check would clear the count by itself and hide a changePin that
+        // forgot to. The old PIN is then wrong, and with the count cleared it is the first wrong try.
+        val auth = authorize()
         lock.lockNow()
         repeat(3) { lock.verifyPin(newPin) }
-        // A biometric success is the proof here, not a PIN check: a PIN check would clear the count by itself and hide a
-        // changePin that forgot to. The old PIN is then wrong, and with the count cleared it is the first wrong try.
-        assertTrue(lock.changePin(lock.biometricPassed(), newPin))
+        assertTrue(lock.changePin(auth, newPin))
         lock.lockNow()
         assertEquals(PinCheck.Wrong(freeAttemptsLeft = 3, waitMillis = 0L), lock.verifyPin(pin))
     }
@@ -381,13 +395,17 @@ class AppLockControllerTest {
     }
 
     @Test
-    fun `a biometric success unlocks a locked app and authorizes the change that follows`() = runBlocking {
+    fun `a biometric success unlocks a locked app and authorizes nothing`() = runBlocking {
         boot()
         enableLock()
         lock.lockNow()
-        val auth = lock.biometricPassed()
+        lock.biometricUnlocked()
         assertEquals(AppLockState.Open, lock.state.value)
-        assertTrue(lock.disable(auth))
+        assertTrue(fixture.settings.get().lockEnabled)
+        // Turning the lock off still needs the PIN, even straight after a biometric unlock (A11-010).
+        assertFalse(lock.disable(null))
+        assertTrue(fixture.settings.get().lockEnabled)
+        assertTrue(lock.disable(authorize()))
     }
 
     @Test
@@ -413,5 +431,62 @@ class AppLockControllerTest {
         fixture.biometric = false
         enableLock(biometric = true)
         assertFalse(fixture.settings.get().biometricUnlock)
+    }
+
+    @Test
+    fun `setting up the lock blocks screenshots, even when they were allowed before`() = runBlocking {
+        boot()
+        lock.setBlockScreenshots(false)
+        enableLock()
+        assertTrue(fixture.settings.get().blockScreenshots)
+        // The person can still allow them afterwards.
+        lock.setBlockScreenshots(false)
+        assertFalse(fixture.settings.get().blockScreenshots)
+    }
+
+    @Test
+    fun `a reset is refused while the PIN can be read, and nothing changes`() = runBlocking {
+        boot()
+        enableLock()
+        lock.lockNow()
+        assertFalse(lock.resetUnreadableLock())
+        assertTrue(lock.state.value is AppLockState.Locked)
+        assertTrue(fixture.settings.get().lockEnabled)
+        assertTrue(fixture.secrets.contains(AppLockController.PIN_NAME))
+        assertTrue(lock.verifyPin(pin) is PinCheck.Accepted)
+    }
+
+    @Test
+    fun `a PIN record that cannot be read is reset, the app opens, and a new PIN can be set`() = runBlocking {
+        boot()
+        fixture.biometric = true
+        enableLock(biometric = true)
+        lock.setBlockScreenshots(true)
+        lock.lockNow()
+        File(folder.root, "secrets.json").writeText("{\"${AppLockController.PIN_NAME}\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}")
+        assertEquals(PinCheck.Unavailable, lock.verifyPin(pin))
+
+        assertTrue(lock.resetUnreadableLock())
+        assertEquals(AppLockState.Open, lock.state.value)
+        assertFalse(fixture.settings.get().lockEnabled)
+        assertFalse(fixture.settings.get().biometricUnlock)
+        assertFalse(fixture.secrets.contains(AppLockController.PIN_NAME))
+        // The screenshot choice is the person's, and survives the reset.
+        assertTrue(fixture.settings.get().blockScreenshots)
+        assertEquals(PinCheck.NotSet, lock.verifyPin(pin))
+
+        assertTrue(lock.enable(newPin, LockTimeout.ONE_MINUTE, biometric = false))
+        assertTrue(lock.verifyPin(newPin) is PinCheck.Accepted)
+    }
+
+    @Test
+    fun `a reset asked for again after it worked is harmless and leaves the lock off`() = runBlocking {
+        boot()
+        enableLock()
+        File(folder.root, "secrets.json").writeText("{\"${AppLockController.PIN_NAME}\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}")
+        assertTrue(lock.resetUnreadableLock())
+        assertTrue(lock.resetUnreadableLock())
+        assertFalse(fixture.settings.get().lockEnabled)
+        assertEquals(AppLockState.Open, lock.state.value)
     }
 }

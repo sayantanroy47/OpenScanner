@@ -201,6 +201,26 @@ class UndoContractTest {
     }
 
     @Test
+    fun `a copy made from the document screen is processed, and its undo takes the copy away`() = runTest {
+        val documentId = seedDocument()
+        // The copy reads the original picture, so this page's picture is really on disk.
+        val ids = seedFivePages(documentId, pictureOnDisk = true)
+        val requested = mutableListOf<DocumentId>()
+        val screen = DocumentActions(repository, dispatchers, ProcessingRequester { requested += it })
+
+        val undo = screen.duplicatePage(ids[1]).getOrThrow()
+
+        assertEquals(6, store.pagesOf(documentId.value).size)
+        assertEquals(
+            listOf(documentId),
+            requested,
+            "the copy has no picture until the page is processed, so its grid tile stays a skeleton without this",
+        )
+        undo.undo()
+        assertEquals(5, store.pagesOf(documentId.value).size, "the undo removes the copy and nothing else")
+    }
+
+    @Test
     fun `a document purge is confirmed rather than undone, and still snapshots first`() = runTest {
         val documentId = seedDocument()
         seedFivePages(documentId)
@@ -357,17 +377,21 @@ class UndoContractTest {
     }
 
     /** One page at [index]. Throws if that index is already taken, as the real schema would. */
-    private fun seedPage(documentId: DocumentId, index: Int): PageId {
+    private fun seedPage(documentId: DocumentId, index: Int, pictureOnDisk: Boolean = false): PageId {
         val pageId = Ids.page()
+        // A path, not a file, unless the operation under test copies the picture: then the file is really written. Resolving it
+        // through `temp.store` at field-initialisation time would read the rule before JUnit has run it, so it is done per test.
+        val originalPath = if (pictureOnDisk) {
+            temp.store.originalFile(documentId, pageId, "jpg").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }.absolutePath
+        } else {
+            "docs/${documentId.value}/pages/${pageId.value}/original.jpg"
+        }
         store.seedPage(
             PageEntity(
                 id = pageId.value,
                 documentId = documentId.value,
                 pageIndex = index,
-                // A path, not a file. Nothing in the operations under test reads the original: the
-                // restore compares rows. Resolving it through `temp.store` would also read the rule
-                // before JUnit has run it, which fails at field-initialisation time.
-                originalPath = "docs/${documentId.value}/pages/${pageId.value}/original.jpg",
+                originalPath = originalPath,
                 recipeJson = RecipeCodec.encode(Recipe()),
                 recipeVersion = 1,
                 engineVersion = "test",
@@ -382,8 +406,8 @@ class UndoContractTest {
     }
 
     /** Five pages, because a middle-page delete is the case the index constraint actually catches. */
-    private fun seedFivePages(documentId: DocumentId): List<PageId> =
-        (0 until 5).map { index -> seedPage(documentId, index) }
+    private fun seedFivePages(documentId: DocumentId, pictureOnDisk: Boolean = false): List<PageId> =
+        (0 until 5).map { index -> seedPage(documentId, index, pictureOnDisk) }
 
     private companion object {
         const val CREATED_AT = 1_700_000_000_000L

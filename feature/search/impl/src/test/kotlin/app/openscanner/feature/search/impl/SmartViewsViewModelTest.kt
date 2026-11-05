@@ -111,7 +111,7 @@ class SmartViewsViewModelTest {
         pageId = pageId,
         documentId = documentId,
         title = "Invoice $documentId",
-        snippet = "a [total] for March",
+        snippet = "a \u0001total\u0002 for March",
         score = -1.0,
         titleMatched = false,
         updatedAt = 0L,

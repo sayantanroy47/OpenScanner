@@ -31,7 +31,6 @@ class DockDestinationTest {
     fun find_sub_screens_belong_to_find_and_the_tools_to_tools() {
         assertEquals(DockDestination.FIND, TimelineRoute.dockSubStop())
         assertEquals(DockDestination.FIND, ShelfRoute.dockSubStop())
-        assertEquals(DockDestination.FIND, SearchResultsRoute("invoice").dockSubStop())
         assertEquals(DockDestination.TOOLS, ImagesToPdfRoute().dockSubStop())
         assertEquals(DockDestination.TOOLS, PdfMergeRoute().dockSubStop())
         assertEquals(DockDestination.TOOLS, RuleLogRoute.dockSubStop())

@@ -106,6 +106,20 @@ class EgressLogExporterTest {
     }
 
     @Test
+    fun `a destination or error that a spreadsheet would run as a formula is written as text`() {
+        val csv = EgressLogExporter.csv(listOf(entry(destination = "=1+1", errorKey = "+cmd")))
+
+        assertThat(csv.lines()[1]).contains(",'=1+1,")
+        assertThat(csv.lines()[1]).endsWith(",'+cmd")
+    }
+
+    @Test
+    fun `an ordinary destination is not changed by the formula guard`() {
+        assertThat(EgressLogExporter.safeCell("drive.googleapis.com")).isEqualTo("drive.googleapis.com")
+        assertThat(EgressLogExporter.safeCell("")).isEqualTo("")
+    }
+
+    @Test
     fun `the file name and MIME type are the CSV ones`() {
         assertThat(EgressLogExporter.FILE_NAME).endsWith(".csv")
         assertThat(EgressLogExporter.MIME_TYPE).isEqualTo("text/csv")

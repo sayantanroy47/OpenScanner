@@ -4,6 +4,8 @@ package app.openscanner.core.domain.filter
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.FilterRef
+import app.openscanner.engine.imaging.FilterOp
+import app.openscanner.engine.imaging.FilterPlan
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import kotlin.math.abs
@@ -175,21 +177,94 @@ class AutoEnhanceTest {
     }
 
     @Test
-    fun `a dark flat page is treated as a receipt`() {
+    fun `a strip of plain print is treated as a receipt`() {
         val receipt = statsOf(page(paper = 135, ink = 90, noise = 4))
 
-        val filter = AutoEnhance.filterFor(receipt)
+        val filter = AutoEnhance.filterFor(receipt, strip = AutoEnhance.isStrip(80, 300))
 
         assertThat(filter).isEqualTo(FilterIds.RECEIPT)
     }
 
     @Test
-    fun `a bright flat page is treated as a whiteboard`() {
-        val whiteboard = statsOf(page(paper = 220, ink = 170, noise = 3))
+    fun `a bright receipt is still a receipt`() {
+        // Brightness is not the evidence: a receipt is often the brightest thing in the photo.
+        val bright = statsOf(page(paper = 235, ink = 60, inkFraction = 0.05f, noise = 3))
 
-        val filter = AutoEnhance.filterFor(whiteboard)
+        assertThat(AutoEnhance.filterFor(bright, strip = true)).isEqualTo(FilterIds.RECEIPT)
+    }
 
-        assertThat(filter).isEqualTo(FilterIds.WHITEBOARD)
+    @Test
+    fun `a sheet photographed in a dim room is not treated as a receipt`() {
+        // The 2026-10-31 device pass: a flowchart and a conference flyer, dim and flat, came out "Auto (Receipt)".
+        val dim = statsOf(page(paper = 135, ink = 90, noise = 4))
+
+        assertThat(AutoEnhance.filterFor(dim, strip = AutoEnhance.isStrip(210, 297))).isEqualTo(FilterIds.MAGIC_COLOR)
+        assertThat(AutoEnhance.filterFor(dim)).isEqualTo(FilterIds.MAGIC_COLOR)
+    }
+
+    @Test
+    fun `a strip with colour or with a picture is not a receipt`() {
+        val plain = statsOf(page(paper = 220, ink = 60, inkFraction = 0.05f, noise = 3))
+        // A quarter of the page in the mid-tones: a picture or a tint, which print on a receipt does not have.
+        val pictured = statsOf(page(paper = 220, ink = 160, inkFraction = 0.3f, noise = 3))
+
+        assertThat(AutoEnhance.filterFor(plain, colourful = true, strip = true)).isNotEqualTo(FilterIds.RECEIPT)
+        assertThat(AutoEnhance.filterFor(pictured, strip = true)).isNotEqualTo(FilterIds.RECEIPT)
+    }
+
+    @Test
+    fun `a bright flat board with a few strokes is treated as a whiteboard`() {
+        // Marker strokes on a bare board: a little ink, nothing between ink and surface.
+        val whiteboard = statsOf(page(paper = 220, ink = 90, inkFraction = 0.02f, noise = 3))
+
+        assertThat(AutoEnhance.filterFor(whiteboard)).isEqualTo(FilterIds.WHITEBOARD)
+        assertThat(AutoEnhance.filterFor(whiteboard, colourful = false)).isEqualTo(FilterIds.WHITEBOARD)
+    }
+
+    @Test
+    fun `a bright page of print is not a whiteboard`() {
+        // Eight per cent ink is a page of text, not a board with a few strokes: the old rule called it Whiteboard, and four
+        // receipts of the labelled set with it.
+        val print = statsOf(page(paper = 220, ink = 90, inkFraction = 0.08f, noise = 3))
+
+        assertThat(AutoEnhance.filterFor(print)).isEqualTo(FilterIds.MAGIC_COLOR)
+    }
+
+    @Test
+    fun `a bright flat coloured page with a picture is an id card, not a whiteboard`() {
+        // A photo-ID lit like a whiteboard: the paper looks would lift and saturate its colour, so the card keeps it.
+        val card = statsOf(page(paper = 225, ink = 175, inkFraction = 0.25f, noise = 3))
+
+        assertThat(AutoEnhance.filterFor(card, colourful = true)).isEqualTo(FilterIds.ID_CARD)
+        assertThat(AutoEnhance.enhanceFor(card, colourful = true).filterId).isEqualTo(FilterIds.ID_CARD)
+        assertThat(AutoEnhance.filterFor(card, colourful = false)).isEqualTo(FilterIds.MAGIC_COLOR)
+    }
+
+    @Test
+    fun `the lighting-relative shares ignore exposure`() {
+        // The same page, once bright and once in a dim room: the ink share against its own lighting is the same.
+        val bright = statsOf(page(paper = 230, ink = 70, inkFraction = 0.05f, noise = 2))
+        val dim = statsOf(page(paper = 115, ink = 35, inkFraction = 0.05f, noise = 1))
+
+        assertThat(bright.litInk).isWithin(0.01f).of(0.05f)
+        assertThat(dim.litInk).isWithin(0.01f).of(bright.litInk)
+        assertThat(bright.litMid).isLessThan(0.02f)
+    }
+
+    @Test
+    fun `an unmeasured page has no lighting-relative shares that could fire a rule`() {
+        val empty = AutoEnhance.statsOf(0, 0, ByteArray(0))
+
+        assertThat(empty.litMid).isEqualTo(1f)
+        assertThat(AutoEnhance.filterFor(empty, strip = true)).isEqualTo(FilterIds.MAGIC_COLOR)
+    }
+
+    @Test
+    fun `a faint printed page with almost no ink is not a whiteboard`() {
+        // A book page photographed in soft light: a few faint strokes on bright paper. Whiteboard's saturation shows their speckle.
+        val faint = statsOf(page(paper = 220, ink = 90, inkFraction = 0.004f, noise = 3))
+
+        assertThat(AutoEnhance.filterFor(faint)).isEqualTo(FilterIds.MAGIC_COLOR)
     }
 
     @Test
@@ -342,9 +417,12 @@ class AutoEnhanceTest {
 
         val idCard = registry.byId(FilterIds.ID_CARD)
 
-        // A passport's guilloche and a hologram both carry meaning in their colour.
+        // A passport's guilloche and a hologram both carry meaning in their colour: the look's own plan white-balances and never
+        // desaturates (the look names its steps; it carries no sliders of its own).
         assertThat(idCard.tone).isEqualTo(Tone.ID_CARD)
-        assertThat(idCard.impliedAdjustments.whiteBalance).isTrue()
+        val plan = FilterPlan.of(FilterRef(FilterIds.ID_CARD), Adjustments())
+        assertThat(plan.filterIsInstance<FilterOp.WhiteBalance>()).isNotEmpty()
+        assertThat(plan.filterIsInstance<FilterOp.Saturate>()).isEmpty()
     }
 
     @Test

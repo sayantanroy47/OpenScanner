@@ -73,13 +73,7 @@ class DocumentDragProvider : ContentProvider() {
             val read = pipe[0]
             val write = pipe[1]
             Thread({
-                val out = ParcelFileDescriptor.AutoCloseOutputStream(write)
-                try {
-                    copyInto(file, out)
-                    out.close()
-                } catch (failure: Exception) {
-                    write.closeWithError(failure.message ?: "the drag copy failed")
-                }
+                copyOrFail(file, ParcelFileDescriptor.AutoCloseOutputStream(write)) { write.closeWithError(it) }
             }, "drag-out-copy").apply { isDaemon = true }.start()
             return read
         }
@@ -89,4 +83,18 @@ class DocumentDragProvider : ContentProvider() {
 /** Copies the bytes of [file] to [out], and leaves [out] open. Pure, so the copy the provider streams is tested on the host. */
 internal fun copyInto(file: File, out: OutputStream) {
     file.inputStream().use { input -> input.copyTo(out) }
+}
+
+/**
+ * Copies [file] to [out] and closes [out] when the copy is whole; when it is not, [fail] gets the reason and [out] is left for the caller
+ * to close with that error. Any [Throwable] counts, not only an [Exception]: a copy that dies on an error (out of memory) must still end
+ * the pipe with an error, because a reader cannot tell a cut-short file from a whole one (A13c-002).
+ */
+internal fun copyOrFail(file: File, out: OutputStream, fail: (String) -> Unit) {
+    try {
+        copyInto(file, out)
+        out.close()
+    } catch (failure: Throwable) {
+        fail(failure.message ?: "the drag copy failed")
+    }
 }

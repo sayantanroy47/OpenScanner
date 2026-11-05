@@ -45,13 +45,21 @@ class DueReminderWorkerTest {
         return worker.startWork().get()
     }
 
-    private fun input(id: Long = 7L, source: String? = null, kind: String = "DUE", date: String = "2026-11-01", literal: String = "1 Nov") =
+    private fun input(
+        id: Long = 7L,
+        source: String? = null,
+        kind: String = "DUE",
+        date: String = "2026-11-01",
+        literal: String = "1 Nov",
+        document: String? = null,
+    ) =
         Data.Builder()
             .putLong(DueReminderWorker.KEY_ID, id)
             .putString(DueReminderWorker.KEY_KIND, kind)
             .putString(DueReminderWorker.KEY_DATE, date)
             .putString(DueReminderWorker.KEY_LITERAL, literal)
             .apply { if (source != null) putString(DueReminderWorker.KEY_SOURCE, source) }
+            .apply { if (document != null) putString(DueReminderWorker.KEY_DOCUMENT, document) }
             .build()
 
     @Test
@@ -70,6 +78,13 @@ class DueReminderWorkerTest {
 
         assertThat(shown.single().source).isEqualTo(ReminderSource.ACTION)
         assertThat(shown.single().literal).isEqualTo("Please sign and return the form")
+    }
+
+    @Test
+    fun the_document_a_reminder_came_from_is_passed_on_so_a_tap_opens_it() {
+        run(input(document = "doc-42"))
+
+        assertThat(shown.single().documentId).isEqualTo("doc-42")
     }
 
     @Test

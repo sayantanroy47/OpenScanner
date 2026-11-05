@@ -40,6 +40,12 @@ class LkQuadTracker(
      */
     private var spare: Pyramid? = null
 
+    /** One window's template and gradients, reused by every point, level and frame instead of allocated per point. */
+    private val windowSize = (2 * halfWindow + 1) * (2 * halfWindow + 1)
+    private val template = FloatArray(windowSize)
+    private val ixs = FloatArray(windowSize)
+    private val iys = FloatArray(windowSize)
+
     override fun reset(frame: LumaImage, quad: Quad) {
         val old = previous
         previous = pyramidOf(frame)
@@ -101,10 +107,7 @@ class LkQuadTracker(
             val py = start.y * scale
             val src = from.levels[level]
             val dst = to.levels[level]
-            val n = (2 * halfWindow + 1) * (2 * halfWindow + 1)
-            val template = FloatArray(n)
-            val ixs = FloatArray(n)
-            val iys = FloatArray(n)
+            val n = windowSize
             var gxx = 0f
             var gxy = 0f
             var gyy = 0f

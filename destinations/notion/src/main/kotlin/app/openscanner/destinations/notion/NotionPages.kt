@@ -22,7 +22,7 @@ internal class NotionPages(
     private val now: () -> Long,
 ) {
     /**
-     * The id of the page that is this send, under [parent]: a page of [title] that this integration made in the last day and whose
+     * The id of the page that is this send, under [parent]: a page of [title] that this integration made in the last 30 days and whose
      * content holds [reference]. With a null [reference] (a Skip policy) the first such page of that title is the send. Null when
      * there is none.
      */

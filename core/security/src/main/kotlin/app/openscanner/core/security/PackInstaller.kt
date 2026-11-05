@@ -36,7 +36,9 @@ class PackInstaller(
     suspend fun install(pack: LanguagePack, onProgress: (Float) -> Unit = {}): PackDownloadResult =
         withContext(dispatchers.io) {
             if (pack.bundled || pack.files.isEmpty()) return@withContext PackDownloadResult.Installed(pack.id)
-            val first = pack.files.first().urls.first()
+            // A pack with no download address cannot be fetched; it is reported as a failed download, not thrown past the caller.
+            val first = pack.files.firstOrNull()?.urls?.firstOrNull()
+                ?: return@withContext PackDownloadResult.Failed("error_download_failed")
             val outcome = egress.request(EgressPurpose.LANGUAGE_PACK_DOWNLOAD, first) { meter ->
                 fetchAll(pack, meter, onProgress)
             }
@@ -62,6 +64,8 @@ class PackInstaller(
         onProgress: (Float) -> Unit,
     ): PackDownloadResult {
         val staging = store.staging(pack.id)
+        // Checked before a byte is fetched: on a full phone the download would otherwise run to the end and fail on the last write.
+        if (!store.hasRoomFor(bytesStillNeeded(pack, staging))) return PackDownloadResult.Failed("error_pack_no_space")
         staging.mkdirs()
         val total = pack.downloadBytes.coerceAtLeast(1L).toFloat()
         var done = 0L
@@ -86,6 +90,13 @@ class PackInstaller(
         }
         onProgress(1f)
         return finish(pack, staging, verified)
+    }
+
+    /** What is still to fetch: a file already whole needs nothing, and a `.part` that is partly there needs only the rest. */
+    private fun bytesStillNeeded(pack: LanguagePack, staging: File): Long = pack.files.sumOf { file ->
+        val whole = File(staging, file.name).let { it.isFile && it.length() == file.bytes }
+        val have = File(staging, file.name + PART).let { if (it.isFile) it.length() else 0L }
+        if (whole) 0L else (file.bytes - have).coerceAtLeast(0L)
     }
 
     /** One more go from scratch when a resume was refused, because a stale `.part` must not make a pack uninstallable. */

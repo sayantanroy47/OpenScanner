@@ -70,12 +70,30 @@ class SeparatorCutterTest {
         assertThat(repository.document(doc)!!.title).isEqualTo("Post (1/3)")
         assertThat(repository.document(cut.documents[1])!!.asn).isEqualTo(42L)
 
-        cut.undo!!.invoke()
+        // The undo reports whether every step was put back (A8b-026).
+        assertThat(cut.undo!!.invoke().isSuccess).isTrue()
 
         assertThat(repository.pages(doc).map { it.id }).isEqualTo(ids)
         assertThat(repository.document(doc)!!.title).isEqualTo("Post")
         assertThat(repository.document(cut.documents[1])).isNull()
         assertThat(repository.document(cut.documents[2])).isNull()
+    }
+
+    @Test
+    fun a_cut_that_leaves_one_part_removes_the_sheet_and_keeps_the_title() = runTest {
+        // SEP | a1 a2: one part, so the title is not numbered as "(1/1)".
+        val (doc, ids) = stack(3)
+        val readings = listOf(
+            ids[0] to PageReading(separator = true),
+            ids[1] to PageReading(),
+            ids[2] to PageReading(),
+        )
+
+        val cut = cutter.cut(doc, readings, "%1\$s (%2\$d/%3\$d)").getOrNull()!!
+
+        assertThat(cut.documents).containsExactly(doc)
+        assertThat(repository.pages(doc).map { it.id }).containsExactly(ids[1], ids[2]).inOrder()
+        assertThat(repository.document(doc)!!.title).isEqualTo("Post")
     }
 
     @Test

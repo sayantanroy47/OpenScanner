@@ -3,6 +3,7 @@ package app.openscanner.feature.provider.impl
 
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 
@@ -66,7 +67,9 @@ object ProviderIds {
             .trimEnd('.')
             .take(MAX_NAME_CHARS)
             .trim()
-        return cleaned.ifBlank { FALLBACK_NAME } + ".pdf"
+        val name = cleaned.ifBlank { FALLBACK_NAME }
+        // A title that already ends in .pdf (an imported file's name, kept as the title) is not given a second one.
+        return if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf"
     }
 }
 
@@ -78,6 +81,11 @@ data class ProviderRow(
     val lastModified: Long,
     /** True when a thumbnail can be drawn for the row. */
     val thumbnail: Boolean,
+    /**
+     * The size of the PDF the system is given, in bytes, or null when it is not known yet (A10-104). The cursor's size column is then
+     * left empty, which the system shows as no size rather than as a wrong one.
+     */
+    val sizeBytes: Long? = null,
 ) {
     val isDirectory: Boolean get() = mimeType == ProviderIds.MIME_DIR
 }
@@ -97,7 +105,17 @@ object ProviderRows {
         mimeType = ProviderIds.MIME_PDF,
         lastModified = document.updatedAt.toEpochMilliseconds(),
         thumbnail = document.coverThumbPath != null,
+        sizeBytes = sizeOf(document),
     )
+
+    /**
+     * The size of the file [document] is opened as: the default whole-document PDF, whose length the export records on the document
+     * and clears when the content changes (A10-104). An imported PDF is served as its own file, so before its first export its
+     * stored size is that file's. A scan never opened through the Files app has no size yet, and none is guessed.
+     */
+    fun sizeOf(document: Document): Long? =
+        document.exportSizeBytes?.takeIf { it > 0 }
+            ?: document.sizeBytes.takeIf { document.kind == DocumentKind.PDF && it > 0 }
 
     fun folder(folder: Folder): ProviderRow = ProviderRow(
         documentId = ProviderIds.folder(folder.id),

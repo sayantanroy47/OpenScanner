@@ -54,8 +54,8 @@ internal fun progressCount(done: Int, total: Int): String? =
 /**
  * A conversion's phase as the workbench's job. The words come from the screen: each converter names its own work and result.
  *
- * Working reports its real count; Done says where the file went and offers [onNext]; Failed says why in plain words and offers
- * [onTryAgain]. The original is never changed by a conversion, so the workbench says so.
+ * Working reports its real count and offers [onStop] when the work can be stopped; Done says where the file went and offers [onNext];
+ * Failed says why in plain words and offers [onTryAgain]. The original is never changed by a conversion, so the workbench says so.
  */
 @Composable
 internal fun convertJob(
@@ -68,9 +68,10 @@ internal fun convertJob(
     nextLabel: String?,
     onNext: (() -> Unit)?,
     onTryAgain: () -> Unit,
+    onStop: (() -> Unit)? = null,
 ): WorkbenchJob = when (phase) {
-    ConvertPhase.Choosing -> WorkbenchJob.Ready
-    ConvertPhase.Working -> WorkbenchJob.Working(title = workingTitle, fraction = fraction, count = count)
+    ConvertPhase.Choosing, ConvertPhase.Cancelled -> WorkbenchJob.Ready
+    ConvertPhase.Working -> WorkbenchJob.Working(title = workingTitle, fraction = fraction, count = count, onStop = onStop)
     ConvertPhase.Done -> WorkbenchJob.Done(
         title = doneTitle,
         whereItWent = doneWhere,

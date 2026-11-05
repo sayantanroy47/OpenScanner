@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -78,6 +80,7 @@ internal fun FormatRow(
         listOf(
             ExportFormat.PDF,
             ExportFormat.JPG,
+            ExportFormat.PNG,
             ExportFormat.ZIP,
             ExportFormat.LONG_IMAGE,
             ExportFormat.TXT,
@@ -97,11 +100,11 @@ internal fun FormatRow(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { format ->
+            // No fixed height: the chip keeps its 48 dp touch floor, which a 40 dp height here would undercut.
             OsChip(
                 text = stringResource(formatLabelRes(format)),
                 onClick = { onSelect(format) },
                 selected = format == selected,
-                modifier = Modifier.height(40.dp),
             )
         }
     }
@@ -159,9 +162,19 @@ internal fun MoreOptions(
                         text = stringResource(label),
                         onClick = { onPageSize(preset) },
                         selected = state.pageSize == preset,
+                        // A PDF keeps its own pages, so no paper size reaches it (ExportDocument.pdfDocumentExport).
+                        enabled = !state.isPdfDocument,
                         tone = ChipTone.INK,
                     )
                 }
+            }
+            if (state.isPdfDocument) {
+                Text(
+                    text = stringResource(R.string.os_feature_sendto_impl_pdf_keeps_pages_and_text),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         }
 
@@ -202,6 +215,7 @@ internal fun MoreOptions(
             val stored = state.filenameTemplate
             if (stored != null && stored != template) template = stored
         }
+        val nameLabel = stringResource(R.string.os_feature_sendto_impl_name_label)
         BasicTextField(
             value = template,
             onValueChange = {
@@ -213,6 +227,8 @@ internal fun MoreOptions(
             cursorBrush = SolidColor(OsTheme.colors.ink),
             modifier = Modifier
                 .fillMaxWidth()
+                // The field has no label of its own, so it names itself for TalkBack here.
+                .semantics { contentDescription = nameLabel }
                 .clip(RoundedCornerShape(14.dp))
                 .background(OsTheme.colors.field)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -332,14 +348,19 @@ internal fun ShareSafeSection(
         }
         OsSwitchRow(
             title = stringResource(R.string.os_feature_sendto_impl_share_safe_check_title),
+            // What the check looks for, so a name it does not look for is not taken as checked (A3-015).
+            subtitle = stringResource(R.string.os_feature_sendto_impl_share_safe_scope),
             checked = state.shareSafeCheck,
             onCheckedChange = onCheck,
         )
     }
 }
 
-/** The name a person sees for a kind of personal number, as a string resource. */
-private fun piiKindLabel(kind: PiiKind): Int = when (kind) {
+/**
+ * The name a person sees for a kind of personal number, as a string resource. Exhaustive over [PiiKind], so a kind added to the
+ * detector cannot reach the sheet without its words (A3-015: a postal address is the kind the detector gained with the street pattern).
+ */
+internal fun piiKindLabel(kind: PiiKind): Int = when (kind) {
     PiiKind.PASSPORT_ZONE -> R.string.os_feature_sendto_impl_share_safe_kind_passport
     PiiKind.CARD_NUMBER -> R.string.os_feature_sendto_impl_share_safe_kind_card
     PiiKind.IBAN -> R.string.os_feature_sendto_impl_share_safe_kind_iban
@@ -349,6 +370,7 @@ private fun piiKindLabel(kind: PiiKind): Int = when (kind) {
     PiiKind.EMAIL -> R.string.os_feature_sendto_impl_share_safe_kind_email
     PiiKind.PHONE -> R.string.os_feature_sendto_impl_share_safe_kind_phone
     PiiKind.DATE_OF_BIRTH -> R.string.os_feature_sendto_impl_share_safe_kind_birth
+    PiiKind.POSTAL_ADDRESS -> R.string.os_feature_sendto_impl_share_safe_kind_address
 }
 
 /** A group's label inside the sheet: the board's 13px, 600, faint ink, sentence case. */
@@ -637,10 +659,11 @@ private const val MEGABYTE = 1024L * 1024L
  *
  * The framework's own preview and every installed print service do the rest: [PdfPrintAdapter] only streams the file.
  */
-internal fun printPdf(context: android.content.Context, path: String, title: String) {
-    val printManager = context.getSystemService(android.content.Context.PRINT_SERVICE) as? PrintManager ?: return
+internal fun printPdf(context: android.content.Context, path: String, title: String): Boolean {
+    val printManager = context.getSystemService(android.content.Context.PRINT_SERVICE) as? PrintManager ?: return false
     val name = title.ifBlank { "OpenScanner" }
     printManager.print(name, PdfPrintAdapter(File(path), name), PrintAttributes.Builder().build())
+    return true
 }
 
 /** The filename template the sheet resolves; kept so the caller can override it later (FR-SND-001). */
@@ -650,9 +673,13 @@ internal val defaultFilenameTemplate: String = FilenameTemplate.DEFAULT
  * The route's document id, as the CreationExtras an assisted ViewModel reads.
  *
  * Built per call rather than remembered, so two documents cannot share an entry. See
- * DocumentScreen.asCreationExtras for the same helper in the document module � they are deliberately
+ * DocumentScreen.asCreationExtras for the same helper in the document module, and they are deliberately
  * separate rather than shared, because core:ui is the only thing these two modules have in common and
  * a CreationExtras helper there would be a third thing to keep in step.
  */
-internal fun DocumentId.asShareCreationExtras(): CreationExtras =
-    MutableCreationExtras().apply { set(ShareViewModel.DOCUMENT_ID, this@asShareCreationExtras) }
+internal fun DocumentId.asShareCreationExtras(moreDocumentIds: List<DocumentId> = emptyList(), pageId: String? = null): CreationExtras =
+    MutableCreationExtras().apply {
+        set(ShareViewModel.DOCUMENT_ID, this@asShareCreationExtras)
+        set(ShareViewModel.MORE_DOCUMENT_IDS, moreDocumentIds)
+        pageId?.let { set(ShareViewModel.PAGE_ID, it) }
+    }

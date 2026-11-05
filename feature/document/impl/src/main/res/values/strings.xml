@@ -219,10 +219,12 @@
     <string name="os_feature_document_impl_verify_problem_version">The record is version %1$d, which this app does not know.</string>
     <string name="os_feature_document_impl_verify_problem_signature">The signature does not match the record: it was changed, or it was signed by another key.</string>
     <string name="os_feature_document_impl_verify_problem_key">The record was signed by a different key than this phone\'s.</string>
-    <string name="os_feature_document_impl_verify_problem_missing">A page is missing: %1$s</string>
-    <string name="os_feature_document_impl_verify_problem_changed">A page was changed after it was signed: %1$s</string>
-    <string name="os_feature_document_impl_verify_problem_extra">A page was added after it was signed: %1$s</string>
+    <string name="os_feature_document_impl_verify_problem_missing">Page %1$s is missing.</string>
+    <string name="os_feature_document_impl_verify_problem_changed">Page %1$s was changed after it was signed.</string>
+    <string name="os_feature_document_impl_verify_problem_extra">Page %1$s was added after it was signed.</string>
     <string name="os_feature_document_impl_verify_signed_at">Signed</string>
+    <string name="os_feature_document_impl_verify_signed_phone_clock">%1$s (phone clock)</string>
+    <string name="os_feature_document_impl_verify_chain_warning">The key\'s certificate chain does not check out, so this phone\'s identity is not proven.</string>
     <string name="os_feature_document_impl_verify_pages">Pages</string>
     <string name="os_feature_document_impl_verify_device">Phone</string>
     <string name="os_feature_document_impl_verify_app">App</string>
@@ -257,6 +259,10 @@
     <!-- Checking the text of a page, a word at a time (1.21-02). -->
     <string name="os_feature_document_impl_proofread">Check text</string>
     <string name="os_feature_document_impl_proofread_next">Next</string>
+    <string name="os_feature_document_impl_read_aloud">Read aloud</string>
+    <string name="os_feature_document_impl_read_pause">Pause reading</string>
+    <string name="os_feature_document_impl_read_resume">Resume reading</string>
+    <string name="os_feature_document_impl_read_stop">Stop reading</string>
     <plurals name="os_feature_document_impl_proofread_count">
         <item quantity="one">%1$d word to check</item>
         <item quantity="other">%1$d words to check</item>
@@ -301,6 +307,16 @@
     <string name="os_feature_document_impl_no_separators">No separator sheet in this document</string>
     <string name="os_feature_document_impl_cut_failed">The document could not be split</string>
     <string name="os_feature_document_impl_pages_delete_failed">The pages could not be deleted.</string>
+    <plurals name="os_feature_document_impl_notice_duplicated">
+        <item quantity="one">%1$d page copied</item>
+        <item quantity="other">%1$d pages copied</item>
+    </plurals>
+    <string name="os_feature_document_impl_duplicate_failed">The pages could not be copied.</string>
+    <plurals name="os_feature_document_impl_notice_rotated">
+        <item quantity="one">%1$d page turned</item>
+        <item quantity="other">%1$d pages turned</item>
+    </plurals>
+    <string name="os_feature_document_impl_rotate_failed">The pages could not be turned.</string>
     <string name="os_feature_document_impl_pages_move_failed">The pages could not be moved.</string>
     <string name="os_feature_document_impl_merge_failed">The documents could not be merged.</string>
     <string name="os_feature_document_impl_split_title">%1$s (2)</string>
@@ -356,6 +372,8 @@
     <string name="os_feature_document_impl_proactive_notice_too_late">That time has passed, so no reminder was set.</string>
     <string name="os_feature_document_impl_proactive_notice_linked">Linked.</string>
     <string name="os_feature_document_impl_proactive_notice_unlinked">Link removed.</string>
+    <string name="os_feature_document_impl_proactive_text_unread">The text of this document is not read yet, so there is nothing to find in it.</string>
+    <string name="os_feature_document_impl_proactive_text_stale">A page changed after its text was read, so that text is out of date and is not used here.</string>
     <string name="os_feature_document_impl_proactive_dates_title">Dates in this document</string>
     <string name="os_feature_document_impl_proactive_date_line">%1$s: %2$s</string>
     <string name="os_feature_document_impl_proactive_read_from">Read from: %1$s</string>
@@ -488,6 +506,30 @@
     <string name="os_feature_document_impl_pdf_copy_try_again">Try again</string>
     <string name="os_feature_document_impl_pdf_copy_failed_title">The PDF copy was not made</string>
     <string name="os_feature_document_impl_pdf_copy_failed_reason">The scan is unchanged. Check that there is free space, then try again.</string>
+    <plurals name="os_feature_document_impl_pdf_copy_pages_not_drawn">
+        <item quantity="one">Page %1$s could not be drawn, so the copy was not made. The scan is unchanged.</item>
+        <item quantity="other">Pages %1$s could not be drawn, so the copy was not made. The scan is unchanged.</item>
+    </plurals>
     <string name="os_feature_document_impl_pdf_copy_gone_title">This scan is no longer in the library</string>
     <string name="os_feature_document_impl_pdf_copy_gone_reason">It may be in Trash. Put it back from there to use it.</string>
+    <!-- The document screen's words for the trash, undo and reset changes (A8-022, A8b-018, A8b-019). -->
+    <string name="os_feature_document_impl_trash_failed">The document could not be moved to Trash. It is still here.</string>
+    <string name="os_feature_document_impl_undo_failed">That could not be undone. Check the pages.</string>
+    <string name="os_feature_document_impl_reset_pages">Reset edits</string>
+    <plurals name="os_feature_document_impl_notice_reset">
+        <item quantity="one">Edits cleared on %1$d page</item>
+        <item quantity="other">Edits cleared on %1$d pages</item>
+    </plurals>
+    <string name="os_feature_document_impl_reset_failed">The pages could not be reset.</string>
+    <string name="os_feature_document_impl_table_reread_none">The page was read again, but no table was found. Your table is kept.</string>
+    <string name="os_feature_document_impl_table_reread_failed">The page could not be read again, so the table is as it was. Try again.</string>
+    <string name="os_feature_document_impl_table_read_failed">The page could not be read, so there is no table to show. Try again.</string>
+    <string name="os_feature_document_impl_table_save_failed">Your last change could not be saved to the phone. Check that the phone has free space.</string>
+    <string name="os_feature_document_impl_pdf_copy_reused">The PDF copy made on %1$s is used. Nothing is copied again.</string>
+    <string name="os_feature_document_impl_pdf_copy_use">Use that copy</string>
+    <string name="os_feature_document_impl_consent_not_saved">Could not save. Try again.</string>
+    <string name="os_feature_document_impl_reading_pages">Reading the pages</string>
+    <string name="os_feature_document_impl_reading_failed_retry">Reading failed. Try again</string>
+    <string name="os_feature_document_impl_notice_page_moved">Page moved</string>
+    <string name="os_feature_document_impl_rename_failed">The name could not be saved.</string>
 </resources>

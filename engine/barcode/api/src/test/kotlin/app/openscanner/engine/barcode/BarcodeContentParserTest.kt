@@ -27,6 +27,14 @@ class BarcodeContentParserTest {
     }
 
     @Test
+    fun a_backslash_ends_the_host_as_it_does_in_a_browser_so_the_user_part_cannot_hide_the_real_one() {
+        // A browser reads `\` as `/`, so this address goes to evil.example, whatever comes after the backslash.
+        val content = parse("https://evil.example\\@paypal.com/login") as BarcodeContent.Url
+
+        assertThat(content.host).isEqualTo("evil.example")
+    }
+
+    @Test
     fun the_host_of_a_look_alike_address_is_the_whole_of_it_so_the_person_can_see_the_trick() {
         val content = parse("https://example.org.evil.test/login") as BarcodeContent.Url
 
@@ -125,6 +133,14 @@ class BarcodeContentParserTest {
     }
 
     @Test
+    fun an_escaped_semicolon_inside_a_name_field_stays_inside_that_field() {
+        // Family name "Smith;Jr", given name "John": the escaped `;` must not move "John" into the family's place.
+        val contact = parse("BEGIN:VCARD\nN:Smith\\;Jr;John;;;\nEND:VCARD") as BarcodeContent.Contact
+
+        assertThat(contact.name).isEqualTo("John Smith;Jr")
+    }
+
+    @Test
     fun a_folded_vcard_line_is_joined() {
         val contact = parse("BEGIN:VCARD\r\nFN:Ada\r\n  Lovelace\r\nEND:VCARD") as BarcodeContent.Contact
 
@@ -209,6 +225,20 @@ class BarcodeContentParserTest {
         assertThat(event.start).isEqualTo("20261008T140000Z")
         assertThat(event.end).isEqualTo("20261008T150000Z")
         assertThat(event.location).isEqualTo("Room 4")
+        assertThat(event.startZone).isNull()
+    }
+
+    @Test
+    fun a_calendar_time_written_in_a_named_zone_keeps_the_zone() {
+        val event = parse(
+            "BEGIN:VEVENT\nSUMMARY:Call\nDTSTART;TZID=America/New_York:20261008T090000\n" +
+                "DTEND;VALUE=DATE-TIME;TZID=\"Europe/Berlin\":20261008T160000\nEND:VEVENT",
+        ) as BarcodeContent.CalendarEvent
+
+        assertThat(event.start).isEqualTo("20261008T090000")
+        assertThat(event.startZone).isEqualTo("America/New_York")
+        assertThat(event.end).isEqualTo("20261008T160000")
+        assertThat(event.endZone).isEqualTo("Europe/Berlin")
     }
 
     // ---- payments and products
@@ -221,6 +251,24 @@ class BarcodeContentParserTest {
         assertThat(bitcoin.scheme).isEqualTo("bitcoin")
         assertThat(bitcoin.destination).isEqualTo("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
         assertThat(upi.scheme).isEqualTo("upi")
+        // The payee is the `pa` field; the path of a UPI request is only the word "pay".
+        assertThat(upi.destination).isEqualTo("shop@bank")
+        // What each asks for is shown with it (A1c-019).
+        assertThat(bitcoin.amount).isEqualTo("0.01 BTC")
+        assertThat(upi.amount).isEqualTo("INR 10")
+    }
+
+    @Test
+    fun an_amount_that_is_not_a_positive_figure_is_not_shown_as_one() {
+        val negative = parse("upi://pay?pa=shop@bank&am=-5") as BarcodeContent.Payment
+        val words = parse("bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?amount=lots") as BarcodeContent.Payment
+        val none = parse("bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq") as BarcodeContent.Payment
+        val euros = parse("upi://pay?pa=shop@bank&am=2.50&cu=eur") as BarcodeContent.Payment
+
+        assertThat(negative.amount).isNull()
+        assertThat(words.amount).isNull()
+        assertThat(none.amount).isNull()
+        assertThat(euros.amount).isEqualTo("EUR 2.50")
     }
 
     @Test
@@ -231,6 +279,10 @@ class BarcodeContentParserTest {
 
         assertThat(payment.scheme).isEqualTo("sepa")
         assertThat(payment.destination).isEqualTo("Ada Lovelace - DE89370400440532013000")
+        assertThat(payment.amount).isEqualTo("EUR 12.34")
+        // A transfer that leaves the sum to the payer has an empty eighth line.
+        val open = parse("BCD\n002\n1\nSCT\nBICABCDE\nAda Lovelace\nDE89370400440532013000\n\n") as BarcodeContent.Payment
+        assertThat(open.amount).isNull()
     }
 
     @Test
@@ -276,6 +328,8 @@ class BarcodeContentParserTest {
         assertThat(BarcodeContentParser.percentDecode("caf%C3%A9")).isEqualTo("café")
         assertThat(BarcodeContentParser.percentDecode("100%")).isEqualTo("100%")
         assertThat(BarcodeContentParser.percentDecode("50%zz")).isEqualTo("50%zz")
+        assertThat(BarcodeContentParser.percentDecode("%+4")).isEqualTo("%+4")
+        assertThat(BarcodeContentParser.percentDecode("%-1")).isEqualTo("%-1")
         assertThat(BarcodeContentParser.percentDecode("a+b")).isEqualTo("a+b")
         assertThat(BarcodeContentParser.percentDecode("a+b", plusIsSpace = true)).isEqualTo("a b")
     }

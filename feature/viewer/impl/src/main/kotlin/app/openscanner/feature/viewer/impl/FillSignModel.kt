@@ -110,7 +110,10 @@ data class FillPictureChoice(
  * A value offered for the focused field: the profile entry's name, the value, and whether it was read off a scanned card or passport
  * rather than kept in "My Profile". Either way it is only put into the field when the person taps it.
  */
-data class FillSuggestion(val profileField: String, val value: String, val scanned: Boolean = false)
+data class FillSuggestion(val profileField: String, val value: String, val scanned: Boolean = false, val source: String = "")
+
+/** A value read off a library scan: the value, and the title of the scan it was read from (A12b-025). */
+data class ScannedValue(val value: String, val source: String)
 
 /** A text mark waiting for its text: the box it goes in, the tool, and the comb's cell count when it is a comb. */
 data class PendingTextMark(
@@ -148,11 +151,16 @@ enum class FillSignMessage {
     REJECTED,
     PICK_PICTURE,
     NOTHING_PLACED,
-    NO_FIELDS,
     NOT_A_DATE,
 
     /** A signature was just made and saved in the library, and is chosen: the next tap on the page places it. */
     MADE_TAP_TO_PLACE,
+
+    /** The document is a scan with no PDF copy yet, so the write waits for the copy step (PdfCopy) to make it. */
+    NEEDS_COPY,
+
+    /** The text uses a script the form cannot draw, so it is not written and the field keeps what it held (A4e-D1). */
+    NOT_DRAWABLE,
 }
 
 /** What Fill & Sign shows: the form's fields, the focused one and what is typed into it, and the marks waiting to be written. */
@@ -182,13 +190,20 @@ data class FillSignUi(
     val profile: Map<String, String> = emptyMap(),
     /** The apply-to-pages sheet is open. */
     val applyOpen: Boolean = false,
+    /** An apply the person has asked for, waiting for their confirmation before anything is written to the file (A7b-015). */
+    val pendingApply: PendingApply? = null,
     /** How many fields carry a script the app does not run; the screen says so rather than hiding it. */
     val unsupportedFields: Int = 0,
+    /** The form is a dynamic XFA form, which this app cannot fill; the screen says so plainly (A12a-017). */
+    val dynamicXfa: Boolean = false,
     val message: FillSignMessage? = null,
 ) {
     /** The focused field, or null when none is focused or it is no longer in the form. */
     val focused: PdfFormField? get() = focusedId?.let { id -> fields.firstOrNull { it.id == id } }
 }
+
+/** A stamp the person asked for, with the number of pages it would go on, until they confirm it (A7b-015). */
+data class PendingApply(val action: FillSignAction.ApplyToPages, val pageCount: Int)
 
 /** Every action the screen sends to Fill & Sign. The session decides what each one means. */
 sealed interface FillSignAction {
@@ -235,6 +250,12 @@ sealed interface FillSignAction {
     data class ChoosePicture(val assetId: String) : FillSignAction
 
     /**
+     * A library signature is chosen for the focused signature field (G-001): it is fitted and centred in the field's box and written into
+     * the file at once, since choosing it for a box is the act of signing it.
+     */
+    data class SignField(val assetId: String) : FillSignAction
+
+    /**
      * The signature maker kept a new signature or initials as [assetId] (R.14d2): the library is read again and the new one is chosen, so
      * the next tap places it.
      */
@@ -243,7 +264,17 @@ sealed interface FillSignAction {
     /** Writes the pictures placed by tapping into the file. */
     data object WritePictures : FillSignAction
 
+    /**
+     * Asks to stamp the pages the person names. Nothing is written yet: the session holds the request as a [PendingApply] until
+     * [ConfirmApplyToPages] (A7b-015).
+     */
     data class ApplyToPages(val pages: String, val stamp: FillStamp, val pictureId: String?) : FillSignAction
+
+    /** The person confirms the stamp: it is written into the file now, and a version of the file is kept. */
+    data object ConfirmApplyToPages : FillSignAction
+
+    /** The person backs out of the stamp before anything is written. */
+    data object CancelApplyToPages : FillSignAction
 
     data object Undo : FillSignAction
 

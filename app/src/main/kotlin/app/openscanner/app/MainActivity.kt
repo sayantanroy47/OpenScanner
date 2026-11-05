@@ -39,6 +39,7 @@ import app.openscanner.core.datastore.onboarding.OnboardingSettings
 import app.openscanner.core.designsystem.theme.GlassPolicy
 import app.openscanner.core.designsystem.theme.GlassTierPreference
 import app.openscanner.core.designsystem.theme.LocalHapticsEnabled
+import app.openscanner.core.designsystem.theme.MotionTokens
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
@@ -55,8 +56,10 @@ import app.openscanner.feature.applock.impl.WindowSecurityEffect
 import app.openscanner.core.ui.keyboard.LocalShortcutDispatcher
 import app.openscanner.core.ui.keyboard.ShortcutRouter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The single activity (ARD 6).
@@ -194,21 +197,21 @@ class MainActivity : FragmentActivity() {
                 firstRunKnown = true
             }
             androidx.compose.runtime.LaunchedEffect(seen) {
-                // The first screen the person will see is decided and on its way: the platform's "fully drawn" time for
-                // the
+                // The first screen the person will see is decided and on its way: the platform's "fully drawn" time for the
                 // start-up measurement (M1 1.26-04).
                 if (seen != null) reportFullyDrawn()
                 if (FirstRun.shouldShow(seen, restored)) {
                     container.navigator.replaceAll(OnboardingRoute)
-                } else if (seen == true && !askedForARoute && !restored && crashReportToOffer()) {
-                    // The app closed unexpectedly last time and the person had allowed a report: put it in front of
-                    // them once,
+                } else if (seen == true && !askedForARoute && !restored && withContext(Dispatchers.IO) { crashReportToOffer() }) {
+                    // The app closed unexpectedly last time and the person had allowed a report: put it in front of them once,
                     // to read, and to share or delete (M1 1.25-03).
                     container.navigator.goTo(CrashReportRoute)
                 }
             }
             val settings by appearance.flow
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings.Default)
+            // Read once per composition: the system setting is a binder call and does not change while the app is shown.
+            val animatorScale = androidx.compose.runtime.remember { systemAnimatorScale(this@MainActivity) }
             val glassPolicy = rememberGlassPolicy(
                 preference = settings.glassTier,
                 liteTier = container.tierPolicy.frostedGlassOnly,
@@ -218,7 +221,8 @@ class MainActivity : FragmentActivity() {
                 themeMode = ThemeMode.fromId(settings.themeMode),
                 themeFamily = settings.themeFamily,
                 glassTier = glassPolicy.resolve(),
-                reduceMotion = settings.reduceMotion,
+                // The person's own switch, or the system's "Remove animations" (WCAG 2.3.3): either asks for no motion.
+                reduceMotion = MotionTokens.reduceMotionRequested(settings.reduceMotion, animatorScale),
             ) {
                 // The bar icons follow the app's theme, not the system's: a person who picked Dark on a light phone
                 // otherwise got dark icons on the dark paper (and the clock disappeared).
@@ -306,9 +310,15 @@ internal fun rememberGlassPolicy(preference: String, liteTier: Boolean = false):
  * Android has no public "remove transparency" flag for apps, so a zero animator duration scale is
  * the closest system-wide signal that the user wants less visual effect (FR-UX-001, FR-UX-018).
  */
-private fun reducedTransparencyEnabled(context: Context): Boolean = runCatching {
-    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-}.getOrDefault(false)
+private fun reducedTransparencyEnabled(context: Context): Boolean = systemAnimatorScale(context) == 0f
+
+/**
+ * The system's animator duration scale: zero when "Remove animations" is on, which asks for no motion. [MotionTokens.reduceMotionRequested]
+ * reads it as reduce motion as well as the glass signal above (WCAG 2.3.3; the app's own switch alone ignored it).
+ */
+internal fun systemAnimatorScale(context: Context): Float = runCatching {
+    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+}.getOrDefault(1f)
 
 /** The app's entry composable: the navigation host with the shell around it. */
 @Composable

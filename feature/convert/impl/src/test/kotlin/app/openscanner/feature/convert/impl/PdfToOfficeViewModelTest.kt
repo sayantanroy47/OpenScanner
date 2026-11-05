@@ -11,6 +11,7 @@ import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.domain.importing.StagedFile
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.office.OfficeFormat
+import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RasterizedPage
 import app.openscanner.engine.pdf.viewer.PdfDocument
@@ -114,6 +115,16 @@ class PdfToOfficeViewModelTest {
         override suspend fun copy(uris: List<Uri>): List<StagedFile> = listOfNotNull(staged)
     }
 
+    /** The remembered check choice (C4), kept in memory; [stored] is what a settings file would hold. */
+    private class MemoryChecks(var stored: Boolean = true) : ScannedTextChecks {
+        override suspend fun wanted(): Boolean = stored
+
+        override suspend fun setWanted(wanted: Boolean): Boolean {
+            stored = wanted
+            return true
+        }
+    }
+
     /** An output that records whether it was closed, so a test can check the stream is always let go. */
     private class TrackingOutput : OutputStream() {
         val bytes = ByteArrayOutputStream()
@@ -130,14 +141,16 @@ class PdfToOfficeViewModelTest {
         staged: StagedFile?,
         pages: Int,
         texts: List<PdfPageText> = List(pages) { textPage("Page ${it + 1} words") },
+        checks: ScannedTextChecks = MemoryChecks(),
     ): PdfToOfficeViewModel {
         val pdfToOffice = PdfToOffice(
             rasterizer = FakeRasterizer(pages),
             pdfEngine = FakeEngine(texts),
             builder = OfficeDocumentBuilder(FigureCropper { _, _ -> null }),
+            recognizers = RecognizerRegistry(emptyList()),
             dispatchers = dispatchers,
         )
-        return PdfToOfficeViewModel(FakePicks(staged), pdfToOffice, dispatchers)
+        return PdfToOfficeViewModel(FakePicks(staged), pdfToOffice, dispatchers, checks)
     }
 
     private fun staged(name: String = "Report.pdf"): StagedFile = StagedFile(temp.newFile(name), name)
@@ -156,10 +169,12 @@ class PdfToOfficeViewModelTest {
     }
 
     @Test
-    fun picking_a_pdf_with_no_pages_fails_and_says_so() {
+    fun picking_a_pdf_that_will_not_open_fails_and_says_so() {
         val model = viewModel(staged(), pages = 0)
         model.onAction(PdfToOfficeAction.Picked(uri))
-        assertThat(model.uiState.value.phase).isEqualTo(ConvertPhase.Failed(ConversionFailure.NO_PAGES))
+        assertThat(model.uiState.value.phase).isEqualTo(ConvertPhase.Failed(ConversionFailure.UNREADABLE_FILE))
+        // The file is not kept as the chosen one, so no save is offered for it.
+        assertThat(model.uiState.value.source).isNull()
     }
 
     @Test
@@ -209,9 +224,10 @@ class PdfToOfficeViewModelTest {
             rasterizer = FakeRasterizer(1),
             pdfEngine = FakeEngine(listOf(PdfPageText.EMPTY)),
             builder = OfficeDocumentBuilder(FigureCropper { _, _ -> null }),
+            recognizers = RecognizerRegistry(emptyList()),
             dispatchers = dispatchers,
         )
-        val model = PdfToOfficeViewModel(FakePicks(staged()), pdfToOffice, dispatchers)
+        val model = PdfToOfficeViewModel(FakePicks(staged()), pdfToOffice, dispatchers, MemoryChecks())
         model.onAction(PdfToOfficeAction.Picked(uri))
         val output = TrackingOutput()
         model.onAction(PdfToOfficeAction.Save(output))
@@ -237,5 +253,24 @@ class PdfToOfficeViewModelTest {
         assertThat(model.uiState.value.phase).isEqualTo(ConvertPhase.Done)
         model.onAction(PdfToOfficeAction.Reset)
         assertThat(model.uiState.value.phase).isEqualTo(ConvertPhase.Choosing)
+    }
+
+    @Test
+    fun the_choice_not_to_check_scanned_text_is_remembered_from_the_last_session() {
+        // C4: "Do not check scanned text again" outlives the screen.
+        val model = viewModel(staged(), pages = 1, checks = MemoryChecks(stored = false))
+
+        assertThat(model.uiState.value.reviewWanted).isFalse()
+    }
+
+    @Test
+    fun the_switch_turns_the_check_back_on_and_stores_it() {
+        val checks = MemoryChecks(stored = false)
+        val model = viewModel(staged(), pages = 1, checks = checks)
+
+        model.onAction(PdfToOfficeAction.SetReviewWanted(true))
+
+        assertThat(model.uiState.value.reviewWanted).isTrue()
+        assertThat(checks.stored).isTrue()
     }
 }

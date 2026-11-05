@@ -13,6 +13,14 @@ import org.junit.Test
  */
 class FtsQueryTest {
     @Test
+    fun `the words the scan is given drop the punctuation at their edges`() {
+        // The short-query scan matches its text literally, so a full stop or a comma on the query must not reach it.
+        assertThat(FtsQuery.normalised("CV.")).isEqualTo("CV")
+        assertThat(FtsQuery.normalised("  Mr,  Smith ")).isEqualTo("Mr Smith")
+        assertThat(FtsQuery.normalised("日本")).isEqualTo("日本")
+    }
+
+    @Test
     fun `a single word becomes a quoted term`() {
         assertThat(FtsQuery.of("invoice")).isEqualTo("\"invoice\"*")
     }

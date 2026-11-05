@@ -120,10 +120,13 @@ object PackCatalogue {
     /** The dictionary, as installed: one character per line. */
     const val DICTIONARY_FILE = "dict.txt"
 
-    /** The languages of the Latin alphabet the bundled recogniser reads (its dictionary has their letters). */
+    /**
+     * The languages of the Latin alphabet the bundled recogniser reads (its dictionary has their letters). Vietnamese is not one:
+     * its stacked tone marks are not in the dictionary, and the recogniser does not offer it (X7-028), so the catalogue does not either.
+     */
     val LATIN_LANGUAGES: List<String> = listOf(
         "en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "no", "nb", "nn", "fi", "is", "pl", "cs", "sk", "sl",
-        "hr", "bs", "sq", "hu", "ro", "tr", "id", "ms", "vi", "ca", "gl", "eu", "ga", "cy", "mt", "lt", "lv", "et",
+        "hr", "bs", "sq", "hu", "ro", "tr", "id", "ms", "ca", "gl", "eu", "ga", "cy", "mt", "lt", "lv", "et",
         "af", "sw", "tl", "fil", "la", "eo",
     )
 }

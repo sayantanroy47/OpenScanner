@@ -14,7 +14,9 @@ import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
+import app.openscanner.core.navigation.SettingsGroupRoute
 import app.openscanner.core.navigation.ShareRoute
+import app.openscanner.core.ui.SettingsGroup
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -73,7 +75,14 @@ class EditorEntries(
                     navigator.replaceTop(DocumentRoute(route.documentId))
                     navigator.goTo(CameraRoute())
                 },
+                // The Scanning and text room, at the reading languages row (A3-010); Back returns to this review.
+                onOpenLanguages = {
+                    navigator.goTo(SettingsGroupRoute(groupId = SettingsGroup.SCANNING.name, highlightEntryId = LANGUAGES_ENTRY))
+                },
             )
         }
     }
 }
+
+/** The reading languages row of the Recognition section (feature/document RecognitionSection), which the room highlights. */
+private const val LANGUAGES_ENTRY = "recognition.languages"

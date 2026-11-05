@@ -171,6 +171,32 @@ class UploadQueueRepositoryTest {
     }
 
     @Test
+    fun `a re-queue is refused for a row that moved after it was read, and the row is left as it is`() = runBlocking {
+        val job = enqueue().job
+        repository.cancel(job.id)
+
+        // An enqueue that read the row before the cancel must not write its re-queue over the cancelled row (A14b-013).
+        val refused = dao.resetIf(job.id, "rev-1", UploadJobState.QUEUED.name, "rev-2", "Invoice.pdf", false, now)
+
+        assertFalse(refused)
+        assertEquals(UploadJobState.CANCELLED.name, dao.byId(job.id)!!.state)
+        assertEquals("rev-1", dao.byId(job.id)!!.contentHash)
+    }
+
+    @Test
+    fun `a re-queue for new content starts from the row as it is now`() = runBlocking {
+        val job = enqueue().job
+        repository.cancel(job.id)
+
+        val again = enqueue(revision = "rev-2")
+
+        assertTrue(again.needsWork)
+        assertEquals(UploadJobState.QUEUED, again.job.state)
+        assertEquals("rev-2", again.job.contentHash)
+        assertEquals(job.id, again.job.id)
+    }
+
+    @Test
     fun `a failed send starts again when the person asks`() = runBlocking {
         val job = enqueue().job
         repository.claim(job.id, "rev-1")

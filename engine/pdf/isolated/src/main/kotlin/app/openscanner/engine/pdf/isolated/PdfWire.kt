@@ -16,6 +16,7 @@ import app.openscanner.engine.pdf.viewer.PdfLinkTarget
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import java.nio.ByteBuffer
@@ -42,6 +43,7 @@ internal object PdfWire {
     const val OP_PAGE_TEXT = 6
     const val OP_RENDER = 7
     const val OP_CLOSE = 8
+    const val OP_PAGE_SIZES = 9
 
     /** Reply kinds, in `arg2` of a [MSG_REPLY]. */
     const val RE_OPENED = 1
@@ -53,6 +55,7 @@ internal object PdfWire {
     const val RE_TILE = 7
     const val RE_CLOSED = 8
     const val RE_FAILED = 9
+    const val RE_SIZES = 10
 
     private const val K_FD = "fd"
     private const val K_PASSWORD = "password"
@@ -64,6 +67,7 @@ internal object PdfWire {
     private const val K_WIDTH = "width"
     private const val K_HEIGHT = "height"
     private const val K_PAGE_COUNT = "pageCount"
+    private const val K_SIZES = "sizes"
     private const val K_TEXT = "text"
     private const val K_ITEMS = "items"
     private const val K_COUNT = "count"
@@ -91,6 +95,9 @@ internal object PdfWire {
     /** Shared memory is named for diagnostics only. */
     private const val MEMORY_NAME = "pdf-worker"
 
+    /** One character in a page text block: its code point (4 bytes) and its box (four floats, 16 bytes). */
+    private const val CHARACTER_BYTES = 20
+
     /** A request on the wire. The descriptor (for an open) is the one parcel the message carries apart from numbers. */
     fun requestMessage(request: PdfWorkerRequest, replyTo: Messenger, descriptor: ParcelFileDescriptor?): Message {
         val message = Message.obtain(null, MSG_REQUEST, request.requestId, operationOf(request))
@@ -114,6 +121,7 @@ internal object PdfWire {
                 PdfWorkerRequest.Open(id, { descriptor }, data.getString(K_PASSWORD))
             }
             OP_PAGE_SIZE -> PdfWorkerRequest.PageSize(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
+            OP_PAGE_SIZES -> PdfWorkerRequest.PageSizes(id, data.getLong(K_HANDLE), data.getInt(K_PAGE), data.getInt(K_COUNT))
             OP_PAGE_LABEL -> PdfWorkerRequest.PageLabel(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
             OP_OUTLINE -> PdfWorkerRequest.Outline(id, data.getLong(K_HANDLE))
             OP_LINKS -> PdfWorkerRequest.Links(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
@@ -151,6 +159,16 @@ internal object PdfWire {
                 bundle.putFloat(K_WIDTH_PT, reply.width)
                 bundle.putFloat(K_HEIGHT_PT, reply.height)
                 RE_SIZE
+            }
+            is PdfWorkerReply.Sizes -> {
+                // Width and height alternate, page by page: a window of 64 pages is 512 bytes, far under one transaction.
+                val flat = FloatArray(2 * reply.sizes.size)
+                reply.sizes.forEachIndexed { index, size ->
+                    flat[2 * index] = size.width
+                    flat[2 * index + 1] = size.height
+                }
+                bundle.putFloatArray(K_SIZES, flat)
+                RE_SIZES
             }
             is PdfWorkerReply.Label -> {
                 bundle.putString(K_TEXT, reply.text)
@@ -200,6 +218,10 @@ internal object PdfWire {
         return when (message.arg2) {
             RE_OPENED -> PdfWorkerReply.Opened(data.getLong(K_HANDLE), data.getInt(K_PAGE_COUNT))
             RE_SIZE -> PdfWorkerReply.Size(data.getFloat(K_WIDTH_PT), data.getFloat(K_HEIGHT_PT))
+            RE_SIZES -> {
+                val flat = data.getFloatArray(K_SIZES) ?: FloatArray(0)
+                PdfWorkerReply.Sizes(List(flat.size / 2) { PdfSize(flat[2 * it], flat[2 * it + 1]) })
+            }
             RE_LABEL -> PdfWorkerReply.Label(data.getString(K_TEXT).orEmpty())
             RE_OUTLINE -> PdfWorkerReply.OutlineItems(
                 data.getParcelableArrayList<Bundle>(K_ITEMS).orEmpty().map(::outlineFrom),
@@ -227,6 +249,7 @@ internal object PdfWire {
     private fun operationOf(request: PdfWorkerRequest): Int = when (request) {
         is PdfWorkerRequest.Open -> OP_OPEN
         is PdfWorkerRequest.PageSize -> OP_PAGE_SIZE
+        is PdfWorkerRequest.PageSizes -> OP_PAGE_SIZES
         is PdfWorkerRequest.PageLabel -> OP_PAGE_LABEL
         is PdfWorkerRequest.Outline -> OP_OUTLINE
         is PdfWorkerRequest.Links -> OP_LINKS
@@ -246,6 +269,11 @@ internal object PdfWire {
             is PdfWorkerRequest.PageSize -> {
                 bundle.putLong(K_HANDLE, request.handle)
                 bundle.putInt(K_PAGE, request.page)
+            }
+            is PdfWorkerRequest.PageSizes -> {
+                bundle.putLong(K_HANDLE, request.handle)
+                bundle.putInt(K_PAGE, request.from)
+                bundle.putInt(K_COUNT, request.count)
             }
             is PdfWorkerRequest.PageLabel -> {
                 bundle.putLong(K_HANDLE, request.handle)
@@ -277,7 +305,12 @@ internal object PdfWire {
     /** Writes [bytes] into shared memory, read-only from the moment it is written. The caller closes the result after sending. */
     private fun putBulk(bundle: Bundle, bytes: ByteArray): SharedMemory {
         val memory = SharedMemory.create(MEMORY_NAME, bytes.size.coerceAtLeast(1))
-        val buffer = memory.mapReadWrite()
+        val buffer = try {
+            memory.mapReadWrite()
+        } catch (unmappable: Exception) {
+            memory.close()
+            throw unmappable
+        }
         try {
             buffer.put(bytes)
         } finally {
@@ -332,6 +365,9 @@ internal object PdfWire {
     /** The page text [textBytes] wrote for [count] characters. A block that ends after the boxes has no pictures and no bold. */
     internal fun textFrom(bytes: ByteArray, count: Int): PdfPageText {
         if (count == 0 && bytes.size < 4) return PdfPageText.EMPTY
+        // The code points and boxes are checked against the block before anything is allocated for them, so a damaged count cannot
+        // ask for an array the block cannot fill (a code point and a box are 20 bytes a character).
+        require(count >= 0 && count.toLong() * CHARACTER_BYTES <= bytes.size) { "A page text block shorter than its characters" }
         val buffer = ByteBuffer.wrap(bytes)
         val codePoints = IntArray(count) { buffer.getInt() }
         val boxes = FloatArray(count * 4) { buffer.getFloat() }
@@ -443,7 +479,16 @@ class PdfWorkerServer(
     }
 
     private fun send(to: Messenger, requestId: Int, reply: PdfWorkerReply) {
-        val encoded = PdfWire.replyMessage(requestId, reply)
+        val encoded = try {
+            PdfWire.replyMessage(requestId, reply)
+        } catch (unmade: Exception) {
+            // The reply could not be made, for instance when shared memory was refused. An exception here would end the worker's
+            // coroutine, so the app is told instead; a failure carries no memory, so it cannot fail the same way.
+            if (reply !is PdfWorkerReply.Failed) {
+                send(to, requestId, PdfWorkerReply.Failed(PdfWorkerFailure.PARSER_ERROR, "The reply could not be made"))
+            }
+            return
+        }
         try {
             to.send(encoded.message)
         } catch (tooLarge: TransactionTooLargeException) {

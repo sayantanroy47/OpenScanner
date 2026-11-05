@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.OsLog
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.recipe.RecipeLibrary
 import app.openscanner.core.domain.recipe.RecipeRunHost
 import app.openscanner.core.domain.rules.AutomationRunIds
@@ -12,6 +13,7 @@ import app.openscanner.core.model.Automation
 import app.openscanner.core.model.AutomationStep
 import app.openscanner.core.model.AutomationStepTypes
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -26,10 +28,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /** A recent document the run can be chosen for, when "Run on…" was opened with none chosen. */
-data class PickableDocument(val id: String, val title: String, val isPdf: Boolean)
+/** A document the setup screen offers: [copyable] when a copy run can take it, a PDF with its file or a scan that the run exports (A14-008). */
+data class PickableDocument(val id: String, val title: String, val copyable: Boolean)
 
 /** What the run setup shows: the automation, the documents it will take, and the password a Protect step needs. */
 data class RecipeRunSetupUiState(
@@ -118,16 +120,20 @@ class RecipeRunSetupViewModel(
     private var counting: Job? = null
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("RecipeRunSetupViewModel.init") {
             val found = library.automation(recipeId)
             if (found == null) {
                 _state.update { it.copy(loading = false, missing = true) }
-                return@launch
+                return@launchSafely
             }
             automation = found
             val recent = if (documentIds.isEmpty()) {
                 documents.recent(RECENT_LIMIT).filterNot { it.isTrashed }.map { document ->
-                    PickableDocument(document.id.value, document.title, isPdf = documents.pdfFile(document.id) != null)
+                    PickableDocument(
+                        document.id.value,
+                        document.title,
+                        copyable = document.kind != DocumentKind.PDF || documents.pdfFile(document.id) != null,
+                    )
                 }
             } else {
                 emptyList()
@@ -167,7 +173,7 @@ class RecipeRunSetupViewModel(
     /** Counts [ids] in place of any count still running: a newer selection cancels an older count, so a staler result never lands last. */
     private fun recount(ids: List<String>) {
         counting?.cancel()
-        counting = viewModelScope.launch { count(ids) }
+        counting = viewModelScope.launchSafely("RecipeRunSetupViewModel.recount") { count(ids) }
     }
 
     /** The documents the run would take: those it was opened with, or those picked from the recent ones. */
@@ -178,8 +184,9 @@ class RecipeRunSetupViewModel(
     private suspend fun count(ids: List<String>) {
         val makesCopies = automation?.makesCopies ?: return
         if (makesCopies) {
-            val batch = documents.batchOf(ids)
-            _state.update { it.copy(runnable = batch.documents.size, skipped = batch.skipped) }
+            // Counted without exporting: choosing a scan must not make its PDF (A14-008). The start makes them.
+            val count = documents.countCopyable(ids)
+            _state.update { it.copy(runnable = count.runnable, skipped = count.skipped) }
         } else {
             val present = ids.count { documents.document(DocumentId(it)) != null }
             _state.update { it.copy(runnable = present, skipped = ids.size - present) }
@@ -197,24 +204,25 @@ class RecipeRunSetupViewModel(
         // A start already in flight owns the run: a second one would copy every chosen PDF again under a new run id.
         if (current.starting) return
         _state.update { it.copy(starting = true, startFailed = false) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("RecipeRunSetupViewModel.start") {
             try {
                 if (!chosenAutomation.makesCopies) {
                     val present = ids.filter { documents.document(DocumentId(it)) != null }
                     if (present.isEmpty()) {
                         _state.update { it.copy(noDocuments = true) }
-                        return@launch
+                        return@launchSafely
                     }
                     val acted = inPlace.run(chosenAutomation, present.map(::DocumentId))
                     _state.update { it.copy(noDocuments = false, ranInPlace = acted) }
-                    return@launch
+                    return@launchSafely
                 }
-                val batch = documents.batchOf(ids)
+                // The run's id comes first: each scan's copy is made for this run, and given back when the run ends (X7-011).
+                val runId = AutomationRunIds.next(chosenAutomation.id)
+                val batch = documents.batchOf(ids, runId)
                 if (batch.documents.isEmpty()) {
                     _state.update { it.copy(noDocuments = true) }
-                    return@launch
+                    return@launchSafely
                 }
-                val runId = AutomationRunIds.next(chosenAutomation.id)
                 val password = current.password
                 host.create(runId, RecipeLibrary.recipeOf(chosenAutomation), batch.documents)
                 if (current.needsPassword) host.runWithSecret(runId, password) else host.queue(runId)

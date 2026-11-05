@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /** A report that was written to the share folder, ready to be shared. */
@@ -128,6 +127,8 @@ class ReportViewModel(
         displayName: (ExpenseCategory) -> String,
         uncategorised: String,
     ) {
+        // An export already being written is not started again: a second tap would write and offer the same report twice.
+        if (exporting.value) return
         val report = state.value.report ?: return
         val categories = state.value.categories
         val names: (ExpenseCategoryId?) -> String = { id ->
@@ -135,7 +136,8 @@ class ReportViewModel(
         }
         exporting.value = true
         exportFailed.value = false
-        viewModelScope.launch {
+        // A writer that throws (a full disk, a PDF that will not build) is a failed export the screen names, not an app that ends (A12d-005).
+        launchGuarded("the report export failed", onFailure = { exporting.value = false; exportFailed.value = true }) {
             val result = actions.writeReport(
                 report = report,
                 format = format,

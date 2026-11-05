@@ -43,7 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -71,6 +71,7 @@ import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.core.ui.share.SaveToPhone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -193,7 +194,10 @@ private fun FrameWorkbench(
     }
 }
 
-/** The window onto the picture, or the paper while the picture is still being opened. */
+/**
+ * The window onto the picture, or the paper while the picture is still being opened. A picture that could not be opened leaves
+ * the paper plain: a shimmer there would say it is still coming.
+ */
 @Composable
 private fun BoxScope.FramePage(state: IdPhotoUiState, onAction: (IdPhotoAction) -> Unit) {
     val preset = state.preset
@@ -209,7 +213,7 @@ private fun BoxScope.FramePage(state: IdPhotoUiState, onAction: (IdPhotoAction) 
             onZoom = { factor -> onAction(IdPhotoAction.Zoom(factor)) },
             modifier = Modifier.align(Alignment.Center),
         )
-    } else {
+    } else if (state.loading) {
         Box(Modifier.matchParentSize().osSkeleton())
     }
 }
@@ -222,6 +226,16 @@ private fun ColumnScope.FrameOptions(state: IdPhotoUiState, onOpen: (FrameChoice
         Text(
             text = stringResource(R.string.os_feature_idphoto_impl_opening),
             color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        return
+    }
+    if (state.sourceWidth <= 0 || state.sourceHeight <= 0) {
+        // The picture could not be opened: the passing message has gone, so the sheet keeps saying it, in place of a guide
+        // to a picture that is not there.
+        Text(
+            text = stringResource(R.string.os_feature_idphoto_impl_could_not_read),
+            color = OsTheme.colors.warning,
             style = MaterialTheme.typography.bodyMedium,
         )
         return
@@ -321,13 +335,16 @@ private fun <T> ChoiceSheet(
 ) {
     OsBottomSheet(onDismiss = onDone, title = title) {
         options.forEach { option ->
+            val chosen = option == selected
             OsListRow(
                 title = label(option),
+                // The check mark is drawn without words, so the row itself tells a screen reader that it is the one chosen.
+                modifier = Modifier.semantics { this.selected = chosen },
                 onClick = {
                     onPick(option)
                     onDone()
                 },
-                trailing = if (option == selected) {
+                trailing = if (chosen) {
                     { OsIcon(icon = OsIcons.Check, contentDescription = null, tint = OsTheme.colors.accent) }
                 } else {
                     null
@@ -374,7 +391,8 @@ private fun ResultWorkbench(
         page = {
             PageThumbnail(
                 path = outcome.photoPath,
-                contentDescription = stringResource(R.string.os_feature_idphoto_impl_cd_photo),
+                // The page around it carries the description; saying it here as well read it twice.
+                contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.matchParentSize(),
             )
@@ -543,7 +561,6 @@ private fun FrameEditor(
     }
     val guide = IdPhotoGeometry.guide(preset)
     val latestCrop by rememberUpdatedState(crop)
-    val description = stringResource(R.string.os_feature_idphoto_impl_cd_frame)
     val ground = Color(preset.backgroundRgb or OPAQUE)
     Canvas(
         modifier
@@ -551,7 +568,8 @@ private fun FrameEditor(
             .aspectRatio(preset.aspect)
             .clip(RoundedCornerShape(OsTheme.shape.card))
             .background(ground)
-            .semantics { contentDescription = description }
+            // No description of its own: the workbench's page around it already says what it is and how to move it, and a
+            // second one made TalkBack read the same sentence twice.
             .pointerInput(sourceWidth, sourceHeight) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     val view = size
@@ -687,6 +705,9 @@ private fun messageText(message: IdPhotoMessage): Int = when (message) {
     IdPhotoMessage.COULD_NOT_MAKE -> R.string.os_feature_idphoto_impl_could_not_make
     IdPhotoMessage.SAVED -> R.string.os_feature_idphoto_impl_saved
     IdPhotoMessage.COULD_NOT_SAVE -> R.string.os_feature_idphoto_impl_could_not_save
+    IdPhotoMessage.NO_FACE -> R.string.os_feature_idphoto_impl_no_face
+    IdPhotoMessage.SEVERAL_FACES -> R.string.os_feature_idphoto_impl_several_faces
+    IdPhotoMessage.FACES_UNAVAILABLE -> R.string.os_feature_idphoto_impl_faces_unavailable
 }
 
 /**
@@ -706,7 +727,8 @@ private fun shareJpeg(context: Context, file: File) {
             clipData = ClipData.newRawUri(file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val chooser = SaveToPhone.withAction(Intent.createChooser(send, null), context, uri, "image/jpeg", file.name)
+        context.startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 
@@ -726,6 +748,4 @@ private const val SHADOW_WIDTH = 6f
 private const val LINE_WIDTH = 2.5f
 private const val TICK = 0.08f
 private const val ROUND_EPS = 0.05f
-private val FRAME_MAX_HEIGHT = 420.dp
-private val PREVIEW_MAX_HEIGHT = 260.dp
 private val BUTTON_ROW = 48.dp

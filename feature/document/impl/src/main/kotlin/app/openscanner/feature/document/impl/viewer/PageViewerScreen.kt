@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -33,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -58,6 +60,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -81,7 +84,12 @@ import app.openscanner.engine.ocr.OcrSelection
 import app.openscanner.engine.ocr.OcrWord
 import app.openscanner.feature.document.impl.DecodedPages
 import app.openscanner.feature.document.impl.R
+import app.openscanner.feature.viewer.api.AndroidSpeaker
+import app.openscanner.feature.viewer.api.ReadAloudController
+import app.openscanner.feature.viewer.api.ReadAloudStatus
+import app.openscanner.feature.viewer.api.ReadAloudUi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -126,6 +134,19 @@ fun PageViewerScreen(
         scope.launch { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("OpenScanner", text))) }
     }
 
+    // Read aloud speaks the text the recogniser read on the page on show (G-002), with the same controller and speech engine the PDF
+    // reader uses. A controller is made for one page's text and closed (its engine released) when the page or the screen changes.
+    val context = LocalContext.current
+    val pageText = state.result?.let { app.openscanner.engine.ocr.OcrText.of(it) }?.takeIf { it.isNotBlank() }
+    val speech = remember(pageText) {
+        pageText?.let { ReadAloudController(AndroidSpeaker(context.applicationContext), listOf(it)) }
+    }
+    DisposableEffect(speech) {
+        onDispose { speech?.close() }
+    }
+    val idleSpeech = remember { MutableStateFlow(ReadAloudUi()) }
+    val speaking by (speech?.state ?: idleSpeech).collectAsStateWithLifecycle()
+
     OsScreen(
 
         // Pads its own bottom (see its navigationBarsPadding), so the frame does not add the bar again.
@@ -152,7 +173,8 @@ fun PageViewerScreen(
                 }
                 HorizontalPager(
                     state = pagerState,
-                    userScrollEnabled = !zoomed,
+                    // Not while a word is being checked or a text is being edited: those sheets belong to the page on show.
+                    userScrollEnabled = !zoomed && state.checking == null && state.editing == null,
                     // A zoomed page stays in its window: it must not draw over the header or the bar.
                     modifier = (if (pagesHeight != null) Modifier.height(pagesHeight) else Modifier.weight(1f))
                         .fillMaxWidth()
@@ -182,7 +204,16 @@ fun PageViewerScreen(
                         hasText = state.result?.isEmpty == false,
                         reading = state.reading,
                         selectedText = state.selectedText,
-                        pageText = state.result?.let { app.openscanner.engine.ocr.OcrText.of(it) },
+                        pageText = pageText,
+                        speaking = speaking.status.takeIf { speech != null },
+                        onSpeak = {
+                            when (speaking.status) {
+                                ReadAloudStatus.SPEAKING -> speech?.pause()
+                                ReadAloudStatus.PAUSED -> speech?.resume()
+                                else -> speech?.play()
+                            }
+                        },
+                        onStopSpeaking = { speech?.stop() },
                         onCopy = ::copy,
                         onSelectAll = { viewModel.onAction(PageViewerAction.SelectAll) },
                         onClear = { viewModel.onAction(PageViewerAction.ClearSelection) },
@@ -430,15 +461,18 @@ private fun androidx.compose.foundation.layout.BoxScope.SelectionHandles(
             var anchor by remember(end) { mutableStateOf<Offset?>(null) }
             val shown = anchor?.let { Offset(it.x + drag.x / width, it.y + drag.y / height) } ?: at
             val handle = with(androidx.compose.ui.platform.LocalDensity.current) { HANDLE_SIZE.dp.toPx() }
+            val touch = with(androidx.compose.ui.platform.LocalDensity.current) { HANDLE_TOUCH.dp.toPx() }
             Box(
                 Modifier
                     .offset {
+                        // The drawn handle keeps its place (its centre is HANDLE_SIZE / 2 below the point); the touch area around
+                        // it is HANDLE_TOUCH wide, the 48 dp the touch target rule asks for.
                         androidx.compose.ui.unit.IntOffset(
-                            (shown.x * width - handle / 2).toInt(),
-                            (shown.y * height).toInt(),
+                            (shown.x * width - touch / 2).toInt(),
+                            (shown.y * height + handle / 2 - touch / 2).toInt(),
                         )
                     }
-                    .size(HANDLE_SIZE.dp)
+                    .size(HANDLE_TOUCH.dp)
                     .semantics { contentDescription = label }
                     .pointerInput(end) {
                         detectDragGestures(
@@ -467,7 +501,7 @@ private fun androidx.compose.foundation.layout.BoxScope.SelectionHandles(
                     },
             ) {
                 Canvas(Modifier.matchParentSize()) {
-                    drawCircle(color = color, radius = size.minDimension / 2.6f, center = center)
+                    drawCircle(color = color, radius = handle / 2.6f, center = center)
                 }
             }
         }
@@ -475,6 +509,9 @@ private fun androidx.compose.foundation.layout.BoxScope.SelectionHandles(
 }
 
 private const val HANDLE_SIZE = 28
+
+/** The area a selection handle takes a touch in: at least 48 dp, around the drawn handle of [HANDLE_SIZE]. */
+private const val HANDLE_TOUCH = 48
 
 /**
   * The pan that puts a point of the page (as fractions of it) at the centre of the screen at [scale]. The page is
@@ -515,6 +552,10 @@ private fun ViewerBar(
     reading: Boolean,
     selectedText: String?,
     pageText: String?,
+    /** The read-aloud state of this page's text, or null when the page has no text to read. */
+    speaking: ReadAloudStatus?,
+    onSpeak: () -> Unit,
+    onStopSpeaking: () -> Unit,
     onCopy: (String) -> Unit,
     onSelectAll: () -> Unit,
     onClear: () -> Unit,
@@ -582,6 +623,23 @@ private fun ViewerBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (speaking != null) {
+                    OsChip(
+                        text = stringResource(
+                            when (speaking) {
+                                ReadAloudStatus.SPEAKING -> R.string.os_feature_document_impl_read_pause
+                                ReadAloudStatus.PAUSED -> R.string.os_feature_document_impl_read_resume
+                                else -> R.string.os_feature_document_impl_read_aloud
+                            },
+                        ),
+                        selected = speaking == ReadAloudStatus.SPEAKING,
+                        enabled = speaking != ReadAloudStatus.UNAVAILABLE,
+                        onClick = onSpeak,
+                    )
+                    if (speaking == ReadAloudStatus.SPEAKING || speaking == ReadAloudStatus.PAUSED) {
+                        OsTextButton(text = stringResource(R.string.os_feature_document_impl_read_stop), onClick = onStopSpeaking)
+                    }
+                }
                 OsChip(
                     text = stringResource(R.string.os_feature_document_impl_proofread),
                     selected = proofreading,
@@ -635,6 +693,9 @@ internal fun WordSheet(
             .fillMaxWidth()
             .background(OsTheme.colors.surface, androidx.compose.foundation.shape.RoundedCornerShape(SHEET_RADIUS))
             .navigationBarsPadding()
+            // The sheet sits at the foot of the page: with the keyboard up its field and Use would be under it (edge to edge
+            // does not resize the window for the keyboard).
+            .imePadding()
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -707,6 +768,8 @@ private fun TextEditor(initial: String, onSave: (String) -> Unit, onCancel: () -
             .fillMaxSize()
             .background(OsTheme.colors.paper)
             .navigationBarsPadding()
+            // Save and Cancel are at the foot: the keyboard must not cover them while the text is being corrected.
+            .imePadding()
             .padding(20.dp),
     ) {
         Text(

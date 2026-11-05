@@ -27,8 +27,7 @@ class MigrationPlannerTest {
         size: Long = 10L,
     ) = ScannedFile(folder, name, "loc:$folder/$name", size, modified, format)
 
-    private fun plan(vararg files: ScannedFile, source: String = "Source") =
-        MigrationPlanner.plan(files.toList(), source, zone, labels)
+    private fun plan(vararg files: ScannedFile) = MigrationPlanner.plan(files.toList(), zone, labels)
 
     @Test
     fun eachPdfIsItsOwnDocumentNamedFromItsName() {
@@ -88,14 +87,38 @@ class MigrationPlannerTest {
     }
 
     @Test
-    fun rootPicturesOfAZipAreTitledBySourceName() {
-        val plan = plan(file("", "1.jpg"), file("", "2.jpg"), source = "Holiday")
-        assertThat(plan.items.single().title).isEqualTo("Holiday")
+    fun rootPicturesWithNoSharedStampAreADocumentEachNotOneLongScan() {
+        val plan = plan(file("", "IMG_1.jpg"), file("", "IMG_2.jpg"), file("", "IMG_3.jpg"))
+        assertThat(plan.items).hasSize(3)
+        assertThat(plan.items.all { it.files.size == 1 }).isTrue()
+    }
+
+    @Test
+    fun rootPicturesThatShareADatedStampAreOneScan() {
+        val plan = plan(
+            file("", "Genius Scan 2025-10-12 14.32 (2).jpg"),
+            file("", "Genius Scan 2025-10-12 14.32 (1).jpg"),
+            file("", "IMG_9.jpg"),
+        )
+        assertThat(plan.items).hasSize(2)
+        val scan = plan.items.single { it.files.size == 2 }
+        assertThat(scan.files.map { it.name })
+            .containsExactly("Genius Scan 2025-10-12 14.32 (1).jpg", "Genius Scan 2025-10-12 14.32 (2).jpg").inOrder()
+    }
+
+    @Test
+    fun aScanStampDropsThePageCounterAndKeepsTheTime() {
+        val stamp = MigrationPlanner.scanStamp("Genius Scan 2025-10-12 14.32 (2).jpg", zone)
+        assertThat(stamp).isEqualTo(MigrationPlanner.scanStamp("Genius Scan 2025-10-12 14.32 (3).jpg", zone))
+        assertThat(MigrationPlanner.scanStamp("IMG_1.jpg", zone)).isNull()
+        // A dot is part of a time, not a page counter: a scan at 14.32.12 is not the 14.32 scan.
+        assertThat(MigrationPlanner.scanStamp("Genius Scan 2025-10-12 14.32.12.jpg", zone))
+            .isNotEqualTo(MigrationPlanner.scanStamp("Genius Scan 2025-10-12 14.32 (1).jpg", zone))
     }
 
     @Test
     fun aSingleRootPictureIsTitledByItsOwnName() {
-        val plan = plan(file("", "CamScanner 10-12-2025 14.32.jpg"), source = "ignored")
+        val plan = plan(file("", "CamScanner 10-12-2025 14.32.jpg"))
         val item = plan.items.single()
         assertThat(item.title).isEqualTo("CamScanner scan 2025-10-12")
         assertThat(item.createdAtMillis).isEqualTo(at(2025, 10, 12, 14, 32))
@@ -184,5 +207,7 @@ class MigrationPlannerTest {
         assertThat(NaturalOrder.compare("a2", "a02")).isNotEqualTo(0)
         assertThat(NaturalOrder.compare("Abc", "abc")).isEqualTo(0)
         assertThat(NaturalOrder.compare("page", "page 1")).isLessThan(0)
+        // An Arabic-Indic digit is text here: the chunk is ordered as text, not as the number 30 against 9.
+        assertThat(NaturalOrder.compare("\u0663\u0660 y", "\u0669 x")).isLessThan(0)
     }
 }

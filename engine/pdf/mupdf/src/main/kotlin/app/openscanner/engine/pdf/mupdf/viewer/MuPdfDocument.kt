@@ -190,7 +190,9 @@ internal class MuPdfDocument private constructor(
         checkPage(annotation.page)
         return onActor {
             val applied = annots.apply(handle, annotation.page, PdfAnnotationCodec.encode(annotation))
-            if (applied) changed(annotation.page)
+            // A refused write can still have changed the page: the geometry is stated before the review part is refused (A7b-X02).
+            // The page's display list is dropped either way, so no tile is drawn from a state the document no longer has.
+            changed(annotation.page)
             applied
         }
     }
@@ -254,6 +256,8 @@ internal class MuPdfDocument private constructor(
     }
 
     override suspend fun calculationOrder(): List<String> = onActor { PdfFormCodec.calculationOrder(forms.calculationOrder(handle)) }
+
+    override suspend fun dynamicXfa(): Boolean = onActor { forms.dynamicXfa(handle) }
 
     override suspend fun reset(): Boolean = onActor {
         val cleared = forms.reset(handle)
@@ -545,8 +549,28 @@ internal class MuPdfDocument private constructor(
             forms: PdfFormNative = JniPdfFormNative,
         ): MuPdfDocument {
             // The open runs to the end even when the caller is cancelled meanwhile: a cancelled withContext would drop the
-            // document it made, and nothing would ever close its native context. A document nobody is waiting for is closed here.
-            val document = withContext(actor + NonCancellable) {
+            // document it made, and nothing would ever close its native context. The outer NonCancellable matters too: a
+            // withContext resumed after its job was cancelled throws instead of returning, which would lose the document. A
+            // document nobody is waiting for is closed below.
+            val document = withContext(NonCancellable) { openOnActor(native, source, password, actor, tools, annots, forms) }
+            try {
+                currentCoroutineContext().ensureActive()
+            } catch (cancelled: CancellationException) {
+                document.close()
+                throw cancelled
+            }
+            return document
+        }
+
+        private suspend fun openOnActor(
+            native: PdfNative,
+            source: PdfSource,
+            password: String?,
+            actor: CoroutineDispatcher,
+            tools: PdfNativeTools,
+            annots: PdfAnnotNative,
+            forms: PdfFormNative,
+        ): MuPdfDocument = withContext(actor) {
                 val handle = when (source) {
                     is PdfSource.FilePath -> native.open(source.path.absolutePath)
                     is PdfSource.Descriptor -> native.openDescriptor(source.fd)
@@ -582,14 +606,6 @@ internal class MuPdfDocument private constructor(
                 val path = (source as? PdfSource.FilePath)?.path?.absolutePath
                 MuPdfDocument(native, handle, actor, count, tools, annots, path, forms)
                     .also { it.registration = EngineMemory.register(it) }
-            }
-            try {
-                currentCoroutineContext().ensureActive()
-            } catch (cancelled: CancellationException) {
-                document.close()
-                throw cancelled
-            }
-            return document
         }
     }
 }

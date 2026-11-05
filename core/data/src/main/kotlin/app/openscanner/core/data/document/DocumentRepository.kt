@@ -5,6 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.sha256Hex
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.files.isThumbName
 import app.openscanner.core.data.versions.DocumentVersions
@@ -29,6 +30,7 @@ import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.LibraryFilter
 import app.openscanner.core.model.LibrarySort
+import app.openscanner.core.model.NameSortKey
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.ProcessingState
@@ -96,7 +98,7 @@ class DocumentRepository(
     // ---------------------------------------------------------------- reads
 
     fun observeRecent(limit: Int = 100): Flow<List<Document>> =
-        documents.observeRecent(limit).map { list -> list.map(DocumentEntity::toDomain) }
+        documents.observeRecent(limit).map { list -> list.map(DocumentEntity::toDomain) }.flowOn(dispatchers.default)
 
     /**
      * Every live document. The rows are mapped on the default dispatcher: this flow is collected by screens that
@@ -133,12 +135,15 @@ class DocumentRepository(
         documents.observeNewestCameraScan().map { it?.toDomain() }
 
     fun observePages(id: DocumentId): Flow<List<Page>> =
-        pages.observeForDocument(id.value).map { list -> list.map(PageEntity::toDomain) }
+        pages.observeForDocument(id.value).map { list -> list.map(PageEntity::toDomain) }.flowOn(dispatchers.default)
 
     fun observePage(pageId: PageId): Flow<Page?> =
         pages.observeById(pageId.value).map { it?.toDomain() }
 
     fun observeLiveCount(): Flow<Int> = documents.observeLiveCount()
+
+    /** How many documents [observeTrash] lists, counted by the database rather than by reading every trashed row (A9b-X04). */
+    fun observeTrashCount(): Flow<Int> = documents.observeTrashedCount()
 
     fun observeLibraryBytes(): Flow<Long> = documents.observeTotalBytes()
 
@@ -188,6 +193,88 @@ class DocumentRepository(
     suspend fun countPagesNeedingText(engineVersion: String, languages: List<String>): Int =
         withContext(dispatchers.io) { pages.countNeedingText(engineVersion, languages.isNotEmpty(), languages) }
 
+    /**
+     * How many of [id]'s pages have no recorded reading at all (no text record, blank pages included as read). The document screen
+     * says "Searchable" only when this is zero (A8-013). Zero when no recognised-text store is wired, as in a test that is not about it.
+     */
+    suspend fun pagesWithoutReading(id: DocumentId): Int = withContext(dispatchers.io) {
+        val results = ocrResults ?: return@withContext 0
+        pages.forDocument(id.value).count { results.forPage(it.id) == null }
+    }
+
+    /**
+     * When each of [id]'s pages was taken, in epoch milliseconds, by page id. A page made before the time was kept is not in the map,
+     * and the evidence seal then uses its file's time and says so (A8-010).
+     */
+    suspend fun capturedAtOf(id: DocumentId): Map<String, Long> = withContext(dispatchers.io) {
+        pages.forDocument(id.value).mapNotNull { entity -> entity.capturedAt?.let { entity.id to it } }.toMap()
+    }
+
+    /**
+     * Repairs a page whose row names files that are not there (A14-005). A page move writes the row first and renames the folder last,
+     * so a death between the two leaves a row whose original is missing while the folder sits under the document the page came from.
+     * For each such row this finds the page's folder by its id under another document, moves it into the row's document, and rebases the
+     * row's paths to it, one row write at a time, with the folder put back if the row cannot be written. A row whose files are in place is
+     * not touched. Returns how many pages were repaired; each one is logged.
+     */
+    suspend fun repairPageFolders(): Int = withContext(dispatchers.io) {
+        var repaired = 0
+        for (documentId in allDocumentIds()) {
+            for (entity in pages.forDocument(documentId.value)) {
+                if (File(entity.originalPath).isFile) continue
+                val target = fileStore.pageDir(documentId, PageId(entity.id))
+                val originalName = File(entity.originalPath).name
+                val found = fileStore.documentDirectories()
+                    .map { File(File(it, "pages"), entity.id) }
+                    .firstOrNull { it.absolutePath != target.absolutePath && File(it, originalName).isFile }
+                    ?: continue
+                val fixed = try {
+                    repairPageFolder(entity, found, target)
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    OsLog.w(TAG, "page folder repair failed (${failure::class.simpleName})")
+                    false
+                }
+                if (fixed) repaired++
+            }
+        }
+        repaired
+    }
+
+    private suspend fun repairPageFolder(entity: PageEntity, found: File, target: File): Boolean {
+        fun rebase(path: String): String =
+            if (path.startsWith(found.absolutePath)) target.absolutePath + path.removePrefix(found.absolutePath) else path
+        val record = ocrResults?.forPage(entity.id)
+        val row = entity.copy(
+            originalPath = rebase(entity.originalPath),
+            renderPath = entity.renderPath?.let(::rebase),
+            thumbPath = entity.thumbPath?.let(::rebase),
+        )
+        pages.upsert(row)
+        if (!moveFolder(found, target)) {
+            withContext(NonCancellable) { pages.upsert(entity) }
+            return false
+        }
+        record?.let { ocrResults?.upsert(it.copy(resultPath = rebase(it.resultPath))) }
+        OsLog.w(TAG, "a page's folder was moved back to its document (A14-005)")
+        return true
+    }
+
+    /** Moves [from] to [to] when nothing is at [to]: a rename, or a copy and delete when the rename cannot be done. False when nothing moved. */
+    private fun moveFolder(from: File, to: File): Boolean {
+        if (to.exists()) return false
+        to.parentFile?.mkdirs()
+        if (from.renameTo(to)) return true
+        val copied = runCatching { from.copyRecursively(to, overwrite = false) }.getOrDefault(false)
+        if (!copied) {
+            to.deleteRecursively()
+            return false
+        }
+        from.deleteRecursively()
+        return true
+    }
+
     suspend fun latestDraft(): Document? = withContext(dispatchers.io) {
         documents.latestDraft()?.toDomain()
     }
@@ -229,6 +316,10 @@ class DocumentRepository(
         lockTitle: Boolean = false,
         /** The label of the app the pages were shared in from, or null for a document made here (Milestone R, R.5). */
         sourceApp: String? = null,
+        /** The SHA-256 of the one file the document is imported from, so importing it again warns (A9-D01); null otherwise. */
+        contentSha256: String? = null,
+        /** For a PDF copy of a scan (A14-007): the scan and the version of it the copy is built from. Written with the row. */
+        pdfCopyOf: PdfCopyLink? = null,
     ): Document = withContext(dispatchers.io) {
         val now = now()
         val entity = DocumentEntity(
@@ -249,6 +340,9 @@ class DocumentRepository(
             isDraft = isDraft,
             titleLocked = lockTitle,
             sourceApp = sourceApp,
+            contentSha256 = contentSha256,
+            pdfCopyOf = pdfCopyOf?.scan?.value,
+            pdfCopySourceAt = pdfCopyOf?.scanUpdatedAt?.toEpochMilliseconds(),
         )
         documents.insert(entity)
         fileStore.documentDir(id).mkdirs()
@@ -271,8 +365,26 @@ class DocumentRepository(
         id: DocumentId = Ids.document(),
         /** The label of the app the file was shared in from, or null (Milestone R, R.5). */
         sourceApp: String? = null,
+        /** The SHA-256 of [source] when it is a file the person imported (A9-D01); null for a tool's result. */
+        contentSha256: String? = null,
+        /** For a PDF copy of a scan (A14-007): the scan it was made from. */
+        pdfCopyOf: PdfCopyLink? = null,
+        /**
+         * True when [title] is a name the person chose (a file name that reads as one), so automatic naming leaves it alone (A9-D02). False
+         * keeps the title open to a name read from the PDF's text, as for a camera's `scan_0012.pdf`.
+         */
+        lockTitle: Boolean = false,
     ): Document? = withContext(dispatchers.io) {
-        create(title = title, kind = DocumentKind.PDF, sourceMode = SourceMode.IMPORT, id = id, sourceApp = sourceApp)
+        create(
+            title = title,
+            kind = DocumentKind.PDF,
+            sourceMode = SourceMode.IMPORT,
+            id = id,
+            lockTitle = lockTitle,
+            sourceApp = sourceApp,
+            contentSha256 = contentSha256,
+            pdfCopyOf = pdfCopyOf,
+        )
         val original = fileStore.pdfOriginal(id)
         val copied = runCatching { source.inputStream().use { input -> fileStore.writeAtomically(original, input) } }
             .getOrNull()
@@ -315,6 +427,70 @@ class DocumentRepository(
         added
     }
 
+    // ---------------------------------------------------------------- a PDF document's own text (A9-D02, X7-013)
+
+    /**
+     * Indexes page [index] of PDF document [id] with [text], the page's own text (or its OCR), so a search finds words inside the PDF.
+     * Page 1 shares the document's title row ([pdfIndexId]), which a PDF always has; a later page has a row of its own while it has
+     * text, and none when it has none. Rows carry the title, as a scan's pages do, so a rename reaches them.
+     */
+    suspend fun indexPdfPage(id: DocumentId, index: Int, text: String) {
+        withContext(dispatchers.io) {
+            val searchIndex = search ?: return@withContext
+            val title = documents.byId(id.value)?.title?.trim() ?: return@withContext
+            val pageId = pdfPageIndexId(id, index)
+            if (index > 0 && text.isBlank()) {
+                searchIndex.unindexPage(pageId)
+            } else {
+                searchIndex.reindexPage(pageId = pageId, documentId = id.value, text = text, title = title, updatedAt = now())
+            }
+        }
+    }
+
+    /** Removes the rows of pages [from] (at least 1) until [until] of PDF document [id]: the pages a rewritten file no longer has. */
+    suspend fun unindexPdfPages(id: DocumentId, from: Int, until: Int) {
+        withContext(dispatchers.io) {
+            val searchIndex = search ?: return@withContext
+            for (index in maxOf(from, 1) until until) searchIndex.unindexPage(pdfPageIndexId(id, index))
+        }
+    }
+
+    /**
+     * What the text index last recorded about PDF document [id]'s file (A9-D02), as the text [setPdfTextMark] wrote, or null when it
+     * has recorded nothing. Kept in a small file beside the PDF, so no schema change is needed and it goes with the document.
+     */
+    suspend fun pdfTextMark(id: DocumentId): String? = withContext(dispatchers.io) {
+        runCatching { pdfTextMarkFile(id).takeIf { it.isFile }?.readText() }.getOrNull()
+    }
+
+    /** Records [mark] for PDF document [id] (see [pdfTextMark]); null forgets it, so the text is read again. */
+    suspend fun setPdfTextMark(id: DocumentId, mark: String?) {
+        withContext(dispatchers.io) {
+            val file = pdfTextMarkFile(id)
+            if (mark == null) {
+                file.delete()
+            } else if (file.parentFile?.isDirectory == true) {
+                fileStore.writeAtomically(file, mark.toByteArray(Charsets.UTF_8))
+            }
+        }
+    }
+
+    /**
+     * True when PDF document [id] has its row in the search index, or when there is no index to have one in. False after the index
+     * lost it (a restore that brought the files back but not the index), so its text is read again.
+     */
+    suspend fun isPdfIndexed(id: DocumentId): Boolean = withContext(dispatchers.io) {
+        val searchIndex = search ?: return@withContext true
+        searchIndex.hasPage(pdfIndexId(id)) > 0
+    }
+
+    /** The live PDF documents, for the background work that reads their text. Not for a screen: it reads every live row. */
+    suspend fun livePdfDocuments(): List<Document> = withContext(dispatchers.io) {
+        documents.observeLive().first().filter { it.kind == DocumentKind.PDF.name }.map { it.toDomain() }
+    }
+
+    private fun pdfTextMarkFile(id: DocumentId): File = File(fileStore.documentDir(id), PDF_TEXT_MARK)
+
     /** The PDF file of a PDF document, or null when the document is not one or its file is missing. */
     suspend fun pdfFile(id: DocumentId): File? = withContext(dispatchers.io) {
         fileStore.pdfOriginal(id).takeIf { it.isFile }
@@ -338,7 +514,7 @@ class DocumentRepository(
 
     suspend fun rename(id: DocumentId, title: String): OsResult<Unit> = withContext(dispatchers.io) {
         runCatching {
-            documents.rename(id.value, title.trim(), now())
+            documents.rename(id.value, title.trim(), NameSortKey.of(title.trim()), now())
             search?.retitle(id.value, title.trim())
         }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_rename", it)) })
@@ -350,7 +526,7 @@ class DocumentRepository(
      */
     suspend fun nameAutomatically(id: DocumentId, title: String): Boolean = withContext(dispatchers.io) {
         runCatching {
-            val changed = documents.renameAutomatically(id.value, title.trim(), now()) > 0
+            val changed = documents.renameAutomatically(id.value, title.trim(), NameSortKey.of(title.trim()), now()) > 0
             if (changed) search?.retitle(id.value, title.trim())
             changed
         }.getOrDefault(false)
@@ -611,8 +787,9 @@ class DocumentRepository(
                 descending = sort.descending,
             )
         }
-        // A write that changes no listed row still re-runs the query; an unchanged result is not passed on to the grid.
-        return rows.distinctUntilChanged().map { list -> list.map(DocumentEntity::toDomain) }
+        // A write that changes no listed row still re-runs the query; an unchanged result is not passed on to the grid. The rows are
+        // mapped off the main thread, as observeLive is.
+        return rows.distinctUntilChanged().map { list -> list.map(DocumentEntity::toDomain) }.flowOn(dispatchers.default)
     }
 
     /**
@@ -646,7 +823,7 @@ class DocumentRepository(
                 offset = offset,
             )
         }
-        return rows.distinctUntilChanged().map { list -> list.map(DocumentEntity::toDomain) }
+        return rows.distinctUntilChanged().map { list -> list.map(DocumentEntity::toDomain) }.flowOn(dispatchers.default)
     }
 
     /**
@@ -776,6 +953,8 @@ class DocumentRepository(
         width: Int = 0,
         height: Int = 0,
         pageId: PageId = Ids.page(),
+        /** When the page was taken, epoch milliseconds: the capture's own time, or an import's photo time. Null means now (A8-010). */
+        capturedAt: Long? = null,
     ): Page = withContext(dispatchers.io) {
         val entity = PageEntity(
             id = pageId.value,
@@ -791,6 +970,7 @@ class DocumentRepository(
             width = width,
             height = height,
             originalHash = originalHash,
+            capturedAt = capturedAt ?: now(),
         )
         // An insert, not an upsert: a clash must fail the add, not turn into an update of nothing that loses the page.
         val placed = pages.insertAtEnd(entity)
@@ -805,11 +985,16 @@ class DocumentRepository(
             runCatching {
                 val pageId = Ids.page()
                 val target = fileStore.originalFile(documentId, pageId)
-                val hash = fileStore.writeAtomically(target, jpeg).getOrThrow()
-                addPage(
-                    documentId, target.absolutePath, hash, EngineVersions.CAPTURE_ONLY,
-                    width = width, height = height, pageId = pageId,
-                )
+                try {
+                    val hash = fileStore.writeAtomically(target, jpeg).getOrThrow()
+                    addPage(
+                        documentId, target.absolutePath, hash, EngineVersions.CAPTURE_ONLY,
+                        width = width, height = height, pageId = pageId,
+                    )
+                } catch (failed: Exception) {
+                    withContext(NonCancellable) { removeFilesOfUnlistedPage(documentId, pageId) }
+                    throw failed
+                }
             }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_add_page", it)) })
         }
 
@@ -977,22 +1162,28 @@ class DocumentRepository(
             val sourceFile = File(source.originalPath)
             val extension = sourceFile.extension.ifEmpty { "jpg" }
             val target = fileStore.originalFile(documentId, newId, extension)
-            target.parentFile?.mkdirs()
-            sourceFile.copyTo(target, overwrite = true)
+            try {
+                target.parentFile?.mkdirs()
+                sourceFile.copyTo(target, overwrite = true)
 
-            // Made room for and inserted in one transaction: the unique (documentId, pageIndex) index would reject an insert
-            // that reuses the source index, and a death between the two must not leave a gap.
-            val copy = pages.insertAt(
-                source.copy(
-                    id = newId.value,
-                    pageIndex = source.pageIndex + 1,
-                    originalPath = target.absolutePath,
-                    renderPath = null,
-                    thumbPath = null,
-                ),
-            )
-            refreshCounters(documentId, sizeDelta = target.length())
-            copy.toDomain()
+                // Made room for and inserted in one transaction: the unique (documentId, pageIndex) index would reject an insert
+                // that reuses the source index, and a death between the two must not leave a gap.
+                val copy = pages.insertAt(
+                    source.copy(
+                        id = newId.value,
+                        pageIndex = source.pageIndex + 1,
+                        originalPath = target.absolutePath,
+                        renderPath = null,
+                        thumbPath = null,
+                    ),
+                )
+                refreshCounters(documentId, sizeDelta = target.length())
+                copy.toDomain()
+            } catch (failed: Exception) {
+                // A copy that failed part-way is not left in the document's folder for the sweep to find later.
+                withContext(NonCancellable) { removeFilesOfUnlistedPage(documentId, newId) }
+                throw failed
+            }
         }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_duplicate_page", it)) })
     }
 
@@ -1229,9 +1420,21 @@ class DocumentRepository(
         pageCount: Int,
         /** The id the new document takes. A caller that may repeat the publish (a resumed recipe run) gives a derived id. */
         id: DocumentId = Ids.document(),
+        /**
+         * For the PDF copy of a scan that the PDF tools work on (A14-007): the scan and the version of it [source] was built from. The
+         * link is written with the row, so a copy is never left unlinked to be made again on the next tap.
+         */
+        pdfCopyOf: PdfCopyLink? = null,
     ): OsResult<Document> =
         withContext(dispatchers.io) {
-            val created = createPdfDocument(title = title, source = source, pageCount = pageCount, cover = null, id = id)
+            val created = createPdfDocument(
+                title = title,
+                source = source,
+                pageCount = pageCount,
+                cover = null,
+                id = id,
+                pdfCopyOf = pdfCopyOf,
+            )
                 ?: return@withContext OsResult.failure<Document>(OsError.Failed("error_pdf_create"))
             source.delete()
             OsResult.success(created)
@@ -1268,7 +1471,102 @@ class DocumentRepository(
     /** Removes a working copy that will not be used. The original is untouched. */
     suspend fun discardEditCopy(copy: File) = withContext(dispatchers.io) { copy.delete() }
 
+    // ---------------------------------------------------------------- PDF copies of scans (schema 29, A14-007)
+
+    /**
+     * The PDF copy the PDF tools made from [scan], or null when there is none in the library (none was made, or it is in Trash). With
+     * several (a copy put back from Trash) the most recently changed one. [PdfCopy.isCurrent] says whether the scan has changed since
+     * the copy was built: a current copy is reused as it is, a stale one is built again with [refreshPdfCopy].
+     */
+    suspend fun pdfCopyOf(scan: DocumentId): PdfCopy? = withContext(dispatchers.io) {
+        val scanRow = documents.byId(scan.value) ?: return@withContext null
+        val copy = documents.pdfCopiesOf(scan.value).firstOrNull() ?: return@withContext null
+        // A copy made before its source time was recorded (none today) is treated as stale: building it again is safe, reusing a
+        // copy of an older scan is not.
+        val builtFrom = copy.pdfCopySourceAt
+        PdfCopy(
+            document = copy.toDomain(),
+            builtFromScanAt = builtFrom?.let(Instant::fromEpochMilliseconds),
+            isCurrent = builtFrom != null && scanRow.updatedAt <= builtFrom,
+        )
+    }
+
+    /**
+     * Writes a fresh build of a scan's PDF copy over [copy] (A14-007): [source] becomes its file, as [replacePdfFile] does, and the copy
+     * is recorded as built from the scan as it was at [link]`.scanUpdatedAt`. The caller snapshots the copy first ([snapshot]) when it
+     * wants the old build kept as a version, so a person's edits on the copy are never lost without a version to go back to.
+     */
+    suspend fun refreshPdfCopy(copy: DocumentId, source: File, pageCount: Int, link: PdfCopyLink): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            val replaced = replacePdfFile(copy, source, pageCount)
+            if (!replaced.isSuccess) return@withContext replaced
+            runCatching { documents.setPdfCopyOf(copy.value, link.scan.value, link.scanUpdatedAt.toEpochMilliseconds()) }
+                .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pdf_copy_link", it)) })
+        }
+
+    /** Unlinks [copy] from its scan: it stays a PDF of its own, and the tools make a new copy next time. */
+    suspend fun unlinkPdfCopy(copy: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching { documents.setPdfCopyOf(copy.value, null, null) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pdf_copy_link", it)) })
+    }
+
+    // ---------------------------------------------------------------- export size (schema 29, A10-104)
+
+    /**
+     * Records the size of the export just built for [id], for the Files app's size column (A10-104). The next change to the document's
+     * content clears it again, so a size is never shown for content that is no longer there. Never fails the export that calls it.
+     */
+    suspend fun setExportSize(id: DocumentId, bytes: Long) {
+        withContext(dispatchers.io) {
+            runCatching { documents.setExportSize(id.value, bytes.takeIf { it >= 0 }) }
+                .onFailure { OsLog.w(TAG, "export size not recorded: ${it.javaClass.simpleName}") }
+        }
+    }
+
+    // ---------------------------------------------------------------- import duplicates (schema 29, A9-D01)
+
+    /**
+     * The library documents already imported from files with these contents (A9-D01), keyed by hash: the live documents (not in Trash,
+     * not drafts) whose recorded import hash is one of [files]' hashes.
+     *
+     * A PDF imported before hashes were kept has none recorded. Such a PDF is hashed here, once, and only when one of [files] has its
+     * exact size, so the check reads a file of the library only when it could be the same file; the hash is then stored, and the next
+     * check needs no read. Runs on the IO dispatcher and streams each file.
+     */
+    suspend fun alreadyImported(files: List<ImportedFile>): Map<String, Document> = withContext(dispatchers.io) {
+        if (files.isEmpty()) return@withContext emptyMap()
+        val sizes = files.mapTo(HashSet()) { it.file.length() }
+        for (id in documents.unhashedPdfImports()) {
+            val file = fileStore.pdfOriginal(DocumentId(id))
+            val length = file.length()
+            if (length <= 0L || length !in sizes) continue
+            val hash = runCatching { file.sha256Hex() }.getOrNull() ?: continue
+            runCatching { documents.setContentHash(id, hash) }
+        }
+        val found = LinkedHashMap<String, Document>()
+        files.map { it.sha256 }.distinct().chunked(HASH_LOOKUP_CHUNK).forEach { chunk ->
+            documents.withContentHashes(chunk)
+                .sortedByDescending { it.updatedAt }
+                .forEach { row -> row.contentSha256?.let { hash -> found.putIfAbsent(hash, row.toDomain()) } }
+        }
+        found
+    }
+
+    /** Records [sha256] as the hash of the file [id] was imported from (A9-D01). */
+    suspend fun setContentHash(id: DocumentId, sha256: String): OsResult<Unit> = withContext(dispatchers.io) {
+        runCatching { documents.setContentHash(id.value, sha256) }
+            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_content_hash", it)) })
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Removes a new page's folder when no row names that page: what a write that failed part-way leaves behind. A page that has a row
+     * keeps its files, because the row is what the person can see and a row without its picture is worse than a stray folder.
+     */
+    private suspend fun removeFilesOfUnlistedPage(documentId: DocumentId, pageId: PageId) {
+        if (pages.byId(pageId.value) == null) fileStore.deletePage(documentId, pageId)
+    }
 
     /** Rewrites page indices to a dense 0..n-1 sequence after a deletion. */
     private suspend fun resequence(documentId: DocumentId) {
@@ -1320,7 +1618,24 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     // An empty first line is "read, and no line in it", which the card treats as none.
     firstLine = firstLine?.takeIf { it.isNotEmpty() },
     sourceApp = sourceApp,
+    pdfCopyOf = pdfCopyOf?.let(::DocumentId),
+    exportSizeBytes = exportSizeBytes,
 )
+
+/** Which scan a PDF copy is made from, and the scan's `updatedAt` the copy is built from (A14-007). */
+data class PdfCopyLink(val scan: DocumentId, val scanUpdatedAt: Instant)
+
+/**
+ * A scan's PDF copy, as [DocumentRepository.pdfCopyOf] finds it: the copy, the version of the scan it was built from, and whether the
+ * scan is unchanged since (then the copy is reused as it is).
+ */
+data class PdfCopy(val document: Document, val builtFromScanAt: Instant?, val isCurrent: Boolean)
+
+/** A file about to be imported, as the duplicate check needs it: its SHA-256 (lower-case hex) and the staged copy (A9-D01). */
+data class ImportedFile(val sha256: String, val file: File)
+
+/** How many hashes one duplicate lookup binds; well under SQLite's limit on bound values. */
+private const val HASH_LOOKUP_CHUNK = 400
 
 internal fun PageEntity.toDomain(): Page = Page(
     id = PageId(id),
@@ -1343,10 +1658,28 @@ private const val HEX_RADIX = 16
 /** The search index row that stands for a whole PDF document (see [DocumentRepository.indexPdfTitles]): not a page id. */
 fun pdfIndexId(id: DocumentId): String = "$PDF_INDEX_PREFIX${id.value}"
 
-/** True when a search hit's page id is a PDF document's title row rather than a page. */
+/** True when a search hit's page id is one of a PDF document's rows (its title row or a page's text) rather than a scan's page. */
 fun isPdfIndexId(pageId: String): Boolean = pageId.startsWith(PDF_INDEX_PREFIX)
 
+/**
+ * The search row of page [index] (from 0) of PDF document [id] (A9-D02): page 1 is the document's title row, [pdfIndexId], so a PDF
+ * keeps one row for its name whatever its pages hold; a later page is `pdf:<id>#<index>`.
+ */
+fun pdfPageIndexId(id: DocumentId, index: Int): String = if (index <= 0) pdfIndexId(id) else "${pdfIndexId(id)}$PDF_PAGE_MARK$index"
+
+/** The PDF document a [isPdfIndexId] row belongs to. */
+fun pdfIndexDocument(pageId: String): DocumentId = DocumentId(pageId.removePrefix(PDF_INDEX_PREFIX).substringBefore(PDF_PAGE_MARK))
+
+/** The page (from 0) a [isPdfIndexId] row holds: 0 for the title row, which holds page 1. */
+fun pdfIndexPage(pageId: String): Int = pageId.substringAfter(PDF_PAGE_MARK, "0").toIntOrNull()?.coerceAtLeast(0) ?: 0
+
 private const val PDF_INDEX_PREFIX = "pdf:"
+
+/** Between a PDF's id and a page's index in a page row's id; not a character a document id holds. */
+private const val PDF_PAGE_MARK = '#'
+
+/** The file beside a PDF document's original that records what its text index holds (A9-D02). */
+private const val PDF_TEXT_MARK = "text-index.txt"
 
 private const val TAG = "DocumentRepository"
 

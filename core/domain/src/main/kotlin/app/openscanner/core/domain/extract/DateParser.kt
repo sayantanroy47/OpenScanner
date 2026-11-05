@@ -184,12 +184,12 @@ object DateParser {
         .joinToString("|") { Regex.escape(it) }
 
     private val NUMERIC = Regex("""(?<!\d)(\d{1,4})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)""")
+    // (?iu): the Unicode flag makes the case-insensitive match fold accented capitals too, so `17 FÉVRIER 2026` and `MÄRZ` are read.
+    // A written date may also have dashes between its parts (`17-Oct-2026`), which bank and tax papers print.
     private val DAY_FIRST_WRITTEN = Regex(
-        """(?<![\p{L}\d])(\d{1,2})(?:st|nd|rd|th|\.)?\s+(?:de\s+)?($MONTH_PATTERN)\.?,?\s+(?:de\s+|of\s+)?(\d{4}|\d{2})(?!\d)""",
-        setOf(RegexOption.IGNORE_CASE),
+        """(?iu)(?<![\p{L}\d])(\d{1,2})(?:st|nd|rd|th|\.)?[\s\-]+(?:de\s+)?($MONTH_PATTERN)\.?,?[\s\-]+(?:de\s+|of\s+)?(\d{4}|\d{2})(?!\d)""",
     )
     private val MONTH_FIRST_WRITTEN = Regex(
-        """(?<![\p{L}\d])($MONTH_PATTERN)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)""",
-        setOf(RegexOption.IGNORE_CASE),
+        """(?iu)(?<![\p{L}\d])($MONTH_PATTERN)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4}|\d{2})(?!\d)""",
     )
 }

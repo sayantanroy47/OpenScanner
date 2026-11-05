@@ -28,6 +28,7 @@ import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,21 +48,32 @@ fun CrashReportScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val undoHost = LocalUndoHost.current
+    val shareFailed = stringResource(R.string.os_feature_settings_impl_share_failed)
     val reporter =
         remember { CrashReporter(CrashReporter.directoryOf(context), consent = { true }, describe = { emptyList() }) }
     var file by remember { mutableStateOf<File?>(null) }
     var text by remember { mutableStateOf<String?>(null) }
+    // False until the read has finished: "No crash report" is only said once the answer is known, not while it is on its way.
+    var loaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val newest = reporter.reports().lastOrNull()
         file = newest
         text = newest?.let { withContext(Dispatchers.IO) { runCatching { it.readText() }.getOrNull() } }
+        loaded = true
         // Seeing it counts as being offered it: it is not put in front of the person again at the next launch.
         newest?.let(reporter::markOffered)
     }
     CrashReportContent(
         text = text,
+        loaded = loaded,
         onBack = onBack,
-        onShare = { text?.let { shareText(context, it, name = "openscanner-crash-report.txt") } },
+        onShare = {
+            val report = text
+            if (report != null && !shareText(context, report, name = "openscanner-crash-report.txt")) {
+                undoHost?.show(shareFailed)
+            }
+        },
         onDelete = {
             file?.let(reporter::delete)
             onBack()
@@ -77,6 +89,8 @@ internal fun CrashReportContent(
     onShare: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    /** False while the report is being read: the screen shows nothing rather than "No crash report" for that moment. */
+    loaded: Boolean = true,
 ) {
     // A crash report stays out of Trash on purpose (D5): it should not linger. Deleting it asks first, and names it.
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -101,7 +115,9 @@ internal fun CrashReportContent(
         onBack = onBack,
     ) { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
-            if (text == null) {
+            if (!loaded) {
+                // Still reading: nothing yet.
+            } else if (text == null) {
                 OsEmptyState(
                     title = stringResource(R.string.os_feature_settings_impl_crash_none_title),
                     message = stringResource(R.string.os_feature_settings_impl_crash_none_message),

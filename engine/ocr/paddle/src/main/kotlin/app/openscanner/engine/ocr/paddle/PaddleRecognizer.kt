@@ -120,10 +120,14 @@ class PaddleRecognizer(
             try {
                 val bitmap = UprightBitmap.decode(request.jpeg, maxEdgePx)
                     ?: return@withContext OcrOutcome.Failed("ocr_image_unreadable")
-                val pixels = IntArray(bitmap.width * bitmap.height)
-                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                val image = PixelImage(bitmap.width, bitmap.height, pixels)
-                bitmap.recycle()
+                // The bitmap is given back whether or not its pixels could be read: a failed read must not hold a page-sized bitmap.
+                val image = try {
+                    val pixels = IntArray(bitmap.width * bitmap.height)
+                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    PixelImage(bitmap.width, bitmap.height, pixels)
+                } finally {
+                    bitmap.recycle()
+                }
 
                 val pipeline = pipelineFor(model)
                 val region = request.region?.takeIf { it.isValid }
@@ -142,6 +146,9 @@ class PaddleRecognizer(
                 // A model that does not match its hash, a native failure, an out-of-memory: none of them is a page with
                 // no text, and none may take the camera or the pipeline down with it.
                 if (t is ModelIntegrityException && t.modelId == model.spec.id) failure = failureFor(model)
+                // A native library that will not load is not going to load on the next page either: the engine says so, rather
+                // than offering OCR and failing every page (isAvailable is the contract for "no recogniser in this build").
+                if (t is LinkageError) failure = "ocr_runtime_unavailable"
                 OcrOutcome.Failed("ocr_failed", t)
             }
         }
@@ -166,7 +173,9 @@ class PaddleRecognizer(
     companion object {
         const val ENGINE = "paddleocr"
         // 3: words carry alternatives and the page a sharpness (M1 1.21); a page read by 2 is read again by the backfill.
-        const val ENGINE_VERSION = "pp-ocrv5-mobile-3"
+        // 4: a page upside down or on its side is read the right way round, and lines with no letter or digit are dropped (A3-001,
+        // A3-002, round 3): pages read by 3 may hold nonsense from a turned page, so the backfill reads them again.
+        const val ENGINE_VERSION = "pp-ocrv5-mobile-4"
         const val DEFAULT_TAG = "en"
         const val LATIN_ID = "latin"
 
@@ -191,10 +200,14 @@ class PaddleRecognizer(
         const val DETECTOR_LONG_SIDE = DbDetector.DEFAULT_LONG_SIDE
         const val RECOGNITION_BATCH = CtcRecogniser.DEFAULT_BATCH
 
-        /** The languages of the Latin alphabet the bundled recogniser's dictionary covers. */
+        /**
+         * The languages of the Latin alphabet the bundled recogniser's dictionary covers. Vietnamese is not here: its tone marks
+         * are Latin Extended Additional letters, which the dictionary does not have (A3b-007), so a Vietnamese request is
+         * refused as unavailable rather than read with the tones dropped.
+         */
         val LATIN_LANGUAGES: Set<String> = setOf(
             "en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "no", "nb", "nn", "fi", "is", "pl", "cs", "sk", "sl",
-            "hr", "bs", "sq", "hu", "ro", "tr", "id", "ms", "vi", "ca", "gl", "eu", "ga", "cy", "mt", "lt", "lv", "et",
+            "hr", "bs", "sq", "hu", "ro", "tr", "id", "ms", "ca", "gl", "eu", "ga", "cy", "mt", "lt", "lv", "et",
             "af", "sw", "tl", "fil", "la", "eo",
         )
     }

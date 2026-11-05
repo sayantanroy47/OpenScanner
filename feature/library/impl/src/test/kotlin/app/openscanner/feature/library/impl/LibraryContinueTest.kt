@@ -75,4 +75,11 @@ class LibraryContinueTest {
     fun an_empty_list_has_no_continue() {
         assertThat(continueHereId(emptyList(), zone, today)).isNull()
     }
+
+    @Test
+    fun only_a_scan_made_today_is_just_scanned() {
+        // An eight-day-old scan opened again today wears Continue, but its line says when it changed, not "Just scanned" (D3-028).
+        assertThat(madeToday(at(today, 9), today, zone)).isTrue()
+        assertThat(madeToday(at(today.minusDays(8), 23), today, zone)).isFalse()
+    }
 }

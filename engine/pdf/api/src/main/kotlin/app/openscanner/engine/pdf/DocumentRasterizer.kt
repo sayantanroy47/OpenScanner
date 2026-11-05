@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf
 
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import java.io.File
 
 /**
@@ -13,6 +14,13 @@ import java.io.File
 interface DocumentRasterizer {
     /** The number of pages in [file], or 0 when it cannot be opened. */
     suspend fun pageCount(file: File): Int
+
+    /**
+     * Why [file] cannot be read as pages, or null when it can. [pageCount] answers 0 for every failure, so a caller that has to say which
+     * one (a password the file needs, or a file that is damaged) asks here. An implementation that cannot tell the reasons apart keeps
+     * this default, which gives none (A4b-004, A5-019).
+     */
+    suspend fun openFailure(file: File): PdfOpenFailure? = null
 
     /**
      * Page [index] of [file] drawn at [dpi], and no larger than [maxLongEdgePx] on its long side, as a JPEG.

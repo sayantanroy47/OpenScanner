@@ -8,9 +8,18 @@
     <string name="os_feature_signature_impl_done">Done</string>
     <string name="os_feature_signature_impl_remove">Remove</string>
     <string name="os_feature_signature_impl_busy">Writing signatures…</string>
-    <string name="os_feature_signature_impl_finalized">Signatures written into the document. Reopen it to see them on the page.</string>
+    <string name="os_feature_signature_impl_finalized">Signatures written into the document.</string>
     <string name="os_feature_signature_impl_finalize_failed">The signatures could not be written. The document is unchanged.</string>
     <string name="os_feature_signature_impl_nothing_placed">Nothing is placed yet.</string>
+    <string name="os_feature_signature_impl_placements_pruned">Some signatures were on pages this document no longer has, so they were taken off.</string>
+    <string name="os_feature_signature_impl_change_failed">That change could not be saved. Nothing was changed.</string>
+    <string name="os_feature_signature_impl_remove_signature_title">Remove %1$s?</string>
+    <plurals name="os_feature_signature_impl_remove_signature_body">
+        <item quantity="one">Its placement in your documents is removed too: one place.</item>
+        <item quantity="other">Its placements in your documents are removed too: %1$d places in all.</item>
+    </plurals>
+    <string name="os_feature_signature_impl_remove_signature_none">It is not placed in any document.</string>
+    <string name="os_feature_signature_impl_remove_signature_yes">Remove</string>
 
     <!-- The confirmation before Finalize -->
     <string name="os_feature_signature_impl_confirm_title">Write these signatures into the document?</string>
@@ -22,12 +31,21 @@
     <string name="os_feature_signature_impl_placed_description">Signature on page %1$d. Drag to move it.</string>
     <string name="os_feature_signature_impl_resize_handle">Resize the signature</string>
     <string name="os_feature_signature_impl_rotate_handle">Rotate the signature</string>
+    <string name="os_feature_signature_impl_action_bigger">Make larger</string>
+    <string name="os_feature_signature_impl_action_smaller">Make smaller</string>
+    <string name="os_feature_signature_impl_action_turn">Turn</string>
+    <string name="os_feature_signature_impl_action_move_left">Move left</string>
+    <string name="os_feature_signature_impl_action_move_right">Move right</string>
+    <string name="os_feature_signature_impl_action_move_up">Move up</string>
+    <string name="os_feature_signature_impl_action_move_down">Move down</string>
+    <string name="os_feature_signature_impl_select_placed">Select</string>
     <string name="os_feature_signature_impl_selected_on_page">Placed on page %1$d</string>
 
     <!-- The library sheet -->
     <string name="os_feature_signature_impl_library_title">Signatures</string>
     <string name="os_feature_signature_impl_new">New signature</string>
     <string name="os_feature_signature_impl_close">Close</string>
+    <string name="os_feature_signature_impl_not_digital">This adds your signature to the page as a picture. It is not a digital signature.</string>
     <string name="os_feature_signature_impl_empty_title">No signatures yet</string>
     <string name="os_feature_signature_impl_empty_message">Draw, type, photograph or import one. It is kept encrypted on this device.</string>
     <string name="os_feature_signature_impl_entry_description">%1$s, made %2$s</string>
@@ -56,6 +74,8 @@
     <string name="os_feature_signature_impl_saved">Saved to the library</string>
     <string name="os_feature_signature_impl_no_ink">No ink was found in that picture. Try a closer photo on plain paper.</string>
     <string name="os_feature_signature_impl_picture_unreadable">That picture could not be read.</string>
+    <string name="os_feature_signature_impl_no_camera">No camera app was found on this phone. Choose a picture with Import instead.</string>
+    <string name="os_feature_signature_impl_making">Saving the signature…</string>
     <string name="os_feature_signature_impl_kind_stamp">Stamp</string>
     <string name="os_feature_signature_impl_face_mona">Mona Sans</string>
     <string name="os_feature_signature_impl_face_caveat">Caveat</string>

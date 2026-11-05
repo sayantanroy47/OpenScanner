@@ -90,6 +90,12 @@ class HtmlWriterTest {
     }
 
     @Test
+    fun a_right_to_left_paragraph_is_marked_rtl_and_a_left_to_right_one_is_not() {
+        assertThat(HtmlWriter.write(one("مرحبا بالعالم"))).contains("<p dir=\"rtl\">مرحبا بالعالم</p>")
+        assertThat(HtmlWriter.write(one("Hello world"))).contains("<p>Hello world</p>")
+    }
+
+    @Test
     fun a_heading_level_outside_one_to_three_is_brought_into_range() {
         val doc = OfficeDocument(
             "Levels",
@@ -209,22 +215,6 @@ class HtmlWriterTest {
         val decoded = Base64.getDecoder().decode(html.substring(start + prefix.length, end))
         assertThat(decoded.contentEquals(document.pages[0].pictures.values.single().png)).isTrue()
         assertThat(html).contains("alt=\"Chart label\"")
-    }
-
-    @Test
-    fun a_figure_linked_as_a_side_file_names_the_file_it_points_to() {
-        val linked = HtmlWriter.write(document, PictureLink.SIDE_FILES)
-        assertThat(linked).contains("<img src=\"figure-p1-12.png\" alt=\"Chart label\">")
-        assertThat(linked).doesNotContain("data:image")
-    }
-
-    @Test
-    fun the_side_files_are_the_pictures_the_page_names_with_their_png_bytes() {
-        val files = HtmlWriter.sideFiles(document)
-        assertThat(files).hasSize(1)
-        assertThat(files.single().name).isEqualTo("figure-p1-12.png")
-        assertThat(files.single().mimeType).isEqualTo("image/png")
-        assertThat(files.single().bytes.contentEquals(document.pages[0].pictures.values.single().png)).isTrue()
     }
 
     @Test

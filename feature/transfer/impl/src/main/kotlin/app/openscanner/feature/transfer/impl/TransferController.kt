@@ -57,10 +57,15 @@ sealed interface TransferPhase {
     /** Exporting the chosen documents and starting the server. */
     data object Preparing : TransferPhase
 
-    /** Serving: the address, the PIN, what is offered and how many downloads have finished. */
+    /**
+     * Serving: the address, the PIN, the certificate's fingerprint (A10-101), what is offered and how many downloads have
+     * finished.
+     */
     data class Serving(
         val url: String,
         val pin: String,
+        /** `3F:9A:...`, the SHA-256 fingerprint of the session's certificate, as the browser's certificate viewer shows it. */
+        val fingerprint: String,
         val offered: List<String>,
         val downloads: Int,
     ) : TransferPhase
@@ -177,6 +182,7 @@ internal class TransferController(
                 state.value = TransferPhase.Serving(
                     url = server.endpoint.url,
                     pin = server.endpoint.pin,
+                    fingerprint = server.endpoint.fingerprint,
                     offered = offers.map { it.title },
                     downloads = 0,
                 )

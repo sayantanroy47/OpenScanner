@@ -155,6 +155,8 @@ class IdPhotoViewModelTest {
         assertThat(outcome.sheetPath).isNotNull()
         assertThat(outcome.backgroundReplaced).isFalse()
         assertThat(java.io.File(outcome.photoPath).isFile).isTrue()
+        // Kilobytes are counted up, as a form's limit is: never shown under the file's true size.
+        assertThat(outcome.kilobytes).isEqualTo(((java.io.File(outcome.photoPath).length() + 1023L) / 1024L).toInt())
 
         vm.onAction(IdPhotoAction.BackToFrame)
         assertThat(vm.uiState.value.step).isEqualTo(IdPhotoStep.FRAME)
@@ -187,6 +189,36 @@ class IdPhotoViewModelTest {
         assertThat(repository.pages(saved)).hasSize(count)
         vm.onAction(IdPhotoAction.MessageShown)
         assertThat(vm.uiState.value.message).isNull()
+    }
+
+    /** An encoder that fails the way a native codec out of memory does: it throws. */
+    private object BrokenCodec : PixelCodec {
+        override fun decode(jpeg: ByteArray): PixelImage? = RawCodec.decode(jpeg)
+
+        override fun encode(image: PixelImage, quality: Int): ByteArray = throw IllegalStateException("encoder fault")
+    }
+
+    @Test
+    fun a_make_that_throws_inside_the_maker_says_so_and_can_be_tried_again() = runTest {
+        val (document, id) = page()
+        val broken = IdPhotoMaker(
+            repository,
+            PageRenderer(temp.store, RenderPipeline(listOf(identity)), dispatchers),
+            RawCodec,
+            IdPhotoExporter(BrokenCodec, dispatchers),
+            temp.store,
+            dispatchers,
+        )
+        val vm = IdPhotoViewModel(document, id, broken)
+        vm.onAction(IdPhotoAction.SelectPreset("canada_passport"))
+
+        vm.onAction(IdPhotoAction.Make)
+
+        val state = vm.uiState.value
+        assertThat(state.working).isFalse()
+        assertThat(state.message).isEqualTo(IdPhotoMessage.COULD_NOT_MAKE)
+        assertThat(state.step).isEqualTo(IdPhotoStep.FRAME)
+        assertThat(state.outcome).isNull()
     }
 
     @Test

@@ -256,7 +256,8 @@ object Markdown {
      * ```` ```code``` prose ```` is text and does not open a block that runs to the end of the document.
      */
     private val FENCE = Regex("""(?:`{3,}[^`]*|~{3,}.*)""")
-    private val HEADING = Regex("""(#{1,6})\s+(.+?)\s*#*\s*""")
+    /** A closing run of `#` counts only after a space, so `# C#` is the heading `C#` (CommonMark). */
+    private val HEADING = Regex("""(#{1,6})\s+(.+?)(?:\s+#+)?\s*""")
     private val RULE = Regex("""(\*\s*){3,}|(-\s*){3,}|(_\s*){3,}""")
     private val ITEM = Regex("""(\s*)([-*+]|\d{1,9}[.)])\s+(.*)""")
 }

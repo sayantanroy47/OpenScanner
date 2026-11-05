@@ -42,7 +42,6 @@
     <string name="os_feature_idphoto_impl_making">Making…</string>
 
     <string name="os_feature_idphoto_impl_cd_photo">The finished photograph</string>
-    <string name="os_feature_idphoto_impl_cd_sheet">The print sheet</string>
     <string name="os_feature_idphoto_impl_result_size">%1$d × %2$d px · %3$d KB</string>
     <string name="os_feature_idphoto_impl_result_fits">Within the %1$d KB the form allows</string>
     <string name="os_feature_idphoto_impl_result_too_big">%1$d KB at the lowest quality, and the form allows %2$d KB. Frame the head closer so there is less to compress, or use a plainer picture.</string>
@@ -63,6 +62,9 @@
     <string name="os_feature_idphoto_impl_document_title">ID photo · %1$s</string>
 
     <string name="os_feature_idphoto_impl_could_not_read">This picture could not be opened.</string>
+    <string name="os_feature_idphoto_impl_no_face">No face was found. Frame the head by hand.</string>
+    <string name="os_feature_idphoto_impl_several_faces">More than one face is in the picture. Frame the person by hand.</string>
+    <string name="os_feature_idphoto_impl_faces_unavailable">Faces could not be looked for on this phone. Frame the head by hand.</string>
     <string name="os_feature_idphoto_impl_could_not_make">The photo could not be made. Try again.</string>
     <string name="os_feature_idphoto_impl_saved">Saved to your library</string>
     <string name="os_feature_idphoto_impl_could_not_save">The photo could not be saved.</string>

@@ -33,9 +33,11 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,10 +54,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -81,11 +88,15 @@ import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.feature.viewer.impl.R as ViewerR
 import java.util.Locale
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val BAR_SHAPE = RoundedCornerShape(28.dp)
 private val PANEL_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val BAR_INSET = 12.dp
+
+/** The viewer's bars are nearly solid over the page, so the text under them does not show through (DF1-009). */
+private const val BAR_TINT_ALPHA = 0.92f
 private val ITEM_HEIGHT = 48.dp
 private val THUMBNAIL_CELL = 104.dp
 private val THUMBNAIL_IMAGE = 88.dp
@@ -122,6 +133,8 @@ fun ChromeTop(
                 state = glass,
                 modifier = Modifier.fillMaxWidth().padding(BAR_INSET),
                 shape = BAR_SHAPE,
+                colorOverride = OsTheme.colors.paper,
+                minTintAlpha = BAR_TINT_ALPHA,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -132,12 +145,13 @@ fun ChromeTop(
                         contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_back),
                         onClick = onBack,
                     )
-                    Text(
+                    // The name steps down before it is cut: four icons left "two-pa..." of "two-pages" at phone width (D3-012).
+                    BasicText(
                         text = state.title.ifBlank { stringResource(ViewerR.string.os_feature_viewer_impl_untitled) },
-                        style = TITLE_STYLE,
-                        color = OsTheme.colors.ink,
+                        style = TITLE_STYLE.copy(color = OsTheme.colors.ink),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = TITLE_MIN_SIZE, maxFontSize = TITLE_STYLE.fontSize, stepSize = 1.sp),
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                     )
                     OsIconButton(
@@ -221,6 +235,8 @@ private fun SearchBar(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit
         state = glass,
         modifier = Modifier.fillMaxWidth().padding(BAR_INSET),
         shape = BAR_SHAPE,
+        colorOverride = OsTheme.colors.paper,
+        minTintAlpha = BAR_TINT_ALPHA,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -232,13 +248,20 @@ private fun SearchBar(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit
                         onAction(PdfViewerAction.Search(open = false))
                     },
                 )
-                Box(modifier = Modifier.weight(1f).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+                // The field's name is on the box around it, so TalkBack names it and still reads the words typed in it (A7-018). The
+                // placeholder is the same name, so it is not read a second time.
+                val findName = stringResource(ViewerR.string.os_feature_viewer_impl_search_hint)
+                Box(
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp).semantics { contentDescription = findName },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
                     if (search.query.isEmpty()) {
                         Text(
-                            text = stringResource(ViewerR.string.os_feature_viewer_impl_search_hint),
+                            text = findName,
                             style = BODY_STYLE,
                             color = OsTheme.colors.inkMuted,
                             maxLines = 1,
+                            modifier = Modifier.clearAndSetSemantics { },
                         )
                     }
                     BasicTextField(
@@ -248,6 +271,13 @@ private fun SearchBar(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit
                         textStyle = BODY_STYLE.copy(color = OsTheme.colors.ink),
                         cursorBrush = SolidColor(OsTheme.colors.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        // The keyboard's Search key goes to the next hit, as a browser's find bar does, and the keyboard goes away.
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                focus.clearFocus()
+                                onAction(PdfViewerAction.SearchStep(1))
+                            },
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -283,6 +313,11 @@ private fun SearchBar(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_whole_word),
                     selected = search.wholeWord,
                     onClick = { onAction(PdfViewerAction.SearchOption(search.caseSensitive, !search.wholeWord)) },
+                )
+                OsChip(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_ignore_accents),
+                    selected = search.ignoreAccents,
+                    onClick = { onAction(PdfViewerAction.SearchAccents(!search.ignoreAccents)) },
                 )
             }
         }
@@ -321,6 +356,8 @@ fun ChromeBottom(
             state = glass,
             modifier = Modifier.fillMaxWidth().padding(BAR_INSET),
             shape = BAR_SHAPE,
+            colorOverride = OsTheme.colors.paper,
+            minTintAlpha = BAR_TINT_ALPHA,
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -337,6 +374,15 @@ fun ChromeBottom(
                         color = OsTheme.colors.inkMuted,
                         maxLines = 1,
                     )
+                    // Fit page and fit width are one switch: the label names the zoom the tap goes to (A7a-D01).
+                    OsChip(
+                        text = stringResource(
+                            if (state.fitPage) ViewerR.string.os_feature_viewer_impl_fit_width else ViewerR.string.os_feature_viewer_impl_fit_page,
+                        ),
+                        selected = state.fitPage,
+                        onClick = { onAction(PdfViewerAction.FitPage(!state.fitPage)) },
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
                 }
                 PageScrubber(
                     page = state.currentPage,
@@ -347,7 +393,12 @@ fun ChromeBottom(
                 )
                 // The three view modes have a line of their own and wrap rather than scroll. Beside the buttons they had only the
                 // width left between them, so "Page" was cut mid-pill on a 360 dp phone, and at 200 % font they could not fit at all.
-                ViewModeChips(mode = state.viewMode, onAction = onAction, modifier = Modifier.fillMaxWidth())
+                ViewModeChips(
+                    mode = state.viewMode,
+                    coverAlone = state.coverAlone,
+                    onAction = onAction,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -394,11 +445,17 @@ private fun pageIndicator(state: PdfViewerState): String {
 }
 
 /**
- * The view modes, Scroll, Page and Spread. They wrap onto a second line when the font is large, so every one stays whole.
+ * The view modes, Scroll, Page and Spread. They wrap onto a second line when the font is large, so every one stays whole. Under
+ * Spread, a chip puts the first page on its own, as a book's cover, instead of pairing it with the second.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ViewModeChips(mode: PdfViewMode, onAction: (PdfViewerAction) -> Unit, modifier: Modifier = Modifier) {
+private fun ViewModeChips(
+    mode: PdfViewMode,
+    coverAlone: Boolean,
+    onAction: (PdfViewerAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -419,6 +476,13 @@ private fun ViewModeChips(mode: PdfViewMode, onAction: (PdfViewerAction) -> Unit
             selected = mode == PdfViewMode.SPREAD,
             onClick = { onAction(PdfViewerAction.ViewMode(PdfViewMode.SPREAD)) },
         )
+        if (mode == PdfViewMode.SPREAD) {
+            OsChip(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_cover_alone),
+                selected = coverAlone,
+                onClick = { onAction(PdfViewerAction.CoverAlone(!coverAlone)) },
+            )
+        }
     }
 }
 
@@ -436,13 +500,28 @@ private fun PageScrubber(
     val ink = OsTheme.colors.inkFaint
     val mark = OsTheme.colors.accent
     val label = stringResource(ViewerR.string.os_feature_viewer_impl_scrubber)
+    val lastPage = (pageCount - 1).coerceAtLeast(1).toFloat()
     fun pageAt(x: Float, width: Float): Int {
         if (pageCount <= 1 || width <= 0f) return 0
-        return (x / width * (pageCount - 1)).toInt().coerceIn(0, pageCount - 1)
+        // The nearest page, as the knob is drawn: a truncated position sent a touch on a page's mark to the page before it.
+        return (x / width * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
     }
     Canvas(
         modifier = modifier
-            .semantics { contentDescription = label }
+            .semantics {
+                contentDescription = label
+                // A slider to TalkBack: its position is the page, and each page is one step, so a swipe moves it a page at a time.
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = page.toFloat(),
+                    range = 0f..lastPage,
+                    steps = (pageCount - 2).coerceAtLeast(0),
+                )
+                setProgress { target ->
+                    if (pageCount <= 1) return@setProgress false
+                    onPage(target.roundToInt().coerceIn(0, pageCount - 1))
+                    true
+                }
+            }
             .pointerInput(pageCount) {
                 detectTapGestures(onTap = { onPage(pageAt(it.x, size.width.toFloat())) })
             }
@@ -573,7 +652,8 @@ private fun OutlineList(outline: List<PdfOutlineItem>?, onAction: (PdfViewerActi
                         .fillMaxWidth()
                         .heightIn(min = ITEM_HEIGHT)
                         .clickable(enabled = item.target != null) { onAction(PdfViewerAction.OutlineItem(item)) }
-                        .padding(start = (item.depth * OUTLINE_INDENT_DP).dp, end = 8.dp),
+                        // Indented by level, to a limit: a deep outline would otherwise leave no width for its titles (A7a-004).
+                        .padding(start = (min(item.depth, OUTLINE_MAX_INDENT_LEVELS) * OUTLINE_INDENT_DP).dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -605,6 +685,7 @@ private fun ThumbnailGrid(
     LaunchedEffect(visible) {
         onAction(PdfViewerAction.ThumbnailsVisible(visible.first, visible.second))
     }
+    val pages = remember(state.pageCount) { List(state.pageCount) { it } }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = THUMBNAIL_CELL),
         state = gridState,
@@ -612,7 +693,7 @@ private fun ThumbnailGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        itemsIndexed(List(state.pageCount) { it }) { _, page ->
+        itemsIndexed(pages) { _, page ->
             val label = stringResource(ViewerR.string.os_feature_viewer_impl_thumbnail, page + 1)
             // The size the preview is drawn at is the one the renderer uses: the content box with trim margins on, the whole page
             // otherwise. The key must be built from the same size, or the thumbnail is never found.
@@ -704,6 +785,8 @@ private fun GoToField(missing: Boolean, onAction: (PdfViewerAction) -> Unit) {
             OsPrimaryButton(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_go),
                 onClick = submit,
+                // A blank page is not asked for; the keyboard's Go key is held to the same rule.
+                enabled = text.isNotBlank(),
             )
         }
         if (missing) {
@@ -801,11 +884,15 @@ private val OPENABLE_SCHEMES = setOf("http", "https", "mailto")
 
 // From the design system, which carries Mona Sans: a style with no family here drew these sheets in the system face.
 private val TITLE_STYLE = AppType.sheetTitle
+
+/** The smallest the viewer's file name steps down to before it is cut (D3-012). */
+private val TITLE_MIN_SIZE = 13.sp
 private val BODY_STYLE = AppType.sheetBody.copy(textAlign = TextAlign.Start)
 private val SCRUBBER_HEIGHT: Dp = 28.dp
 private val PANEL_MAX_HEIGHT: Dp = 480.dp
 private val TRACK_STROKE: Dp = 2.dp
 private val KNOB_RADIUS: Dp = 6.dp
 private const val OUTLINE_INDENT_DP = 16
+private const val OUTLINE_MAX_INDENT_LEVELS = 5
 private const val FALLBACK_WIDTH = 612f
 private const val FALLBACK_HEIGHT = 792f

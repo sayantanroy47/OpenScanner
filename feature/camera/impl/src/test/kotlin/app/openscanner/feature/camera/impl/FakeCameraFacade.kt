@@ -4,12 +4,14 @@ package app.openscanner.feature.camera.impl
 import android.util.Size
 import androidx.camera.view.PreviewView
 import androidx.lifecycle.LifecycleOwner
+import app.openscanner.core.model.Point
 import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.engine.imaging.LumaPool
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.CameraStartResult
 import app.openscanner.feature.camera.impl.facade.CaptureResult
 import app.openscanner.feature.camera.impl.facade.CapturedStill
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * A [CameraFacade] with no camera behind it.
@@ -48,8 +50,13 @@ internal class FakeCameraFacade(
     var lastRefocus: Boolean? = null
         private set
 
-    override suspend fun takePicture(refocus: Boolean, onImage: (CapturedStill) -> Unit): CaptureResult {
+    /** Where the last shutter asked to refocus: the page's centre, or null for the middle of the frame. */
+    var lastRefocusAt: Point? = null
+        private set
+
+    override suspend fun takePicture(refocus: Boolean, refocusAt: Point?, onImage: (CapturedStill) -> Unit): CaptureResult {
         lastRefocus = refocus
+        lastRefocusAt = refocusAt
         val still = stillToReturn ?: return CaptureResult.Failed("camera_not_started")
         onImage(still)
         return CaptureResult.Saved
@@ -65,6 +72,20 @@ internal class FakeCameraFacade(
 
     override fun focusAt(xFraction: Float, yFraction: Float, lock: Boolean) {
         lastFocus = Triple(xFraction, yFraction, lock)
+    }
+
+    /** Every page focus asked for, as the fractions of the viewfinder it was asked at, in order. */
+    val pageFocuses = mutableListOf<Pair<Float, Float>>()
+
+    /**
+     * When set, a page focus reports back only once this completes, as a focus still searching does; null reports at once.
+     * A test completes it to let the focus settle, and leaves it open to keep the focus waiting.
+     */
+    var pageFocusHold: CompletableDeferred<Boolean>? = null
+
+    override suspend fun focusOnPage(xFraction: Float, yFraction: Float): Boolean {
+        pageFocuses += xFraction to yFraction
+        return pageFocusHold?.await() ?: true
     }
 
     override fun selectLens(id: String?) {

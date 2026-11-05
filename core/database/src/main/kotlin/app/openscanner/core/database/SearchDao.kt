@@ -61,8 +61,9 @@ interface SearchDao {
      * The word search: ranked, with a snippet.
      *
      * `bm25(page_text_fts, 4.0, 1.0)` weights the title four times the body; lower is better, which is how the rest of
-     * the app already reads a rank. `snippet(..., -1, ...)` lets FTS5 pick whichever column matched best, and brackets the
-     * match.
+     * the app already reads a rank. `snippet(..., -1, ...)` lets FTS5 pick whichever column matched best, and marks the
+     * match with the control characters `char(1)` and `char(2)`, not brackets: page text can hold brackets (`[1]`, `[Draft]`),
+     * and a bracket in a title is not a title match. `SearchProvider` reads the marks back as offsets into plain text.
      *
      * **Two stages, on purpose.** The inner query only ranks and cuts to [limit] - it touches nothing but the index. The
      * snippet and the title flag, which are the expensive part, are computed for the few rows that survive, by a lookup of
@@ -74,10 +75,10 @@ interface SearchDao {
     @Query(
         """
         SELECT p.pageId AS pageId, p.documentId AS documentId, p.title AS title,
-               (SELECT snippet(page_text_fts, -1, '[', ']', '…', 12)
+               (SELECT snippet(page_text_fts, -1, char(1), char(2), '…', 12)
                 FROM page_text_fts WHERE page_text_fts MATCH :match AND rowid = top.id) AS snippet,
                top.score AS score,
-               (SELECT instr(highlight(page_text_fts, 0, '[', ']'), '[') > 0
+               (SELECT instr(highlight(page_text_fts, 0, char(1), char(2)), char(1)) > 0
                 FROM page_text_fts WHERE page_text_fts MATCH :match AND rowid = top.id) AS titleMatched,
                p.updatedAt AS updatedAt
         FROM (SELECT page_text_fts.rowid AS id, bm25(page_text_fts, 4.0, 1.0) AS score
@@ -147,12 +148,15 @@ interface SearchDao {
         docIds: List<String>,
     ): List<ScanHitRow>
 
-    /** How many pages are indexed, which the diagnostics screen and the empty state both use. */
-    @Query("SELECT COUNT(*) FROM page_text")
+    /**
+     * How many pages have text in the index, which the diagnostics screen and the empty state both use. A page with no text has an
+     * empty row (the reindexer writes one so the page is not read again), and that row is not counted.
+     */
+    @Query("SELECT COUNT(*) FROM page_text WHERE text != ''")
     suspend fun indexedPageCount(): Int
 
-    /** How many documents have at least one indexed page. */
-    @Query("SELECT COUNT(DISTINCT documentId) FROM page_text")
+    /** How many documents have at least one indexed page with text (see [indexedPageCount]). */
+    @Query("SELECT COUNT(DISTINCT documentId) FROM page_text WHERE text != ''")
     suspend fun indexedDocumentCount(): Int
 
     /** Empties the index, which a rebuild does before re-adding every page. */
@@ -202,6 +206,7 @@ class SearchHitRow(
     val pageId: String,
     val documentId: String,
     val title: String,
+    /** The text around the match, with the match between the control characters `char(1)` and `char(2)`. */
     val snippet: String,
     /** `bm25()`; lower is better. Zero for the substring search, which has no relevance to report. */
     val score: Double,

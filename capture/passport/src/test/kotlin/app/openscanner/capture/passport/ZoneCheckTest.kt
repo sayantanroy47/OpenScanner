@@ -51,6 +51,15 @@ class ZoneCheckTest {
     }
 
     @Test
+    fun ink_that_is_pure_black_is_still_read_as_ink() {
+        // The darkest level of this picture is 0, the case the darkest-level search has to get right.
+        val black = page(zoneLines = 2)
+        val pixels = black.luminance.copyOf()
+        for (i in pixels.indices) if (pixels[i] == INK) pixels[i] = 0
+        assertThat(ZoneCheck.seen(LumaImage(w, h, pixels))).isTrue()
+    }
+
+    @Test
     fun the_mode_says_so_when_the_zone_is_missing_and_keeps_the_shot() = runTest {
         val mode = PassportCaptureMode()
         val missing = FakeCaptureContext(mode = SourceMode.PASSPORT).apply { luma = page(zoneLines = 0) }

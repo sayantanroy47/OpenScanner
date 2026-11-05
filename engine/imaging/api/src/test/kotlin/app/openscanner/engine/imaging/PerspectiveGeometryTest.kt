@@ -93,9 +93,33 @@ class PerspectiveGeometryTest {
     }
 
     @Test
+    fun a_steep_a4_comes_back_a4_where_the_old_8_percent_bound_could_not_reach() {
+        // Tipped 35 degrees away and turned 10, the sides' average is 20 % off; the recovered shape is not, and the old 8 %
+        // bound held it 11 % off.
+        val quad = project(210.0, 297.0, yawDeg = 10.0, pitchDeg = 35.0, rollDeg = 5.0)
+        fun d(a: Point, b: Point) = kotlin.math.hypot((a.x - b.x) * width.toDouble(), (a.y - b.y) * height.toDouble())
+        val sides = (
+            (d(quad.topLeft, quad.topRight) + d(quad.bottomLeft, quad.bottomRight)) /
+                (d(quad.topLeft, quad.bottomLeft) + d(quad.topRight, quad.bottomRight))
+            ).toFloat()
+        val truth = 210f / 297f
+        assertThat(kotlin.math.abs(sides / truth - 1f)).isGreaterThan(0.15f)
+        assertThat(PerspectiveGeometry.estimateAspect(quad, width, height)).isWithin(0.01f).of(truth)
+    }
+
+    @Test
+    fun a_known_focal_length_gives_the_shape_even_when_the_corners_cannot() {
+        val quad = project(210.0, 297.0, yawDeg = 25.0, pitchDeg = 30.0, rollDeg = 5.0)
+        assertThat(PerspectiveGeometry.estimateAspect(quad, width, height, focalPx = focal)).isWithin(0.002f).of(210f / 297f)
+        // A page seen square-on says nothing about the focal length; told it, the answer is still the page.
+        val flat = project(210.0, 297.0, yawDeg = 0.0, pitchDeg = 0.0, rollDeg = 0.0)
+        assertThat(PerspectiveGeometry.estimateAspect(flat, width, height, focalPx = focal)).isWithin(0.01f).of(210f / 297f)
+    }
+
+    @Test
     fun corners_a_little_off_do_not_stretch_the_page() {
         // A detected outline is often a percent or so of the picture off. The recovered shape amplifies that error, so it
-        // may only correct the sides' own aspect a little: never 10 % or more.
+        // may only correct the sides' own aspect within the bound: never by 25 % or more.
         val quad = project(210.0, 297.0, yawDeg = 10.0, pitchDeg = 15.0, rollDeg = 0.0)
         val shaken = Quad(
             Point(quad.topLeft.x + 0.012f, quad.topLeft.y - 0.01f),
@@ -109,6 +133,26 @@ class PerspectiveGeometryTest {
                 (d(shaken.topLeft, shaken.bottomLeft) + d(shaken.topRight, shaken.bottomRight))
         ).toFloat()
         val estimated = PerspectiveGeometry.estimateAspect(shaken, width, height)
-        assertThat(estimated / sides).isWithin(0.081f).of(1f)
+        assertThat(estimated / sides).isWithin(0.251f).of(1f)
+        // And here, where the corners are only a little off, it lands nearer the truth than the sides do.
+        val truth = 210f / 297f
+        assertThat(kotlin.math.abs(estimated - truth)).isAtMost(kotlin.math.abs(sides - truth) + 0.01f)
+    }
+
+    @Test
+    fun corners_that_give_no_phone_focal_length_are_shaped_with_a_phones() {
+        // The phone tipped straight back: the sides' vanishing point is at infinity, and a corner 8 pixels off then gives no focal
+        // length at all (or an infinite one), where the side average is 10 % too wide. A typical phone's focal length (S7) is
+        // within a few percent of this camera's 0.75 of the long edge, which is all a page this far from square-on needs.
+        val truth = 210f / 297f
+        val pitched = project(210.0, 297.0, yawDeg = 0.0, pitchDeg = 25.0, rollDeg = 0.0)
+        fun shaken(dx: Float) = Quad(
+            pitched.topLeft,
+            pitched.topRight,
+            Point(pitched.bottomRight.x + dx, pitched.bottomRight.y),
+            pitched.bottomLeft,
+        )
+        assertThat(PerspectiveGeometry.estimateAspect(shaken(0.002f), width, height)).isWithin(0.01f).of(truth)
+        assertThat(PerspectiveGeometry.estimateAspect(shaken(-0.004f), width, height)).isWithin(0.03f).of(truth)
     }
 }

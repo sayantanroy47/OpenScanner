@@ -65,6 +65,8 @@ data class ReminderData(
     val date: String,
     /** The text the date or the request was read from. */
     val literal: String,
+    /** The document the date or the request was read from, so a tap on the reminder opens it (A13a-023); null for a reminder made before this. */
+    val documentId: String? = null,
     val source: ReminderSource = ReminderSource.DUE,
 )
 
@@ -96,6 +98,7 @@ class ReminderScheduler(
                 date = due.date.toString(),
                 literal = due.literal,
                 source = ReminderSource.DUE,
+                documentId = due.documentId.value,
             ),
         )
         store.setDueState(due.id, DueState.REMINDER_SET, fireAt, now)
@@ -122,6 +125,7 @@ class ReminderScheduler(
                 date = "",
                 literal = action.literal,
                 source = ReminderSource.ACTION,
+                documentId = action.documentId.value,
             ),
         )
         store.setActionState(action.id, DueState.REMINDER_SET, fireAt, now)
@@ -172,6 +176,7 @@ class DueReminderWorker(
                 date = inputData.getString(KEY_DATE).orEmpty(),
                 literal = inputData.getString(KEY_LITERAL).orEmpty(),
                 source = source,
+                documentId = inputData.getString(KEY_DOCUMENT)?.takeIf { it.isNotEmpty() },
             ),
         )
         val now = System.currentTimeMillis()
@@ -189,6 +194,7 @@ class DueReminderWorker(
         const val KEY_KIND = "due_kind"
         const val KEY_DATE = "due_date"
         const val KEY_LITERAL = "due_literal"
+        const val KEY_DOCUMENT = "due_document"
         private const val NO_ID = -1L
 
         /** Joins the worker registry beside the other workers, with the notifier and, when the app gives one, the store the app supplies. */
@@ -211,6 +217,7 @@ class WorkManagerReminderQueue(private val context: Context) : ReminderQueue {
                     .putString(DueReminderWorker.KEY_KIND, data.kind)
                     .putString(DueReminderWorker.KEY_DATE, data.date)
                     .putString(DueReminderWorker.KEY_LITERAL, data.literal)
+                    .putString(DueReminderWorker.KEY_DOCUMENT, data.documentId)
                     .build(),
             )
             .build()

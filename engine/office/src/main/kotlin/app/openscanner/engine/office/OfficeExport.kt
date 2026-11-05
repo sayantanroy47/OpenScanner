@@ -14,6 +14,8 @@ enum class OfficeFormat(val extension: String, val mimeType: String) {
     MARKDOWN("zip", "application/zip"),
     JSON("json", "application/json"),
     EPUB("epub", "application/epub+zip"),
+    XLSX("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    TXT("txt", "text/plain"),
     ;
 
     /** True when the delivered file is a ZIP of several files (the note and its pictures) rather than one document. */
@@ -58,6 +60,10 @@ object OfficeExport {
             )
 
             OfficeFormat.EPUB -> listOf(OfficeFile("$stem.${format.extension}", format.mimeType, EpubWriter.write(document)))
+            OfficeFormat.XLSX -> listOf(OfficeFile("$stem.${format.extension}", format.mimeType, XlsxWriter.write(OfficeSheets.of(document))))
+            OfficeFormat.TXT -> listOf(
+                OfficeFile("$stem.${format.extension}", format.mimeType, PlainTextWriter.write(document).toByteArray(Charsets.UTF_8)),
+            )
         }
     }
 

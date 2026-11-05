@@ -34,7 +34,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 
 /**
  * One kit's state: its checklist, the document on each line, and the live documents that could fill one.
@@ -56,6 +56,10 @@ data class KitUiState(
     /** The kit's row in Trash after a delete, which the snackbar's Undo puts back; null otherwise. */
     val trashed: TrashItemId? = null,
     val failed: Boolean = false,
+    /** True when the share sheet could not be opened on the archive just made; the archive is then not offered again. */
+    val shareFailed: Boolean = false,
+    /** How many lines were added; the screen clears its line field when this moves (A9c-DEF03). */
+    val added: Int = 0,
 ) {
     /** The live document a line is answered with, or null when the line is empty or its document is gone. */
     fun documentFor(item: KitItem): Document? = item.documentId?.let { id -> documents.firstOrNull { it.id == id } }
@@ -87,6 +91,9 @@ sealed interface KitAction {
 
     /** The share sheet has the archive; forget it so it is not offered twice. */
     data object ExportHandled : KitAction
+
+    /** The share sheet could not be opened for the archive; say so, and forget the archive. */
+    data object ShareFailed : KitAction
 
     data object TogglePinned : KitAction
 
@@ -123,6 +130,8 @@ class KitViewModel(
     }
 
     private val failed = MutableStateFlow(false)
+    private val shareFailed = MutableStateFlow(false)
+    private val added = MutableStateFlow(0)
     private val exporting = MutableStateFlow(false)
     private val export = MutableStateFlow<KitExport?>(null)
     private val exportMode = MutableStateFlow(KitExportMode.MERGED_PDF)
@@ -134,16 +143,32 @@ class KitViewModel(
     /** The flags that are about the screen's own work rather than the kit's contents. */
     private data class Flags(
         val failed: Boolean,
+        val shareFailed: Boolean,
         val exporting: Boolean,
         val export: KitExport?,
         val exportMode: KitExportMode,
         val deleted: Boolean,
+        val added: Int = 0,
     )
 
+    private val errors: kotlinx.coroutines.flow.Flow<Pair<Boolean, Boolean>> = combine(failed, shareFailed) { broken, unshared ->
+        broken to unshared
+    }
+
     private val flags: kotlinx.coroutines.flow.Flow<Flags> =
-        combine(failed, exporting, export, exportMode, deleted) { broken, busy, archive, mode, gone ->
-            Flags(failed = broken, exporting = busy, export = archive, exportMode = mode, deleted = gone)
-        }
+        combine(
+            combine(errors, exporting, export, exportMode, deleted) { (broken, unshared), busy, archive, mode, gone ->
+                Flags(
+                    failed = broken,
+                    shareFailed = unshared,
+                    exporting = busy,
+                    export = archive,
+                    exportMode = mode,
+                    deleted = gone,
+                )
+            },
+            added,
+        ) { own, saved -> own.copy(added = saved) }
 
     val state: StateFlow<KitUiState> = combine(
         kits.observeKit(kitId),
@@ -164,6 +189,8 @@ class KitViewModel(
             deleted = own.deleted,
             trashed = trashedItem.takeIf { own.deleted },
             failed = own.failed,
+            shareFailed = own.shareFailed,
+            added = own.added,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -172,7 +199,7 @@ class KitViewModel(
     )
 
     fun onAction(action: KitAction) {
-        viewModelScope.launch {
+        guardedLaunch(onFailed = { exporting.value = false; failed.value = true }) {
             val result: OsResult<*> = when (action) {
                 is KitAction.AddLine -> kits.addItem(kitId, action.label)
                 is KitAction.SetDocument -> kits.setItemDocument(action.item, action.document)
@@ -182,27 +209,38 @@ class KitViewModel(
                 is KitAction.SetKitCap -> kits.setSizeCap(kitId, action.capBytes)
                 is KitAction.Rename -> kits.rename(kitId, action.name)
                 KitAction.Export -> {
+                    // A second tap while the archive is being made waits for the first, rather than making a second archive.
+                    if (exporting.value) return@guardedLaunch
                     exporting.value = true
-                    val built = exporter.export(
-                        kitId,
-                        state.value.kit?.name.orEmpty(),
-                        state.value.kit?.sizeCapBytes,
-                        exportMode.value,
-                    )
-                    exporting.value = false
-                    export.value = built.getOrNull()
-                    failed.value = !built.isSuccess
-                    return@launch
+                    try {
+                        val built = exporter.export(
+                            kitId,
+                            state.value.kit?.name.orEmpty(),
+                            state.value.kit?.sizeCapBytes,
+                            exportMode.value,
+                        )
+                        export.value = built.getOrNull()
+                        failed.value = !built.isSuccess
+                    } finally {
+                        exporting.value = false
+                    }
+                    return@guardedLaunch
                 }
 
                 is KitAction.ChooseExportMode -> {
                     exportMode.value = action.mode
-                    return@launch
+                    return@guardedLaunch
                 }
 
                 KitAction.ExportHandled -> {
                     export.value = null
-                    return@launch
+                    return@guardedLaunch
+                }
+
+                KitAction.ShareFailed -> {
+                    export.value = null
+                    shareFailed.value = true
+                    return@guardedLaunch
                 }
 
                 KitAction.TogglePinned -> if (state.value.pinned) {
@@ -220,10 +258,12 @@ class KitViewModel(
                 }
                 KitAction.DismissError -> {
                     failed.value = false
-                    return@launch
+                    shareFailed.value = false
+                    return@guardedLaunch
                 }
             }
             failed.value = !result.isSuccess
+            if (action is KitAction.AddLine && result.isSuccess) added.update { it + 1 }
         }
     }
 

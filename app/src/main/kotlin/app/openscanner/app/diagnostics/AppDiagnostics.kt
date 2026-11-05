@@ -13,6 +13,7 @@ import app.openscanner.core.common.RingLog
 import app.openscanner.core.common.TierOverride
 import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.diagnostics.DiagnosticsReport
+import app.openscanner.core.domain.work.WorkTags
 import app.openscanner.engine.imaging.ml.MlOrientationClassifier
 import app.openscanner.engine.imaging.ml.PageCornerModel
 import app.openscanner.engine.ml.onnx.ModelSpec
@@ -99,15 +100,7 @@ class AppDiagnostics(
         val lines = runCatching {
             val everything = WorkQuery.Builder.fromStates(WorkInfo.State.entries).build()
             val infos = WorkManager.getInstance(context).getWorkInfos(everything).get()
-            infos.groupBy { info ->
-                info.tags.firstOrNull { it.startsWith("app.openscanner") }?.substringAfterLast('.') ?: "other"
-            }.toSortedMap().map { (name, group) ->
-                fun count(vararg states: WorkInfo.State) = group.count { it.state in states }
-                "$name: ${count(WorkInfo.State.RUNNING)} running, " +
-                    "${count(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED)} waiting, " +
-                    "${count(WorkInfo.State.SUCCEEDED)} done, ${count(WorkInfo.State.FAILED)} failed, " +
-                    "${count(WorkInfo.State.CANCELLED)} cancelled"
-            }.ifEmpty { listOf("nothing queued") }
+            workLines(infos.map { QueuedJob(it.state, it.tags) })
         }.getOrElse { listOf("the queue could not be read") }
         return DiagnosticsReport.Section("Background work", lines)
     }
@@ -145,3 +138,19 @@ class AppDiagnostics(
         const val MAX_PAGES_CHECKED = 300
     }
 }
+
+/** One queued job as the work summary reads it: its state and its tags. */
+internal data class QueuedJob(val state: WorkInfo.State, val tags: Set<String>)
+
+/**
+ * One line per kind of job, counted by state. A job is named by its kind tag (`os.work.<kind>`, see [WorkTags]). The old grouping looked
+ * for an `app.openscanner` prefix that no job carries, so every job landed under "other" and the kinds were lost (A13c-001).
+ */
+internal fun workLines(jobs: List<QueuedJob>): List<String> =
+    jobs.groupBy { WorkTags.kindOf(it.tags)?.key ?: "other" }.toSortedMap().map { (name, group) ->
+        fun count(vararg states: WorkInfo.State) = group.count { it.state in states }
+        "$name: ${count(WorkInfo.State.RUNNING)} running, " +
+            "${count(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED)} waiting, " +
+            "${count(WorkInfo.State.SUCCEEDED)} done, ${count(WorkInfo.State.FAILED)} failed, " +
+            "${count(WorkInfo.State.CANCELLED)} cancelled"
+    }.ifEmpty { listOf("nothing queued") }

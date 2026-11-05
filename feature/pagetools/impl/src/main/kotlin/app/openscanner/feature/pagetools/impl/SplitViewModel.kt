@@ -4,6 +4,7 @@ package app.openscanner.feature.pagetools.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.pdf.PageRanges
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.pdf.SplitMode
@@ -22,7 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 /** The ways a PDF can be split, as the screen offers them. */
 enum class SplitChoice { RANGES, EVERY, BOOKMARKS, SIZE }
@@ -40,6 +41,8 @@ data class SplitUiState(
     val previewParts: Int? = null,
     /** The pages of each part, in order, once the current choice makes them: the desk highlights each part in its own colour. */
     val pageParts: List<List<Int>>? = null,
+    /** The pages (from zero) that no part names, so the split leaves them out; the screen says so (DF1-005). */
+    val leftOutPages: List<Int> = emptyList(),
     val busy: Boolean = false,
     /** Pages written so far in the split, out of [progressTotal] (both zero until the write has counted them). */
     val progressDone: Int = 0,
@@ -52,6 +55,9 @@ data class SplitUiState(
 )
 
 sealed interface SplitAction {
+    /** Stops the split that is writing (A6b-020). */
+    data object Stop : SplitAction
+
     data class Unlock(val password: String) : SplitAction
 
     data class Choose(val choice: SplitChoice) : SplitAction
@@ -72,6 +78,8 @@ sealed interface SplitAction {
 class SplitViewModel(
     @Assisted private val documentId: DocumentId,
     private val tools: PdfToolApi,
+    /** The page pictures the desk shows, drawn the way the viewer draws them (DF1-006). */
+    private val thumbnails: PageThumbnails,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(SplitViewModel::class)
@@ -84,6 +92,9 @@ class SplitViewModel(
     }
 
     private val screen = MutableStateFlow(SplitUiState())
+
+    /** The write running now, so Stop can cancel it. */
+    private var writing: Job? = null
     val state: StateFlow<SplitUiState> = screen.asStateFlow()
 
     private var opened: OpenedPdf? = null
@@ -112,6 +123,7 @@ class SplitViewModel(
 
             is SplitAction.SetTargetMb -> edited { it.copy(targetMbText = action.text) }
             SplitAction.Split -> split()
+            SplitAction.Stop -> stop()
             SplitAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
         }
     }
@@ -123,7 +135,7 @@ class SplitViewModel(
 
     private fun open(password: String?) {
         screen.update { it.copy(status = OrganizeStatus.LOADING, errorKey = null) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("SplitViewModel.open") {
             when (val result = tools.openForTool(documentId, password)) {
                 is OpenState.Ready -> {
                     opened = result.opened
@@ -149,18 +161,27 @@ class SplitViewModel(
         val document = opened ?: return
         val current = screen.value
         if (current.choice == SplitChoice.SIZE) {
-            screen.update { it.copy(previewParts = null, pageParts = null) }
+            screen.update { it.copy(previewParts = null, pageParts = null, leftOutPages = emptyList()) }
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("SplitViewModel.refreshPreview") {
             val plan = SplitPlanner.plan(modeOf(current), document.info) { error("a preview never measures pages") }
             val parts = (plan as? SplitPlan.Parts)?.parts?.size
             // An empty field is not yet wrong: the preview says nothing until something is typed, rather than greeting the person
             // with "That page range does not fit" on a field they have not touched.
             val reason = (plan as? SplitPlan.Invalid)?.reasonKey?.takeUnless { it == PageRanges.REASON_EMPTY }
             val pageParts = (plan as? SplitPlan.Parts)?.parts
-            screen.update { it.copy(previewParts = parts, pageParts = pageParts, errorKey = reason) }
+            // The pages no part names are left out of the split, so the screen names them (DF1-005).
+            val covered = pageParts.orEmpty().flatten().toSet()
+            val leftOut = if (pageParts == null) emptyList() else (0 until document.info.pageCount).filter { it !in covered }
+            screen.update { it.copy(previewParts = parts, pageParts = pageParts, leftOutPages = leftOut, errorKey = reason) }
         }
+    }
+
+    /** The picture of page [pageIndex] (from zero) at [widthPx] wide, or null when it has none. Call it off the main thread. */
+    suspend fun pagePicture(pageIndex: Int, widthPx: Int): String? {
+        val document = opened ?: return null
+        return thumbnails.picture(documentId, document.password, pageIndex, widthPx)
     }
 
     private fun split() {
@@ -179,7 +200,7 @@ class SplitViewModel(
                 oversizedPages = emptyList(),
             )
         }
-        viewModelScope.launch {
+        writing = viewModelScope.launchSafely("SplitViewModel.split") {
             val result = tools.split(documentId, document.password, document.info, mode) { done, total ->
                 screen.update { it.copy(progressDone = done, progressTotal = total) }
             }
@@ -197,6 +218,17 @@ class SplitViewModel(
         }
     }
 
+    /**
+     * Stops the split that is writing. The parts are cancelled and the screen says nothing was changed; a part already adopted is kept
+     * once A6b-030 lands (the adoption is then non-cancellable).
+     */
+    private fun stop() {
+        val job = writing ?: return
+        writing = null
+        job.cancel()
+        screen.update { it.copy(busy = false, progressDone = 0, progressTotal = 0, errorKey = REASON_STOPPED, failedWrite = false) }
+    }
+
     companion object {
         /** The split mode the current choice and text describe. A text that is not a number becomes a mode the planner refuses. */
         fun modeOf(state: SplitUiState): SplitMode = when (state.choice) {
@@ -211,6 +243,24 @@ class SplitViewModel(
             val value = megabytes.trim().replace(',', '.').toDoubleOrNull() ?: return 0L
             if (value <= 0.0 || value > MAX_MEGABYTES) return 0L
             return (value * BYTES_PER_MEGABYTE).toLong()
+        }
+
+        /**
+         * The pages as the person reads them, from one: consecutive pages join as a range, so [2, 3, 4, 6] reads "2-4, 6". Pure, so
+         * it is tested on the JVM.
+         */
+        fun pageRunsText(pagesFromZero: List<Int>): String {
+            val numbers = pagesFromZero.map { it + 1 }.sorted()
+            val runs = ArrayList<String>()
+            var start = 0
+            for (i in numbers.indices) {
+                val endsRun = i == numbers.lastIndex || numbers[i + 1] != numbers[i] + 1
+                if (endsRun) {
+                    runs += if (start == i) "${numbers[start]}" else "${numbers[start]}-${numbers[i]}"
+                    start = i + 1
+                }
+            }
+            return runs.joinToString(", ")
         }
 
         const val BYTES_PER_MEGABYTE = 1_048_576.0

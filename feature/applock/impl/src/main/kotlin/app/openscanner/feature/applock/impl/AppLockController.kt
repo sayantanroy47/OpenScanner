@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.applock.impl
 
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.security.SecuritySettings
 import app.openscanner.core.security.applock.AppLockMachine
@@ -35,9 +36,10 @@ import kotlinx.coroutines.withContext
  * person's decisions to storage. The switches live in [TypedSettingsStore]; the PIN's salted hash lives in the
  * [SecretStore], so it is sealed under the Keystore-wrapped key like every other secret.
  *
- * **Changing the lock needs authentication, and the rule is enforced here, not only on screen.** Turning the lock off,
- * changing the PIN, the timeout or the biometric switch take an [Authorization], which only [verifyPin] or
- * [biometricPassed] make, and which lasts [AUTHORIZATION_MILLIS]. A caller without one is refused.
+ * **Changing the lock needs the PIN, and the rule is enforced here, not only on screen.** Turning the lock off, changing
+ * the PIN, the timeout or the biometric switch take an [Authorization], which only a correct [verifyPin] makes, and which
+ * lasts [AUTHORIZATION_MILLIS]. A caller without one is refused. A biometric success opens a locked app ([biometricUnlocked])
+ * but makes no authorization: a biometric is a way in, never a way to change what the lock protects (A11-010).
  *
  * @param biometricAvailable whether the device has a strong biometric enrolled right now. A function, because it is asked
  *   again each time the state is published: enrolling a fingerprint while the app runs must take effect.
@@ -74,7 +76,7 @@ class AppLockController(
     val securitySettings: StateFlow<SecuritySettings> = current.asStateFlow()
 
     /** Reads the stored settings and decides the first state. Called once, at process start. */
-    fun start(): Job = scope.launch {
+    fun start(): Job = scope.launchSafely("applock.start") {
         // A settings file that cannot be read must not read as "no lock": the default has the lock off. It starts locked
         // instead, and a PIN check that later reads the settings and finds no lock set opens it (see [verifyPin]).
         val read = settings.getOrNull()
@@ -151,8 +153,11 @@ class AppLockController(
         } else {
             val failures = stored.failedAttempts + 1
             val delay = AttemptBackoff.delayAfter(failures)
-            settings.update { it.copy(failedAttempts = failures, lockedUntilEpochMillis = 0L) }
+            // When the counter cannot be saved, the check says it could not be checked, so the person is told to try again rather
+            // than shown a wrong PIN that was never counted (A14b-007). The wait is written first, so the delay still applies.
+            val saved = settings.tryUpdate { it.copy(failedAttempts = failures, lockedUntilEpochMillis = 0L) }
             if (delay > 0) writeWait(WaitRecord(failures, clock.elapsedMillis(), clock.bootWallMillis(), delay))
+            if (!saved) return@withLock PinCheck.Unavailable
             PinCheck.Wrong(
                 freeAttemptsLeft = (AttemptBackoff.FREE_ATTEMPTS - failures).coerceAtLeast(0),
                 waitMillis = delay,
@@ -161,12 +166,11 @@ class AppLockController(
     }
 
     /**
-     * Called after the system biometric prompt has succeeded. Unlocks the app if it is locked, and returns an
-     * [Authorization] for the changes that need one.
+     * Called after the system biometric prompt has succeeded on the lock screen. Unlocks the app and nothing more: it
+     * makes no [Authorization], so a biometric cannot turn the lock off, change the PIN or the timeout (A11-010).
      */
-    fun biometricPassed(): Authorization {
+    fun biometricUnlocked() {
         transition { AppLockMachine.unlocked(it) }
-        return newAuthorization()
     }
 
     /**
@@ -178,12 +182,15 @@ class AppLockController(
         val record = withContext(Dispatchers.Default) { hasher.hash(pin) }
         // The PIN is sealed before the switch is turned on. The other order would leave a lock with no PIN to open it.
         secrets.put(PIN_NAME, record.encodeToByteArray())
-        settings.update { stored ->
+        // A wait left by an earlier lock's wrong PINs must not carry over to this one.
+        clearWait()
+        // Screenshots are blocked by default once a lock is set up (A11b-008). The person can allow them again in Security.
+        settings.update {
             SecuritySettings(
                 lockEnabled = true,
                 lockTimeout = timeout.name,
                 biometricUnlock = biometric && biometricAvailable(),
-                blockScreenshots = stored.blockScreenshots,
+                blockScreenshots = true,
             )
         }
         transition { AppLockMachine.enabled(it) }
@@ -200,6 +207,7 @@ class AppLockController(
         if (!isAuthorized(authorization)) return@withLock false
         settings.update { it.copy(lockEnabled = false, biometricUnlock = false, failedAttempts = 0, lockedUntilEpochMillis = 0L) }
         secrets.remove(PIN_NAME)
+        clearWait()
         transition { AppLockMachine.disabled(it) }
         true
     }
@@ -211,6 +219,36 @@ class AppLockController(
         secrets.put(PIN_NAME, record.encodeToByteArray())
         settings.update { it.copy(failedAttempts = 0, lockedUntilEpochMillis = 0L) }
         clearWait()
+        true
+    }
+
+    /**
+     * Turns the lock off when the stored PIN cannot be read on this phone, and keeps every document (A11b-007). Clearing the app's
+     * data was the only other way past such a PIN, and it deletes the documents. The lock screen asks the person to confirm first.
+     *
+     * Refused, and nothing changes, while the PIN can be read: a readable PIN is the way to turn the lock off, and a reset must not
+     * go around it. The record is read again here, under [writes], so a reset cannot race a PIN change.
+     *
+     * The PIN record goes first. If it cannot be removed, nothing else changes. The switches go next; if that write is refused, the
+     * lock stays on with no PIN and the reset can be tried again. The screenshot choice is kept.
+     */
+    suspend fun resetUnreadableLock(): Boolean = writes.withLock {
+        if (readRecord() != null) return@withLock false
+        val removed = try {
+            secrets.remove(PIN_NAME)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            false
+        }
+        if (!removed) return@withLock false
+        clearWait()
+        val switched = settings.tryUpdate {
+            it.copy(lockEnabled = false, biometricUnlock = false, failedAttempts = 0, lockedUntilEpochMillis = 0L)
+        }
+        if (!switched) return@withLock false
+        transition { AppLockMachine.disabled(it) }
         true
     }
 

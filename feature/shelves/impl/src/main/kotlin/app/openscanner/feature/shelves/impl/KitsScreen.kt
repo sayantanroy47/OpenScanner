@@ -14,9 +14,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -67,6 +69,7 @@ fun KitsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     KitsContent(
         state = state,
+        onDismissError = { viewModel.onAction(KitsAction.DismissError) },
         onCreate = { name, template, cap -> viewModel.onAction(KitsAction.Create(name, template, cap)) },
         onBack = onBack,
         onOpenKit = onOpenKit,
@@ -82,9 +85,18 @@ internal fun KitsContent(
     onBack: () -> Unit,
     onOpenKit: (KitId) -> Unit,
     modifier: Modifier = Modifier,
+    onDismissError: (() -> Unit)? = null,
 ) {
-    var name by remember { mutableStateOf("") }
+    // Saved, not remembered: a kit name being typed survives a rotation (library-organise #26).
+    var name by rememberSaveable { mutableStateOf("") }
     var template by remember { mutableStateOf<KitTemplate?>(null) }
+    var pendingAdd by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.added) {
+        val sent = pendingAdd ?: return@LaunchedEffect
+        if (name == sent) name = ""
+        pendingAdd = null
+    }
+
     var cap by remember { mutableStateOf<Long?>(null) }
     OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_shelves_impl_kits_title),
@@ -92,37 +104,42 @@ internal fun KitsContent(
         modifier = modifier,
         meta = stringResource(R.string.os_feature_shelves_impl_kits_subtitle),
     ) { contentModifier ->
-        Column(contentModifier) {
-            OsBanner(visible = state.failed) {
-                Text(
-                    text = stringResource(R.string.os_feature_shelves_impl_error_generic),
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
-            NewKitForm(
-                name = name,
-                onName = { name = it },
-                template = template,
-                onTemplate = { template = it },
-                cap = cap,
-                onCap = { cap = it },
-                canCreate = name.isNotBlank(),
-                onCreate = {
-                    onCreate(name, template, cap)
-                    name = ""
-                },
-            )
-            if (state.loaded && state.kits.isEmpty()) {
-                OsEmptyState(
-                    title = stringResource(R.string.os_feature_shelves_impl_kits_empty_title),
-                    message = stringResource(R.string.os_feature_shelves_impl_kits_empty_message),
-                    icon = OsIcons.Pages,
-                )
-            }
-            LazyColumn {
-                items(state.kits, key = { it.id.value }) { kit ->
-                    KitRow(kit = kit, onClick = { onOpenKit(kit.id) })
+        // One list: the form, the empty note and the kits scroll together, so a large font cannot push the kits off the screen.
+        LazyColumn(contentModifier) {
+            item {
+                OsBanner(visible = state.failed, onDismiss = onDismissError) {
+                    Text(
+                        text = stringResource(R.string.os_feature_shelves_impl_error_generic),
+                        modifier = Modifier.padding(16.dp),
+                    )
                 }
+            }
+            item {
+                NewKitForm(
+                    name = name,
+                    onName = { name = it },
+                    template = template,
+                    onTemplate = { template = it },
+                    cap = cap,
+                    onCap = { cap = it },
+                    canCreate = name.isNotBlank(),
+                    onCreate = {
+                        pendingAdd = name
+                        onCreate(name, template, cap)
+                    },
+                )
+            }
+            if (state.loaded && state.kits.isEmpty()) {
+                item {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_shelves_impl_kits_empty_title),
+                        message = stringResource(R.string.os_feature_shelves_impl_kits_empty_message),
+                        icon = OsIcons.Pages,
+                    )
+                }
+            }
+            items(state.kits, key = { it.id.value }) { kit ->
+                KitRow(kit = kit, onClick = { onOpenKit(kit.id) })
             }
         }
     }

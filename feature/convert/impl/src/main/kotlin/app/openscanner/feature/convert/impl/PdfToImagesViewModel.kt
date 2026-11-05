@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** What the PDF to pictures screen shows. */
 data class PdfToImagesUiState(
@@ -44,6 +45,8 @@ data class PdfToImagesUiState(
     /** Page progress while saving: how many pages are done out of how many. */
     val progressDone: Int = 0,
     val progressTotal: Int = 0,
+    /** True when the person stopped a ZIP save before its last page: the archive holds only the pages written, and [saved] says how many. */
+    val stopped: Boolean = false,
 )
 
 /** Everything the PDF to pictures screen can ask for. */
@@ -65,6 +68,9 @@ sealed interface PdfToImagesAction {
 
     /** Saves one picture per selected page into the folder [sink] writes to. */
     data class SaveFolder(val sink: PictureSink) : PdfToImagesAction
+
+    /** Stops a ZIP save before its next page: the archive is finished with the pages written so far (A5-018). */
+    data object StopZip : PdfToImagesAction
 
     data object Reset : PdfToImagesAction
 }
@@ -115,7 +121,8 @@ class PdfToImagesViewModel
                 is PdfToImagesAction.SetAsZip -> options { it.copy(asZip = action.asZip) }
                 is PdfToImagesAction.SaveZip -> saveZip(action.output)
                 is PdfToImagesAction.SaveFolder -> saveFolder(action.sink)
-                PdfToImagesAction.Reset -> state.update { it.copy(phase = ConvertPhase.Choosing, saved = 0) }
+                PdfToImagesAction.StopZip -> stopRequested.set(true)
+                PdfToImagesAction.Reset -> state.update { it.copy(phase = ConvertPhase.Choosing, saved = 0, stopped = false) }
             }
         }
 
@@ -133,10 +140,26 @@ class PdfToImagesViewModel
                     return@launch
                 }
                 val count = pdfToImages.pageCount(staged.file)
-                val phase = if (count > 0) {
-                    ConvertPhase.Choosing
-                } else {
-                    ConvertPhase.Failed(ConversionFailure.NO_PAGES)
+                // Zero pages means the PDF would not open (a password, or damage): that is what the person needs to hear. Such a file is
+                // not kept as the chosen one, so the screen offers no save of it and does not name it as a document of no pages.
+                if (count <= 0) {
+                    val reason = pdfToImages.failureOf(staged.file)
+                    val previous = state.getAndUpdate {
+                        it.copy(
+                            source = null,
+                            pageCount = 0,
+                            options = it.options.copy(pages = PageRange.All),
+                            pagesText = "",
+                            pagesValid = true,
+                            phase = ConvertPhase.Failed(reason),
+                            saved = 0,
+                        )
+                    }.source
+                    withContext(dispatchers.io) {
+                        previous?.file?.delete()
+                        staged.file.delete()
+                    }
+                    return@launch
                 }
                 // The file replaced is taken in the same step that installs the new one, so two picks in a row each delete the
                 // file the other one replaced rather than the same old file.
@@ -147,7 +170,7 @@ class PdfToImagesViewModel
                         options = it.options.copy(pages = PageRange.All),
                         pagesText = "",
                         pagesValid = true,
-                        phase = phase,
+                        phase = ConvertPhase.Choosing,
                         saved = 0,
                     )
                 }.source
@@ -166,10 +189,24 @@ class PdfToImagesViewModel
             }
         }
 
+        /** Set by [PdfToImagesAction.StopZip]; read between pages by the ZIP save, which then finishes the archive it has. */
+        private val stopRequested = AtomicBoolean(false)
+
         private fun saveZip(output: OutputStream) {
             val started = save { source, options ->
                 val zipped = options.copy(asZip = true)
-                pdfToImages.exportZip(source.file, baseNameOf(source), zipped, output, ::reportProgress)
+                val archive = pdfToImages.exportZip(
+                    source.file,
+                    baseNameOf(source),
+                    zipped,
+                    output,
+                    ::reportProgress,
+                    stop = { stopRequested.get() },
+                )
+                // The total is told even when the stop came before the first page, so "stopped" is judged against the pages asked for:
+                // with no page written the progress had never reported it, and a stop at once read as a finished save of no pictures.
+                reportProgress(archive.written, archive.total)
+                archive.written
             }
             // A save that did not start must still close the stream the provider opened for it, or the file is never finished.
             if (!started) runCatching { output.close() }
@@ -187,15 +224,21 @@ class PdfToImagesViewModel
             val current = state.value
             val source = current.source ?: return false
             if (!current.pagesValid || current.phase == ConvertPhase.Working) return false
-            state.update { it.copy(phase = ConvertPhase.Working, progressDone = 0, progressTotal = 0, saved = 0) }
+            stopRequested.set(false)
+            state.update { it.copy(phase = ConvertPhase.Working, progressDone = 0, progressTotal = 0, saved = 0, stopped = false) }
             viewModelScope.launch {
                 try {
                     val written = write(source, current.options)
-                    state.update { it.copy(phase = ConvertPhase.Done, saved = written) }
+                    // A save the person stopped before its last page says so; its archive is complete as far as it goes.
+                    state.update {
+                        it.copy(phase = ConvertPhase.Done, saved = written, stopped = stopRequested.get() && written < it.progressTotal)
+                    }
                 } catch (failure: ConversionException) {
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (memory: OutOfMemoryError) {
+                    state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.ARCHIVE_TOO_LARGE)) }
                 } catch (unexpected: Exception) {
                     // Anything else must not leave the screen on Working: it is reported as a failed write.
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.WRITE_FAILED)) }

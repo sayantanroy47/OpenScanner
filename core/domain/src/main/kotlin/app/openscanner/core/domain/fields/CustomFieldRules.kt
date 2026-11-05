@@ -92,7 +92,7 @@ object CustomFieldRules {
     }.getOrNull()
 
     private val MONEY = Regex(
-        """(?i)\s*(€|EUR|\$|USD|£|GBP)?\s*(-?[\d][\d.,\s]*)\s*(€|EUR|\$|USD|£|GBP)?\s*""",
+        """(?iu)\s*(€|EUR|\$|USD|£|GBP)?\s*(-?[\d][\d.,\s]*)\s*(€|EUR|\$|USD|£|GBP)?\s*""",
     )
 
     /** An amount with an optional currency before or after it, written in the canonical form `12.50 EUR`. */
@@ -158,7 +158,7 @@ object LabelledValues {
     fun find(label: String, pages: List<ExtractionPage>): LabelledValue? {
         val name = label.trim()
         if (name.isEmpty()) return null
-        val pattern = Regex("""(?i)(?<!\p{L})${Regex.escape(name)}(?!\p{L})\s*[:#.\-]?\s*(\S.*)$""")
+        val pattern = Regex("""(?iu)(?<!\p{L})${Regex.escape(name)}(?!\p{L})\s*[:#.\-]?\s*(\S.*)$""")
         for (page in pages.sortedBy { it.pageIndex }) {
             for (line in page.text.lines) {
                 val text = line.text

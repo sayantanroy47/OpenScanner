@@ -51,6 +51,12 @@ object EntityFinder {
             val shown = match.value.trim()
             take(Hit(EntityKind.AMOUNT, match.range.first, match.range.first + shown.length, shown, shown))
         }
+        // A total written under its label with no currency sign, as a receipt prints it. It is taken after the sums that carry one,
+        // so `EUR 14,56` stays one amount, and only a number the label introduces is read.
+        LABELLED_AMOUNT.findAll(text).forEach { match ->
+            val number = match.groups[1] ?: return@forEach
+            take(Hit(EntityKind.AMOUNT, number.range.first, number.range.last + 1, number.value, number.value))
+        }
         PHONE.findAll(text).forEach { match ->
             val shown = match.value.trim()
             val digits = shown.count { it.isDigit() }
@@ -108,14 +114,14 @@ object EntityFinder {
 
     /** A word that names a phone number, at the end of the text just before it. */
     private val PHONE_LABEL = Regex(
-        """(?i)(?:tel|telefon|telephone|telefonnummer|t[ée]l[ée]phone|t[ée]l|phone|ph|mobile|mobil|mob|cell|call|fax|handy|rufnummer)""" +
+        """(?iu)(?:tel|telefon|telephone|telefonnummer|t[ée]l[ée]phone|t[ée]l|phone|ph|mobile|mobil|mob|cell|call|fax|handy|rufnummer)""" +
             """\.?\s*[:#.]?\s*$""",
     )
 
     private val EMAIL = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}""")
 
     private val URL = Regex(
-        """(?i)\b(?:https?://|www\.)[^\s<>"',;]+|""" +
+        """(?iu)\b(?:https?://|www\.)[^\s<>"',;]+|""" +
             """\b[a-z0-9][a-z0-9\-]*(?:\.[a-z0-9\-]+)*\.(?:com|org|net|io|co|in|uk|de|fr|info|biz|app|dev|ai|us|ca|au|eu|me|edu|gov)""" +
             """(?:/[^\s<>"',;]*)?\b""",
     )
@@ -125,8 +131,19 @@ object EntityFinder {
      * one line: a code at the end of one line and a number at the start of the next are two things, not one amount.
      */
     private val AMOUNT = Regex(
-        """(?i)(?<![\p{L}\d])(?:(?:€|£|[$]|¥|₹|CHF|EUR|USD|GBP|INR|AUD|CAD|JPY)[ \t\u00A0]?\d{1,3}(?:[.,' ]\d{3})*(?:[.,]\d{1,2})?|""" +
+        """(?iu)(?<![\p{L}\d])(?:(?:€|£|[$]|¥|₹|CHF|EUR|USD|GBP|INR|AUD|CAD|JPY)[ \t\u00A0]?\d{1,3}(?:[.,' ]\d{3})*(?:[.,]\d{1,2})?|""" +
             """\d{1,3}(?:[.,' ]\d{3})*(?:[.,]\d{1,2})?[ \t\u00A0]?(?:€|£|EUR|USD|GBP|INR|CHF|AUD|CAD|kr|zł|Kč)(?!\p{L}))(?!\d)""",
+    )
+
+    /**
+     * A total under its label, with no currency sign: `TOTAL 14.56`, `SUMME 14,56`, `Amount due: 1.250,00`. The number must have two
+     * decimals, so a count (`Total 3 items`) is not an amount, and it must not run on into a date (`Total due 17.10.2026`). Only the
+     * number is kept, so the label is left out of the amount's text.
+     */
+    private val LABELLED_AMOUNT = Regex(
+        """(?iu)(?<!\p{L})(?:grand\s+total|sub\s?total|total\s+(?:due|amount|payable)|amount\s+due|balance\s+due|total|""" +
+            """summe|gesamtbetrag|gesamt|betrag|montant\s+(?:total|dû|du)|total\s+à\s+payer|montant|totale|importe\s+total|importe|""" +
+            """total\s+a\s+pagar|suma|somme|to\s+pay)(?!\p{L})[^\n\d]{0,12}(\d{1,3}(?:[.,' \u00A0]\d{3})*[.,]\d{2})(?!\d|[.,]\d)""",
     )
 
     /**
@@ -138,13 +155,16 @@ object EntityFinder {
         """(?<![\p{L}\d@+])(?:\+\d{7,15}|\+?\d{1,4}[ \t\u00A0.\-]?\(?\d{1,4}\)?(?:[ \t\u00A0.\-]\d{2,8}){1,4})(?![\p{L}\d@])""",
     )
 
-    /** A street address: a house number and a street word, or a German street and its number. */
-    private val STREET = Regex(
+    /**
+     * A street address: a house number and a street word, or a German street and its number. Internal, because the share-safe
+     * check finds postal addresses with the same pattern (A3-015), so the two never disagree on what an address is.
+     */
+    internal val STREET = Regex(
         // A house number, then a capitalised street name, then the street word. The name is required, so `Send 2 via post` is not an
         // address; the street word is matched without regard to case.
         """\b\d{1,5}[a-zA-Z]?,?\s+(?:\p{Lu}[\p{L}'.\-]*\s+){1,3}?""" +
-            """(?i:street|st|road|rd|avenue|ave|lane|ln|drive|dr|way|boulevard|blvd|place|square|close|terrace|""" +
+            """(?iu:street|st|road|rd|avenue|ave|lane|ln|drive|dr|way|boulevard|blvd|place|square|close|terrace|""" +
             """straße|strasse|str|weg|platz|gasse|allee|rue|calle|via|viale|corso|laan|plein)\b\.?|""" +
-            """\b(?i:[\p{L}\-]*(?:straße|strasse|gasse|weg|platz|allee)\s+\d{1,5}[a-z]?)\b""",
+            """\b(?iu:[\p{L}\-]*(?:straße|strasse|gasse|weg|platz|allee)\s+\d{1,5}[a-z]?)\b""",
     )
 }

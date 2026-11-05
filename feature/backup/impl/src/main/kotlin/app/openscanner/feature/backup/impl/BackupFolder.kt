@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 
 /**
@@ -24,6 +25,9 @@ interface BackupFolder {
 
     /** Removes [id]. A file that is already gone is not an error. */
     fun delete(id: String)
+
+    /** A stream that reads [id] back, to check it was stored whole; null when the provider will not open it. */
+    fun open(id: String): InputStream?
 }
 
 /** A folder picked with ACTION_OPEN_DOCUMENT_TREE, whose grant the picker persisted. */
@@ -67,6 +71,9 @@ class SafBackupFolder(
     override fun delete(id: String) {
         runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(treeUri, id)) }
     }
+
+    override fun open(id: String): InputStream? =
+        resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(treeUri, id))
 
     companion object {
         /** A plain binary type, so no provider adds an extension of its own to the name. */

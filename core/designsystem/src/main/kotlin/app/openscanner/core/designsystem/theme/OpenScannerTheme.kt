@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.designsystem.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
@@ -19,11 +20,23 @@ import androidx.compose.ui.unit.dp
  * The app theme: resolves an [OsThemeSpec] and maps it onto Material 3 so Material components follow
  * our tokens instead of their own defaults (ADR-0015).
  */
+/**
+ * The best glass this device can draw, for a caller that does not choose a tier. The default used to be FULL, which put the
+ * blur on a phone below Android 12 for any caller that left the parameter out; the ceiling is what the device can render.
+ */
+fun deviceGlassCeiling(): GlassTier = GlassPolicy(
+    apiLevel = Build.VERSION.SDK_INT,
+    batterySaver = false,
+    reducedTransparency = false,
+    lowRamDevice = false,
+    userPreference = GlassTierPreference.AUTO,
+).resolve()
+
 @Composable
 fun OpenScannerTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     themeFamily: String = ThemeRegistry.QUIET_GLASS,
-    glassTier: GlassTier = GlassTier.FULL,
+    glassTier: GlassTier = deviceGlassCeiling(),
     reduceMotion: Boolean = false,
     forceDark: Boolean? = null,
     content: @Composable () -> Unit,
@@ -45,7 +58,7 @@ fun OpenScannerTheme(
 @Composable
 fun OpenScannerThemeForced(
     dark: Boolean,
-    glassTier: GlassTier = GlassTier.FULL,
+    glassTier: GlassTier = deviceGlassCeiling(),
     reduceMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {

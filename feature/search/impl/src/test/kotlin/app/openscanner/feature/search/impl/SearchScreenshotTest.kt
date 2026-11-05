@@ -195,6 +195,35 @@ class SearchScreenshotTest(
         screenshot.capture(named("search_results"))
     }
 
+    @Test
+    fun searchActionsLeadResults() {
+        // A short word that names many tools and settings, and documents too (N2, device pass D5-002). The actions are the result
+        // list's first rows and scroll with it: they sat in a fixed column above it, and the list kept a strip under the dock that
+        // could be neither read nor scrolled. The baseline shows the actions at the top of the list and the list's first rows below.
+        setMainDispatcher()
+        val actions = (1..6).map { n ->
+            FindCandidate<() -> Unit>(title = "Total tool $n", subtitle = "What tool $n does", words = emptyList(), value = {})
+        }
+        screenshot.setContent {
+            SearchScreen(
+                viewModel = viewModel(
+                    indexed = 12,
+                    words = listOf(
+                        wordHit(pageId = "p1", title = "Invoice March", snippet = "…amount [total] due…"),
+                        wordHit(pageId = "p2", title = "Invoice April", snippet = "…[total] 4471…"),
+                    ),
+                ),
+                topLevel = true,
+                actionCandidates = actions,
+            )
+        }
+        val model = lastViewModel!!
+        model.onAction(SearchAction.SetQuery("total"))
+        advancePastDebounce()
+        assertTrue(model.uiState.value.results.isNotEmpty(), "the results must have arrived, or the actions sit over the prompt")
+        screenshot.capture(named("search_actions_results"))
+    }
+
     /**
      * A view model over a fake DAO.
      *
@@ -362,7 +391,8 @@ class SearchScreenshotTest(
         pageId = pageId,
         documentId = "d_$pageId",
         title = title,
-        snippet = snippet,
+        // The index marks a match with control characters (SearchDao); the readable fixture brackets become those marks.
+        snippet = snippet.replace('[', '\u0001').replace(']', '\u0002'),
         score = -1.0,
         titleMatched = titleHit,
         updatedAt = 0L,

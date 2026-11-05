@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.migration.impl
 
+import app.openscanner.core.model.CsvCell
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -73,6 +74,9 @@ object LibraryJson {
  * The columns are `id,title,created,updated,folder,tags,color,pages,fields`. Tags are joined with `;`. Fields are written as
  * `key=value` pairs joined with `;`. A value that contains a comma, a double quote or a line break is wrapped in double quotes,
  * and each double quote inside it is doubled. Rows end in CRLF, as the RFC asks.
+ *
+ * A text cell that a spreadsheet would run as a formula (it starts with `=`, `+`, `-`, `@`, a tab or a carriage return) gets an
+ * apostrophe in front, through [CsvCell]. The titles and fields come from recognised text, so this is the one place they are safe.
  */
 object LibraryCsv {
     const val HEADER: String = "id,title,created,updated,folder,tags,color,pages,fields"
@@ -80,14 +84,14 @@ object LibraryCsv {
     fun row(record: LibraryRecord): String {
         val columns = listOf(
             record.id,
-            record.title,
+            CsvCell.safe(record.title),
             record.created,
             record.updated,
-            record.folder.orEmpty(),
-            record.tags.joinToString(";"),
-            record.color.orEmpty(),
+            CsvCell.safe(record.folder.orEmpty()),
+            CsvCell.safe(record.tags.joinToString(";")),
+            CsvCell.safe(record.color.orEmpty()),
             record.pages.toString(),
-            record.fields.entries.joinToString(";") { "${it.key}=${it.value}" },
+            CsvCell.safe(record.fields.entries.joinToString(";") { "${it.key}=${it.value}" }),
         )
         return columns.joinToString(",") { escape(it) } + "\r\n"
     }

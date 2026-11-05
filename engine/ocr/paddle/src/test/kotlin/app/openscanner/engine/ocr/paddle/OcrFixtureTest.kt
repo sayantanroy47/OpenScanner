@@ -202,6 +202,49 @@ class OcrFixtureTest {
         assertThat(result.lines.take(firstRight).all { it.bounds!![0] < 0.4f }).isTrue()
     }
 
+    /** [image] turned [quarters] quarter turns clockwise, as a page reaches the recogniser when its orientation was missed. */
+    private fun turned(image: PixelImage, quarters: Int): PixelImage {
+        var w = image.width
+        var h = image.height
+        var px = image.argb
+        repeat(quarters) {
+            val out = IntArray(w * h)
+            // Clockwise: the source pixel (x, y) lands at (h - 1 - y, x) in a picture h wide.
+            for (y in 0 until h) for (x in 0 until w) out[x * h + (h - 1 - y)] = px[y * w + x]
+            px = out
+            val t = w
+            w = h
+            h = t
+        }
+        return PixelImage(w, h, px)
+    }
+
+    @Test
+    fun a_page_upside_down_or_on_its_side_is_read_the_right_way_round_and_says_how_it_was_turned() {
+        // The 2026-10-31 device pass: an upside-down worksheet was read as "¿snonuquco pasand o" (A3-001, round 3).
+        val page = pages().first { it.file == "prose_georgia.png" }
+        val png = ImageIO.read(File("src/test/resources/ocr/${page.file}"))
+        val pixels = IntArray(png.width * png.height)
+        png.getRGB(0, 0, png.width, png.height, pixels, 0, png.width)
+        val upright = PixelImage(png.width, png.height, pixels)
+        val reader = pipeline()
+        val failures = mutableListOf<String>()
+        for (quarters in 1..3) {
+            val result = reader.recognise(turned(upright, quarters), page.file, "en", "paddleocr", "test")
+            val error = cer(page, result)
+            println("TURNED ${quarters * 90}: CER ${"%.4f".format(error)}, text turn ${result.textTurn}")
+            if (error > CLEAN_LIMIT) failures += "${quarters * 90}: CER ${"%.3f".format(error)}"
+            if (result.textTurn != quarters * 90) failures += "${quarters * 90}: text turn ${result.textTurn}"
+        }
+        assertThat(failures).isEmpty()
+    }
+
+    @Test
+    fun an_upright_page_says_it_is_upright() {
+        val page = pages().first { it.file == "two_columns.png" }
+        assertThat(read(page).textTurn).isEqualTo(0)
+    }
+
     @Test
     fun the_dictionary_matches_the_models_output() {
         val dictionary = dictionary()

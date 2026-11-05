@@ -55,6 +55,15 @@ class RestoreSwapTest {
     }
 
     @Test
+    fun `a staged library that was never confirmed is put aside at the next start`() {
+        assertThat(layout.stagedDatabase.isFile).isTrue()
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.NONE)
+        assertThat(layout.staging.exists()).isFalse()
+        assertThat(layout.database.readText()).isEqualTo("old db")
+        assertThat(live("docs/old/page.jpg").readText()).isEqualTo("old page")
+    }
+
+    @Test
     fun `a confirmed restore replaces the database and the files, drops the old WAL, and keeps the old library aside`() {
         swap.markPending()
         assertThat(swap.isPending()).isTrue()
@@ -85,6 +94,30 @@ class RestoreSwapTest {
         assertThat(layout.state.exists()).isFalse()
         repeat(3) { assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.NONE) }
         assertThat(layout.database.readText()).isEqualTo("new db")
+    }
+
+    @Test
+    fun `a swap that finished stays applied when its outcome note cannot be written`() {
+        swap.markPending()
+        // The outcome file cannot be replaced: a non-empty directory sits where it goes.
+        File(layout.outcome, "blocker.txt").apply { parentFile?.mkdirs() }.writeText("x")
+
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.APPLIED)
+
+        assertThat(layout.database.readText()).isEqualTo("new db")
+        assertThat(live("docs/new/page.jpg").readText()).isEqualTo("new page")
+        assertThat(File(layout.rollback, "db/openscanner.db").readText()).isEqualTo("old db")
+    }
+
+    @Test
+    fun `clearing the rollback moves it aside whole, so no half of the old library is left in place`() {
+        swap.markPending()
+        swap.applyIfAny()
+
+        swap.clearRollback()
+
+        assertThat(layout.rollback.exists()).isFalse()
+        assertThat(layout.trash.listFiles().orEmpty().map { it.name }.any { it.startsWith("rollback-") }).isTrue()
     }
 
     @Test

@@ -26,6 +26,22 @@ interface ImageOps {
     suspend fun warp(jpeg: ByteArray, quad: Quad, outWidthPx: Int): WarpResult
 
     /**
+     * Straightens [jpeg] at the page's own resolution (A2-D04, [RenderSize.native]): as large as the page measures in the
+     * photograph, never enlarged, at most [maxShortEdgePx] on its short edge, times [scale] for a preview. An
+     * implementation that cannot measure the page asks [warp] for the cap.
+     *
+     * [focalOfLongEdge] is the camera's focal length as a share of the photograph's long edge ([CameraFocal]), when the
+     * capture recorded it: the page's true shape then comes from it instead of being recovered from the corners (S1-D01).
+     */
+    suspend fun warpNative(
+        jpeg: ByteArray,
+        quad: Quad,
+        maxShortEdgePx: Int = RenderSize.MAX_SHORT_EDGE,
+        scale: Float = 1f,
+        focalOfLongEdge: Float? = null,
+    ): WarpResult = warp(jpeg, quad, (maxShortEdgePx * scale).toInt())
+
+    /**
      * Looks at the page at a small size and reports what an automatic enhancement needs to decide (M1 1.6-03): the
      * luminance plane for the histogram, and the two chroma planes for "does this page have colour in it".
      */
@@ -91,6 +107,71 @@ interface ImageOps {
      * produced whenever the recipe changes.
      */
     suspend fun thumbnail(jpeg: ByteArray, maxEdgePx: Int): WarpResult
+
+    /**
+     * [pixels] as one bit per pixel, at no more than [maxLongEdgePx] on its long side (A5-012): the same threshold as
+     * [bilevel], on pixels a caller already has (a PDF page drawn to RGB), so the page is not first encoded as a JPEG whose
+     * ringing around the print the threshold would keep as specks.
+     *
+     * The default is for an engine with no threshold of its own on pixels; the platform's engine has one, and a caller of an
+     * engine without it uses [bilevel] on the bytes it has.
+     */
+    suspend fun bilevel(pixels: PixelImage, maxLongEdgePx: Int): BilevelResult =
+        throw UnsupportedOperationException("this engine thresholds encoded pictures only; use bilevel(jpeg, ...)")
+
+    // ------------------------------------------------------------------------------------------------ one render's pixels
+
+    /*
+     * The pixel operations a render runs (A2-D05). Each takes the picture the step before left and returns the next one,
+     * held in memory, so a render is decoded once and encoded once ([PagePixels]). An operation never changes or closes the
+     * picture it is given, and returns that same picture when it has nothing to do.
+     *
+     * The defaults run the byte operation above on the picture's bytes, which is what an engine that keeps no pixels does
+     * (a test's); the platform's engine overrides every one of them.
+     */
+
+    /**
+     * [jpeg] as the picture a render's steps pass along. Nothing is decoded here: a page whose steps all have nothing to do is
+     * never decoded, and its render is the original's own bytes.
+     */
+    fun open(jpeg: ByteArray): PagePixels = EncodedPixels(jpeg)
+
+    /** [warpNative] on a render's picture. */
+    suspend fun warpNative(
+        page: PagePixels,
+        quad: Quad,
+        maxShortEdgePx: Int = RenderSize.MAX_SHORT_EDGE,
+        scale: Float = 1f,
+        focalOfLongEdge: Float? = null,
+    ): PagePixels = page.throughBytes { warpNative(it, quad, maxShortEdgePx, scale, focalOfLongEdge) }
+
+    /** [rotate] on a render's picture. */
+    suspend fun rotate(page: PagePixels, degrees: Int): PagePixels = page.throughBytes { rotate(it, degrees) }
+
+    /** [straighten] on a render's picture. */
+    suspend fun straighten(page: PagePixels, degrees: Float): PagePixels = page.throughBytes { straighten(it, degrees) }
+
+    /** [analyse] on a render's picture. */
+    suspend fun analyse(page: PagePixels): PageAnalysis {
+        val jpeg = (page as? EncodedPixels)?.jpeg ?: page.encode(HANDOFF_QUALITY)
+            ?: return PageAnalysis(0, 0, ByteArray(0), ByteArray(0), ByteArray(0))
+        return analyse(jpeg)
+    }
+
+    /** [applyFilter] on a render's picture. */
+    suspend fun applyFilter(page: PagePixels, filter: FilterRef, adjust: Adjustments): PagePixels =
+        page.throughBytes { applyFilter(it, filter, adjust) }
+
+    /** [compose] on a render's picture. */
+    suspend fun compose(page: PagePixels, pageSize: PageSize): PagePixels = page.throughBytes { compose(it, pageSize) }
+
+    companion object {
+        /**
+         * The JPEG quality a page's render is encoded at, once, at the end of the render (A2-D05). 92 stays the shipped
+         * value (2026-10-29); what 85 would cost after encode-once is measured in the audit's X8c report, for a later call.
+         */
+        const val RENDER_QUALITY: Int = 92
+    }
 }
 
 /** A page as one bit per pixel: rows of `(widthPx + 7) / 8` bytes, 1 = white, 0 = black. */

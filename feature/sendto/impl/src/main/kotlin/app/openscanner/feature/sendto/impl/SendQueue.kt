@@ -18,6 +18,7 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.domain.pdf.PdfPasswords
 import app.openscanner.core.model.DestinationProfile
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -50,10 +51,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * What the queue needs from the document side, as an interface so the queue is tested without the library (FR-SND-007).
@@ -105,9 +103,10 @@ class DocumentSendSource(
     override suspend fun protect(artifact: ExportArtifact, password: String): OsResult<ExportArtifact> =
         withContext<OsResult<ExportArtifact>>(Dispatchers.IO) {
             val source = File(artifact.path)
-            // The name carries a keyed digest of the password, so a changed password is a different file and an unchanged one is reused.
-            // The key is random and kept with the app's own files, so the name does not carry an unsalted hash that a guess could check.
-            val digest = keyedDigest(password).take(PROTECTED_KEY_CHARS)
+            // The key is random and kept with the app's own files, so neither the name nor the owner password is an unsalted hash that a
+            // guess could check. The name carries a keyed digest of the password, so a changed password is a different file.
+            val key = ProtectionKey.load(File(context.filesDir, ProtectionKey.FILE))
+            val digest = ProtectionKey.digest(key, password).take(PROTECTED_KEY_CHARS)
             val target = File("${source.path}.$digest$PROTECTED_SUFFIX")
             if (target.isFile && target.length() > 0) {
                 return@withContext OsResult.success(artifact.copy(path = target.absolutePath, sizeBytes = target.length()))
@@ -131,7 +130,10 @@ class DocumentSendSource(
                 bookmarks = info.bookmarks.filter { it.pageIndex in 0 until info.pageCount },
                 protection = PdfProtection(
                     userPassword = password,
-                    ownerPassword = password,
+                    // The owner password unlocks the permissions above, so it must not be the password the recipient is given: with the same
+                    // one, anyone who can open the file can also lift the no-modify and no-annotate restriction. It is derived from the install's
+                    // key, so a retry writes the same owner password and the person never has to know it.
+                    ownerPassword = PdfPasswords.keyedOwner(key, password),
                     permissions = PdfPermissions(print = true, copy = true, modify = false, annotate = false),
                 ),
             )
@@ -151,18 +153,6 @@ class DocumentSendSource(
             }
         }
 
-    /** HMAC-SHA256 of [password] under this install's random key, as hex. The key is created once and kept in the app's files. */
-    private fun keyedDigest(password: String): String {
-        val keyFile = File(context.filesDir, PROTECTION_KEY_FILE)
-        val key = if (keyFile.isFile && keyFile.length() == PROTECTION_KEY_BYTES.toLong()) {
-            keyFile.readBytes()
-        } else {
-            ByteArray(PROTECTION_KEY_BYTES).also { SecureRandom().nextBytes(it) }.also { keyFile.writeBytes(it) }
-        }
-        val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
-        return mac.doFinal(password.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-    }
-
     override suspend fun moveAfterSending(id: DocumentId, folderId: String?): OsResult<Unit> {
         val chosen = folderId?.let { folders.folder(FolderId(it)) }?.id
         val target = chosen ?: sentFolder() ?: return OsResult.failure(OsError.Failed(SendQueue.REASON_MOVE_FAILED, null))
@@ -180,10 +170,6 @@ class DocumentSendSource(
         /** How many hex characters of the password's digest name the protected copy. */
         const val PROTECTED_KEY_CHARS = 16
         const val PROTECTED_SUFFIX = ".protected.pdf"
-
-        /** The file in the app's files that holds this install's key for naming protected copies. */
-        const val PROTECTION_KEY_FILE = "send-protection.key"
-        const val PROTECTION_KEY_BYTES = 32
     }
 }
 
@@ -220,7 +206,10 @@ sealed interface SendRequest {
     /** The same content is already at the destination: nothing is sent again (NFR-REL-003). */
     data class AlreadySent(val job: UploadJob) : SendRequest
 
-    /** There is no such destination or profile in this build, or it is not offered or not allowed. */
+    /**
+     * There is no such destination or profile in this build, or it is not offered or not allowed; or it is the folder and no folder
+     * is chosen yet (see [SendQueue.needsFolder]). Nothing is queued in either case, so no send is left to fail.
+     */
     data object NoDestination : SendRequest
 
     /** The document no longer exists, so there is nothing to send. */
@@ -276,6 +265,9 @@ class SendQueue(
         val destination = usableDestination(profile?.destinationId ?: destinationId) ?: return SendRequest.NoDestination
         val document = source.document(documentId) ?: return SendRequest.NoDocument
         val current = settings.get()
+        // A send to the folder with no folder chosen could only fail when it ran (the Sending list then says "the destination said no").
+        // It is refused here instead, and the share sheet asks the person to choose a folder (see [needsFolder]).
+        if (destination.id == DestinationIds.FOLDER && current.defaultFolderUri == null) return SendRequest.NoDestination
         val options = optionsFor(profile, current, destinationId)
         val pages = source.pageCount(documentId)
         val location = locationOf(destination, current, options.subfolder)
@@ -296,6 +288,16 @@ class SendQueue(
             }
             else -> SendRequest.Queued(enqueued.job, started = false)
         }
+    }
+
+    /**
+     * True when a send to [destinationId] (a destination or a profile) would go to the folder and no folder is chosen. [request] refuses
+     * such a send, so the caller asks the person to choose a folder rather than reporting that there is no destination (F2).
+     */
+    suspend fun needsFolder(destinationId: String): Boolean {
+        val profileId = DestinationIds.profileIdOf(destinationId)
+        val target = if (profileId != null) profiles.get(profileId)?.destinationId else destinationId
+        return target == DestinationIds.FOLDER && settings.get().defaultFolderUri == null
     }
 
     /** Asks again for a send that failed, was cancelled, or is waiting for a sign-in the person has now made. */

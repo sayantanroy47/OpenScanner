@@ -229,7 +229,7 @@ fun rememberOrbFanState(): OrbFanState {
         } else if (state.open) {
             state.progress.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 380f))
         } else {
-            state.progress.animateTo(0f, tween(180))
+            state.progress.animateTo(0f, tween(motion.orbCloseMillis))
         }
     }
     return state

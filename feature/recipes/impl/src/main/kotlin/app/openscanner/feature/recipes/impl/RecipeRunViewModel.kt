@@ -4,6 +4,7 @@ package app.openscanner.feature.recipes.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.recipe.RecipeRunHistory
 import app.openscanner.core.domain.recipe.RecipeRunView
 import dev.zacsweers.metro.AppScope
@@ -18,7 +19,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * What the run screen shows. [run] is the run as it is now and follows the run while it works; it is null, once [loading] is false, when
@@ -56,7 +56,7 @@ class RecipeRunViewModel(
     val state: StateFlow<RecipeRunUiState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("RecipeRunViewModel.init") {
             history.observeRun(runId).collect { view -> _state.update { RecipeRunUiState(loading = false, run = view) } }
         }
     }

@@ -85,7 +85,7 @@ class WorkLedgerTest {
     }
 
     @Test
-    fun `the chip counts what runs, waits and failed`() = runTest {
+    fun `the chip counts what runs and what failed, not what waits or is queued`() = runTest {
         manager.jobs.value = listOf(
             item("wm", "a", WorkState.Running),
             item("wm", "b", WorkState.Queued),
@@ -98,7 +98,7 @@ class WorkLedgerTest {
         val counts = WorkLedger(setOf(manager, sending)).counts.first()
 
         assertThat(counts).isEqualTo(WorkCounts(running = 1, waiting = 1, queued = 1, failed = 1, done = 1))
-        assertThat(counts.active).isEqualTo(3)
+        assertThat(counts.active).isEqualTo(1)
         assertThat(counts.showsChip).isTrue()
     }
 
@@ -106,6 +106,13 @@ class WorkLedgerTest {
     fun `only failed work still shows the chip, and only done work hides it`() {
         assertThat(WorkCounts(failed = 1).showsChip).isTrue()
         assertThat(WorkCounts(done = 4).showsChip).isFalse()
+    }
+
+    @Test
+    fun `a job that only waits or is queued does not show the chip as working`() {
+        assertThat(WorkCounts(waiting = 1).showsChip).isFalse()
+        assertThat(WorkCounts(queued = 2).showsChip).isFalse()
+        assertThat(WorkCounts(waiting = 1, queued = 2).active).isEqualTo(0)
     }
 
     @Test

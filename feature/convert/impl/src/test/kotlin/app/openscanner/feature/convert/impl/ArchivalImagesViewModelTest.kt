@@ -124,12 +124,14 @@ class ArchivalImagesViewModelTest {
     }
 
     @Test
-    fun `a PDF with no pages is refused before any save is offered`() {
+    fun `a PDF that will not open is refused before any save is offered`() {
         val vm = viewModel(pages = 0)
 
         choose(vm)
 
-        assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Failed(ConversionFailure.NO_PAGES))
+        assertThat(vm.uiState.value.phase).isEqualTo(ConvertPhase.Failed(ConversionFailure.UNREADABLE_FILE))
+        // The file is not kept as the chosen one, so no save is offered for it.
+        assertThat(vm.uiState.value.source).isNull()
     }
 
     @Test

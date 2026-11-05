@@ -3,6 +3,7 @@ package app.openscanner.feature.pagetools.impl
 
 import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfOpenResult
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
@@ -16,6 +17,15 @@ class PdfToolRoutesTest {
         val tools = FakePdfToolApi()
 
         assertThat(tools.openForTool(id, password = null)).isEqualTo(OpenState.Failed(PdfToolActions.REASON_MISSING))
+    }
+
+    @Test
+    fun `a scan is asked for its PDF copy, not reported as a missing file`() = runTest {
+        val tools = FakePdfToolApi().apply {
+            add(testDocument("doc", "Receipt").copy(kind = DocumentKind.SCAN))
+        }
+
+        assertThat(tools.openForTool(id, password = null)).isEqualTo(OpenState.Failed(PdfToolActions.REASON_NEEDS_COPY))
     }
 
     @Test

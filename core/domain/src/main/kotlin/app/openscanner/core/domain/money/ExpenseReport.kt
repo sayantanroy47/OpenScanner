@@ -69,7 +69,9 @@ data class ExpenseReport(
                 .filter { entry -> categoryIds == null || entry.categoryId?.let { it in categoryIds } == true }
                 .sortedWith(compareBy<ExpenseEntry> { it.occurredOn }.thenBy { it.createdAt })
             val names = categories.associate { it.id to it.name }
-            val byCategory = entries.groupBy { it.categoryId }.map { (categoryId, rows) ->
+            // An entry whose category is gone (deleted since it was filed) counts as uncategorised, so the report lists one
+            // uncategorised row, not one per lost category, all under the same name.
+            val byCategory = entries.groupBy { entry -> entry.categoryId?.takeIf { it in names } }.map { (categoryId, rows) ->
                 CategoryTotal(
                     categoryId = categoryId,
                     name = categoryId?.let { names[it] } ?: uncategorised,

@@ -49,6 +49,7 @@
     <string name="os_feature_viewer_impl_text_actions_title">Define or translate</string>
     <string name="os_feature_viewer_impl_text_actions_hint">Opens the text in an app you already have on this phone. OpenScanner sends it only to that app, read-only.</string>
     <string name="os_feature_viewer_impl_text_actions_none">No app on this phone takes selected text. Install a dictionary or translation app to see it here.</string>
+    <string name="os_feature_viewer_impl_text_actions_gone">That app is no longer on this phone. Pick another one.</string>
 
     <string name="os_feature_viewer_impl_password_saved">A password is kept for this PDF.</string>
     <string name="os_feature_viewer_impl_password_forget">Forget it</string>
@@ -66,7 +67,7 @@
     <string name="os_feature_viewer_impl_annotate_work_importing">Adding annotations</string>
     <string name="os_feature_viewer_impl_annotate_work_count">%1$d of %2$d</string>
     <string name="os_feature_viewer_impl_annotate_done">Done</string>
-    <string name="os_feature_viewer_impl_annotate_area">Annotation area. Draw with the stylus, or with a finger when finger drawing is on. Taps and other gestures go to the page.</string>
+    <string name="os_feature_viewer_impl_annotate_area">Annotation area. Draw with a finger or the stylus. Two fingers scroll and zoom. With Finger off, one finger scrolls.</string>
     <string name="os_feature_viewer_impl_annotate_tool_highlight">Highlight</string>
     <string name="os_feature_viewer_impl_annotate_tool_underline">Underline</string>
     <string name="os_feature_viewer_impl_annotate_tool_strike">Strike</string>
@@ -80,6 +81,7 @@
     <string name="os_feature_viewer_impl_annotate_tool_link">Link</string>
     <string name="os_feature_viewer_impl_annotate_tool_smart">Smart pen</string>
     <string name="os_feature_viewer_impl_annotate_link_invalid">That is not a web address. Type a full address such as https://example.com.</string>
+    <string name="os_feature_viewer_impl_annotate_script_not_drawable">This text uses a script comments can\'t show yet. Use Latin, Greek or Cyrillic letters.</string>
     <string name="os_feature_viewer_impl_annotate_tool_line">Line</string>
     <string name="os_feature_viewer_impl_annotate_tool_arrow">Arrow</string>
     <string name="os_feature_viewer_impl_annotate_tool_note">Note</string>
@@ -97,6 +99,7 @@
     <string name="os_feature_viewer_impl_annotate_delete">Delete the selected annotation</string>
     <string name="os_feature_viewer_impl_annotate_list">All annotations</string>
     <string name="os_feature_viewer_impl_annotate_text_hint">Write the text</string>
+    <string name="os_feature_viewer_impl_annotate_link_hint">Type the web address</string>
     <string name="os_feature_viewer_impl_annotate_text_add">Add</string>
     <string name="os_feature_viewer_impl_annotate_text_cancel">Cancel</string>
     <string name="os_feature_viewer_impl_annotate_list_title">Annotations</string>
@@ -136,6 +139,8 @@
     <string name="os_feature_viewer_impl_annotate_message_picture">That picture could not be read. Choose another.</string>
     <string name="os_feature_viewer_impl_annotate_message_no_links">No web addresses were found on this page. Nothing was changed.</string>
     <string name="os_feature_viewer_impl_annotate_message_nothing_to_remove">There is nothing to remove.</string>
+    <string name="os_feature_viewer_impl_annotate_message_nothing_to_flatten">There is nothing to flatten.</string>
+    <string name="os_feature_viewer_impl_annotate_message_no_text">This page has no text to mark. Draw with the pen or a box instead.</string>
     <string name="os_feature_viewer_impl_annotate_message_some_kept">Some annotations were kept. A stamp whose picture is not in memory cannot be put back by undo.</string>
     <string name="os_feature_viewer_impl_annotate_message_import_empty">No annotations could be read from that file. Nothing was changed.</string>
     <string name="os_feature_viewer_impl_annotate_message_imported">The annotations were added to the document. Undo takes them back.</string>
@@ -242,6 +247,7 @@
     <string name="os_feature_viewer_impl_search_stopped">Search stopped early</string>
     <string name="os_feature_viewer_impl_annotations_discarded">The file changed while annotations were unsaved, so they were discarded.</string>
     <string name="os_feature_viewer_impl_annotations_discarded_dismiss">Dismiss</string>
+    <string name="os_feature_viewer_impl_signed_pdf">This PDF has digital signatures the app cannot check.</string>
     <string name="os_feature_viewer_impl_search_found">%1$d found</string>
     <string name="os_feature_viewer_impl_search_position">%1$d of %2$d</string>
     <string name="os_feature_viewer_impl_match_case">Match case</string>
@@ -261,6 +267,9 @@
     <string name="os_feature_viewer_impl_go">Go</string>
 
     <string name="os_feature_viewer_impl_zoom">%1$d%%</string>
+    <string name="os_feature_viewer_impl_fit_page">Fit page</string>
+    <string name="os_feature_viewer_impl_ignore_accents">Ignore accents</string>
+    <string name="os_feature_viewer_impl_fit_width">Fit width</string>
     <string name="os_feature_viewer_impl_page_of">%1$d of %2$d</string>
     <string name="os_feature_viewer_impl_page_labelled">%1$s · %2$d of %3$d</string>
     <string name="os_feature_viewer_impl_scrubber">Move through the document</string>
@@ -270,6 +279,7 @@
     <string name="os_feature_viewer_impl_mode_continuous">Scroll</string>
     <string name="os_feature_viewer_impl_mode_single">Page</string>
     <string name="os_feature_viewer_impl_mode_spread">Spread</string>
+    <string name="os_feature_viewer_impl_cover_alone">Cover page alone</string>
 
     <string name="os_feature_viewer_impl_external_title">Open this link?</string>
     <string name="os_feature_viewer_impl_external_message">It leads outside this document, to %1$s. OpenScanner doesn\'t open it itself; your browser will, if you say so.</string>
@@ -298,10 +308,16 @@
     <string name="os_feature_viewer_impl_content_edit_mode_edit_text">Edit text</string>
     <string name="os_feature_viewer_impl_content_edit_mode_add_image">Add picture</string>
     <string name="os_feature_viewer_impl_content_edit_mode_replace_image">Replace picture</string>
+    <string name="os_feature_viewer_impl_content_edit_mode_redact">Redact</string>
     <string name="os_feature_viewer_impl_content_edit_hint_add_text">Tap where the text starts, then type it.</string>
     <string name="os_feature_viewer_impl_content_edit_hint_edit_text">Tap a line of text on the page to change it.</string>
     <string name="os_feature_viewer_impl_content_edit_hint_add_image">Tap where the picture goes, then choose it.</string>
     <string name="os_feature_viewer_impl_content_edit_hint_replace_image">Tap a picture on the page, then choose its replacement.</string>
+    <string name="os_feature_viewer_impl_content_edit_hint_redact">Drag a box over what must go. Boxes show black until you save, and saving removes what is under them for good.</string>
+    <string name="os_feature_viewer_impl_content_edit_redact_count">Boxes to remove: %1$d</string>
+    <string name="os_feature_viewer_impl_content_edit_redact_confirm">Remove what is under these boxes for good? A version is kept, so Undo can bring it back.</string>
+    <string name="os_feature_viewer_impl_content_edit_redact_remove">Remove for good</string>
+    <string name="os_feature_viewer_impl_content_edit_redact_keep">Keep editing</string>
     <string name="os_feature_viewer_impl_content_edit_text_label">Text</string>
     <string name="os_feature_viewer_impl_content_edit_size_chip">%1$d pt</string>
     <string name="os_feature_viewer_impl_content_edit_queue">Add to changes</string>
@@ -312,6 +328,7 @@
     <string name="os_feature_viewer_impl_content_edit_queued_run">Replaced text on page %1$d</string>
     <string name="os_feature_viewer_impl_content_edit_queued_image">Picture on page %1$d</string>
     <string name="os_feature_viewer_impl_content_edit_queued_replace">Replaced picture on page %1$d</string>
+    <string name="os_feature_viewer_impl_content_edit_queued_redact">Redacted a box on page %1$d</string>
     <string name="os_feature_viewer_impl_content_edit_remove">Remove</string>
     <string name="os_feature_viewer_impl_content_edit_save">Save changes</string>
     <string name="os_feature_viewer_impl_content_edit_undo">Undo the last save</string>
@@ -321,6 +338,7 @@
     <string name="os_feature_viewer_impl_content_edit_password_wrong">That password does not open the file.</string>
     <string name="os_feature_viewer_impl_content_edit_password_open">Open</string>
     <string name="os_feature_viewer_impl_content_edit_error_missing">This document\'s file is missing. Nothing was changed.</string>
+    <string name="os_feature_viewer_impl_content_edit_error_needs_copy">This is a scan. Make a PDF copy of it first, then edit its content. Nothing was changed.</string>
     <string name="os_feature_viewer_impl_content_edit_error_unreadable">This PDF cannot be read.</string>
     <string name="os_feature_viewer_impl_content_edit_error_password_required">This file needs its password.</string>
     <string name="os_feature_viewer_impl_content_edit_error_invalid">That change is not valid, so nothing was saved.</string>
@@ -355,9 +373,10 @@
     <string name="os_feature_viewer_impl_fill_hint_fields">Tap a field to fill it. Next and Done move through the form.</string>
     <string name="os_feature_viewer_impl_fill_hint_flat">Choose a tool, then tap the page where it goes.</string>
     <string name="os_feature_viewer_impl_fill_unsupported">%1$d fields run a script this app does not support. They keep what you type.</string>
+    <string name="os_feature_viewer_impl_fill_xfa">This form uses Adobe\'s XFA format, which this app can\'t fill. Open it in Adobe Acrobat to fill it. You can still sign it and add text on top.</string>
     <string name="os_feature_viewer_impl_fill_value">Value</string>
     <string name="os_feature_viewer_impl_fill_suggestion">Fill %1$s: %2$s</string>
-    <string name="os_feature_viewer_impl_fill_suggestion_scanned">From a scan, %1$s: %2$s</string>
+    <string name="os_feature_viewer_impl_fill_suggestion_scanned">Fill %1$s: %2$s, from the scan %3$s</string>
     <string name="os_feature_viewer_impl_fill_previous">Previous</string>
     <string name="os_feature_viewer_impl_fill_next">Next</string>
     <string name="os_feature_viewer_impl_fill_done">Done</string>
@@ -370,6 +389,9 @@
     <string name="os_feature_viewer_impl_fill_write_pictures">Write to the file</string>
     <string name="os_feature_viewer_impl_fill_no_pictures">Make a signature or initials first. They are kept in the signature library.</string>
     <string name="os_feature_viewer_impl_fill_pick_picture">Choose one, then tap the page</string>
+    <string name="os_feature_viewer_impl_fill_field_node">Field, %1$s. Double tap to fill it.</string>
+    <string name="os_feature_viewer_impl_fill_field_focus">Fill this field</string>
+    <string name="os_feature_viewer_impl_fill_sign_box">Signature field. Choose a signature, and it is placed in this box, fitted and centred.</string>
     <string name="os_feature_viewer_impl_fill_pick_date">Pick a date</string>
     <string name="os_feature_viewer_impl_fill_loupe">Magnifier. Lift your finger where the mark should go.</string>
     <string name="os_feature_viewer_impl_fill_date_use">Use this date</string>
@@ -397,6 +419,8 @@
     <string name="os_feature_viewer_impl_fill_msg_saved">Saved</string>
     <string name="os_feature_viewer_impl_fill_msg_nothing_to_save">Nothing new to save</string>
     <string name="os_feature_viewer_impl_fill_msg_write_failed">The file could not be written. Nothing was changed.</string>
+    <string name="os_feature_viewer_impl_fill_msg_not_drawable">This text uses a script this form cannot show yet, so it was not written. Type it in Latin, Greek or Cyrillic letters, or fill the form in another app.</string>
+    <string name="os_feature_viewer_impl_fill_msg_needs_copy">This is a scan. Make a PDF copy of it first, then fill it in. Nothing was changed.</string>
     <string name="os_feature_viewer_impl_fill_msg_flattened">Flattened. The fields and marks are now part of the pages.</string>
     <string name="os_feature_viewer_impl_fill_msg_reset">The form is cleared. Save to keep it cleared.</string>
     <string name="os_feature_viewer_impl_fill_msg_profile_saved">My profile is saved on this device.</string>
@@ -425,6 +449,27 @@
     <string name="os_feature_viewer_impl_fill_apply_title">Apply to pages</string>
     <string name="os_feature_viewer_impl_fill_apply_pages">Pages: all, or a list such as 1-3, 5</string>
     <string name="os_feature_viewer_impl_fill_apply_go">Apply</string>
+    <string name="os_feature_viewer_impl_fill_apply_stamp">Stamp</string>
+    <plurals name="os_feature_viewer_impl_fill_apply_confirm">
+        <item quantity="one">Stamp %1$d page? It is written to the file now. A version is kept.</item>
+        <item quantity="other">Stamp %1$d pages? It is written to the file now. A version is kept.</item>
+    </plurals>
     <string name="os_feature_viewer_impl_fill_stamp_self">Self-attested</string>
     <string name="os_feature_viewer_impl_fill_stamp_true_copy">True copy</string>
+    <string name="os_feature_viewer_impl_content_edit_remove_named">Remove %1$s</string>
+    <string name="os_feature_viewer_impl_content_edit_line_row">Line %1$d: %2$s</string>
+    <string name="os_feature_viewer_impl_content_edit_picture_row">Picture %1$d on this page</string>
+    <string name="os_feature_viewer_impl_annotate_add_note">Add note to page</string>
+    <string name="os_feature_viewer_impl_page_node">Page %1$d</string>
+    <string name="os_feature_viewer_impl_page_node_text">Page %1$d. %2$s</string>
+    <string name="os_feature_viewer_impl_page_node_current">Page %1$d of %2$d</string>
+    <string name="os_feature_viewer_impl_add_no_space">There is no room on this phone for a copy. Nothing was added; free some space and try again.</string>
+    <string name="os_feature_viewer_impl_add_unreadable">This file can no longer be read, so it cannot be copied. Nothing was added.</string>
+    <string name="os_feature_viewer_impl_add_not_queued">The copy could not be queued. Nothing was added; try again.</string>
+    <string name="os_feature_viewer_impl_unsaved_recovered">Unsaved marks from last time. Restore them to save them again, or discard them.</string>
+    <string name="os_feature_viewer_impl_unsaved_restore">Restore</string>
+    <string name="os_feature_viewer_impl_unsaved_discard">Discard</string>
+    <string name="os_feature_viewer_impl_pro_attachments_save_named">%1$s: save</string>
+    <string name="os_feature_viewer_impl_pro_attachments_remove_named">%1$s: remove</string>
+    <string name="os_feature_viewer_impl_pro_tool_failed">This tool cannot read this file.</string>
 </resources>

@@ -56,39 +56,67 @@ object InkExtraction {
     /** Light pixels within this alpha of a line are dropped with it, so the line leaves no grey halo. */
     private const val HALO_ALPHA = 150
 
+    /** The alpha of a pixel that is solid ink, not an edge. */
+    private const val SOLID_ALPHA = 255
+
     fun extract(source: SignatureBitmap, options: InkOptions = InkOptions()): SignatureBitmap {
         val width = source.width
         val height = source.height
         val count = width * height
-        val luma = IntArray(count)
+        // The per-pixel planes are bytes: luma, paper and alpha are all 0 to 255 (the luma weights sum to 256), so a byte holds each
+        // exactly. A picture's planes then cost a quarter of the ints they were, which keeps cleaning well under the old peak (X3-021).
+        val luma = ByteArray(count)
         for (i in 0 until count) {
             val argb = source.argb[i]
             val r = (argb shr 16) and 0xFF
             val g = (argb shr 8) and 0xFF
             val b = argb and 0xFF
-            luma[i] = (r * LUMA_R + g * LUMA_G + b * LUMA_B) shr LUMA_SHIFT
+            luma[i] = ((r * LUMA_R + g * LUMA_G + b * LUMA_B) shr LUMA_SHIFT).toByte()
         }
         val paper = paperEstimate(luma, width, height)
 
-        val alpha = IntArray(count)
+        val alpha = ByteArray(count)
         val range = options.paperLevel - options.solidInkLevel
         for (i in 0 until count) {
-            val normalised = min(255, luma[i] * 255 / max(paper[i], 1))
-            alpha[i] = ((options.paperLevel - normalised) * 255 / range).coerceIn(0, 255)
+            val normalised = min(255, luma.at(i) * 255 / max(paper.at(i), 1))
+            alpha[i] = ((options.paperLevel - normalised) * 255 / range).coerceIn(0, 255).toByte()
         }
 
         val removed = rulesOf(alpha, width, height, options)
         val out = IntArray(count)
+        var solidRed = 0L
+        var solidGreen = 0L
+        var solidBlue = 0L
+        var solidCount = 0L
         for (i in 0 until count) {
             if (removed[i]) continue
-            val a = alpha[i]
+            val a = alpha.at(i)
             if (a == 0) continue
             val argb = source.argb[i]
-            val p = max(paper[i], 1)
+            val p = max(paper.at(i), 1)
             val red = min(255, ((argb shr 16) and 0xFF) * 255 / p)
             val green = min(255, ((argb shr 8) and 0xFF) * 255 / p)
             val blue = min(255, (argb and 0xFF) * 255 / p)
             out[i] = SignatureBitmap.argb(a, red, green, blue)
+            if (a == SOLID_ALPHA) {
+                solidRed += red
+                solidGreen += green
+                solidBlue += blue
+                solidCount++
+            }
+        }
+        // A partly covered edge pixel is paper mixed into the ink, and its own colour is paper-light: drawn at its alpha it reads as a
+        // pale rim around the ink (X3-020). It takes the ink's colour instead, the mean of the solid pixels. Measured on coloured-paper
+        // fixtures on the device pass.
+        if (solidCount > 0L) {
+            val inkRed = (solidRed / solidCount).toInt()
+            val inkGreen = (solidGreen / solidCount).toInt()
+            val inkBlue = (solidBlue / solidCount).toInt()
+            for (i in 0 until count) {
+                val a = alpha.at(i)
+                if (removed[i] || a == 0 || a == SOLID_ALPHA) continue
+                out[i] = SignatureBitmap.argb(a, inkRed, inkGreen, inkBlue)
+            }
         }
         return SignatureBitmap(width, height, out)
     }
@@ -105,7 +133,7 @@ object InkExtraction {
      * blocks around it. The block size follows the picture, so the estimate reaches across a ruled line (a few pixels thick) and
      * across a handwritten word.
      */
-    private fun paperEstimate(luma: IntArray, width: Int, height: Int): IntArray {
+    private fun paperEstimate(luma: ByteArray, width: Int, height: Int): ByteArray {
         val block = max(MIN_BLOCK_PX, min(width, height) / BLOCKS_ACROSS)
         val columns = ceil(width.toDouble() / block).toInt()
         val rows = ceil(height.toDouble() / block).toInt()
@@ -115,12 +143,12 @@ object InkExtraction {
             val blockRow = (y / block) * columns
             for (x in 0 until width) {
                 val cell = blockRow + x / block
-                if (luma[row + x] > maxima[cell]) maxima[cell] = luma[row + x]
+                if (luma.at(row + x) > maxima[cell]) maxima[cell] = luma.at(row + x)
             }
         }
         // The darkest of the neighbouring blocks is taken, not the average: where a shadow ends sharply, the paper on the dark side
         // keeps its own (darker) estimate and is not read as ink against the bright side.
-        val out = IntArray(width * height)
+        val out = ByteArray(width * height)
         for (y in 0 until height) {
             val by = y / block
             for (x in 0 until width) {
@@ -135,15 +163,15 @@ object InkExtraction {
                         darkest = min(darkest, maxima[ny * columns + nx])
                     }
                 }
-                out[y * width + x] = if (darkest == Int.MAX_VALUE) 0 else darkest
+                out[y * width + x] = (if (darkest == Int.MAX_VALUE) 0 else darkest).toByte()
             }
         }
         return out
     }
 
     /** The pixels that belong to ruled lines: long, thin, dark runs, horizontal or vertical, and the light pixels beside them. */
-    private fun rulesOf(alpha: IntArray, width: Int, height: Int, options: InkOptions): BooleanArray {
-        val seed = BooleanArray(width * height) { alpha[it] >= options.lineSeedAlpha }
+    private fun rulesOf(alpha: ByteArray, width: Int, height: Int, options: InkOptions): BooleanArray {
+        val seed = BooleanArray(width * height) { alpha.at(it) >= options.lineSeedAlpha }
         val minHorizontal = max(MIN_RUN_PX, (width * options.minRunFraction).toInt())
         val minVertical = max(MIN_RUN_PX, (height * options.minRunFraction).toInt())
         val maxThickness = max(MAX_RULE_THICKNESS_MIN, min(width, height) / MAX_RULE_THICKNESS_DIVISOR)
@@ -185,8 +213,8 @@ object InkExtraction {
         val rule = BooleanArray(width * height)
         for (i in rule.indices) {
             // A horizontal candidate is a rule when it is thin across the picture; a vertical one when it is thin across.
-            if (horizontal[i] && acrossVertically[i] <= maxThickness) rule[i] = true
-            if (vertical[i] && acrossHorizontally[i] <= maxThickness) rule[i] = true
+            if (horizontal[i] && acrossVertically[i].toInt() <= maxThickness) rule[i] = true
+            if (vertical[i] && acrossHorizontally[i].toInt() <= maxThickness) rule[i] = true
         }
         // The light pixels next to a rule go with it, so the rule leaves no grey edge behind.
         val halo = rule.copyOf()
@@ -198,7 +226,7 @@ object InkExtraction {
                     val nx = x + dx
                     val ny = y + dy
                     if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue
-                    if (alpha[ny * width + nx] < HALO_ALPHA) halo[ny * width + nx] = true
+                    if (alpha.at(ny * width + nx) < HALO_ALPHA) halo[ny * width + nx] = true
                 }
             }
         }
@@ -209,8 +237,10 @@ object InkExtraction {
      * For every seed pixel, the length of the seed run through it across the picture (vertically or horizontally), the pixel
      * itself included. Each run is walked once, so the whole picture costs one pass rather than a walk per pixel.
      */
-    private fun runLengths(seed: BooleanArray, width: Int, height: Int, vertical: Boolean): IntArray {
-        val lengths = IntArray(width * height)
+    private fun runLengths(seed: BooleanArray, width: Int, height: Int, vertical: Boolean): ShortArray {
+        // A run is only compared with a thickness of a few pixels, so a length is kept to a short and saturates there, which is exact
+        // for that comparison and needs half the memory of an int (X3-021).
+        val lengths = ShortArray(width * height)
         if (vertical) {
             for (x in 0 until width) {
                 var y = 0
@@ -221,7 +251,7 @@ object InkExtraction {
                     }
                     val start = y
                     while (y < height && seed[y * width + x]) y++
-                    for (yi in start until y) lengths[yi * width + x] = y - start
+                    for (yi in start until y) lengths[yi * width + x] = saturated(y - start)
                 }
             }
         } else {
@@ -234,7 +264,7 @@ object InkExtraction {
                     }
                     val start = x
                     while (x < width && seed[y * width + x]) x++
-                    for (xi in start until x) lengths[y * width + xi] = x - start
+                    for (xi in start until x) lengths[y * width + xi] = saturated(x - start)
                 }
             }
         }
@@ -242,6 +272,12 @@ object InkExtraction {
     }
 
     private val NEIGHBOURS = arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+
+    /** A plane value at [index], as 0 to 255 (a byte is signed in Kotlin). */
+    private fun ByteArray.at(index: Int): Int = this[index].toInt() and 0xFF
+
+    /** A run length as a short, saturated at the largest short: no rule is thicker than that, so the comparison is unchanged. */
+    private fun saturated(length: Int): Short = minOf(length, Short.MAX_VALUE.toInt()).toShort()
 
     private const val BLOCKS_ACROSS = 16
     private const val MAX_RULE_THICKNESS_MIN = 3

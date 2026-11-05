@@ -38,11 +38,12 @@ class EvidenceTest {
     private val app = EvidenceManifest.AppInfo("OpenScanner", "1.0.0", 10000)
     private val device = EvidenceManifest.DeviceInfo("Acme", "Phone-1", 36)
 
-    private fun page(index: Int, bytes: ByteArray) = EvidencePageInput(
+    private fun page(index: Int, bytes: ByteArray, timeFromFile: Boolean = false) = EvidencePageInput(
         index = index,
         original = temp.newFile("p$index.jpg").also { it.writeBytes(bytes) },
         recipeSha256 = EvidenceManifests.sha256Hex("recipe$index".toByteArray()),
         capturedAt = "2026-10-09T09:41:0${index}Z",
+        timeFromFile = timeFromFile,
     )
 
     private val originals = listOf(ByteArray(2000) { (it * 7).toByte() }, ByteArray(3500) { (it * 13).toByte() })
@@ -62,6 +63,17 @@ class EvidenceTest {
 
     private fun pagesOf(vararg bytes: ByteArray): Map<String, PageDigest> =
         bytes.mapIndexed { i, b -> EvidenceManifest.pageFile(i) to PageDigest.of(b) }.toMap()
+
+    @Test
+    fun a_position_that_is_not_a_number_is_left_out_so_the_record_still_reads_back() {
+        val bundle = sealed(EvidenceManifest.LocationInfo(Double.NaN, -0.1246, 12f, "2026-10-09T09:41:05Z"))
+
+        val manifest = EvidenceManifests.read(bundle.manifest)
+
+        assertThat(manifest).isNotNull()
+        assertThat(manifest!!.location).isNull()
+        assertThat(EvidenceVerifier.verify(bundle, pagesOf(originals[0], originals[1])).valid).isTrue()
+    }
 
     @Test
     fun an_untouched_record_verifies_and_says_who_signed_it() {
@@ -127,6 +139,26 @@ class EvidenceTest {
         // And it reads back as what was written.
         assertThat(EvidenceManifests.read(text.toByteArray())!!.pages.map { it.file })
             .containsExactly("pages/page-001.jpg", "pages/page-002.jpg").inOrder()
+    }
+
+    @Test
+    fun a_page_whose_time_came_from_its_file_is_marked_and_a_page_with_a_kept_time_is_not() {
+        val kept = page(0, originals[0])
+        val fromFile = page(1, originals[1], timeFromFile = true)
+        val manifest = EvidenceManifests.build(
+            documentId = "doc-1",
+            createdAt = "2026-10-09T09:41:07Z",
+            app = app,
+            device = device,
+            location = null,
+            stamp = false,
+            pages = listOf(kept, fromFile),
+        )
+        val text = String(EvidenceManifests.bytes(manifest), Charsets.UTF_8)
+
+        // Only the page whose time came from the file carries the mark, so a record with every time kept is the same bytes as before.
+        assertThat(text.split("\"timeFromFile\":true")).hasSize(2)
+        assertThat(EvidenceManifests.read(text.toByteArray())!!.pages.map { it.timeFromFile }).containsExactly(false, true).inOrder()
     }
 
     @Test

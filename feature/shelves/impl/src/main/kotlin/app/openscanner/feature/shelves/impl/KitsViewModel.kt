@@ -16,13 +16,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 
 /** The application kits, and whether the last change failed. */
 data class KitsUiState(
     val kits: List<Kit> = emptyList(),
     val loaded: Boolean = false,
     val failed: Boolean = false,
+    /** How many kits were saved; a screen clears its form when this moves (A9c-DEF03). */
+    val added: Int = 0,
 )
 
 /** What the person can do on the kits screen. */
@@ -46,9 +48,16 @@ class KitsViewModel(
     private val kits: KitRepository,
 ) : ViewModel() {
     private val failed = MutableStateFlow(false)
+    private val added = MutableStateFlow(0)
 
-    val state: StateFlow<KitsUiState> = combine(kits.observeKits(), failed) { list, broken ->
-        KitsUiState(kits = list, loaded = true, failed = broken)
+    /** A save that worked counts in [added], so the screen clears its form; one that failed keeps the text and says so. */
+    private fun recordAdd(saved: Boolean) {
+        failed.value = !saved
+        if (saved) added.update { it + 1 }
+    }
+
+    val state: StateFlow<KitsUiState> = combine(kits.observeKits(), failed, added) { list, broken, saved ->
+        KitsUiState(kits = list, loaded = true, failed = broken, added = saved)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -57,8 +66,8 @@ class KitsViewModel(
 
     fun onAction(action: KitsAction) {
         when (action) {
-            is KitsAction.Create -> viewModelScope.launch {
-                failed.value = !kits.create(action.name, action.template, action.capBytes).isSuccess
+            is KitsAction.Create -> guardedLaunch(onFailed = { failed.value = true }) {
+                recordAdd(kits.create(action.name, action.template, action.capBytes).isSuccess)
             }
 
             KitsAction.DismissError -> failed.value = false

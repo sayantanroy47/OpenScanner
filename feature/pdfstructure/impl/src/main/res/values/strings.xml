@@ -6,7 +6,10 @@
 <resources>
     <string name="os_feature_pdfstructure_impl_section_row">What to change</string>
     <string name="os_feature_pdfstructure_impl_section_title">What to change</string>
-    <string name="os_feature_pdfstructure_impl_pages_figure">%1$d pages</string>
+    <plurals name="os_feature_pdfstructure_impl_pages_figure">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
     <string name="os_feature_pdfstructure_impl_working_reading">Reading text</string>
     <string name="os_feature_pdfstructure_impl_searchable_where">The file has its text layer now. Undo puts the old version back.</string>
     <string name="os_feature_pdfstructure_impl_advanced_outline">Edit the outline</string>
@@ -34,7 +37,10 @@
     <string name="os_feature_pdfstructure_impl_sidecar_hocr">hOCR</string>
     <string name="os_feature_pdfstructure_impl_sidecar_alto">ALTO XML</string>
     <string name="os_feature_pdfstructure_impl_searchable_start">Make searchable</string>
-    <string name="os_feature_pdfstructure_impl_searchable_done">Read %1$d pages. %2$d pages kept their own text.</string>
+    <plurals name="os_feature_pdfstructure_impl_searchable_done">
+        <item quantity="one">Read %1$d page. %2$d of them kept their own text.</item>
+        <item quantity="other">Read %1$d pages. %2$d of them kept their own text.</item>
+    </plurals>
     <string name="os_feature_pdfstructure_impl_searchable_garbled">These pages had unusable text and were read again: %1$s</string>
     <string name="os_feature_pdfstructure_impl_searchable_failed_pages">These pages could not be read: %1$s</string>
     <string name="os_feature_pdfstructure_impl_searchable_nothing">Every page already has text. Nothing needed reading.</string>
@@ -45,9 +51,13 @@
     <string name="os_feature_pdfstructure_impl_bookmark_page">Page number</string>
     <string name="os_feature_pdfstructure_impl_bookmark_add_action">Add bookmark</string>
     <string name="os_feature_pdfstructure_impl_bookmark_rename_action">Rename bookmark</string>
+    <string name="os_feature_pdfstructure_impl_bookmark_rename_cancel">Cancel rename</string>
     <string name="os_feature_pdfstructure_impl_bookmarks_list">Bookmarks</string>
     <string name="os_feature_pdfstructure_impl_bookmarks_empty">No bookmarks yet.</string>
-    <string name="os_feature_pdfstructure_impl_bookmarks_unmapped">%1$d bookmarks lead outside this document and are not kept when saved.</string>
+    <plurals name="os_feature_pdfstructure_impl_bookmarks_unmapped">
+        <item quantity="one">%1$d bookmark leads outside this document and is not kept when saved.</item>
+        <item quantity="other">%1$d bookmarks lead outside this document and are not kept when saved.</item>
+    </plurals>
     <string name="os_feature_pdfstructure_impl_bookmarks_generate">Build from headings</string>
     <string name="os_feature_pdfstructure_impl_bookmarks_save">Save bookmarks</string>
     <string name="os_feature_pdfstructure_impl_bookmarks_preview">Preview: headings found</string>
@@ -86,4 +96,10 @@
 
     <string name="os_feature_pdfstructure_impl_action_searchable">Make searchable</string>
     <string name="os_feature_pdfstructure_impl_action_outline">Bookmarks</string>
-    <string name="os_feature_pdfstructure_impl_action_labels">Page labels</string></resources>
+    <string name="os_feature_pdfstructure_impl_action_labels">Page labels</string>    <string name="os_feature_pdfstructure_impl_proposal_title">Replace your unsaved bookmarks?</string>
+    <string name="os_feature_pdfstructure_impl_proposal_consequence">The suggested bookmarks take the place of the ones on the screen. Your edits are not saved yet, so they are lost.</string>
+    <string name="os_feature_pdfstructure_impl_proposal_confirm">Replace</string>
+    <string name="os_feature_pdfstructure_impl_leave_title">Leave without saving the bookmarks?</string>
+    <string name="os_feature_pdfstructure_impl_leave_consequence">Your bookmark edits are not saved, so leaving loses them.</string>
+    <string name="os_feature_pdfstructure_impl_leave_confirm">Leave</string>
+</resources>

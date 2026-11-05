@@ -102,6 +102,11 @@ object ReportLayout {
         }
         rows.forEach { rowAt(it, bold = false) }
         if (footer.isNotEmpty()) {
+            // The rule above the totals goes on the page the first total is on, so a total is never left without it.
+            if (y + ROW_HEIGHT / 2 + ROW_HEIGHT > bottom) {
+                finishPage()
+                startPage(first = false)
+            }
             y += ROW_HEIGHT / 2
             rules += y - ROW_HEIGHT / 2
             footer.forEach { rowAt(it, bold = true) }

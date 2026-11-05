@@ -234,6 +234,28 @@ class QueryParserTest {
     }
 
     @Test
+    fun `a type word that heads a phrase of its own is words, not a filter`() {
+        // "table of contents" in a document that is not a table must still be found by its words.
+        val contents = parse("table of contents")
+        assertThat(contents.filters).isEmpty()
+        assertThat(contents.text).isEqualTo("table contents")
+
+        assertThat(parse("book a meeting").filters).isEmpty()
+    }
+
+    @Test
+    fun `a type word followed by a filter, a name or nothing is still the type`() {
+        assertThat(parse("receipts from IKEA").filters)
+            .containsExactly(SearchFilter.OfType(DocumentType.RECEIPT, "receipts"))
+        assertThat(parse("table of 2025").filters).containsExactly(
+            SearchFilter.OfType(DocumentType.TABLE, "table"),
+            SearchFilter.ScannedBetween(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31), "of 2025"),
+        ).inOrder()
+        assertThat(parse("receipts please").filters)
+            .containsExactly(SearchFilter.OfType(DocumentType.RECEIPT, "receipts"))
+    }
+
+    @Test
     fun `pinned and favourites are one filter`() {
         val parsed = parse("pinned invoices")
 
@@ -294,6 +316,87 @@ class QueryParserTest {
     @Test
     fun `a relative span longer than the bound is not read`() {
         assertThat(parse("last 9999 days").filters).isEmpty()
+    }
+
+    @Test
+    fun `a count after a bound word is a count, not an amount of money`() {
+        assertThat(parse("scans over 2 pages").filters).isEmpty()
+        assertThat(parse("under 10 years").filters).isEmpty()
+        assertThat(parse("between 2 and 5 pages").filters).isEmpty()
+        assertThat(parse("over 500 euros").filters).containsExactly(SearchFilter.AmountBetween(500.0, null, "over 500"))
+    }
+
+    @Test
+    fun `between two years is a range of scanned dates, not of amounts`() {
+        assertThat(parse("scans between 2020 and 2025").filters).containsExactly(
+            SearchFilter.ScannedBetween(LocalDate.of(2020, 1, 1), LocalDate.of(2025, 12, 31), "between 2020 and 2025"),
+        )
+        assertThat(parse("between 2025 and 2020").filters).containsExactly(
+            SearchFilter.ScannedBetween(LocalDate.of(2020, 1, 1), LocalDate.of(2025, 12, 31), "between 2025 and 2020"),
+        )
+    }
+
+    @Test
+    fun `a quoted phrase is searched as words, even when it reads like a filter`() {
+        val parsed = parse("\"last March\" invoices")
+
+        assertThat(parsed.filters.map { it.source }).containsExactly("invoices")
+        assertThat(parsed.text).isEqualTo("\"last March\"")
+    }
+
+    @Test
+    fun `a quoted phrase that runs over several words is literal to its closing quote`() {
+        val parsed = parse("\"over 500\" in 2025")
+
+        assertThat(parsed.filters.map { it.source }).containsExactly("in 2025")
+        assertThat(parsed.text).isEqualTo("\"over 500\"")
+    }
+
+    @Test
+    fun `without, not and a minus sign leave a word out of the documents`() {
+        val without = parse("invoices without IKEA")
+
+        assertThat(without.filters).containsExactly(
+            SearchFilter.OfType(DocumentType.RECEIPT, "invoices"),
+            SearchFilter.Exclude("IKEA", "without IKEA"),
+        ).inOrder()
+        assertThat(without.text).isEmpty()
+        assertThat(parse("receipts not IKEA").filters).containsExactly(
+            SearchFilter.OfType(DocumentType.RECEIPT, "receipts"),
+            SearchFilter.Exclude("IKEA", "not IKEA"),
+        ).inOrder()
+        assertThat(parse("lease -deposit").filters).containsExactly(SearchFilter.Exclude("deposit", "-deposit"))
+        assertThat(parse("lease -deposit").text).isEqualTo("lease")
+    }
+
+    @Test
+    fun `a word that starts a filter is not left out, so the filter keeps its meaning`() {
+        // "not in 2025": "in" is a filler word, so the year is still the date filter and "not" stays a word.
+        val year = parse("not in 2025")
+        assertThat(year.filters).containsExactly(
+            SearchFilter.ScannedBetween(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31), "in 2025"),
+        )
+        assertThat(year.text).isEqualTo("not")
+
+        assertThat(parse("not pinned").filters).containsExactly(SearchFilter.Pinned("pinned"))
+        assertThat(parse("without passport").filters).containsExactly(SearchFilter.OfType(DocumentType.PASSPORT, "passport"))
+    }
+
+    @Test
+    fun `a quoted word is always left out as words, and a hyphen inside a word is not an exclusion`() {
+        assertThat(parse("without \"pinned\"").filters)
+            .containsExactly(SearchFilter.Exclude("pinned", "without \"pinned\""))
+        assertThat(parse("IKEA-shop").filters).isEmpty()
+        assertThat(parse("IKEA-shop").text).isEqualTo("IKEA-shop")
+    }
+
+    @Test
+    fun `needsText is true for an amount or a left-out word, and needsAmounts only for an amount`() {
+        assertThat(parse("without IKEA").needsText).isTrue()
+        assertThat(parse("without IKEA").needsAmounts).isFalse()
+        assertThat(parse("over 500").needsText).isTrue()
+        assertThat(parse("over 500").needsAmounts).isTrue()
+        assertThat(parse("in 2025").needsText).isFalse()
     }
 
     companion object {

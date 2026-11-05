@@ -56,7 +56,8 @@ internal class MicrosoftBrowser(private val graph: MicrosoftGraph) {
                 is GraphExchange.Reply -> {
                     if (!exchange.reply.isSuccess) return Browse.Stopped(graph.failureFor(exchange.reply))
                     items += MicrosoftJson.collectionOf(exchange.reply).mapNotNull(read)
-                    next = MicrosoftJson.objectOf(exchange.reply).string("@odata.nextLink")
+                    // The next page is followed only on Graph's own address: the sign-in's bearer token is sent to it.
+                    next = MicrosoftJson.objectOf(exchange.reply).string("@odata.nextLink")?.takeIf { it.startsWith(graph.base) }
                 }
             }
         }

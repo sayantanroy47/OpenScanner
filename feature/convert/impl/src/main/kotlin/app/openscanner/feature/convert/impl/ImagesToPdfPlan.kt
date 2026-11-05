@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.convert.impl
 
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.domain.convert.ImageSource
 import app.openscanner.core.domain.convert.ImagesToPdfOptions
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * What the Images to PDF screen is building: the pictures in page order, and the options the PDF is made with.
@@ -22,6 +20,10 @@ data class ImagesToPdfPlan(
 
     /** The plan with [more] pictures added at the end, in the order given. */
     fun added(more: List<ImageSource>): ImagesToPdfPlan = copy(images = images + more)
+
+    /** The plan with [image] put back at [index], where [removed] took it from (A5b-022's undo). */
+    fun restored(index: Int, image: ImageSource): ImagesToPdfPlan =
+        copy(images = images.toMutableList().apply { add(index.coerceIn(0, size), image) })
 
     /**
      * The picture at [index] moved one place: [step] is -1 to move it up (earlier) and 1 to move it down. A move that would
@@ -54,8 +56,10 @@ data class ImagesToPdfPlan(
     }
 
     companion object {
-        /** "Imported" and the time, in the same form the import screen uses for a gallery of pictures. */
-        fun importedTitle(nowMillis: Long): String =
-            "Imported " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(nowMillis))
+        /**
+         * "Imported" and the day and clock time in the app's own words, written exactly as the import names a batch of pictures
+         * ("Imported 26 Oct, 16:57", A13-024), so a PDF made here and one imported look like one family in the library.
+         */
+        fun importedTitle(nowMillis: Long): String = "Imported " + OsDates.dayMonthClock(OsDates.at(nowMillis))
     }
 }

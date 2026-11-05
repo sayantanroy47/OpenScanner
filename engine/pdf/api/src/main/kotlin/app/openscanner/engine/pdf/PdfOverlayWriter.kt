@@ -18,11 +18,46 @@ interface PdfOverlayWriter {
     suspend fun apply(source: File, overlays: List<PdfOverlay>)
 }
 
-/** Something drawn on one page of a PDF: a picture ([PdfImageOverlay]) or a line of text ([PdfTextOverlay]). */
+/**
+ * Something drawn on one page of a PDF: a picture ([PdfImageOverlay]), filled vector shapes ([PdfPathOverlay]) or a line of text
+ * ([PdfTextOverlay]).
+ */
 sealed interface PdfOverlay {
     val pageIndex: Int
     val rect: PdfRect
     val rotationDegrees: Float
+}
+
+/**
+ * Filled vector shapes on one page: a drawn signature, kept as paths so it stays sharp at any zoom (A12a-011).
+ *
+ * Each polygon in [polygons] is one shape, as a flat array of x and y pairs with at least three points. Its points are in the unit
+ * square of [rect]: x runs 0 to 1 across the rectangle and y 0 to 1 down, from its top-left corner, so the shapes scale and turn with the
+ * rectangle exactly as a [PdfImageOverlay] picture does. [rect] is in points from the page's top-left corner and [rotationDegrees] turns it
+ * about its centre, clockwise. The shapes are filled in [rgb] (0xRRGGBB) with the non-zero winding rule, so shapes that overlap stay solid.
+ */
+class PdfPathOverlay(
+    override val pageIndex: Int,
+    val polygons: List<FloatArray>,
+    override val rect: PdfRect,
+    override val rotationDegrees: Float = 0f,
+    val rgb: Int = 0,
+) : PdfOverlay {
+    init {
+        require(pageIndex >= 0) { "A page index is never negative, got $pageIndex" }
+        require(polygons.isNotEmpty()) { "A path overlay needs at least one shape" }
+        require(polygons.all { it.size >= MIN_POINTS * 2 && it.size % 2 == 0 && it.all { value -> value.isFinite() } }) {
+            "Each shape is at least three points, with finite coordinates"
+        }
+        require(!rect.isEmpty) { "A path overlay needs a rectangle with area" }
+        require(rotationDegrees.isFinite()) { "A rotation is a finite number of degrees" }
+        require(rgb in 0..RGB_MASK) { "A colour is 0xRRGGBB" }
+    }
+
+    private companion object {
+        const val MIN_POINTS = 3
+        const val RGB_MASK = 0xFFFFFF
+    }
 }
 
 /**

@@ -9,6 +9,7 @@ import app.openscanner.core.domain.money.ReportRange
 import app.openscanner.core.model.ExpenseCategory
 import app.openscanner.core.model.ExpenseCategoryId
 import app.openscanner.core.model.ExpenseEntry
+import app.openscanner.core.model.ExpenseId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /** What the ledger shows: the period and its entries, the category narrowing, the totals, and the entry a delete just removed. */
@@ -33,6 +33,8 @@ data class LedgerUiState(
     val loaded: Boolean = false,
     /** True when an undo could not put its entry back; the screen says so once, then the view model clears it. */
     val restoreFailed: Boolean = false,
+    /** True when a delete could not be written, so the entry is still there; the screen says so once, then the view model clears it. */
+    val deleteFailed: Boolean = false,
 )
 
 /**
@@ -51,6 +53,8 @@ class LedgerViewModel(
     private val categoryFilter = MutableStateFlow<ExpenseCategoryId?>(null)
     private val pendingUndo = MutableStateFlow<List<ExpenseEntry>>(emptyList())
     private val restoreFailed = MutableStateFlow(false)
+    private val deleteFailed = MutableStateFlow(false)
+    private val deleting = HashSet<ExpenseId>()
 
     private fun entriesOf(p: MoneyPeriod): Flow<List<ExpenseEntry>> {
         val range = p.range(today())
@@ -77,8 +81,8 @@ class LedgerViewModel(
         )
     }
 
-    val state: StateFlow<LedgerUiState> = combine(content, restoreFailed) { ledger, failed ->
-        ledger.copy(restoreFailed = failed)
+    val state: StateFlow<LedgerUiState> = combine(content, restoreFailed, deleteFailed) { ledger, restore, deletion ->
+        ledger.copy(restoreFailed = restore, deleteFailed = deletion)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -87,7 +91,7 @@ class LedgerViewModel(
 
     init {
         // The built-in categories are put in place once the ledger opens; filing an entry needs them.
-        viewModelScope.launch { expenses.ensureBuiltInCategories() }
+        launchGuarded("the built-in categories failed to load", onFailure = {}) { expenses.ensureBuiltInCategories() }
     }
 
     fun pickPeriod(choice: MoneyPeriod) {
@@ -100,9 +104,22 @@ class LedgerViewModel(
     }
 
     fun delete(entry: ExpenseEntry) {
-        viewModelScope.launch {
-            expenses.delete(entry.id).onSuccess { row -> pendingUndo.update { it + row } }
+        // A row whose delete is being written is not asked again: a second tap would find it gone and report a failure.
+        if (!deleting.add(entry.id)) return
+        launchGuarded("deleting the entry failed", onFailure = { deleteFailed.value = true }) {
+            try {
+                expenses.delete(entry.id)
+                    .onSuccess { row -> pendingUndo.update { it + row } }
+                    .onFailure { deleteFailed.value = true }
+            } finally {
+                deleting.remove(entry.id)
+            }
         }
+    }
+
+    /** The screen has shown that a delete failed, so the notice is not shown again. */
+    fun acknowledgeDeleteFailure() {
+        deleteFailed.value = false
     }
 
     /**
@@ -111,9 +128,13 @@ class LedgerViewModel(
      */
     fun undoDelete() {
         val entry = pendingUndo.value.firstOrNull() ?: return
-        viewModelScope.launch {
-            expenses.restore(entry).onFailure { restoreFailed.value = true }
-            pendingUndo.update { list -> list.filterNot { it.id == entry.id } }
+        launchGuarded("restoring the entry failed", onFailure = { restoreFailed.value = true }) {
+            try {
+                expenses.restore(entry).onFailure { restoreFailed.value = true }
+            } finally {
+                // The undo is taken either way: a row that cannot be written back is not offered again, and the notice says it stayed deleted.
+                pendingUndo.update { list -> list.filterNot { it.id == entry.id } }
+            }
         }
     }
 

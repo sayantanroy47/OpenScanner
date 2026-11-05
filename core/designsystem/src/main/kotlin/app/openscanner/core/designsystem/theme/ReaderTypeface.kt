@@ -13,4 +13,6 @@ import app.openscanner.core.designsystem.R
  * back to the sans-serif face if the resource cannot be loaded, which keeps a conversion working on a broken install.
  */
 fun bundledBodyTypeface(context: Context): Typeface =
-    ResourcesCompat.getFont(context, R.font.mona_sans_variable) ?: Typeface.SANS_SERIF
+    // getFont throws NotFoundException for a missing resource rather than returning null, and the KDoc promises the
+    // sans-serif fallback for exactly that case.
+    runCatching { ResourcesCompat.getFont(context, R.font.mona_sans_variable) }.getOrNull() ?: Typeface.SANS_SERIF

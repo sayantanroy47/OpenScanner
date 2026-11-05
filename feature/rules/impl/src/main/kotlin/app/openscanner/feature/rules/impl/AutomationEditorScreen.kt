@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -145,6 +146,11 @@ fun AutomationEditorContent(
     modifier: Modifier = Modifier,
 ) {
     var sheet by remember { mutableStateOf<EditorSheet?>(null) }
+    val scroll = rememberScrollState()
+    // A save that is refused shows its problems at the foot of the draft, where the person may not be looking: bring them into view (A11e).
+    LaunchedEffect(state.showProblems, state.badSettings) {
+        if (state.showProblems) scroll.animateScrollTo(scroll.maxValue)
+    }
     val draft = state.draft
     val words = rememberSentenceWords(state.folders, state.tags, state.categories)
     val preview = draft.toAutomation(now = 0L, fallbackName = "")
@@ -175,6 +181,15 @@ fun AutomationEditorContent(
             Column(inner.padding(horizontal = 18.dp)) { repeat(LOADING_ROWS) { OsSkeletonRow(leading = false) } }
             return@OsScreen
         }
+        if (state.failure == AutomationEditorFailure.LOAD) {
+            // Nothing to edit: the editor must not offer a blank draft, because saving it would make a second automation.
+            OsEmptyState(
+                title = stringResource(R.string.os_feature_rules_impl_load_failed_title),
+                message = stringResource(R.string.os_feature_rules_impl_load_failed_message),
+                modifier = inner.padding(24.dp),
+            )
+            return@OsScreen
+        }
         if (state.missing) {
             OsEmptyState(
                 title = stringResource(R.string.os_feature_rules_impl_missing_title),
@@ -183,14 +198,22 @@ fun AutomationEditorContent(
             )
             return@OsScreen
         }
-        Box(inner.fillMaxSize()) {
+        // The keyboard lifts the editor, so Save and the name being typed stay above it (N1).
+        Box(inner.fillMaxSize().imePadding()) {
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
+                    // Past Save, which stands on the navigation bar: the 112 dp clear the button, this the bar under it (N1).
+                    .navigationBarsPadding()
                     .padding(start = 18.dp, end = 18.dp, bottom = 112.dp),
             ) {
                 SentenceText(sentence, Modifier.padding(top = 4.dp, bottom = 8.dp))
+                when (state.failure) {
+                    AutomationEditorFailure.SAVE -> Caption(stringResource(R.string.os_feature_rules_impl_save_failed))
+                    AutomationEditorFailure.DELETE -> Caption(stringResource(R.string.os_feature_rules_impl_delete_failed))
+                    AutomationEditorFailure.LOAD, AutomationEditorFailure.PREVIEW, null -> Unit
+                }
 
                 Eyebrow(stringResource(R.string.os_feature_rules_impl_when_this_happens))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -261,7 +284,7 @@ fun AutomationEditorContent(
                 RowsCard(Modifier.padding(top = 12.dp)) {
                     OsListRow(
                         title = stringResource(R.string.os_feature_rules_impl_preview),
-                        subtitle = previewSummary(state.preview, state.previewing),
+                        subtitle = previewSummary(state.preview, state.previewing, state.failure == AutomationEditorFailure.PREVIEW),
                         leading = OsIcons.Search,
                         onClick = { onAction(AutomationEditorAction.Preview) },
                     )
@@ -337,6 +360,8 @@ fun AutomationEditorContent(
         EditorSheet.StepList -> OsBottomSheet(
             onDismiss = { sheet = null },
             title = stringResource(R.string.os_feature_rules_impl_add_step),
+            // The list scrolls on its own.
+            scrollable = false,
         ) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 StepKind.offeredFor(draft.trigger).forEach { kind ->
@@ -408,7 +433,8 @@ private fun TriggerSheet(
     onOtherApps: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OsBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.os_feature_rules_impl_when_this_happens)) {
+    // The choices scroll on their own.
+    OsBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.os_feature_rules_impl_when_this_happens), scrollable = false) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Choice(
                 title = stringResource(R.string.os_feature_rules_impl_trigger_scanned),
@@ -642,6 +668,8 @@ private fun StepSheet(
     OsBottomSheet(
         onDismiss = onDismiss,
         title = stringResource(R.string.os_feature_rules_impl_step_title, number, stringResource(stepNameRes(StepKind.of(step)))),
+        // The step's fields scroll on their own.
+        scrollable = false,
     ) {
         Column(
             Modifier
@@ -852,10 +880,17 @@ private fun StepRow(number: Int, title: String, detail: String?, onClick: () -> 
 @Composable
 private fun stepDetail(step: AutomationStep, state: AutomationEditorState): String? = when (step) {
     is AutomationStep.Rename -> templateLabel(step.template)
-    is AutomationStep.MoveToFolder -> step.folder?.let { id -> state.folders.firstOrNull { it.id == id }?.name }
-        ?: stringResource(R.string.os_feature_rules_impl_move_top_level)
-    is AutomationStep.AddTags -> step.tags.mapNotNull { id -> state.tags.firstOrNull { it.id == id }?.name }.joinToString(", ")
-    is AutomationStep.RemoveTags -> step.tags.mapNotNull { id -> state.tags.firstOrNull { it.id == id }?.name }.joinToString(", ")
+    // A folder or tag the step still names, but that was deleted, says so: it is not shown as the top level or left out (A11e).
+    is AutomationStep.MoveToFolder -> when (val folder = step.folder) {
+        null -> stringResource(R.string.os_feature_rules_impl_move_top_level)
+        else -> state.folders.firstOrNull { it.id == folder }?.name ?: stringResource(R.string.os_feature_rules_impl_folder_gone)
+    }
+    is AutomationStep.AddTags -> step.tags.map { id ->
+        state.tags.firstOrNull { it.id == id }?.name ?: stringResource(R.string.os_feature_rules_impl_tag_gone)
+    }.joinToString(", ")
+    is AutomationStep.RemoveTags -> step.tags.map { id ->
+        state.tags.firstOrNull { it.id == id }?.name ?: stringResource(R.string.os_feature_rules_impl_tag_gone)
+    }.joinToString(", ")
     is AutomationStep.SetColor -> step.color?.let { stringResource(colourRes(it)) } ?: stringResource(R.string.os_feature_rules_impl_colour_none)
     is AutomationStep.SetPinned ->
         stringResource(if (step.pinned) R.string.os_feature_rules_impl_pin_on else R.string.os_feature_rules_impl_pin_off)
@@ -880,8 +915,9 @@ private fun addStepSummary(offered: List<StepKind>): String {
 
 /** "3 of 5 would match. Nothing changes.", or what Preview does before it has run. */
 @Composable
-private fun previewSummary(report: DryRunReport?, previewing: Boolean): String = when {
+private fun previewSummary(report: DryRunReport?, previewing: Boolean, failed: Boolean): String = when {
     previewing -> stringResource(R.string.os_feature_rules_impl_previewing)
+    failed -> stringResource(R.string.os_feature_rules_impl_preview_failed)
     report == null -> stringResource(R.string.os_feature_rules_impl_preview_hint)
     report.lines.isEmpty() -> stringResource(R.string.os_feature_rules_impl_preview_none)
     else -> pluralStringResource(

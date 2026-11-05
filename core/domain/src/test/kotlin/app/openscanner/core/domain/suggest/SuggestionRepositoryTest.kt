@@ -85,6 +85,26 @@ class SuggestionRepositoryTest {
     }
 
     @Test
+    fun `a rejected suggestion that is reopened is pending again under the same id, and offered once more`() = runTest {
+        val row = world.suggestions.pendingFrom(doc, proposal(SuggestionKinds.DATE, "2026-03-14"))
+        world.suggestions.replacePendingExcept(doc, kind = "NOTHING", proposals = listOf(row))
+        world.suggestions.resolve(row.id, SuggestionStatus.REJECTED, "2026-03-14")
+        world.suggestions.reopen(row.id)
+        assertThat(world.suggestions.get(row.id)?.status).isEqualTo(SuggestionStatus.PENDING)
+        assertThat(world.suggestions.observePending().first().map { it.id }).containsExactly(row.id)
+    }
+
+    @Test
+    fun `reopening a suggestion writes nothing while the organisation has AI turned off`() = runTest {
+        val row = world.suggestions.pendingFrom(doc, proposal(SuggestionKinds.DATE, "2026-03-14"))
+        world.suggestions.replacePendingExcept(doc, kind = "NOTHING", proposals = listOf(row))
+        world.suggestions.resolve(row.id, SuggestionStatus.REJECTED, "2026-03-14")
+        val store = world.suggestStore
+        SuggestionRepository(store.suggestions, store.history, world.dispatchers, aiAllowed = { false }).reopen(row.id)
+        assertThat(world.suggestions.get(row.id)?.status).isEqualTo(SuggestionStatus.REJECTED)
+    }
+
+    @Test
     fun `a stored status this build does not know is read as pending, not dropped`() = runTest {
         world.suggestStore.suggestions.insertAll(
             listOf(

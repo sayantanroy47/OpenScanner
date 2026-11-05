@@ -136,7 +136,8 @@ fun OsMenuItem(
                     onClick()
                 },
             )
-            .padding(horizontal = OsSpacing.md, vertical = OsSpacing.sm),
+            .padding(horizontal = OsSpacing.md, vertical = OsSpacing.sm)
+            .osFocusRing(interaction, RoundedCornerShape(OsTheme.shape.chip)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {

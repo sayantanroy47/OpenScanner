@@ -192,6 +192,7 @@ class LayeringTest {
          * `ZeroEgressTest`, which owns the same allowlist for the same reason.
          */
         val PARSE_ONLY_IMPORTS = setOf(
+            "java.net.IDN",
             "java.net.URI",
             "java.net.URISyntaxException",
             "java.net.URLDecoder",

@@ -7,9 +7,9 @@ package app.openscanner.feature.viewer.impl
  *
  * A jump is recorded with the place it leaves ([record]); [back] then goes to the last place recorded and remembers where it
  * was, so [forward] can come back. Making a new jump after going back clears the forward places, as a browser does. Recording
- * the place already on top of the back list does nothing, so a search's next and previous keep one place per page, not one
- * per hit: a place equal to the one on top of the back list is not added again. The list is bounded by [limit]; the oldest
- * places fall off first.
+ * a place the same as the one on top of the back list does nothing. A search step passes a [sameAs] that calls two places on
+ * one page the same, so a search's next and previous keep one place per page, not one per hit (A7b-013). The list is bounded
+ * by [limit]; the oldest places fall off first.
  */
 class JumpHistory<T : Any>(private val limit: Int = DEFAULT_LIMIT) {
     init {
@@ -23,10 +23,14 @@ class JumpHistory<T : Any>(private val limit: Int = DEFAULT_LIMIT) {
 
     val canGoForward: Boolean get() = forwards.isNotEmpty()
 
-    /** Records that a jump is about to leave [from]. */
-    fun record(from: T) {
+    /**
+     * Records that a jump is about to leave [from]. A place [sameAs] the one on top of the back list is not added again; the
+     * default is equality.
+     */
+    fun record(from: T, sameAs: (top: T, from: T) -> Boolean = { top, place -> top == place }) {
         forwards.clear()
-        if (backs.lastOrNull() == from) return
+        val top = backs.lastOrNull()
+        if (top != null && sameAs(top, from)) return
         backs.addLast(from)
         while (backs.size > limit) backs.removeFirst()
     }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -45,6 +46,10 @@ class TimelineViewModel(
             // Grouping every document by month is CPU work over the whole library, so it runs on the default dispatcher, not on Main
             // (library-organise #16).
             documents
+                // A failed read of the library must not end the app from viewModelScope: the list already on screen stays, and the
+                // library's own screens say when the library cannot be read (A9d). The catch sits before flowOn: a failure that passes
+                // through flowOn cancels the collector, and a document read just before it would never reach the screen.
+                .catch { }
                 .map { live -> Timeline.byMonth(live, zone) }
                 .flowOn(work)
                 .collect { months -> state.value = TimelineUiState(months = months, loaded = true) }

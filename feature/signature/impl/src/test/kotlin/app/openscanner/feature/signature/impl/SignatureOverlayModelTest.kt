@@ -3,6 +3,9 @@ package app.openscanner.feature.signature.impl
 
 import app.openscanner.core.data.signature.SignaturePlacementRecord
 import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.PdfImageOverlay
+import app.openscanner.engine.pdf.PdfPathOverlay
+import app.openscanner.engine.signature.InkShapes
 import app.openscanner.engine.signature.SignaturePlacement
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -90,15 +93,16 @@ class SignatureOverlayModelTest {
     }
 
     @Test
-    fun a_corner_dragged_by_its_own_diagonal_doubles_the_picture() {
-        // The diagonal of a 100 by 50 picture: a drag of (100, 50) is the whole diagonal from the centre.
-        val factor = SignatureOverlayModel.scaleFactorOf(dxPt = 100f, dyPt = 50f, widthPt = 100f, heightPt = 50f)
+    fun a_corner_dragged_by_half_the_diagonal_doubles_the_picture_so_the_corner_stays_under_the_finger() {
+        // A 100 by 50 picture resized about its centre has its corner at (50, 25) from the centre. A drag of (50, 25) takes the
+        // corner to (100, 50), which is the corner of a 200 by 100 picture: twice the size.
+        val factor = SignatureOverlayModel.scaleFactorOf(dxPt = 50f, dyPt = 25f, widthPt = 100f, heightPt = 50f)
         assertThat(factor).isWithin(0.001f).of(2f)
     }
 
     @Test
     fun a_corner_dragged_inward_shrinks_the_picture_and_never_to_nothing() {
-        val smaller = SignatureOverlayModel.scaleFactorOf(dxPt = -50f, dyPt = -25f, widthPt = 100f, heightPt = 50f)
+        val smaller = SignatureOverlayModel.scaleFactorOf(dxPt = -25f, dyPt = -12.5f, widthPt = 100f, heightPt = 50f)
         assertThat(smaller).isWithin(0.001f).of(0.5f)
         val nothing = SignatureOverlayModel.scaleFactorOf(dxPt = -10_000f, dyPt = 0f, widthPt = 100f, heightPt = 50f)
         assertThat(nothing).isGreaterThan(0f)
@@ -110,11 +114,24 @@ class SignatureOverlayModelTest {
     }
 
     @Test
-    fun a_sideways_drag_on_the_knob_turns_by_the_arc_over_the_radius() {
-        // A quarter of a circle of radius 100 is 157 points of arc: a quarter turn, 90 degrees.
-        val turn = SignatureOverlayModel.turnOf(dxPt = 157.0796f, radiusPt = 100f)
-        assertThat(turn).isWithin(0.01f).of(90f)
-        assertThat(SignatureOverlayModel.turnOf(dxPt = 10f, radiusPt = 0f)).isEqualTo(0f)
+    fun the_knob_turns_the_picture_by_the_angle_the_finger_swept_about_its_centre() {
+        // From straight above the centre to straight right of it is a quarter turn clockwise, at any distance from the centre.
+        assertThat(SignatureOverlayModel.sweptAngle(0f, -80f, 30f, 0f)).isWithin(0.01f).of(90f)
+        // And back again is a quarter turn the other way.
+        assertThat(SignatureOverlayModel.sweptAngle(30f, 0f, 0f, -80f)).isWithin(0.01f).of(-90f)
+    }
+
+    @Test
+    fun a_drag_across_the_bottom_of_the_circle_is_a_small_turn_not_nearly_a_full_one() {
+        // Just left of straight down (-179 degrees) to just right of it (179 degrees) is two degrees anticlockwise.
+        val turn = SignatureOverlayModel.sweptAngle(-1.745f, 100f, 1.745f, 100f)
+        assertThat(turn).isWithin(0.05f).of(-2f)
+    }
+
+    @Test
+    fun a_finger_on_the_centre_turns_nothing() {
+        assertThat(SignatureOverlayModel.sweptAngle(0f, 0f, 10f, 0f)).isEqualTo(0f)
+        assertThat(SignatureOverlayModel.sweptAngle(10f, 0f, 0f, 0f)).isEqualTo(0f)
     }
 
     @Test
@@ -137,6 +154,28 @@ class SignatureOverlayModelTest {
             error("no recolour is wanted")
         }
         assertThat((overlays.single() as app.openscanner.engine.pdf.PdfImageOverlay).png.toList()).containsExactly(4.toByte())
+    }
+
+    @Test
+    fun a_drawn_signature_is_written_as_its_shapes_in_the_placement_colour_or_the_ink_it_was_drawn_in() {
+        val drawn = mapOf("a1" to InkShapes(colour = 0x1B2A4A, polygons = listOf(floatArrayOf(0f, 0f, 1f, 0f, 0.5f, 1f))))
+        val kept = SignatureOverlayModel.recordOf(placement(), DocumentId("doc"))
+        val chosen = SignatureOverlayModel.recordOf(placement(id = "p2").copy(colourRgb = 0xB3261E), DocumentId("doc"))
+        val overlays = SignatureOverlayModel.overlaysFor(listOf(kept, chosen), mapOf("a1" to byteArrayOf(1)), drawn) { _, _ ->
+            error("a drawn signature is written as paths, so its picture is not recoloured")
+        }
+        val keptPath = overlays[0] as PdfPathOverlay
+        assertThat(keptPath.rgb).isEqualTo(0x1B2A4A)
+        assertThat(keptPath.polygons.single().toList()).containsExactly(0f, 0f, 1f, 0f, 0.5f, 1f).inOrder()
+        assertThat(keptPath.rect.left).isWithin(0.001f).of(250f)
+        assertThat((overlays[1] as PdfPathOverlay).rgb).isEqualTo(0xB3261E)
+    }
+
+    @Test
+    fun a_picture_without_shapes_is_still_written_as_a_picture() {
+        val row = SignatureOverlayModel.recordOf(placement(), DocumentId("doc"))
+        val overlays = SignatureOverlayModel.overlaysFor(listOf(row), mapOf("a1" to byteArrayOf(4)), emptyMap())
+        assertThat(overlays.single()).isInstanceOf(PdfImageOverlay::class.java)
     }
 
     @Test

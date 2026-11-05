@@ -64,7 +64,13 @@ class AutomationKeyTrash(
     private suspend fun moveToTrash(key: String): TrashItem {
         val name = TRASHED_PREFIX + UUID.randomUUID()
         vault.write(name, key)
-        return trash().add(kind = TrashKinds.AUTOMATION_KEY, ownerRef = name, title = titleOfOldKey(), payload = "{}")
+        return try {
+            trash().add(kind = TrashKinds.AUTOMATION_KEY, ownerRef = name, title = titleOfOldKey(), payload = "{}")
+        } catch (failure: Throwable) {
+            // Without a Trash row the copy could never be put back or deleted, so it is removed rather than left in the vault.
+            vault.delete(name)
+            throw failure
+        }
     }
 
     companion object {

@@ -29,6 +29,16 @@ class SemanticIndexTest {
     }
 
     @Test
+    fun `with on-device AI turned off by the organisation, nothing is indexed and nothing is found`() = runTest {
+        // A11d-026: the managed disable_ai setting must stop semantic search, as the managed section says it does.
+        val off = SemanticIndex(dao = dao, dispatchers = TestDispatchers(eager = true), dimension = 3, aiAllowed = { false })
+
+        assertThat(off.indexPage("p1", "d1", "First sentence. Second sentence.")).isEqualTo(0)
+        assertThat(dao.chunksOfPage("p1")).isEmpty()
+        assertThat(off.topK(floatArrayOf(1f, 0f, 0f), k = 5)).isEmpty()
+    }
+
+    @Test
     fun `a long page is stored as several chunks, numbered from zero`() = runTest {
         val text = (1..60).joinToString(" ") { "Sentence number $it is here, with some filler words to make it longer." }
 
@@ -95,6 +105,16 @@ class SemanticIndexTest {
         val chunk = dao.chunksOfPage("p1").single().id
 
         assertThat(semantic.storeEmbedding(chunk, floatArrayOf(1f, 0f))).isFalse()
+        assertThat(dao.embeddedCount(SemanticIndex.EMBEDDING_MODEL_ID)).isEqualTo(0)
+    }
+
+    @Test
+    fun `storing a vector with a value that is not a number stores nothing`() = runTest {
+        val semantic = index(dimension = 3)
+        semantic.indexPage("p1", "d1", "Text.")
+        val chunk = dao.chunksOfPage("p1").single().id
+
+        assertThat(semantic.storeEmbedding(chunk, floatArrayOf(1f, Float.NaN, 0f))).isFalse()
         assertThat(dao.embeddedCount(SemanticIndex.EMBEDDING_MODEL_ID)).isEqualTo(0)
     }
 

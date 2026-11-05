@@ -39,7 +39,11 @@
     <string name="os_feature_backup_impl_passphrase_again">Passphrase again</string>
     <string name="os_feature_backup_impl_passphrase_mismatch">The two passphrases are different</string>
     <string name="os_feature_backup_impl_passphrase_dialog_text">Scheduled backups are encrypted with this passphrase. It is kept on this phone only. A backup cannot be opened without it, so keep a copy somewhere safe.</string>
-    <string name="os_feature_backup_impl_strength_too_short">At least 8 characters</string>
+    <string name="os_feature_backup_impl_strength_too_short">At least 12 characters</string>
+    <string name="os_feature_backup_impl_passphrase_make">Make a passphrase for me</string>
+    <string name="os_feature_backup_impl_passphrase_made_hint">Write this down and keep it somewhere safe. Without it the backup cannot be opened.</string>
+    <string name="os_feature_backup_impl_stop">Stop</string>
+    <string name="os_feature_backup_impl_stop_hint">Stopping deletes the part of the backup already written. Nothing is kept.</string>
     <string name="os_feature_backup_impl_strength_weak">Weak: a longer phrase is harder to guess</string>
     <string name="os_feature_backup_impl_strength_fair">Fair</string>
     <string name="os_feature_backup_impl_strength_strong">Strong</string>
@@ -82,6 +86,12 @@
     <string name="os_feature_backup_impl_preview_warning">Restoring replaces the library on this phone with the one in the backup. The documents here now will be gone.</string>
     <string name="os_feature_backup_impl_preview_secrets">Signatures, sign-ins to destinations, the app lock, saved PDF passwords, fill profiles and the barcode history are not in a backup. After the restore, draw your signatures again, reconnect your destinations, set the app lock again, and save any PDF passwords and fill profiles again.</string>
     <string name="os_feature_backup_impl_preview_confirm">Replace my library</string>
+    <plurals name="os_feature_backup_impl_preview_removed">
+        <item quantity="one">%1$d document made since this backup will be removed.</item>
+        <item quantity="other">%1$d documents made since this backup will be removed.</item>
+    </plurals>
+    <string name="os_feature_backup_impl_preview_back_up_first">Back up first</string>
+    <string name="os_feature_backup_impl_return_to_restore">Back to the restore</string>
     <string name="os_feature_backup_impl_confirm_title">Replace this library with the backup from %1$s?</string>
     <string name="os_feature_backup_impl_confirm_text">The documents on this phone now are replaced by its %1$s. OpenScanner restarts with the restored library; the one it replaces is kept until that has started.</string>
     <string name="os_feature_backup_impl_confirm_keep">Keep my library</string>

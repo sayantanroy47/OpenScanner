@@ -2,9 +2,15 @@
 package app.openscanner.feature.camera.impl.facade
 
 import android.content.Context
+import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult as Camera2Result
+import android.hardware.camera2.TotalCaptureResult
+import android.os.Build
 import android.util.Size
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
@@ -20,6 +26,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import app.openscanner.core.model.Point
 import app.openscanner.engine.imaging.CropRect
 import app.openscanner.engine.imaging.LumaFrames
 import app.openscanner.engine.imaging.LumaImage
@@ -27,6 +34,7 @@ import app.openscanner.engine.imaging.LumaPool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -62,11 +70,19 @@ interface CameraFacade {
     /**
      * Takes a still. [onImage] receives the JPEG and what it needs to be understood, on the camera's still thread.
      *
-     * With [refocus] a focus that has not been set for a few seconds is set again in the middle of the frame first, which
-     * a press of the shutter wants. Auto-capture passes false for a frame it has already judged sharp: the refocus would
-     * delay the shot by up to half a second and photograph a later, possibly softer, moment than the one it chose.
+     * With [refocus] a focus that has not been set for a few seconds is set again first, which a press of the shutter wants:
+     * on the page at [refocusAt] (viewfinder fractions) when the page is known, else in the middle of the frame (A1-010).
+     * Auto-capture passes false for a frame it has already judged sharp: the refocus would delay the shot by up to half a
+     * second and photograph a later, possibly softer, moment than the one it chose.
      */
-    suspend fun takePicture(refocus: Boolean = true, onImage: (CapturedStill) -> Unit): CaptureResult
+    suspend fun takePicture(refocus: Boolean = true, refocusAt: Point? = null, onImage: (CapturedStill) -> Unit): CaptureResult
+
+    /**
+     * Focuses and meters on the page whose centre is at [xFraction], [yFraction] of the viewfinder (A1-010), with auto focus
+     * and auto exposure together. Returns when the camera reports the focus settled, whether it found the page sharp or not,
+     * or when the focus has run its time (a few seconds) without a report. False when there was no camera to focus.
+     */
+    suspend fun focusOnPage(xFraction: Float, yFraction: Float): Boolean
 
     /**
      * Streams the viewfinder's picture to [listener] as upright, cropped luminance (M1 1.3-02).
@@ -136,6 +152,11 @@ class CapturedStill(
     val cropTop: Int,
     val cropRight: Int,
     val cropBottom: Int,
+    /**
+     * The camera's focal length as a share of this still's long edge (S1-C05, [StillFocal]), for the straighten step; null when
+     * the camera does not say it well enough to use.
+     */
+    val focalOfLongEdge: Float? = null,
 )
 
 sealed interface CaptureResult {
@@ -217,9 +238,14 @@ class CameraXFacade(
             }
             previewViewRef = java.lang.ref.WeakReference(previewView)
 
-            val previewUseCase = Preview.Builder().build().also { useCase ->
-                useCase.surfaceProvider = previewView.surfaceProvider
-            }
+            // Every frame's capture result is kept for a moment, so a still can say which part of the sensor it shows and
+            // through which lens (S1-C05). On the preview, whose repeating request runs all the time, and on the still's own
+            // request, so the still's result is there to be matched by its timestamp.
+            shots.clear()
+            val previewUseCase = Preview.Builder()
+                .apply { Camera2Interop.Extender(this).setSessionCaptureCallback(shotListener) }
+                .build()
+                .also { useCase -> useCase.surfaceProvider = previewView.surfaceProvider }
 
             // A small analysis stream: the detector runs at 10-15 Hz on the Y plane and a bigger
             // frame would only cost time without improving the quad (ARD 8 frame budget).
@@ -244,6 +270,7 @@ class CameraXFacade(
 
             val captureUseCase = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .apply { Camera2Interop.Extender(this).setSessionCaptureCallback(shotListener) }
                 .build()
 
             val viewPort = previewView.viewPort
@@ -264,6 +291,7 @@ class CameraXFacade(
 
             val characteristics = bound.cameraInfo
             val maxZoom = characteristics.zoomState.value?.maxZoomRatio ?: 1f
+            optics = runCatching { opticsOf(Camera2CameraInfo.from(characteristics)) }.getOrNull()
 
             CameraStartResult.Started(
                 sensorOrientationDegrees = characteristics.sensorRotationDegrees,
@@ -295,33 +323,37 @@ class CameraXFacade(
 
     override fun stop() {
         runCatching { provider?.unbindAll() }
+        optics = null
+        shots.clear()
         camera = null
         imageCapture = null
         analysis = null
         preview = null
     }
 
-    override suspend fun takePicture(refocus: Boolean, onImage: (CapturedStill) -> Unit): CaptureResult {
-        if (refocus) refocusIfStale()
+    override suspend fun takePicture(refocus: Boolean, refocusAt: Point?, onImage: (CapturedStill) -> Unit): CaptureResult {
+        if (refocus) refocusIfStale(refocusAt)
         return captureStill(onImage)
     }
 
     /**
-     * Refocuses in the middle of the frame when focus has not been set for a while and the user has not locked it.
-     * A page that was sharp three seconds ago is not necessarily sharp now, and a shutter that fires on a stale focus
-     * produces exactly the soft scan auto-capture exists to avoid. Bounded, so a camera that never answers cannot
-     * hold the shutter.
+     * Refocuses when focus has not been set for a while and the user has not locked it: on the page at [at], or in the middle
+     * of the frame when no page is known. A page that was sharp three seconds ago is not necessarily sharp now, and a shutter
+     * that fires on a stale focus produces exactly the soft scan auto-capture exists to avoid. Bounded, so a camera that never
+     * answers cannot hold the shutter.
      */
-    private suspend fun refocusIfStale() {
+    private suspend fun refocusIfStale(at: Point?) {
         if (focusLocked || nowMillis() - lastFocusAtMillis < STALE_FOCUS_MILLIS) return
         val view = previewViewRef?.get() ?: return
         val action = withContext(Dispatchers.Main) {
+            val x = (at?.x ?: 0.5f) * view.width
+            val y = (at?.y ?: 0.5f) * view.height
             FocusMeteringAction.Builder(
-                view.meteringPointFactory.createPoint(view.width / 2f, view.height / 2f),
+                view.meteringPointFactory.createPoint(x, y),
             ).build()
         }
         val pending = camera?.cameraControl?.startFocusAndMetering(action) ?: return
-        kotlinx.coroutines.withTimeoutOrNull(REFOCUS_TIMEOUT_MILLIS) {
+        withTimeoutOrNull(REFOCUS_TIMEOUT_MILLIS) {
             suspendCancellableCoroutine { continuation ->
                 pending.addListener({ if (continuation.isActive) continuation.resume(Unit) }, executor)
             }
@@ -343,11 +375,97 @@ class CameraXFacade(
         lastFocusAtMillis = nowMillis()
     }
 
+    override suspend fun focusOnPage(xFraction: Float, yFraction: Float): Boolean {
+        val view = previewViewRef?.get() ?: return false
+        val control = camera?.cameraControl ?: return false
+        // The focus is one action (AF and AE together) that lets go by itself after the TTL, so a page the camera never settles on
+        // does not hold the focus for the rest of the screen.
+        val pending = withContext(Dispatchers.Main) {
+            val point = view.meteringPointFactory.createPoint(xFraction * view.width, yFraction * view.height)
+            val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                .setAutoCancelDuration(PAGE_FOCUS_TTL_SECONDS, TimeUnit.SECONDS)
+                .build()
+            control.startFocusAndMetering(action)
+        }
+        // A new focus is the camera's own, not a long-press lock, so a later shutter may refocus again when it goes stale.
+        focusLocked = false
+        lastFocusAtMillis = nowMillis()
+        val sharp = withTimeoutOrNull(PAGE_FOCUS_TTL_SECONDS * MILLIS_PER_SECOND) {
+            suspendCancellableCoroutine<Boolean> { continuation ->
+                pending.addListener(
+                    { if (continuation.isActive) continuation.resume(runCatching { pending.get().isFocusSuccessful }.getOrDefault(false)) },
+                    executor,
+                )
+            }
+        }
+        lastFocusAtMillis = nowMillis()
+        return sharp == true
+    }
+
     override fun selectLens(id: String?) {
         selectedLensId = id
     }
 
     private fun nowMillis(): Long = System.nanoTime() / NANOS_PER_MILLI
+
+    /** The bound camera's lens and sensor, for the focal length a still records; null until bound or when unreadable. */
+    @Volatile
+    private var optics: LensOptics? = null
+
+    /** The last few frames' capture results, for the still to find its own in (S1-C05). */
+    private val shots = ShotOpticsRing()
+
+    /** Keeps what each frame's result says about its crop and lens. Runs on the camera's thread, so it reads a few keys only. */
+    private val shotListener = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(
+            session: CameraCaptureSession,
+            request: CaptureRequest,
+            result: TotalCaptureResult,
+        ) {
+            runCatching { shots.add(shotOf(result)) }
+        }
+    }
+
+    private fun shotOf(result: TotalCaptureResult): ShotOptics {
+        val crop = result.get(Camera2Result.SCALER_CROP_REGION)
+        val zoom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) result.get(Camera2Result.CONTROL_ZOOM_RATIO) else null
+        val calibration = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            result.get(Camera2Result.LENS_INTRINSIC_CALIBRATION)
+        } else {
+            null
+        }
+        return ShotOptics(
+            timestampNs = result.get(Camera2Result.SENSOR_TIMESTAMP) ?: 0L,
+            cropWidthPx = crop?.width(),
+            cropHeightPx = crop?.height(),
+            zoomRatio = zoom ?: 1f,
+            focalLengthMm = result.get(Camera2Result.LENS_FOCAL_LENGTH),
+            calibratedFocalPx = calibration?.firstOrNull(),
+        )
+    }
+
+    /** The lens and sensor values [StillFocal] needs, from the bound camera's characteristics. */
+    private fun opticsOf(camera2: Camera2CameraInfo): LensOptics {
+        val active = camera2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        val calibration = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            camera2.getCameraCharacteristic(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)
+        } else {
+            null
+        }
+        val logical = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            camera2.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA) == true
+        return LensOptics(
+            sensorWidthMm = camera2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width,
+            pixelArrayWidthPx = camera2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.width,
+            activeArrayWidthPx = active?.width(),
+            activeArrayHeightPx = active?.height(),
+            calibratedFocalPx = calibration?.firstOrNull(),
+            focalLengthsMm = camera2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                ?.toList().orEmpty(),
+            logicalMultiCamera = logical,
+        )
+    }
 
     /** The three numbers the lens choice needs, read from the camera's characteristics. */
     private fun candidateOf(info: CameraInfo): LensCandidate? = runCatching {
@@ -366,20 +484,24 @@ class CameraXFacade(
     }.getOrNull()
 
     private suspend fun captureStill(onImage: (CapturedStill) -> Unit): CaptureResult =
-        suspendCancellableCoroutine { continuation ->
-            val capture = imageCapture
-            if (capture == null) {
-                continuation.resume(CaptureResult.Failed("camera_not_started"))
-                return@suspendCancellableCoroutine
+        // A still that never calls back (a camera that has stopped answering) would hold the shutter busy for the rest of the
+        // screen; after the timeout the shot is a failure, and the shutter is free again.
+        withTimeoutOrNull(CAPTURE_TIMEOUT_MILLIS) {
+            suspendCancellableCoroutine<CaptureResult> { continuation ->
+                val capture = imageCapture
+                if (capture == null) {
+                    continuation.resume(CaptureResult.Failed("camera_not_started"))
+                    return@suspendCancellableCoroutine
+                }
+                // A use case caught mid-rebind can refuse the request by throwing here rather than through onError; let out of
+                // this coroutine, that left the shutter marked busy, and the shutter and auto-capture dead, for the whole screen.
+                try {
+                    takeWith(capture, continuation, onImage)
+                } catch (failure: RuntimeException) {
+                    if (continuation.isActive) continuation.resume(CaptureResult.Failed("capture_failed", failure))
+                }
             }
-            // A use case caught mid-rebind can refuse the request by throwing here rather than through onError; let out of
-            // this coroutine, that left the shutter marked busy, and the shutter and auto-capture dead, for the whole screen.
-            try {
-                takeWith(capture, continuation, onImage)
-            } catch (failure: RuntimeException) {
-                if (continuation.isActive) continuation.resume(CaptureResult.Failed("capture_failed", failure))
-            }
-        }
+        } ?: CaptureResult.Failed("capture_failed")
 
     private fun takeWith(
         capture: ImageCapture,
@@ -390,6 +512,11 @@ class CameraXFacade(
             stillExecutor,
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
+                    // A shot the timeout has already reported as failed is neither read nor written: nothing is waiting for it.
+                    if (!continuation.isActive) {
+                        image.close()
+                        return
+                    }
                     // The JPEG bytes are read here and never retained: a 12 MP image is several
                     // megabytes and holding one per capture would exhaust the heap (ARD 8).
                     val still = try {
@@ -400,6 +527,12 @@ class CameraXFacade(
                         }
                         val crop = image.cropRect
                         val rotation = image.imageInfo.rotationDegrees
+                        // Read before the image is closed: the still's timestamp is its capture result's sensor timestamp.
+                        val focal = optics?.let { lens ->
+                            runCatching {
+                                StillFocal.of(lens, shots.forTimestamp(image.imageInfo.timestamp), image.width, image.height)
+                            }.getOrNull()
+                        }
                         CapturedStill(
                             jpeg = ExifOrientation.ensure(bytes, rotation, context.cacheDir),
                             width = image.width,
@@ -409,6 +542,7 @@ class CameraXFacade(
                             cropTop = crop.top,
                             cropRight = crop.right,
                             cropBottom = crop.bottom,
+                            focalOfLongEdge = focal,
                         )
                     } catch (failure: Exception) {
                         // A still that cannot be read is a failed shot. Left unresumed, the shutter would wait for it
@@ -420,7 +554,13 @@ class CameraXFacade(
                     } finally {
                         image.close()
                     }
-                    onImage(still)
+                    // A callback that throws would leave the shutter waiting for a result that never comes.
+                    try {
+                        onImage(still)
+                    } catch (failure: RuntimeException) {
+                        if (continuation.isActive) continuation.resume(CaptureResult.Failed("capture_failed", failure))
+                        return
+                    }
                     if (continuation.isActive) continuation.resume(CaptureResult.Saved)
                 }
 
@@ -502,8 +642,13 @@ class CameraXFacade(
         }
 
         private const val STALE_FOCUS_MILLIS = 3_000L
+        /** The longest a still may take to come back from the camera before the shot is reported as failed. */
+        const val CAPTURE_TIMEOUT_MILLIS = 8_000L
         const val REFOCUS_TIMEOUT_MILLIS = 500L
         const val AUTO_CANCEL_SECONDS = 4L
+        /** How long a page focus (A1-010) may run before it is let go: its auto-cancel, and the longest the wait for it. */
+        const val PAGE_FOCUS_TTL_SECONDS = 3L
+        private const val MILLIS_PER_SECOND = 1_000L
         const val NANOS_PER_MILLI = 1_000_000L
         const val FULL_FRAME_WIDTH_MM = 36f
         /** The barcode mode's analysis stream: four times the pixels, still cheap for the code reader. */

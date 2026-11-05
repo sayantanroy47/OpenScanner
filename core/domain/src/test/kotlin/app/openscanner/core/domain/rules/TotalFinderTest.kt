@@ -47,6 +47,23 @@ class TotalFinderTest {
     }
 
     @Test
+    fun `thousands grouped with a space are one amount (A11e)`() {
+        assertThat(TotalFinder.find(listOf("Total 1 234,50 €"))?.value).isEqualTo("1234.50")
+        assertThat(TotalFinder.find(listOf("Total 12 500 EUR"))?.value).isEqualTo("12500")
+    }
+
+    @Test
+    fun `a total written with its tax in is the total (A11e)`() {
+        assertThat(TotalFinder.find(listOf("Subtotal 100.00", "Total incl. VAT 120.00"))?.value).isEqualTo("120.00")
+        assertThat(TotalFinder.find(listOf("Total HT 100,00", "Total TTC 120,00"))?.value).isEqualTo("120.00")
+    }
+
+    @Test
+    fun `a hyphenated sub-total is not the total (A11e)`() {
+        assertThat(TotalFinder.find(listOf("SUB-TOTAL 40.00", "TOTAL 45.00"))?.value).isEqualTo("45.00")
+    }
+
+    @Test
     fun `the field name the rules use is AMOUNT`() {
         assertThat(TotalFinder.FIELD).isEqualTo("AMOUNT")
     }

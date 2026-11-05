@@ -109,6 +109,18 @@ data class OcrPageResult(
      * result recorded before it was measured, or for a page too faint to measure.
      */
     val sharpness: Float? = null,
+    /**
+     * The picture the words' boxes were placed on, recorded when a person corrects the text (A3-010), so that a later crop or
+     * turn can carry the boxes over with [OcrFrameMapping]. Null when unknown, which is every result the recogniser produced.
+     */
+    val frame: OcrFrame? = null,
+    /**
+     * The quarter turn, clockwise on the screen, that the page's text sat at in the picture the recogniser read (A3-001, round
+     * 3): 0 upright, 90 read downwards, 180 upside down, 270 read upwards. The recogniser reads such a page the right way round
+     * either way; a non-zero value says the picture itself is turned, which the page's orientation can be corrected from (turn it
+     * back anticlockwise by this much). Not stored: it describes the picture as read, and a later render may already be upright.
+     */
+    val textTurn: Int = 0,
 ) {
     val words: List<OcrWord> get() = lines.flatMap { it.words }
 

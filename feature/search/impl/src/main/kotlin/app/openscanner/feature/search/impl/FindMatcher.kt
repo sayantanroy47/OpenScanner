@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.search.impl
 
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -30,11 +31,18 @@ data class FindCandidate<T>(
  * or a registry.
  */
 object FindMatcher {
-    private val separator = Regex("[^\\p{L}\\p{N}]+")
+    /** Marks are part of a word, so a Devanagari vowel sign does not split it (A9d). */
+    private val separator = Regex("[^\\p{L}\\p{N}\\p{M}]+")
 
-    /** The words in [text]: lower case, letters and digits only, in order, each once. */
-    fun tokens(text: String): List<String> = text
-        .lowercase(Locale.ROOT)
+    /**
+     * The combining accents, which decomposition splits off a letter; they are dropped so "resume" finds "Résumé" (A9c-DEF04). Only
+     * the Latin, Greek and Cyrillic accents: a vowel sign of another script is a letter of its word (A9d).
+     */
+    private val accent = Regex("[\\u0300-\\u036F]+")
+
+    /** The words in [text]: lower case, no accents, letters and digits only, in order, each once. */
+    fun tokens(text: String): List<String> = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace(accent, "")
         .split(separator)
         .filter { it.isNotEmpty() }
         .distinct()

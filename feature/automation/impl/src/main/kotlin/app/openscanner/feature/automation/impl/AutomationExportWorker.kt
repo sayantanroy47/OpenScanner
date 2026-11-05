@@ -4,6 +4,7 @@ package app.openscanner.feature.automation.impl
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.ListenableWorker.Result
 import androidx.work.OneTimeWorkRequest
@@ -13,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.openscanner.core.common.OsLog
 import kotlinx.coroutines.CancellationException
+import java.util.UUID
 
 /**
  * Runs one automation EXPORT as WorkManager work (M7 7.5, FR-WFL-004).
@@ -70,7 +72,11 @@ class AutomationExportWorker(
                 .setInputData(data.build())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
-            WorkManager.getInstance(context).enqueue(work)
+            // A request the caller sends again (a retry after a slow reply, a double send) with the same request id, document and format
+            // is one export: the work still pending or running is kept, so the reply app gets one file and one reply. Without a request
+            // id nothing can be matched, so each such request is its own work.
+            val name = "automation-export:${request.requestId ?: UUID.randomUUID()}:${command.documentId}:${command.format.id}"
+            WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, work)
         }
 
         /** The request the work was queued for, or null when the stored fields do not describe an export. */

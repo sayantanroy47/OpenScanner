@@ -87,14 +87,14 @@ object FlatMarks {
      * in its own cell, so the characters stay where the printed boxes are. Empty when the comb has no cells.
      */
     fun comb(page: Int, rect: PdfRect, count: Int, text: String, color: PdfColor = PdfColor.BLACK): List<PdfAnnotation> =
-        CombCells.layout(text, rect, count).map { (char, cell) ->
+        CombCells.layout(text, rect, count).map { (character, cell) ->
             PdfAnnotation(
                 id = 0,
                 page = page,
                 kind = AnnotationKind.FREE_TEXT,
                 rect = cell,
                 color = color,
-                contents = char.toString(),
+                contents = character,
                 fontSize = fontSizeFor(cell.height),
             )
         }

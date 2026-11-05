@@ -2,13 +2,17 @@
 package app.openscanner.feature.library.impl.importing
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,11 +28,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -44,8 +51,10 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.importing.PdfImportMode
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Quad
 import app.openscanner.core.ui.OsFileDropTarget
 import app.openscanner.core.ui.OsScreen
+import app.openscanner.core.ui.crop.CropEditorSurface
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.feature.library.impl.R
 
@@ -66,9 +75,11 @@ fun ImportScreen(
     modifier: Modifier = Modifier,
     /** Content URIs dropped onto the screen that opened this import (FR-UX-014), chosen at once as if picked. */
     dropped: List<String> = emptyList(),
+    /** A batch the share target kept because some of it is already in the library (X7-012); the screen opens on that question. */
+    held: String? = null,
 ) {
     val viewModel = osAssistedViewModel<ImportViewModel>(
-        key = "import-${target?.value}-$workId",
+        key = "import-${target?.value}-$workId-${held.orEmpty()}",
         extras = extrasOf(target, workId),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -76,6 +87,7 @@ fun ImportScreen(
     // The view model takes a pick only while it is still choosing, so a screen that is rebuilt does not import the drop twice.
     LaunchedEffect(Unit) {
         if (dropped.isNotEmpty()) viewModel.onAction(ImportAction.Picked(dropped.map(Uri::parse)))
+        if (held != null) viewModel.onAction(ImportAction.Held(held))
     }
 
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
@@ -84,6 +96,9 @@ fun ImportScreen(
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         viewModel.onAction(ImportAction.Picked(uris))
     }
+
+    // Back in the crop check steps back a picture (and keeps what is on screen); it never leaves with a crop half set.
+    BackHandler(enabled = state.phase == ImportPhase.CHECK) { viewModel.onAction(ImportAction.CheckBack) }
 
     // A PDF or picture dropped from another window is imported exactly as a picked one is (FR-UX-014).
     OsFileDropTarget(
@@ -95,8 +110,11 @@ fun ImportScreen(
             onPickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onPickFiles = { files.launch(arrayOf("application/pdf", "image/*", "image/tiff")) },
             onPdfMode = { viewModel.onAction(ImportAction.PdfModeChosen(it)) },
+            onImportAnyway = { viewModel.onAction(ImportAction.ImportAnyway) },
+            onSkipDuplicates = { viewModel.onAction(ImportAction.SkipDuplicates) },
             onBack = onBack,
             onOpenDocument = onOpenDocument,
+            onCheckAction = viewModel::onAction,
         )
     }
 }
@@ -110,8 +128,17 @@ internal fun ImportContent(
     onBack: () -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
     onPdfMode: (PdfImportMode) -> Unit = {},
+    onImportAnyway: () -> Unit = {},
+    onSkipDuplicates: () -> Unit = {},
     modifier: Modifier = Modifier,
+    /** The crop check's actions ([ImportAction.CheckQuad] and the rest); only the [ImportPhase.CHECK] phase sends them. */
+    onCheckAction: (ImportAction) -> Unit = {},
 ) {
+    val check = state.check
+    if (state.phase == ImportPhase.CHECK && check != null) {
+        ImportCropCheck(check = check, onAction = onCheckAction, modifier = modifier)
+        return
+    }
     OsScreen(
         title = stringResource(R.string.os_feature_library_impl_import_title),
         modifier = modifier,
@@ -175,8 +202,44 @@ internal fun ImportContent(
                     }
                 }
 
+                ImportPhase.DUPLICATES -> {
+                    Duplicates(state.duplicates)
+                    OsPrimaryButton(
+                        text = stringResource(R.string.os_feature_library_impl_import_skip_duplicates),
+                        onClick = onSkipDuplicates,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_library_impl_import_anyway),
+                        onClick = onImportAnyway,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+
+                // The check is drawn on its own above; a check with no picture yet is the moment it is being read.
+                ImportPhase.CHECK -> {
+                    Status(stringResource(R.string.os_feature_library_impl_import_running))
+                }
+
                 ImportPhase.DONE -> {
                     Done(state, onBack, onOpenDocument)
+                }
+
+                ImportPhase.ALREADY_THERE -> {
+                    Status(stringResource(R.string.os_feature_library_impl_import_nothing_new))
+                    val openable = state.openable
+                    if (openable != null) {
+                        OsPrimaryButton(
+                            text = stringResource(R.string.os_feature_library_impl_import_open),
+                            onClick = { onOpenDocument(openable) },
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        )
+                    }
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_library_impl_import_close),
+                        onClick = onBack,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    )
                 }
 
                 ImportPhase.FAILED -> {
@@ -267,7 +330,16 @@ private fun Status(text: String) {
 
 @Composable
 private fun Done(state: ImportUiState, onBack: () -> Unit, onOpenDocument: (DocumentId) -> Unit) {
-    val outcome = state.outcome ?: return
+    val outcome = state.outcome
+    if (outcome == null) {
+        // A done phase with no outcome has nothing to report, but the person must still be able to leave it (X-15).
+        OsTextButton(
+            text = stringResource(R.string.os_feature_library_impl_import_close),
+            onClick = onBack,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        )
+        return
+    }
     Status(
         pluralStringResource(
             R.plurals.os_feature_library_impl_import_done,
@@ -290,6 +362,45 @@ private fun Done(state: ImportUiState, onBack: () -> Unit, onOpenDocument: (Docu
         onClick = onBack,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
     )
+}
+
+/**
+ * The chosen files that are already in the library (A9-D01): each by its name, with the title of the document it already is, so the
+ * person can tell a real second copy from a file that only looks the same.
+ */
+@Composable
+private fun Duplicates(duplicates: List<ImportDuplicate>) {
+    Status(
+        pluralStringResource(
+            R.plurals.os_feature_library_impl_import_already_in_library,
+            duplicates.size,
+            duplicates.size,
+        ),
+    )
+    duplicates.take(MAX_NAMES_SHOWN).forEach { duplicate ->
+        Text(
+            text = stringResource(
+                R.string.os_feature_library_impl_import_already_as,
+                duplicate.fileName,
+                duplicate.existingTitle,
+            ),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+        )
+    }
+    if (duplicates.size > MAX_NAMES_SHOWN) {
+        Text(
+            text = pluralStringResource(
+                R.plurals.os_feature_library_impl_import_and_more,
+                duplicates.size - MAX_NAMES_SHOWN,
+                duplicates.size - MAX_NAMES_SHOWN,
+            ),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+    }
 }
 
 /** Said when copying stopped for want of space: the files left out are not named, since none of them is unreadable. */
@@ -331,6 +442,97 @@ private fun Failures(names: List<String>) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
+    }
+}
+
+/**
+ * The crop check after an import of pictures: one picture at a time, its original with the crop over it, as the camera shows a shot
+ * after it is taken (Adobe Scan, Microsoft Lens and Genius Scan all show an adjustable border after an import). The corners and
+ * edges drag, with the loupe and the snap to the found outline; "Whole picture" keeps the picture with no border cut off, and
+ * "Found page" puts the outline back. Next keeps the crop and shows the next picture; "Keep the rest" keeps the found crops of
+ * the pictures not yet seen. Nothing here can lose a picture: Back keeps the crop on screen too.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImportCropCheck(check: ImportCheck, onAction: (ImportAction) -> Unit, modifier: Modifier = Modifier) {
+    OsScreen(
+        title = stringResource(R.string.os_feature_library_impl_import_check_title),
+        subtitle = stringResource(R.string.os_feature_library_impl_import_check_count, check.position + 1, check.count),
+        modifier = modifier,
+        onBack = { onAction(ImportAction.CheckBack) },
+    ) { contentModifier ->
+        Column(contentModifier.fillMaxSize()) {
+            val note = when {
+                check.failed -> R.string.os_feature_library_impl_import_check_failed
+                // No outline to show (none found, or one with no page's shape, which the import never offers: S7) says so plainly,
+                // even when the import also marked the crop doubtful.
+                check.found == null -> R.string.os_feature_library_impl_import_check_none
+                check.doubtful -> R.string.os_feature_library_impl_import_check_doubtful
+                else -> null
+            }
+            if (note != null) {
+                Text(
+                    text = stringResource(note),
+                    color = if (check.failed) OsTheme.colors.error else OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                // Keyed on the page, so the gesture and the decoded picture start fresh for each one.
+                key(check.page.id.value) {
+                    CropEditorSurface(
+                        imagePath = check.page.originalPath,
+                        quad = check.quad,
+                        onQuadChange = { onAction(ImportAction.CheckQuad(it)) },
+                        detectedQuad = check.found,
+                    )
+                }
+            }
+            // The two quiet choices wrap onto a second line at a large font size rather than squeezing the main button.
+            FlowRow(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                val whole = check.quad == Quad.FULL
+                // With no page found there is nothing to go back to: a greyed "Found page" under "No page edge was found" read as a
+                // contradiction (D6), so the choice is left out.
+                if (!(whole && check.found == null)) {
+                    OsTextButton(
+                        text = stringResource(
+                            if (whole) R.string.os_feature_library_impl_import_check_found else R.string.os_feature_library_impl_import_check_whole,
+                        ),
+                        onClick = { onAction(ImportAction.CheckToggleWhole) },
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                }
+                if (!check.isLast) {
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_library_impl_import_check_keep_rest),
+                        onClick = { onAction(ImportAction.CheckKeepRest) },
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                }
+            }
+            OsPrimaryButton(
+                text = stringResource(
+                    if (check.isLast) R.string.os_feature_library_impl_import_check_keep else R.string.os_feature_library_impl_import_check_next,
+                ),
+                onClick = { onAction(ImportAction.CheckKeep) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
     }
 }
 

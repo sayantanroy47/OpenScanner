@@ -43,6 +43,12 @@ class MarkdownTest {
     }
 
     @Test
+    fun a_hash_at_the_end_of_a_heading_is_text_unless_a_space_comes_before_it() {
+        assertThat(Markdown.toSpans("# C#").toString()).isEqualTo("C#")
+        assertThat(Markdown.toSpans("## Second ##").toString()).isEqualTo("Second")
+    }
+
+    @Test
     fun a_higher_level_heading_is_smaller_than_a_lower_one() {
         val text = Markdown.toSpans("## Second\n\n### Third")
         val sizes = text.spans(RelativeSizeSpan::class.java).associateBy { text.under(it) }

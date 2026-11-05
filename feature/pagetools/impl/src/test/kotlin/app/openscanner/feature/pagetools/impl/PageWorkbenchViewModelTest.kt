@@ -19,6 +19,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.WORKBENCH_TAB_SCAN
 import app.openscanner.core.navigation.WORKBENCH_TAB_STAMPS
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,8 +47,12 @@ class FakePdfWorkbenchApi : PdfWorkbenchApi {
 
     override suspend fun open(documentId: DocumentId, password: String?): WorkbenchOpen = openAnswer(documentId, password)
 
+    /** When set, a write waits on this until the test completes it, so the screen is seen while the write runs. */
+    var writeGate: CompletableDeferred<Unit>? = null
+
     override suspend fun write(job: WorkbenchJob, destination: WorkbenchDestination, onProgress: PageProgress?): OsResult<WorkbenchOutcome> {
         written += Pair(job, destination)
+        writeGate?.await()
         return writeAnswer
     }
 
@@ -105,7 +110,9 @@ class PageWorkbenchViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun model(): PageWorkbenchViewModel = PageWorkbenchViewModel(api)
+    private val pdfLibrary = FakePdfLibrary()
+
+    private fun model(): PageWorkbenchViewModel = PageWorkbenchViewModel(api, NoPageThumbnails, pdfLibrary)
 
     private fun PageWorkbenchViewModel.add(id: String) = onAction(PageWorkbenchAction.AddFile(DocumentId(id)))
 
@@ -405,6 +412,7 @@ class PageWorkbenchViewModelTest {
         val model = model()
         model.add("a")
         model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
+        model.onAction(PageWorkbenchAction.EditStamps(StampForm(footerText = DEFAULT_FOOTER)))
 
         model.onAction(PageWorkbenchAction.Run)
 
@@ -576,6 +584,45 @@ class PageWorkbenchViewModelTest {
     }
 
     @Test
+    fun `a watermark number that does not read names the watermark, not the general form`() {
+        val model = model()
+        model.add("a")
+
+        model.onAction(PageWorkbenchAction.EditStamps(StampForm(watermarkText = "DRAFT", watermarkOpacity = "a lot")))
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_workbench_watermark_form")
+        assertThat(api.written).isEmpty()
+    }
+
+    @Test
+    fun `a margin that does not read keeps the general form message`() {
+        val model = model()
+        model.add("a")
+
+        model.onAction(PageWorkbenchAction.EditStamps(StampForm(footerText = "Page {page}", marginText = "wide")))
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_workbench_form")
+    }
+
+    @Test
+    fun `an edit waits while a write runs, so the grid on screen is the one the result holds`() {
+        api.writeGate = CompletableDeferred()
+        val model = model()
+        model.add("a")
+
+        model.onAction(PageWorkbenchAction.Run)
+        val during = model.order()
+        model.onAction(PageWorkbenchAction.Reverse)
+        model.onAction(PageWorkbenchAction.Undo)
+
+        assertThat(model.state.value.busy).isTrue()
+        assertThat(model.order()).isEqualTo(during)
+        api.writeGate?.complete(Unit)
+    }
+
+    @Test
     fun `undo after removing a file brings it back, so the result can still be written from it`() {
         val model = model()
         model.add("a")
@@ -586,6 +633,51 @@ class PageWorkbenchViewModelTest {
 
         assertThat(model.state.value.files.map { it.documentId.value }).containsExactly("a")
         assertThat(api.written.single().first.sources.map { it.documentId.value }).containsExactly("a")
+    }
+
+    @Test
+    fun `removing a file while a write runs does nothing, so its source is there for the next run`() {
+        api.writeGate = CompletableDeferred()
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.Run)
+
+        model.onAction(PageWorkbenchAction.RemoveFile(DocumentId("a")))
+        api.writeGate?.complete(Unit)
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(model.state.value.files.map { it.documentId.value }).containsExactly("a")
+        assertThat(api.written.last().first.sources.map { it.documentId.value }).containsExactly("a")
+    }
+
+    @Test
+    fun `undo after a finished run takes its result card away, as an edit does`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.Reverse)
+        model.onAction(PageWorkbenchAction.Run)
+        assertThat(model.state.value.resultDocumentId).isNotNull()
+
+        model.onAction(PageWorkbenchAction.Undo)
+
+        assertThat(model.state.value.resultDocumentId).isNull()
+    }
+
+    @Test
+    fun `after a replacement the grid is read again from the file, so a second run writes the file as it now is`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.SetReplaceInPlace(true))
+        api.writeAnswer = OsResult.success(WorkbenchOutcome(testDocument("a", "A"), 5))
+        api.openAnswer = { id, _ -> WorkbenchOpen.Opened(WorkbenchSource(id, "/files/${id.value}.pdf", null, testInfo(5))) }
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(model.order()).isEqualTo((0..4).map { Pair<String?, Int>("a", it) })
+        model.onAction(PageWorkbenchAction.Run)
+        assertThat(api.written.last().second).isEqualTo(WorkbenchDestination.Replace(DocumentId("a")))
+        assertThat(api.written.last().first.pages.map { it.pageIndex }).containsExactly(0, 1, 2, 3, 4).inOrder()
+        assertThat(api.written.last().first.sources.single().info.pageCount).isEqualTo(5)
     }
 
     @Test
@@ -699,11 +791,26 @@ class PageWorkbenchViewModelTest {
     }
 
     @Test
-    fun `the library's PDF documents are offered as they change`() {
+    fun `the library's documents are offered as they change`() {
         val model = model()
-        api.documents.value = listOf(testDocument("a", "Alpha"))
+        pdfLibrary.library.value = listOf(testDocument("a", "Alpha"))
 
         assertThat(model.state.value.library.map { it.id.value }).containsExactly("a")
+    }
+
+    @Test
+    fun `a scan added to the grid is added through its PDF copy, and the grid names the copy`() {
+        val copy = testDocument("scan-copy", "Receipt (PDF)").copy(pdfCopyOf = DocumentId("scan"))
+        pdfLibrary.library.value = listOf(testScan("scan", "Receipt"))
+        pdfLibrary.copies[DocumentId("scan")] = copy
+        val model = model()
+
+        model.add("scan")
+
+        assertThat(pdfLibrary.copyRequests).containsExactly(DocumentId("scan"))
+        assertThat(model.state.value.files.map { it.documentId.value }).containsExactly("scan-copy")
+        assertThat(model.state.value.files.single().title).isEqualTo("Receipt (PDF)")
+        assertThat(model.state.value.pages.mapNotNull { it.documentId?.value }.distinct()).containsExactly("scan-copy")
     }
 
     // ---------------------------------------------------------------- redo, and moving between files
@@ -975,6 +1082,84 @@ class PageWorkbenchViewModelTest {
         model.onAction(PageWorkbenchAction.Run)
 
         assertThat(api.written.single().first.stamps.watermark).isNull()
+    }
+
+    @Test
+    fun `an image watermark is written on the order tab too, as the text one is`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.SetWatermarkImage(WatermarkImageSource(ByteArray(8), widthPx = 400, heightPx = 200)))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(model.state.value.tab).isEqualTo(WorkbenchTab.ORDER)
+        assertThat(api.written.single().first.stamps.watermark?.image).isNotNull()
+    }
+
+    @Test
+    fun `opening the numbers tab writes no footer until page numbers are switched on`() {
+        val model = model()
+        model.add("a")
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.STAMPS))
+        model.onAction(PageWorkbenchAction.SetTab(WorkbenchTab.ORDER))
+
+        model.onAction(PageWorkbenchAction.Run)
+
+        assertThat(api.written.single().first.stamps.lines).isEmpty()
+    }
+
+    @Test
+    fun `rotate and remove act on every selected tile, and one undo takes the whole change back`() {
+        val model = model()
+        model.add("a")
+        val keys = model.keys()
+        model.onAction(PageWorkbenchAction.ToggleSelect(keys[0]))
+        model.onAction(PageWorkbenchAction.ToggleSelect(keys[1]))
+
+        model.onAction(PageWorkbenchAction.RotatePage(keys[0], 1))
+        assertThat(model.state.value.pages.map { it.rotation }).containsExactly(90, 90, 0).inOrder()
+
+        model.onAction(PageWorkbenchAction.Undo)
+        assertThat(model.state.value.pages.map { it.rotation }).containsExactly(0, 0, 0).inOrder()
+
+        model.onAction(PageWorkbenchAction.ToggleSelect(keys[0]))
+        model.onAction(PageWorkbenchAction.ToggleSelect(keys[1]))
+        model.onAction(PageWorkbenchAction.RemovePage(keys[1]))
+        assertThat(model.order()).containsExactly(Pair("a", 2)).inOrder()
+    }
+
+    @Test
+    fun `discard brings back a file taken out of the grid, in its place`() {
+        val model = model()
+        model.add("a")
+        model.add("b")
+        model.onAction(PageWorkbenchAction.RemoveFile(DocumentId("a")))
+        assertThat(model.state.value.files.map { it.documentId.value }).containsExactly("b")
+
+        model.onAction(PageWorkbenchAction.Discard)
+
+        assertThat(model.state.value.files.map { it.documentId.value }).containsExactly("a", "b").inOrder()
+        assertThat(model.order()).hasSize(6)
+        model.onAction(PageWorkbenchAction.Run)
+        assertThat(api.written.single().first.sources.map { it.documentId.value }).containsExactly("a", "b")
+    }
+
+    @Test
+    fun `removing blank pages takes out only the chosen blank pages when a selection exists`() {
+        val model = model()
+        model.add("a")
+        api.kindsAnswer = { pages -> pages.map { if (it == 1) PageKind.BLANK else PageKind.CONTENT } }
+        model.onAction(PageWorkbenchAction.Classify(detectSeparators = false))
+        val keys = model.keys()
+
+        model.onAction(PageWorkbenchAction.ToggleSelect(keys[0]))
+        model.onAction(PageWorkbenchAction.RemoveBlankPages)
+        assertThat(model.order()).containsExactly(Pair("a", 0), Pair("a", 1), Pair("a", 2)).inOrder()
+
+        model.onAction(PageWorkbenchAction.ClearSelection)
+        model.onAction(PageWorkbenchAction.ToggleSelect(keys[1]))
+        model.onAction(PageWorkbenchAction.RemoveBlankPages)
+        assertThat(model.order()).containsExactly(Pair("a", 0), Pair("a", 2)).inOrder()
     }
 
     @Test

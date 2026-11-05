@@ -29,8 +29,16 @@ object LogoHash {
     private const val COLUMNS = 9
     private const val ROWS = 8
 
+    /**
+     * The least spread, in grey levels, between the brightest and the darkest cell of a band that counts as a letterhead. A band with less
+     * is blank or whitened paper: every bit of its hash is the same, so two blank pages would otherwise match each other.
+     */
+    const val MIN_SPREAD: Int = 12
+
     /** The difference hash of the top [bandRows] rows of [image], or of the whole picture when [bandRows] is larger than it. */
-    fun dHash(image: PixelImage, bandRows: Int = image.height): Long {
+    fun dHash(image: PixelImage, bandRows: Int = image.height): Long = hashOf(cellsOf(image, bandRows))
+
+    private fun cellsOf(image: PixelImage, bandRows: Int): Array<IntArray> {
         val rows = bandRows.coerceIn(1, image.height)
         val cells = Array(ROWS) { IntArray(COLUMNS) }
         for (row in 0 until ROWS) {
@@ -50,6 +58,10 @@ object LogoHash {
                 cells[row][column] = if (count == 0) 0 else sum / count
             }
         }
+        return cells
+    }
+
+    private fun hashOf(cells: Array<IntArray>): Long {
         var bits = 0L
         for (row in 0 until ROWS) {
             for (column in 0 until COLUMNS - 1) {
@@ -67,11 +79,19 @@ object LogoHash {
 
     /**
      * The letterhead hash of a page given as a JPEG: scaled by [images], decoded by [codec], and hashed over its top band. Null when
-     * the page cannot be scaled or decoded, which is a page with no hash rather than an error.
+     * the page cannot be scaled or decoded, or when its top band is blank ([MIN_SPREAD]): a page with no hash rather than an error.
      */
     suspend fun ofFirstPage(jpeg: ByteArray, images: ImageOps, codec: PixelCodec): Long? {
         val scaled = runCatching { images.thumbnail(jpeg, THUMB_EDGE) }.getOrNull() ?: return null
         val pixels = codec.decode(scaled.jpeg) ?: return null
-        return dHash(pixels, bandRows = (pixels.height * BAND_FRACTION).toInt().coerceAtLeast(1))
+        return bandHash(pixels, bandRows = (pixels.height * BAND_FRACTION).toInt().coerceAtLeast(1))
+    }
+
+    /** The hash of the top [bandRows] rows, or null when the band is blank: its cells are all within [MIN_SPREAD] of each other. */
+    internal fun bandHash(image: PixelImage, bandRows: Int): Long? {
+        val cells = cellsOf(image, bandRows)
+        val brightest = cells.maxOf { row -> row.max() }
+        val darkest = cells.minOf { row -> row.min() }
+        return if (brightest - darkest < MIN_SPREAD) null else hashOf(cells)
     }
 }

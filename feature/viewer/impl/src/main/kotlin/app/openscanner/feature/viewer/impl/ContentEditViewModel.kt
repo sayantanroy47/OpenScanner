@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfContentEdit
 import app.openscanner.engine.pdf.PdfContentResult
 import app.openscanner.engine.pdf.PdfImageInfo
@@ -31,6 +32,7 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,7 +47,7 @@ import kotlin.math.roundToInt
 enum class ContentEditStatus { LOADING, PASSWORD_REQUIRED, WRONG_PASSWORD, READY, FAILED }
 
 /** What a tap on the page does, and so which part of the page the next change is about (FR-PDF-012). */
-enum class ContentEditMode { ADD_TEXT, EDIT_TEXT, ADD_IMAGE, REPLACE_IMAGE }
+enum class ContentEditMode { ADD_TEXT, EDIT_TEXT, ADD_IMAGE, REPLACE_IMAGE, REDACT }
 
 /**
  * A change waiting to be saved. It holds the text, the box or the picture, and no font: the font's bytes come in when the change is
@@ -72,6 +74,12 @@ sealed interface PendingEdit {
 
     /** The picture the page draws as [resourceName] is replaced by [image]. */
     data class ReplaceImage(override val pageIndex: Int, val resourceName: String, val image: PdfImage) : PendingEdit
+
+    /**
+     * What is under the box ([left], [top]) to ([right], [bottom]), in page points, is removed for good when the change is saved: the text,
+     * the pictures and the lines (A4b-014). The box is shown black until then.
+     */
+    data class Redact(override val pageIndex: Int, val left: Float, val top: Float, val right: Float, val bottom: Float) : PendingEdit
 }
 
 /** What the edit screen shows. [page] is the page drawn; [lines] and [images] are its text and pictures, with their boxes. */
@@ -131,6 +139,9 @@ sealed interface ContentEditAction {
 
     data class RemoveQueued(val index: Int) : ContentEditAction
 
+    /** A box dragged over the page in redact mode, in page points from the top-left corner (A4b-014). */
+    data class DrawRedaction(val left: Float, val top: Float, val right: Float, val bottom: Float) : ContentEditAction
+
     /** Saves every queued change, with [fontBytes] as the font the new text is drawn in. */
     class Save(val fontBytes: ByteArray) : ContentEditAction
 
@@ -189,6 +200,9 @@ class ContentEditViewModel(
         const val BASELINE_RATIO: Float = 0.8f
 
         const val REASON_NO_POINT: String = "content_edit_error_no_point"
+        /** The smallest side, in points, a redaction box can have: a sliver of a drag is not a box to remove (A4b-014). */
+        const val MIN_REDACTION_PT: Float = 2f
+
         const val REASON_EMPTY_TEXT: String = "content_edit_error_empty_text"
         const val REASON_NO_TARGET: String = "content_edit_error_no_target"
         const val REASON_NO_ROOM: String = "content_edit_error_no_room"
@@ -256,6 +270,8 @@ class ContentEditViewModel(
                 s.copy(queued = s.queued.filterIndexed { index, _ -> index != action.index })
             }
 
+            is ContentEditAction.DrawRedaction -> drawRedaction(action)
+
             is ContentEditAction.Save -> save(action.fontBytes)
             ContentEditAction.Undo -> undo()
             ContentEditAction.DismissMessage -> screen.update { it.copy(errorKey = null, missingGlyph = null) }
@@ -267,7 +283,7 @@ class ContentEditViewModel(
         viewModelScope.launch {
             val file = library.pdfFile(documentId)
             if (file == null) {
-                fail(PdfToolActions.REASON_MISSING)
+                fail(missingReason())
                 return@launch
             }
             when (val inspected = tools.inspect(documentId, password)) {
@@ -308,6 +324,11 @@ class ContentEditViewModel(
         engine.open(PdfSource.FilePath(file), password)
     } catch (failure: PdfOpenException) {
         null
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failed: Exception) {
+        // The reader stopping while it opens is a file that cannot be read here, not a crash of the editor.
+        null
     }
 
     /** The pictures of every page, read once per open. A file whose pictures cannot be read still edits its text. */
@@ -319,13 +340,26 @@ class ContentEditViewModel(
     private suspend fun loadPage(index: Int) {
         val reader = document ?: return
         if (index !in 0 until reader.pageCount) return
-        val size = reader.pageSize(index)
+        // A page whose size cannot be read is reported, not allowed to end the editor (A7a-003).
+        val size = try {
+            reader.pageSize(index)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            reject(PdfToolActions.REASON_UNREADABLE)
+            return
+        }
         val scale = min(PAGE_SCALE, MAX_PAGE_EDGE_PX / max(max(size.width, size.height), 1f))
         val width = (size.width * scale).roundToInt().coerceAtLeast(1)
         val height = (size.height * scale).roundToInt().coerceAtLeast(1)
-        val tile = reader.renderTile(
-            TileRequest(page = index, scale = scale, left = 0, top = 0, width = width, height = height),
-        )
+        // A page that cannot be drawn is shown without its picture: its text can still be edited.
+        val tile = try {
+            reader.renderTile(TileRequest(page = index, scale = scale, left = 0, top = 0, width = width, height = height))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            null
+        }
         val lines = when (val read = tools.textLines(documentId, password, index)) {
             is PdfReadResult.Read -> read.value
             is PdfReadResult.Unreadable -> {
@@ -369,6 +403,9 @@ class ContentEditViewModel(
                 )
 
                 ContentEditMode.ADD_TEXT, ContentEditMode.ADD_IMAGE -> s.copy(placeX = x, placeY = y, errorKey = null)
+
+                // A redaction is a box, dragged; a tap on its own marks nothing.
+                ContentEditMode.REDACT -> s
             }
         }
     }
@@ -377,6 +414,21 @@ class ContentEditViewModel(
         screen.update {
             it.copy(mode = mode, selectedLine = null, selectedImage = null, placeX = null, placeY = null, draftText = "", errorKey = null)
         }
+    }
+
+    /**
+     * Queues the box dragged over the page as a redaction, clamped to the page. A box with no area (a tap, a sliver) is not queued. The
+     * change is only made when the queue is saved, and the screen asks the person to confirm it first.
+     */
+    private fun drawRedaction(action: ContentEditAction.DrawRedaction) {
+        val s = screen.value
+        if (s.status != ContentEditStatus.READY || s.busy || s.mode != ContentEditMode.REDACT) return
+        val left = action.left.coerceIn(0f, s.pageWidthPt)
+        val top = action.top.coerceIn(0f, s.pageHeightPt)
+        val right = action.right.coerceIn(0f, s.pageWidthPt)
+        val bottom = action.bottom.coerceIn(0f, s.pageHeightPt)
+        if (right - left < MIN_REDACTION_PT || bottom - top < MIN_REDACTION_PT) return
+        queue(PendingEdit.Redact(s.pageIndex, left, top, right, bottom))
     }
 
     private fun queueText() {
@@ -411,6 +463,9 @@ class ContentEditViewModel(
                 PendingEdit.ReplaceRun(s.pageIndex, line, text, line.left, line.top + line.sizePt * BASELINE_RATIO)
             }
 
+            // A redaction is queued by dragging a box (DrawRedaction), never by text.
+            ContentEditMode.REDACT -> return
+
             ContentEditMode.ADD_IMAGE, ContentEditMode.REPLACE_IMAGE -> {
                 reject(REASON_NO_TARGET)
                 return
@@ -442,7 +497,7 @@ class ContentEditViewModel(
                 screen.update { it.copy(selectedImage = null) }
             }
 
-            ContentEditMode.ADD_TEXT, ContentEditMode.EDIT_TEXT -> Unit
+            ContentEditMode.ADD_TEXT, ContentEditMode.EDIT_TEXT, ContentEditMode.REDACT -> Unit
         }
     }
 
@@ -505,6 +560,13 @@ class ContentEditViewModel(
     }
 
 
+    /**
+     * Why a document has no PDF file to edit. A scan has none until its PDF copy is made, so it is told that it needs the copy
+     * (the same reason the PDF tools give, which sends the person to the copy step), not that its file is missing (A4c-013).
+     */
+    private suspend fun missingReason(): String =
+        if (library.document(documentId)?.kind == DocumentKind.SCAN) PdfToolActions.REASON_NEEDS_COPY else PdfToolActions.REASON_MISSING
+
     private fun fail(reasonKey: String) {
         screen.update { it.copy(status = ContentEditStatus.FAILED, errorKey = reasonKey) }
     }
@@ -516,6 +578,8 @@ class ContentEditViewModel(
 
 /** The engine edit a queued change becomes, with the font the new text is drawn in. */
 internal fun PendingEdit.toEdit(fontBytes: ByteArray): PdfContentEdit = when (this) {
+    is PendingEdit.Redact -> PdfContentEdit.Redact(pageIndex = pageIndex, left = left, top = top, right = right, bottom = bottom)
+
     is PendingEdit.AddText -> PdfContentEdit.AddText(
         pageIndex = pageIndex,
         text = text,

@@ -48,8 +48,10 @@ internal fun readProblemRes(problem: ReadProblem): Int = when (problem) {
     ReadProblem.NO_DOCUMENT -> R.string.os_feature_money_impl_read_problem_no_document
     ReadProblem.NOT_AN_INVOICE -> R.string.os_feature_money_impl_read_problem_not_invoice
     ReadProblem.NO_TOTAL -> R.string.os_feature_money_impl_read_problem_no_total
+    ReadProblem.NO_DATE -> R.string.os_feature_money_impl_read_problem_no_date
     ReadProblem.STORAGE -> R.string.os_feature_money_impl_read_problem_storage
     ReadProblem.READ -> R.string.os_feature_money_impl_read_problem_read
+    ReadProblem.DELETE -> R.string.os_feature_money_impl_problem_delete
 }
 
 /**
@@ -291,13 +293,32 @@ private fun ReadBody(read: FinancialRead, locale: Locale) {
     FieldRow(R.string.os_feature_money_impl_read_field_payee, read.payeeAccount?.value)
     FieldRow(R.string.os_feature_money_impl_read_field_date, read.date?.value)
     FieldRow(R.string.os_feature_money_impl_read_field_due, read.dueDate?.value)
-    FieldRow(R.string.os_feature_money_impl_read_field_currency, currency)
+    // A receipt that prints no currency says the one it was filed under is assumed (A12c-213).
+    FieldRow(
+        R.string.os_feature_money_impl_read_field_currency,
+        currency ?: stringResource(R.string.os_feature_money_impl_read_currency_assumed, shownCurrency),
+    )
     read.subtotal?.let {
         FieldRow(R.string.os_feature_money_impl_read_field_subtotal, MoneyFormat.display(it.minor, shownCurrency, locale))
     }
     read.tax?.let { FieldRow(R.string.os_feature_money_impl_read_field_tax, MoneyFormat.display(it.minor, shownCurrency, locale)) }
     read.total?.let {
         FieldRow(R.string.os_feature_money_impl_read_field_total, MoneyFormat.display(it.minor, shownCurrency, locale))
+    }
+    if (read.total == null) {
+        // A read with no total says so in its rows, rather than leaving the total out as if there were nothing to show.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
+            Text(
+                text = stringResource(R.string.os_feature_money_impl_read_field_total),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = stringResource(R.string.os_feature_money_impl_check_missing),
+                color = OsTheme.colors.accent,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }
 

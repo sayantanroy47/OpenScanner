@@ -95,7 +95,13 @@ data class DocumentRoute(val documentId: String) : NavKey
  * screen, which has pages to show and a PDF does not.
  */
 @Serializable
-data class ViewerRoute(val documentId: String) : NavKey
+data class ViewerRoute(
+    val documentId: String,
+    /** The page (from 0) to open on, for a search hit on a later page of the PDF (A9-D02); null opens where the viewer would. */
+    val page: Int? = null,
+    /** The words that found the page, for the viewer to mark on it; null when the viewer was not opened from a search. */
+    val query: String? = null,
+) : NavKey
 
 /**
  * One PDF another app shared with OpenScanner to be read, without importing it (M3 3.2, FR-VWR-008). [uri] is the content or file
@@ -134,6 +140,11 @@ data class ImportRoute(
      * been picked. They carry the drop's read grant, which lasts as long as the activity.
      */
     val dropped: List<String> = emptyList(),
+    /**
+     * A batch the share target staged and kept because some of it is already in the library (X7-012): the screen opens on the
+     * question of what to do with those, as an import chosen here does. The id of the staging folder, never a path.
+     */
+    val held: String? = null,
 ) : NavKey
 
 /**
@@ -164,7 +175,11 @@ data class TableRoute(val documentId: String, val pageId: String) : NavKey
 @Serializable
 data class VerifyRoute(val documentId: String) : NavKey
 
-/** The share and save sheet for one document (FR-SND-001, Phase 4). */
+/**
+ * The share and save sheet for one document, or for several (FR-SND-001, Phase 4).
+ *
+ * The extra fields all default, so a route saved before they existed reads as it always did: a whole single document.
+ */
 @Serializable
 data class ShareRoute(
     val documentId: String,
@@ -173,7 +188,17 @@ data class ShareRoute(
      * (FR-UX-003).
      */
     val quick: Boolean = false,
-) : NavKey
+    /** The one page a table's Share is for (A8b-012): the share sends that page, not the whole document. Null for the whole document. */
+    val pageId: String? = null,
+    /**
+     * The other documents of a multi-select share, after [documentId], in the order the person selected them (A10a-010). Empty for one
+     * document.
+     */
+    val moreDocumentIds: List<String> = emptyList(),
+) : NavKey {
+    /** Every document this share is for, the first one first. */
+    val documentIds: List<String> get() = listOf(documentId) + moreDocumentIds
+}
 
 /** The Sending list: every send to a destination, its progress and its failures (FR-SND-007, phase 2.4). */
 @Serializable
@@ -185,10 +210,6 @@ data object SendingRoute : NavKey
  */
 @Serializable
 data class SmartFolderRoute(val folderId: String) : NavKey
-
-/** The search results screen (FR-LIB-007, Phase 10). */
-@Serializable
-data class SearchResultsRoute(val query: String) : NavKey
 
 /** The expense ledger: what was paid, where, when, in which currency and under which category (M2 6.2, FR-AI-012). */
 @Serializable
@@ -266,9 +287,12 @@ data object InboxRoute : NavKey
 @Serializable
 data class PdfOrganizeRoute(val documentId: String) : NavKey
 
-/** Merging several PDF documents into one, keeping or creating bookmarks (FR-PDF-002). [initialDocumentId] is pre-selected when set. */
+/**
+ * Merging several PDF documents into one, keeping or creating bookmarks (FR-PDF-002). [initialDocumentId] is pre-selected when set;
+ * [documentIds] are the documents the library sent, in the order they were chosen (a selection that holds a PDF, DF1-014).
+ */
 @Serializable
-data class PdfMergeRoute(val initialDocumentId: String? = null) : NavKey
+data class PdfMergeRoute(val initialDocumentId: String? = null, val documentIds: List<String> = emptyList()) : NavKey
 
 /** Splitting one PDF document by ranges, every N pages, target size or bookmarks (FR-PDF-003). */
 @Serializable
@@ -375,7 +399,7 @@ enum class DockDestination(val route: NavKey, val labelKey: String) {
  * and the cards shelf are Find's; the tool screens are Tools'. Null for every other key.
  */
 fun NavKey.dockSubStop(): DockDestination? = when {
-    this is SearchResultsRoute || this is TimelineRoute || this is ShelfRoute -> DockDestination.FIND
+    this is TimelineRoute || this is ShelfRoute -> DockDestination.FIND
     isToolRoute() -> DockDestination.TOOLS
     else -> null
 }

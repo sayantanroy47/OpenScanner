@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.OsLog
+import app.openscanner.core.common.launchSafely
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -17,7 +19,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Where a migration import is (FR-LIB-018). */
@@ -39,6 +40,12 @@ enum class MigrationPhase {
 
     /** The source could not be scanned; [MigrationImportUiState.problem] says why. */
     FAILED,
+
+    /**
+     * The import stopped on something the person can fix: folder access or free storage. [MigrationImportUiState.stop] says which,
+     * and Resume continues from the last batch saved (A11b-023).
+     */
+    STOPPED,
 }
 
 data class MigrationImportUiState(
@@ -49,6 +56,12 @@ data class MigrationImportUiState(
     val done: Int = 0,
     val total: Int = 0,
     val outcome: MigrationOutcome? = null,
+    /** Why the import stopped, in [MigrationPhase.STOPPED]. */
+    val stop: MigrationStoppedException.Reason? = null,
+    /** The import that stopped, so Resume and Discard act on it. */
+    val stopJobId: String? = null,
+    /** Stop was pressed; the import ends at its next batch (A11a-011). */
+    val stopping: Boolean = false,
 )
 
 sealed interface MigrationImportAction {
@@ -66,6 +79,15 @@ sealed interface MigrationImportAction {
 
     /** Starts again from the choice of source. */
     data object Reset : MigrationImportAction
+
+    /** Continues an import that stopped, from the last batch it saved. */
+    data object Resume : MigrationImportAction
+
+    /** Removes an import that stopped: its copies and its record. The documents it made stay in the library. */
+    data object Discard : MigrationImportAction
+
+    /** Stops the running import at its next batch. Its copies and record are kept, so Resume can continue it (A11a-011). */
+    data object Stop : MigrationImportAction
 }
 
 /**
@@ -90,12 +112,26 @@ class MigrationImportViewModel(
 
     init {
         // A source that was looked through and left is removed when the screen opens, not only at the next look.
-        viewModelScope.launch { scanner.sweepAbandoned() }
+        viewModelScope.launchSafely("MigrationImportViewModel.init") { scanner.sweepAbandoned() }
         // An import this process started is still running, or has just finished: the screen shows where it is, rather than
         // the choice of source that would let the same files be imported twice.
-        scheduler.lastImport()?.let { id ->
+        val started = scheduler.lastImport()
+        if (started != null) {
             mutable.update { it.copy(phase = MigrationPhase.RUNNING) }
-            watch(id)
+            watch(started)
+        } else {
+            // An import that stopped (folder access, free storage) before this process started is offered for Resume, not
+            // forgotten with its copies on the phone (A11b-023).
+            viewModelScope.launchSafely("MigrationImportViewModel.init") {
+                val stopped = withContext(dispatchers.io) { scheduler.stoppedImport() } ?: return@launchSafely
+                mutable.update { current ->
+                    if (current.phase == MigrationPhase.CHOOSE) {
+                        current.copy(phase = MigrationPhase.STOPPED, stop = stopped.reason, stopJobId = stopped.jobId)
+                    } else {
+                        current
+                    }
+                }
+            }
         }
     }
 
@@ -110,13 +146,56 @@ class MigrationImportViewModel(
                 scheduler.forgetImport()
                 mutable.update { MigrationImportUiState() }
             }
+            MigrationImportAction.Resume -> resume()
+            MigrationImportAction.Discard -> discard()
+            MigrationImportAction.Stop -> stop()
         }
+    }
+
+    /**
+     * Asks the running import to stop. It ends at the next batch, which the watch reports as a stop, so the card then offers Resume and
+     * Discard. The copies and record stay (A11a-011).
+     */
+    private fun stop() {
+        if (mutable.value.phase != MigrationPhase.RUNNING || mutable.value.stopping) return
+        mutable.update { it.copy(stopping = true) }
+        viewModelScope.launchSafely("MigrationImportViewModel.stop") {
+            withContext(dispatchers.io) { scheduler.requestStopOfLastImport() }
+        }
+    }
+
+    /** Queues the stopped import again. Its manifest says where it got to, so nothing is imported twice. */
+    private fun resume() {
+        val jobId = mutable.value.stopJobId ?: return
+        if (mutable.value.phase != MigrationPhase.STOPPED) return
+        mutable.update { it.copy(phase = MigrationPhase.RUNNING, stop = null) }
+        viewModelScope.launchSafely("MigrationImportViewModel.resume") {
+            val id = try {
+                withContext(dispatchers.io) { scheduler.resumeImport(jobId) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                OsLog.w("Migration", "import could not be resumed: ${failure::class.simpleName}")
+                mutable.update { it.copy(phase = MigrationPhase.FAILED, problem = null) }
+                return@launchSafely
+            }
+            watch(id)
+        }
+    }
+
+    /** Removes the stopped import's copies and record, in the background, and starts again from the choice of source. */
+    private fun discard() {
+        val jobId = mutable.value.stopJobId ?: return
+        watching?.cancel()
+        scheduler.forgetImport()
+        scheduler.discardImport(jobId)
+        mutable.update { MigrationImportUiState() }
     }
 
     private fun scan(look: suspend () -> ScanResult) {
         if (mutable.value.phase != MigrationPhase.CHOOSE) return
         mutable.update { it.copy(phase = MigrationPhase.SCANNING) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("MigrationImportViewModel.scan") {
             // A source that cannot be read (a damaged ZIP, a full disk, a lost grant) is reported, not left on "Looking
             // through" for
             // the process to die on. Cancellation is still passed on.
@@ -144,15 +223,25 @@ class MigrationImportViewModel(
         if (mutable.value.phase != MigrationPhase.SUMMARY) return
         val keep = mutable.value.keepInNewFolder
         mutable.update { it.copy(phase = MigrationPhase.RUNNING) }
-        viewModelScope.launch {
-            val id = withContext(dispatchers.io) { scheduler.startImport(job, keep) }
+        viewModelScope.launchSafely("MigrationImportViewModel.start") {
+            // A manifest that cannot be written (a full phone, a lost file) is a failure the screen shows. Left uncaught it would end
+            // the app, and the screen would stay on "In progress" with nothing running.
+            val id = try {
+                withContext(dispatchers.io) { scheduler.startImport(job, keep) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                OsLog.w("Migration", "import could not be queued: ${failure::class.simpleName}")
+                mutable.update { it.copy(phase = MigrationPhase.FAILED, problem = null) }
+                return@launchSafely
+            }
             watch(id)
         }
     }
 
     private fun watch(id: UUID) {
         watching?.cancel()
-        watching = viewModelScope.launch {
+        watching = viewModelScope.launchSafely("MigrationImportViewModel.watch") {
             scheduler.watchImport(id).collect { progress ->
                 mutable.update { current -> current.withProgress(progress) }
             }
@@ -165,5 +254,11 @@ class MigrationImportViewModel(
             is WorkProgress.Running -> copy(phase = MigrationPhase.RUNNING, done = progress.done, total = progress.total)
             is WorkProgress.Finished -> copy(phase = MigrationPhase.DONE, outcome = progress.outcome)
             WorkProgress.Failed -> copy(phase = MigrationPhase.FAILED)
+            is WorkProgress.Stopped -> copy(
+                phase = MigrationPhase.STOPPED,
+                stop = progress.reason,
+                stopJobId = progress.jobId,
+                stopping = false,
+            )
         }
 }

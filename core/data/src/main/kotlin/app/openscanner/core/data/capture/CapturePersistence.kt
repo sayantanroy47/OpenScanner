@@ -18,7 +18,9 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.SourceMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import kotlin.time.Clock
@@ -82,35 +84,68 @@ class CapturePersistence(
         width: Int,
         height: Int,
         quad: Quad? = null,
+        /** The lens's focal length in pixels of the long edge, when the camera measured it (S1-C05); null when it did not. */
+        focalOfLongEdge: Float? = null,
     ): OsResult<CapturedPage> = withContext(dispatchers.io) {
-        runCatching {
-            val pageId = Ids.page()
-            val target = fileStore.originalFile(documentId, pageId)
-            val hash = fileStore.writeAtomically(target, openStream()).getOrThrow()
-            val page = repository.addPage(
+        // A cancel that has already come (the person backed out, so the camera's scope is cancelled) stops the page before anything is written.
+        ensureActive()
+        try {
+            // The file and its row are one step that a cancel does not split: a cancel that lands during the write does not leave a file
+            // without its row, and the cancel is seen at the next suspension point after the page is kept (A1b-023).
+            val written = withContext(NonCancellable) {
+                writeFileAndRow(documentId, openStream, width, height, quad, focalOfLongEdge)
+            }
+            // The size and the document, never the picture: what the diagnostics log is for (M1 1.25-02).
+            app.openscanner.core.common.OsLog.i("Capture", "page ${width}x$height into ${documentId.value}")
+            OsResult.success(
+                CapturedPage(
+                    id = written.page.id,
+                    originalPath = written.page.originalPath,
+                    originalHash = written.hash,
+                    width = width,
+                    height = height,
+                    capturedAt = Clock.System.now(),
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            // A cancellation is not a failed save: it reaches the coroutine that cancelled it, and nothing is reported as saved.
+            throw cancelled
+        } catch (failed: Throwable) {
+            OsResult.failure<CapturedPage>(OsError.Failed("error_persist_page", failed))
+        }
+    }
+
+    /**
+     * The file of one captured page, then its row. A row that is not written takes its file back at once, so a full disk gets the
+     * space; the caller runs it as one non-cancellable step.
+     */
+    private suspend fun writeFileAndRow(
+        documentId: DocumentId,
+        openStream: () -> InputStream,
+        width: Int,
+        height: Int,
+        quad: Quad?,
+        focalOfLongEdge: Float?,
+    ): WrittenPage {
+        val pageId = Ids.page()
+        val target = fileStore.originalFile(documentId, pageId)
+        val hash = fileStore.writeAtomically(target, openStream()).getOrThrow()
+        val page = try {
+            repository.addPage(
                 documentId = documentId,
                 originalPath = target.absolutePath,
                 originalHash = hash,
                 engineVersion = EngineVersions.CAPTURE_ONLY,
-                recipe = Recipe(quad = quad, capturedQuad = quad),
+                recipe = Recipe(quad = quad, capturedQuad = quad, focalOfLongEdge = focalOfLongEdge),
                 width = width,
                 height = height,
                 pageId = pageId,
             )
-            // The size and the document, never the picture: what the diagnostics log is for (M1 1.25-02).
-            app.openscanner.core.common.OsLog.i("Capture", "page ${width}x$height into ${documentId.value}")
-            CapturedPage(
-                id = page.id,
-                originalPath = page.originalPath,
-                originalHash = hash,
-                width = width,
-                height = height,
-                capturedAt = Clock.System.now(),
-            )
-        }.fold(
-            onSuccess = { OsResult.success(it) },
-            onFailure = { OsResult.failure(OsError.Failed("error_persist_page", it)) },
-        )
+        } catch (failed: Exception) {
+            if (repository.page(pageId) == null) fileStore.deletePage(documentId, pageId)
+            throw failed
+        }
+        return WrittenPage(page, hash)
     }
 
     /**
@@ -281,6 +316,9 @@ class CapturePersistence(
     suspend fun reconcileAtStartup(): OsResult<Int> = withContext(dispatchers.io) {
         runCatching {
             var cleaned = fileStore.sweepTempFiles()
+            // A page move that died between its row and its folder is finished first, so the sweep below does not see its folder as a
+            // leftover of the document it came from (A14-005). A failure is logged inside, and does not stop the sweep.
+            runCatching { repository.repairPageFolders() }
             // The folders are listed before the ids are read. A new document gets its row before its folder (create writes the
             // row first), so a folder that exists at the listing has its row in the ids read after it; the reverse order could
             // delete the folder of a scan started in the meantime.
@@ -305,6 +343,9 @@ class CapturePersistence(
         )
     }
 }
+
+/** A captured page's row and the SHA-256 of its file, as [CapturePersistence.persistPage] keeps them. */
+private class WrittenPage(val page: Page, val hash: String)
 
 /** A reopened camera session and the document it belongs to. */
 data class ResumedSession(

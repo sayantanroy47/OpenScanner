@@ -29,6 +29,8 @@ data class OcrDocument(
     val lines: List<OcrDocumentLine> = emptyList(),
     /** Version 2: how sharp the text was (M1 1.21-01). Absent in a version 1 file, and for a page too faint to measure. */
     val sharpness: Float? = null,
+    /** Version 2 (A3-010): the picture a corrected text's boxes were placed on. Not written for a result that has none. */
+    val frame: OcrDocumentFrame? = null,
 ) {
     companion object {
         /**
@@ -38,6 +40,16 @@ data class OcrDocument(
         const val CURRENT_VERSION = 2
     }
 }
+
+/**
+ * The picture a corrected text was placed on (A3-010): the crop's eight floats, `[x0, y0, x1, y1, ...]` in the order top-left,
+ * top-right, bottom-right, bottom-left, or none for the whole frame, and the quarter turn.
+ */
+@Serializable
+data class OcrDocumentFrame(
+    val corners: List<Float> = emptyList(),
+    val rotation: Int = 0,
+)
 
 /** One line in `ocr.json`. */
 @Serializable
@@ -86,6 +98,12 @@ object OcrDocumentCodec {
             engineVersion = result.engineVersion,
             userEdited = result.userEdited,
             sharpness = result.sharpness,
+            frame = result.frame?.let { frame ->
+                OcrDocumentFrame(
+                    corners = frame.corners?.flatMap { listOf(it.x, it.y) }.orEmpty(),
+                    rotation = frame.rotation,
+                )
+            },
             lines = result.lines.mapIndexed { index, line ->
                 OcrDocumentLine(
                     blockIndex = line.blockIndex,
@@ -129,6 +147,7 @@ object OcrDocumentCodec {
             engineVersion = document.engineVersion,
             userEdited = document.userEdited,
             sharpness = document.sharpness,
+            frame = document.frame?.let { frameOf(it) },
             lines = document.lines.map { line ->
                 OcrLine(
                     blockIndex = line.blockIndex,
@@ -147,6 +166,15 @@ object OcrDocumentCodec {
                 )
             },
         )
+    }
+
+    /** A stored frame, or null when it is not one this build can place boxes on (an unknown turn, a crop of the wrong size). */
+    private fun frameOf(stored: OcrDocumentFrame): OcrFrame? {
+        val turn = stored.rotation
+        if (turn != 0 && turn != 90 && turn != 180 && turn != 270) return null
+        if (stored.corners.isEmpty()) return OcrFrame(corners = null, rotation = turn)
+        if (stored.corners.size != 8) return null
+        return OcrFrame(corners = stored.corners.chunked(2).map { Point(it[0], it[1]) }, rotation = turn)
     }
 
     /** True when [text] is a document this build wrote, as opposed to one from a newer version. */

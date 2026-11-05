@@ -65,6 +65,7 @@ interface ViewerLibrary {
     suspend fun trimMargins(id: DocumentId): Boolean
 
     suspend fun setTrimMargins(id: DocumentId, trim: Boolean)
+
     /** One value each time the document's file is written over, so the viewer reads the pages again (M3 3.4, FR-SIG-004). */
     fun fileChanges(id: DocumentId): Flow<Unit>
 
@@ -129,6 +130,7 @@ class DocumentViewerLibrary(
     override suspend fun trimMargins(id: DocumentId): Boolean = viewStates.trimMargins(id)
 
     override suspend fun setTrimMargins(id: DocumentId, trim: Boolean) = viewStates.setTrimMargins(id, trim)
+
     override fun fileChanges(id: DocumentId): Flow<Unit> = changes.changes(id)
 
     override suspend fun reading(id: DocumentId): PdfReadingState = readings.state(id)
@@ -188,10 +190,10 @@ internal fun presetToSettings(preset: PenPreset): PenPresetSettings = PenPresetS
     fill = preset.fill?.let { hexOf(it) },
 )
 
-/** `RRGGBB` as a colour, or null when the text is not six hexadecimal digits. */
+/** `RRGGBB` as a colour, or null when the text is not six hexadecimal digits. A sign is not a digit, so `+00FF00` is refused. */
 internal fun colorFromHex(text: String): PdfColor? {
-    if (text.length != 6) return null
-    val value = text.toIntOrNull(16) ?: return null
+    if (text.length != 6 || !text.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+    val value = text.toInt(16)
     return PdfColor(
         red = ((value shr 16) and 0xFF) / 255f,
         green = ((value shr 8) and 0xFF) / 255f,

@@ -8,8 +8,6 @@ import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.database.DocumentTagEntity
 import app.openscanner.core.domain.export.ExportDocument
-import app.openscanner.core.domain.export.ExportFormat
-import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.PageSource
 import app.openscanner.core.model.DocumentColor
@@ -217,12 +215,5 @@ class OrganizeActionsTest {
     @Test
     fun creating_a_folder_under_a_missing_parent_is_refused() = runTest {
         assertThat(actions.createFolder("New", FolderId("missing")).errorOrNull()).isEqualTo(OsError.NotFound)
-    }
-
-    @Test
-    fun an_export_of_an_empty_selection_is_refused() = runTest {
-        val result = actions.exportDocuments(emptyList(), ExportSpec(format = ExportFormat.PDF))
-
-        assertThat(result.errorOrNull()).isEqualTo(OsError.NotFound)
     }
 }

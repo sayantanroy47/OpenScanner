@@ -7,10 +7,12 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.trash.PageTrash
 import app.openscanner.core.data.trash.TrashKindHandler
 import app.openscanner.core.domain.document.DocumentActions
+import app.openscanner.core.domain.imaging.CheckedOutline
 import app.openscanner.core.domain.imaging.StillGeometry
 import app.openscanner.core.datastore.camera.CameraModeSettings
 import app.openscanner.core.domain.stack.Duplex
 import app.openscanner.core.domain.stack.SeparatorSheet
+import app.openscanner.core.model.CameraState
 import app.openscanner.core.model.CaptureModeInfo
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
@@ -42,6 +44,7 @@ import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.facade.CapturedStill
 import app.openscanner.feature.camera.impl.facade.LensOption
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -227,6 +230,12 @@ class CameraViewModelTest {
         firstRun: Boolean = false,
         /** Each shot waits on its crop; off for the tests about what a shot does once it is kept. */
         checkCrop: Boolean = false,
+        /** The still as a picture, for the tests that reach the outline check; null keeps the real decoder (none for 3 bytes). */
+        stillLuma: LumaImage? = null,
+        /** Whether the outline check doubts every outline (S1-C06). */
+        doubtful: Boolean = false,
+        /** An outline the outline check moves every outline to, as a rescue that found another page would (S3). */
+        rescueTo: Quad? = null,
     ): Rig {
         val store = sharedStore
         val dispatchers = TestDispatchers(eager = true)
@@ -262,6 +271,8 @@ class CameraViewModelTest {
             analysisIntervalMillis = analysisIntervalMillis,
             pageMoves = pageMoves?.invoke(repository),
             firstRun = firstRun,
+            decodeStillLuma = { jpeg -> stillLuma ?: decodeStillJpeg(jpeg) },
+            refineOutline = { _, _, quad -> CheckedOutline(rescueTo ?: quad, doubtful) },
             trash = if (withTrash) {
                 trashOver(repository, items = trashItems, handlers = setOf(pagesIn(repository)))
             } else {
@@ -296,6 +307,123 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun a_doubtful_outline_is_held_on_the_crop_check_even_with_the_check_turned_off() = runTest {
+        // S1-C06: the outline check says the outline is probably not the page, so the shot is shown before it is kept.
+        val rig = rig(checkCrop = false, stillLuma = LumaImage(64, 48, ByteArray(64 * 48)), doubtful = true)
+
+        rig.viewModel.onAction(CameraAction.Shutter)
+
+        val check = rig.viewModel.uiState.value.cropCheck!!
+        assertThat(check.doubtful).isTrue()
+        assertThat(rig.viewModel.uiState.value.session!!.pages).isEmpty()
+        rig.viewModel.onAction(CameraAction.KeepCrop(check.quad))
+        assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(check.pageId)
+    }
+
+    @Test
+    fun a_doubtful_outline_holds_a_continuous_shot_too_and_a_sure_one_does_not() = runTest {
+        val doubted = rig(stillLuma = LumaImage(64, 48, ByteArray(64 * 48)), doubtful = true)
+        doubted.viewModel.onAction(CameraAction.ToggleContinuous)
+        doubted.viewModel.onAction(CameraAction.Shutter)
+        assertThat(doubted.viewModel.uiState.value.cropCheck).isNotNull()
+
+        val sure = rig(stillLuma = LumaImage(64, 48, ByteArray(64 * 48)), doubtful = false)
+        sure.viewModel.onAction(CameraAction.ToggleContinuous)
+        sure.viewModel.onAction(CameraAction.Shutter)
+        assertThat(sure.viewModel.uiState.value.cropCheck).isNull()
+        assertThat(sure.viewModel.uiState.value.session!!.pages).hasSize(1)
+    }
+
+    @Test
+    fun a_mode_that_cuts_its_own_crop_is_never_shown_on_the_crop_check() = runTest {
+        // A1-013: a book spread's halves replace the outline, so an outline adjusted on the check would be lost.
+        val spread = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "book",
+                titleKey = "capture_mode_book",
+                defaultFilterId = "magic_color",
+                defaultDocType = DocumentType.BOOK,
+                sourceMode = SourceMode.BOOK,
+            ),
+        ) {
+            override val cutsOwnCrop: Boolean get() = true
+        }
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(spread)),
+            checkCrop = true,
+            stillLuma = LumaImage(64, 48, ByteArray(64 * 48)),
+            doubtful = true,
+        )
+
+        rig.viewModel.onAction(CameraAction.Shutter)
+
+        assertThat(rig.viewModel.uiState.value.cropCheck).isNull()
+        assertThat(rig.viewModel.uiState.value.session!!.pages).hasSize(1)
+    }
+
+    @Test
+    fun the_camera_s_focal_length_is_kept_on_the_page_s_recipe() = runTest {
+        // S1-C05: the straighten step gives the page its true shape from it.
+        val rig = rig()
+        rig.facade.stillToReturn = CapturedStill(
+            jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
+            cropLeft = 0, cropTop = 0, cropRight = 400, cropBottom = 300, focalOfLongEdge = 0.78f,
+        )
+
+        rig.shoot()
+
+        val page = rig.viewModel.uiState.value.session!!.pages.single()
+        assertThat(rig.repository.page(page.id)!!.recipe.focalOfLongEdge).isEqualTo(0.78f)
+    }
+
+    @Test
+    fun a_still_with_no_focal_length_leaves_the_recipe_without_one() = runTest {
+        val rig = rig()
+
+        rig.shoot()
+
+        val page = rig.viewModel.uiState.value.session!!.pages.single()
+        assertThat(rig.repository.page(page.id)!!.recipe.focalOfLongEdge).isNull()
+    }
+
+    @Test
+    fun a_document_that_cannot_be_reopened_starts_no_draft_and_says_so() = runTest {
+        // A1b-014: the pages must never be filed as a new document the person did not choose.
+        val before = sharedStore.documents.allIdsIncludingTrashed().size
+        val rig = rig(resume = DocumentId("not-there"))
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.resumeFailed).isTrue()
+        assertThat(state.session).isNull()
+        assertThat(sharedStore.documents.allIdsIncludingTrashed()).hasSize(before)
+    }
+
+    @Test
+    fun an_unexpected_failure_while_finishing_frees_the_screen_and_says_the_save_failed() = runTest {
+        // A1b-016: the app stays up, busy is cleared so Done and Close work again, and the message is the save one.
+        val failing = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "document",
+                titleKey = "capture_mode_document",
+                defaultFilterId = "auto",
+                defaultDocType = DocumentType.DOCUMENT,
+                sourceMode = SourceMode.DOCUMENT,
+            ),
+        ) {
+            override suspend fun onSessionFinished(context: CaptureContext) = error("a bug")
+        }
+        val rig = rig(registry = CaptureModeRegistry(listOf(failing)))
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.busy).isFalse()
+        assertThat(state.lastErrorKey).isEqualTo("save_failed")
+        assertThat(state.finishedDocumentId).isNull()
+    }
+
+    @Test
     fun a_retaken_shot_leaves_nothing_behind() = runTest {
         val rig = rig(checkCrop = true)
         val documentId = rig.viewModel.uiState.value.session!!.documentId
@@ -308,6 +436,23 @@ class CameraViewModelTest {
         assertThat(state.capturing).isFalse()
         assertThat(state.session!!.pages).isEmpty()
         assertThat(rig.repository.pages(documentId)).isEmpty()
+    }
+
+    @Test
+    fun a_crop_the_person_settled_on_that_cannot_be_saved_is_said_and_the_shot_is_kept() = runTest {
+        val rig = rig(checkCrop = true)
+
+        rig.viewModel.onAction(CameraAction.Shutter)
+        val check = rig.viewModel.uiState.value.cropCheck!!
+        // The page is gone before the answer, so the corners the person chose have nowhere to be written.
+        rig.repository.deletePage(check.pageId)
+        val moved = Quad(Point(0.1f, 0.1f), Point(0.9f, 0.12f), Point(0.88f, 0.9f), Point(0.12f, 0.88f))
+        rig.viewModel.onAction(CameraAction.KeepCrop(moved))
+
+        val state = rig.viewModel.uiState.value
+        assertThat(state.cropCheck).isNull()
+        assertThat(state.lastErrorKey).isEqualTo("error_persist_page")
+        assertThat(state.session!!.pages.map { it.id }).containsExactly(check.pageId)
     }
 
     @Test
@@ -513,13 +658,72 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun a_second_code_waits_until_the_open_sheet_is_closed() = runTest {
+        // A1-016: the sheet never changes under the person's finger.
+        val rig = barcodeRig()
+        inView = listOf(code("first"))
+        repeat(2) {
+            now += 100
+            rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        }
+        inView = listOf(code("second"))
+        repeat(3) {
+            now += 100
+            rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        }
+        assertThat(rig.viewModel.uiState.value.barcodeResult?.text).isEqualTo("first")
+
+        rig.viewModel.onAction(CameraAction.DismissBarcode)
+
+        assertThat(rig.viewModel.uiState.value.barcodeResult?.text).isEqualTo("second")
+        rig.viewModel.onAction(CameraAction.DismissBarcode)
+        assertThat(rig.viewModel.uiState.value.barcodeResult).isNull()
+    }
+
+    @Test
+    fun document_mode_offers_a_code_it_sees_and_opens_it_in_the_sheet() = runTest {
+        // G-003: no switch to the barcode mode, and the shutter is never stopped.
+        val rig = rig(barcodes = reader)
+        inView = listOf(code("https://example.org"))
+
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+
+        assertThat(rig.viewModel.uiState.value.noticedCode?.text).isEqualTo("https://example.org")
+        rig.viewModel.onAction(CameraAction.OpenNoticedCode)
+        assertThat(rig.viewModel.uiState.value.barcodeResult?.text).isEqualTo("https://example.org")
+        assertThat(rig.viewModel.uiState.value.noticedCode).isNull()
+    }
+
+    @Test
+    fun a_hidden_code_is_not_offered_again_until_it_has_left_the_picture() = runTest {
+        val rig = rig(barcodes = reader)
+        inView = listOf(code("https://example.org"))
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        rig.viewModel.onAction(CameraAction.HideNoticedCode)
+
+        now += 600
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        assertThat(rig.viewModel.uiState.value.noticedCode).isNull()
+
+        inView = emptyList()
+        repeat(3) {
+            now += 600
+            rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        }
+        inView = listOf(code("https://example.org"))
+        now += 600
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        assertThat(rig.viewModel.uiState.value.noticedCode?.text).isEqualTo("https://example.org")
+    }
+
+    @Test
     fun the_first_code_in_view_is_outlined() = runTest {
         val rig = barcodeRig()
         inView = listOf(code("x"))
 
         rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
 
-        val quad = rig.viewModel.uiState.value.detectedQuad
+        val quad = rig.viewModel.liveState.value.detectedQuad
         assertThat(quad?.topLeft?.x).isEqualTo(0.3f)
         assertThat(quad?.bottomRight?.y).isEqualTo(0.7f)
     }
@@ -551,9 +755,10 @@ class CameraViewModelTest {
         rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
 
         val state = rig.viewModel.uiState.value
+        val live = rig.viewModel.liveState.value
         assertThat(state.pageCount).isEqualTo(0)
-        assertThat(state.guidance.readyToCapture).isFalse()
-        assertThat(state.detectedQuad).isNull()
+        assertThat(live.guidance.readyToCapture).isFalse()
+        assertThat(live.detectedQuad).isNull()
     }
 
     @Test
@@ -677,10 +882,20 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun a_camera_that_restarts_drops_the_outline_it_had() = runTest {
+        val rig = rig()
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+        assertThat(rig.viewModel.liveState.value.detectedQuad).isEqualTo(page)
+        // A restart can turn the picture, so the outline of the old picture must not stay on the screen or reach the shutter.
+        rig.viewModel.onCameraState(CameraState.Starting)
+        assertThat(rig.viewModel.liveState.value.detectedQuad).isNull()
+    }
+
+    @Test
     fun a_detected_page_becomes_the_outline() = runTest {
         val rig = rig()
         rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
-        assertThat(rig.viewModel.uiState.value.detectedQuad).isEqualTo(page)
+        assertThat(rig.viewModel.liveState.value.detectedQuad).isEqualTo(page)
     }
 
     @Test
@@ -689,7 +904,7 @@ class CameraViewModelTest {
         rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
         detector.answer = Detection.fullFrame()
         repeat(6) { rig.viewModel.onAnalysisFrame(frame(rig.viewModel)) }
-        assertThat(rig.viewModel.uiState.value.detectedQuad).isNull()
+        assertThat(rig.viewModel.liveState.value.detectedQuad).isNull()
     }
 
     @Test
@@ -891,12 +1106,25 @@ class CameraViewModelTest {
             now = time
             rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
         }
-        for (t in 0..2900 step 100) frameAt(t.toLong())
-        assertThat(rig.viewModel.uiState.value.guidance.readyToCapture).isTrue()
-        // Ready for well under the 3.2 s window: nothing has been captured.
+        var t = 0L
+        while (!rig.viewModel.liveState.value.guidance.readyToCapture) {
+            frameAt(t)
+            t += 100
+            assertThat(t).isLessThan(5_000L)
+        }
+        val readyAt = t - 100
+        while (t <= readyAt + 1_400) {
+            frameAt(t)
+            t += 100
+        }
+        assertThat(rig.viewModel.liveState.value.guidance.readyToCapture).isTrue()
+        // Ready for less than the 1.5 s window (A1-011): nothing has been captured.
         assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
 
-        for (t in 3000..3800 step 100) frameAt(t.toLong())
+        while (t <= readyAt + 1_900) {
+            frameAt(t)
+            t += 100
+        }
         assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
     }
 
@@ -974,6 +1202,105 @@ class CameraViewModelTest {
         rig.viewModel.onLenses(listOf(LensOption("0", 24f, true)), activeLensId = "0")
         rig.viewModel.onAction(CameraAction.NextLens)
         assertThat(rig.facade.selectedLens).isNull()
+    }
+
+    /** Feeds the same sharp, steady page every 100 ms from [start] until the page is locked; returns the time it locked. */
+    private fun lockOn(rig: Rig, start: Long): Long {
+        var t = start
+        while (!rig.viewModel.liveState.value.guidance.readyToCapture) {
+            now = t
+            rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
+            t += 100
+            assertThat(t).isLessThan(start + 5_000L)
+        }
+        return t - 100
+    }
+
+    /** Feeds the same sharp, steady page every 100 ms from [from] to [until], both ends included. */
+    private fun feedUntil(rig: Rig, from: Long, until: Long) {
+        var t = from
+        while (t <= until) {
+            now = t
+            rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
+            t += 100
+        }
+    }
+
+    @Test
+    fun the_page_focus_is_asked_when_the_page_locks_and_the_shot_waits_for_it() = runTest {
+        val rig = rig()
+        val hold = CompletableDeferred<Boolean>()
+        rig.facade.pageFocusHold = hold
+
+        val readyAt = lockOn(rig, 0L)
+
+        assertThat(rig.facade.pageFocuses).hasSize(1)
+        // Past the window, but not past the focus's cap from when the shot came due: the focus has not reported back, so no shot.
+        feedUntil(rig, readyAt + 100, readyAt + 2_500)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+        hold.complete(true)
+        feedUntil(rig, readyAt + 2_600, readyAt + 2_600)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+    }
+
+    @Test
+    fun a_focus_that_never_reports_back_lets_the_shot_go_once_its_cap_has_run() = runTest {
+        val rig = rig()
+        rig.facade.pageFocusHold = CompletableDeferred()
+
+        val readyAt = lockOn(rig, 0L)
+        // The shot comes due at the window's end (readyAt + 1500) and may be taken 1200 ms later.
+        feedUntil(rig, readyAt + 100, readyAt + 2_600)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+        feedUntil(rig, readyAt + 2_700, readyAt + 2_700)
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+    }
+
+    @Test
+    fun the_page_is_focused_once_per_lock_and_again_after_the_page_is_lost() = runTest {
+        val rig = rig()
+
+        val readyAt = lockOn(rig, 0L)
+        feedUntil(rig, readyAt + 100, readyAt + 600)
+        assertThat(rig.facade.pageFocuses).hasSize(1)
+
+        // The page leaves the picture for a few frames: the lock is lost.
+        detector.answer = Detection(page, 0f, DetectionSource.ML)
+        feedUntil(rig, readyAt + 700, readyAt + 1_000)
+        detector.answer = Detection(page, 0.9f, DetectionSource.ML)
+        lockOn(rig, readyAt + 1_100)
+
+        assertThat(rig.facade.pageFocuses).hasSize(2)
+    }
+
+    @Test
+    fun a_tap_by_hand_takes_the_focus_and_the_shot_does_not_wait_for_the_camera() = runTest {
+        val rig = rig()
+        rig.facade.pageFocusHold = CompletableDeferred()
+
+        val readyAt = lockOn(rig, 0L)
+        rig.viewModel.onAction(CameraAction.FocusAt(0.25f, 0.75f, lock = false))
+        feedUntil(rig, readyAt + 100, readyAt + 1_600)
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+        assertThat(rig.facade.pageFocuses).hasSize(1)
+    }
+
+    @Test
+    fun the_shutter_refocuses_on_the_page_it_outlines_not_the_middle_of_the_picture() = runTest {
+        val rig = rig()
+        detector.answer = Detection(
+            Quad(Point(0.1f, 0.1f), Point(0.5f, 0.1f), Point(0.5f, 0.5f), Point(0.1f, 0.5f)),
+            0.9f,
+            DetectionSource.ML,
+        )
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+
+        rig.shoot()
+
+        val at = rig.facade.lastRefocusAt!!
+        assertThat(at.x).isWithin(1e-4f).of(0.3f)
+        assertThat(at.y).isWithin(1e-4f).of(0.3f)
     }
 
     @Test
@@ -1165,7 +1492,7 @@ class CameraViewModelTest {
         rig.viewModel.onAction(CameraAction.ToggleContinuous)
         assertThat(rig.viewModel.uiState.value.continuous).isTrue()
 
-        // A second of a steady page is far short of the 3.2 s window, and the page is taken.
+        // A steady page is taken at once, inside the 1.5 s auto-capture window: continuous mode has no dwell.
         rig.feed(variant = 0, frames = 14)
         assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
         // On the frame it judged sharpest, with no refocus first to move the moment.
@@ -1241,7 +1568,8 @@ class CameraViewModelTest {
         val first = state.finishedDocumentId!!
         assertThat(state.finishNotice!!.documents).isEqualTo(3)
         assertThat(rig.repository.pages(first).map { it.id }).containsExactly(a1, a2).inOrder()
-        val all = rig.repository.observeLive().first().sortedBy { it.createdAt }
+        // The first part comes first; the later parts are created in the same instant, so their part titles order them.
+        val all = rig.repository.observeLive().first().sortedWith(compareBy({ it.id != first }, { it.createdAt }, { it.title }))
         assertThat(all.map { it.pageCount }).containsExactly(2, 1, 1)
         val later = all.drop(1).map { doc -> rig.repository.pages(doc.id).single().id }
         assertThat(later).containsExactly(b1, c1).inOrder()
@@ -1267,8 +1595,13 @@ class CameraViewModelTest {
 
         rig.viewModel.onAction(CameraAction.Finish)
 
-        val documents = rig.repository.observeLive().first().sortedBy { it.createdAt }
-        assertThat(documents.map { it.asn }).containsExactly(null, 42L).inOrder()
+        // The documents are told apart by what they are, not by createdAt: the rig's clock gives both the same time, so an order
+        // by it fell back on the fake store's map and the test passed or failed by chance.
+        val first = rig.viewModel.uiState.value.finishedDocumentId!!
+        val documents = rig.repository.observeLive().first()
+        assertThat(documents).hasSize(2)
+        assertThat(documents.single { it.id == first }.asn).isNull()
+        assertThat(documents.single { it.id != first }.asn).isEqualTo(42L)
     }
 
     @Test
@@ -1475,7 +1808,7 @@ class CameraViewModelTest {
         rig.viewModel.onAction(CameraAction.ToggleMultiDocument)
 
         rig.feed(variant = 0, frames = 2)
-        assertThat(rig.viewModel.uiState.value.detectedQuads).hasSize(2)
+        assertThat(rig.viewModel.liveState.value.detectedQuads).hasSize(2)
         rig.shoot()
 
         // One press, two pages, each with its own outline.
@@ -1490,6 +1823,82 @@ class CameraViewModelTest {
         assertThat(made).hasSize(2)
         assertThat(made.map { it.pageCount }).containsExactly(1, 1)
         assertThat(rig.viewModel.uiState.value.finishNotice!!.documents).isEqualTo(2)
+    }
+
+    @Test
+    fun the_shutter_counts_down_only_where_auto_capture_waits_out_its_window() {
+        val state = CameraUiState(modes = listOf(mode), activeModeId = "document", autoCapture = true)
+        assertThat(state.countsDown).isTrue()
+        // Continuous fires at the sharpest steady frame, with no window to count.
+        assertThat(state.copy(continuous = true).countsDown).isFalse()
+        assertThat(state.copy(autoCapture = false).countsDown).isFalse()
+        // Hands-free counts nothing only in a mode that turns pages; elsewhere the switch does nothing.
+        assertThat(state.copy(handsFree = true).countsDown).isTrue()
+        val book = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "book",
+                titleKey = "capture_mode_book",
+                defaultFilterId = "magic_color",
+                defaultDocType = DocumentType.BOOK,
+                sourceMode = SourceMode.BOOK,
+            ),
+            pageTurnCapture = true,
+        ) {}
+        assertThat(CameraUiState(modes = listOf(book), activeModeId = "book", handsFree = true).countsDown).isFalse()
+    }
+
+    @Test
+    fun several_documents_never_moves_a_page_s_outline_onto_its_neighbour() = runTest {
+        // A rescue that put the first page's outline on the second made the second page twice and lost the first: the outline
+        // stays on its own page, and the shot is held for a look.
+        val left = Quad(Point(0.05f, 0.1f), Point(0.45f, 0.1f), Point(0.45f, 0.9f), Point(0.05f, 0.9f))
+        val right = Quad(Point(0.55f, 0.1f), Point(0.95f, 0.1f), Point(0.95f, 0.9f), Point(0.55f, 0.9f))
+        detector.all = listOf(Detection(left, 0.9f, DetectionSource.ML), Detection(right, 0.8f, DetectionSource.ML))
+        val rig = rig(stillLuma = LumaImage(64, 48, ByteArray(64 * 48)), rescueTo = right)
+        rig.viewModel.onAction(CameraAction.ToggleMultiDocument)
+
+        rig.feed(variant = 0, frames = 2)
+        rig.shoot()
+
+        val check = rig.viewModel.uiState.value.cropCheck!!
+        assertThat(check.doubtful).isTrue()
+        assertThat(check.quad.topRight.x).isLessThan(0.5f)
+        rig.viewModel.onAction(CameraAction.KeepCrop(check.quad))
+        val session = rig.viewModel.uiState.value.session!!
+        val lefts = rig.repository.pages(session.documentId).map { it.recipe.quad!!.topLeft.x }
+        assertThat(lefts.count { it < 0.5f }).isEqualTo(1)
+        assertThat(lefts.count { it > 0.5f }).isEqualTo(1)
+    }
+
+    @Test
+    fun a_book_spread_is_cut_inside_what_the_viewfinder_showed_not_by_an_outline_of_one_page() = runTest {
+        // The detector found one page of the two; the spread's crop is the viewfinder's part of the still, which the mode splits.
+        val spread = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "book",
+                titleKey = "capture_mode_book",
+                defaultFilterId = "magic_color",
+                defaultDocType = DocumentType.BOOK,
+                sourceMode = SourceMode.BOOK,
+            ),
+        ) {
+            override val cutsOwnCrop: Boolean get() = true
+        }
+        val onePage = Quad(Point(0.5f, 0.1f), Point(0.9f, 0.1f), Point(0.9f, 0.9f), Point(0.5f, 0.9f))
+        detector.answer = Detection(onePage, 0.9f, DetectionSource.ML)
+        val rig = rig(registry = CaptureModeRegistry(listOf(spread)), stillLuma = LumaImage(64, 48, ByteArray(64 * 48)))
+        rig.facade.stillToReturn = CapturedStill(
+            jpeg = byteArrayOf(1, 2, 3), width = 400, height = 300, rotationDegrees = 0,
+            cropLeft = 80, cropTop = 0, cropRight = 320, cropBottom = 300,
+        )
+        rig.viewModel.onAnalysisFrame(frame(rig.viewModel))
+
+        rig.shoot()
+
+        val page = rig.viewModel.uiState.value.session!!.pages.single()
+        val crop = rig.repository.page(page.id)!!.recipe.quad!!
+        assertThat(crop.topLeft.x).isWithin(0.001f).of(0.2f)
+        assertThat(crop.topRight.x).isWithin(0.001f).of(0.8f)
     }
 
     @Test

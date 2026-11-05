@@ -8,6 +8,8 @@ import app.openscanner.engine.pdf.PdfTextOverlay
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.form.FormFieldScripts
 import app.openscanner.engine.pdf.form.FormFieldType
+import app.openscanner.engine.pdf.forms.FlatMarkKind
+import app.openscanner.engine.pdf.forms.FlatMarks
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -150,6 +152,21 @@ class FillSignSessionTest {
     }
 
     @Test
+    fun `what is typed into a password field is neither remembered nor offered again`() = runTest {
+        val library = FakeFillSignLibrary()
+        val password = textField(1, "Secret").copy(flags = app.openscanner.engine.pdf.form.PdfFormField.FLAG_PASSWORD)
+        val pdf = FakeFormPdf(widgets = listOf(password))
+        val session = session(pdf, library)
+        send(session, FillSignAction.Focus(1))
+        send(session, FillSignAction.Draft("hunter2"))
+        val committed = send(session, FillSignAction.Commit)
+        assertThat(library.recents["Secret"]).isNull()
+        assertThat(committed.recent).isEmpty()
+        val refocused = send(session, FillSignAction.Focus(1))
+        assertThat(refocused.recent).isEmpty()
+    }
+
+    @Test
     fun `a profile value is offered for a matching field and fills the draft only when chosen`() = runTest {
         val library = FakeFillSignLibrary(profileValues = mapOf("FULL_NAME" to "Jane Doe"))
         val pdf = FakeFormPdf(widgets = listOf(textField(1, "Applicant", tooltip = "Full name")))
@@ -172,6 +189,22 @@ class FillSignSessionTest {
         assertThat(pdf.texts).isEmpty()
         assertThat(failed.message).isEqualTo(FillSignMessage.WRITE_FAILED)
         assertThat(failed.draft).isEqualTo("x")
+    }
+
+    @Test
+    fun `a refused value keeps its field focused, so moving on does not drop the typed text`() = runTest {
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Name"), textField(2, "Email")))
+        pdf.refuseWrites = true
+        val session = session(pdf)
+        send(session, FillSignAction.Focus(1))
+        send(session, FillSignAction.Draft("x"))
+
+        val moved = send(session, FillSignAction.Focus(2))
+
+        assertThat(moved.focusedId).isEqualTo(1)
+        assertThat(moved.draft).isEqualTo("x")
+        assertThat(moved.message).isEqualTo(FillSignMessage.WRITE_FAILED)
+        assertThat(pdf.texts).isEmpty()
     }
 
     @Test
@@ -305,6 +338,20 @@ class FillSignSessionTest {
     }
 
     @Test
+    fun `a mark whose write fails in another way is taken back too, so no half-written mark is left on the page`() = runTest {
+        val pdf = FakeFormPdf()
+        pdf.failAnnotationsUnexpectedlyAfter = 1
+        val session = session(pdf)
+        send(session, FillSignAction.SelectTool(FillTool.COMB_TEXT))
+        send(session, FillSignAction.TapPage(page = 0, x = 50f, y = 60f))
+        send(session, FillSignAction.TypePending("ABC"))
+        val failed = send(session, FillSignAction.PlacePending)
+        // The first cell was written before the write failed; it is taken back with the rest.
+        assertThat(pdf.annotations).isEmpty()
+        assertThat(failed.message).isEqualTo(FillSignMessage.WRITE_FAILED)
+    }
+
+    @Test
     fun `initials are placed only once the initials are chosen, and then written to the file`() = runTest {
         val library = FakeFillSignLibrary(
             signatureRecords = listOf(picture("ini", "INITIALS"), picture("sig", "SIGNATURE")),
@@ -347,6 +394,34 @@ class FillSignSessionTest {
     }
 
     @Test
+    fun `a signature field is signed with a saved signature fitted and centred in its box, and written into the file`() = runTest {
+        val library = FakeFillSignLibrary(signatureRecords = listOf(picture("sig", "SIGNATURE")), pictures = mapOf("sig" to byteArrayOf(1)))
+        // The field's box is 200 by 16 points at the top of the page, and the signature is 2 to 1 (200 by 100 pixels).
+        val field = textField(1, "Sign here", type = app.openscanner.engine.pdf.form.FormFieldType.SIGNATURE)
+        val session = session(FakeFormPdf(widgets = listOf(field)), library)
+        assertThat(send(session, FillSignAction.Focus(1)).focused?.id).isEqualTo(1)
+        val signed = send(session, FillSignAction.SignField("sig"))
+        assertThat(signed.message).isEqualTo(FillSignMessage.WRITTEN)
+        val overlay = library.drawn.single().single() as PdfImageOverlay
+        assertThat(overlay.pageIndex).isEqualTo(0)
+        assertThat(overlay.rect.height).isWithin(0.01f).of(16f)
+        assertThat(overlay.rect.width).isWithin(0.01f).of(32f)
+        assertThat((overlay.rect.left + overlay.rect.right) / 2f).isWithin(0.01f).of(200f)
+        assertThat((overlay.rect.top + overlay.rect.bottom) / 2f).isWithin(0.01f).of(108f)
+    }
+
+    @Test
+    fun `a signature field with no signature to choose places nothing and says so`() = runTest {
+        val library = FakeFillSignLibrary(signatureRecords = listOf(picture("ini", "INITIALS")))
+        val field = textField(1, "Sign here", type = app.openscanner.engine.pdf.form.FormFieldType.SIGNATURE)
+        val session = session(FakeFormPdf(widgets = listOf(field)), library)
+        send(session, FillSignAction.Focus(1))
+        val refused = send(session, FillSignAction.SignField("ini"))
+        assertThat(refused.message).isEqualTo(FillSignMessage.PICK_PICTURE)
+        assertThat(library.drawn).isEmpty()
+    }
+
+    @Test
     fun `a made signature the library no longer lists chooses nothing`() = runTest {
         val library = FakeFillSignLibrary(signatureRecords = listOf(picture("old", "SIGNATURE")))
         val session = session(FakeFormPdf(), library)
@@ -361,7 +436,8 @@ class FillSignSessionTest {
         val library = FakeFillSignLibrary()
         val pdf = FakeFormPdf(pages = 3)
         val session = session(pdf, library)
-        val done = send(session, FillSignAction.ApplyToPages(pages = "1-2", stamp = FillStamp.SELF_ATTESTED, pictureId = null))
+        send(session, FillSignAction.ApplyToPages(pages = "1-2", stamp = FillStamp.SELF_ATTESTED, pictureId = null))
+        val done = send(session, FillSignAction.ConfirmApplyToPages)
         assertThat(done.message).isEqualTo(FillSignMessage.APPLIED)
         val overlays = library.drawn.single()
         assertThat(overlays.map { it.pageIndex }).containsExactly(0, 1).inOrder()
@@ -375,8 +451,27 @@ class FillSignSessionTest {
         val library = FakeFillSignLibrary()
         val session = session(FakeFormPdf(pages = 2), library)
         send(session, FillSignAction.ApplyToPages(pages = "all", stamp = FillStamp.TRUE_COPY, pictureId = null))
+        send(session, FillSignAction.ConfirmApplyToPages)
         assertThat((library.drawn.single().first() as PdfTextOverlay).text).isEqualTo("True copy  18 Oct 2026")
         assertThat(library.drawn.single()).hasSize(2)
+    }
+
+    @Test
+    fun `a scan with no PDF copy is sent to the copy step, not told its file could not be written`() = runTest {
+        val library = FakeFillSignLibrary().apply { drawFails = true; scanNeedsCopy = true }
+        val session = session(FakeFormPdf(pages = 2), library)
+        send(session, FillSignAction.ApplyToPages(pages = "all", stamp = FillStamp.TRUE_COPY, pictureId = null))
+        val refused = send(session, FillSignAction.ConfirmApplyToPages)
+        assertThat(refused.message).isEqualTo(FillSignMessage.NEEDS_COPY)
+    }
+
+    @Test
+    fun `a refused write to a PDF that has a file stays a write failure`() = runTest {
+        val library = FakeFillSignLibrary().apply { drawFails = true }
+        val session = session(FakeFormPdf(pages = 2), library)
+        send(session, FillSignAction.ApplyToPages(pages = "all", stamp = FillStamp.TRUE_COPY, pictureId = null))
+        val refused = send(session, FillSignAction.ConfirmApplyToPages)
+        assertThat(refused.message).isEqualTo(FillSignMessage.WRITE_FAILED)
     }
 
     @Test
@@ -392,9 +487,50 @@ class FillSignSessionTest {
     fun `an apply of initials with no picture chosen asks for one`() = runTest {
         val library = FakeFillSignLibrary(signatureRecords = listOf(picture("ini", "INITIALS")), pictures = mapOf("ini" to byteArrayOf(1)))
         val session = session(FakeFormPdf(pages = 2), library)
-        val asked = send(session, FillSignAction.ApplyToPages(pages = "all", stamp = FillStamp.INITIALS, pictureId = null))
+        send(session, FillSignAction.ApplyToPages(pages = "all", stamp = FillStamp.INITIALS, pictureId = null))
+        val asked = send(session, FillSignAction.ConfirmApplyToPages)
         assertThat(asked.message).isEqualTo(FillSignMessage.PICK_PICTURE)
         assertThat(library.drawn).isEmpty()
+    }
+
+    @Test
+    fun `an apply asks how many pages first and writes nothing until it is confirmed`() = runTest {
+        val library = FakeFillSignLibrary()
+        val session = session(FakeFormPdf(pages = 3), library)
+        val asked = send(session, FillSignAction.ApplyToPages(pages = "1-2", stamp = FillStamp.TRUE_COPY, pictureId = null))
+        assertThat(asked.pendingApply?.pageCount).isEqualTo(2)
+        assertThat(library.drawn).isEmpty()
+    }
+
+    @Test
+    fun `cancelling an apply writes nothing and clears the question`() = runTest {
+        val library = FakeFillSignLibrary()
+        val session = session(FakeFormPdf(pages = 2), library)
+        send(session, FillSignAction.ApplyToPages(pages = "all", stamp = FillStamp.TRUE_COPY, pictureId = null))
+        val cancelled = send(session, FillSignAction.CancelApplyToPages)
+        assertThat(cancelled.pendingApply).isNull()
+        assertThat(library.drawn).isEmpty()
+    }
+
+    @Test
+    fun `a confirmed apply is written once, and a second confirm writes nothing more`() = runTest {
+        val library = FakeFillSignLibrary()
+        val session = session(FakeFormPdf(pages = 2), library)
+        send(session, FillSignAction.ApplyToPages(pages = "all", stamp = FillStamp.TRUE_COPY, pictureId = null))
+        val done = send(session, FillSignAction.ConfirmApplyToPages)
+        assertThat(done.pendingApply).isNull()
+        assertThat(done.message).isEqualTo(FillSignMessage.APPLIED)
+        send(session, FillSignAction.ConfirmApplyToPages)
+        assertThat(library.drawn).hasSize(1)
+    }
+
+    @Test
+    fun `closing the apply sheet drops a question that is waiting`() = runTest {
+        val session = session(FakeFormPdf(pages = 2), FakeFillSignLibrary())
+        send(session, FillSignAction.ShowApply(true))
+        send(session, FillSignAction.ApplyToPages(pages = "all", stamp = FillStamp.TRUE_COPY, pictureId = null))
+        val closed = send(session, FillSignAction.ShowApply(false))
+        assertThat(closed.pendingApply).isNull()
     }
 
     @Test
@@ -474,18 +610,18 @@ class FillSignSessionTest {
 
     @Test
     fun `a value read off a scan is offered when the profile keeps none for the field`() = runTest {
-        val library = FakeFillSignLibrary(scanned = mapOf("PASSPORT_NUMBER" to "X1234567"))
+        val library = FakeFillSignLibrary(scanned = mapOf("PASSPORT_NUMBER" to ScannedValue("X1234567", "Passport scan")))
         val pdf = FakeFormPdf(widgets = listOf(textField(1, "Passport", tooltip = "Passport number")))
         val session = session(pdf, library)
         val focused = send(session, FillSignAction.Focus(1))
-        assertThat(focused.suggestions).containsExactly(FillSuggestion("PASSPORT_NUMBER", "X1234567", scanned = true))
+        assertThat(focused.suggestions).containsExactly(FillSuggestion("PASSPORT_NUMBER", "X1234567", scanned = true, source = "Passport scan"))
     }
 
     @Test
     fun `the profile is offered before a scan for the same field`() = runTest {
         val library = FakeFillSignLibrary(
             profileValues = mapOf("PASSPORT_NUMBER" to "P999"),
-            scanned = mapOf("PASSPORT_NUMBER" to "X1234567"),
+            scanned = mapOf("PASSPORT_NUMBER" to ScannedValue("X1234567", "Passport scan")),
         )
         val pdf = FakeFormPdf(widgets = listOf(textField(1, "Passport", tooltip = "Passport number")))
         val session = session(pdf, library)
@@ -494,10 +630,61 @@ class FillSignSessionTest {
     }
 
     @Test
+    fun `a dynamic XFA form is said to be one, and an ordinary form is not`() = runTest {
+        // A12a-017: an XFA form's fields do not behave as the form intends here, and the person is told why.
+        assertThat(session(FakeFormPdf(xfa = true)).state.value.dynamicXfa).isTrue()
+        assertThat(session(FakeFormPdf(widgets = listOf(textField(1, "A")))).state.value.dynamicXfa).isFalse()
+    }
+
+    @Test
     fun `the fields the form holds are read on start and count the scripts the app does not run`() = runTest {
         val session = session(FakeFormPdf(widgets = listOf(textField(1, "A"), textField(2, "B"))))
         assertThat(session.state.value.fields.map { it.id }).containsExactly(1, 2).inOrder()
         assertThat(session.state.value.unsupportedFields).isEqualTo(0)
         assertThat(session.state.value.focused).isNull()
+    }
+
+    @Test
+    fun `a comb tapped again keeps the cell count the person chose and is drawn with that many cells`() = runTest {
+        val session = session(FakeFormPdf())
+        send(session, FillSignAction.SelectTool(FillTool.COMB_TEXT))
+        send(session, FillSignAction.TapPage(page = 0, x = 50f, y = 60f))
+        repeat(4) { send(session, FillSignAction.CombCount(1)) }
+        val moved = send(session, FillSignAction.TapPage(page = 0, x = 120f, y = 200f))
+        val pending = moved.pendingText!!
+        assertThat(pending.combCount).isEqualTo(10)
+        assertThat(pending.rect).isEqualTo(FlatMarks.defaultRect(FlatMarkKind.COMB_TEXT, 120f, 200f, 10))
+    }
+
+    @Test
+    fun `a flatten takes the undo away, since the marks it would undo are baked into the pages`() = runTest {
+        val session = session(FakeFormPdf())
+        send(session, FillSignAction.SelectTool(FillTool.CROSS))
+        val marked = send(session, FillSignAction.TapPage(page = 0, x = 50f, y = 60f))
+        assertThat(marked.undoable).isTrue()
+        val flattened = send(session, FillSignAction.Flatten)
+        assertThat(flattened.message).isEqualTo(FillSignMessage.FLATTENED)
+        assertThat(flattened.undoable).isFalse()
+    }
+
+    @Test
+    fun `a form that cannot be read still runs the actions sent after it`() = runTest {
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Name")))
+        pdf.failReads = true
+        val session = session(pdf)
+        assertThat(session.state.value.fields).isEmpty()
+        send(session, FillSignAction.SelectTool(FillTool.TEXT))
+        val tapped = send(session, FillSignAction.TapPage(page = 0, x = 50f, y = 60f))
+        assertThat(tapped.pendingText).isNotNull()
+    }
+
+    @Test
+    fun `a picture with no width is placed square, so its height is a real length`() = runTest {
+        val library = FakeFillSignLibrary(signatureRecords = listOf(picture("ini", "INITIALS", widthPx = 0, heightPx = 100)))
+        val session = session(FakeFormPdf(), library)
+        send(session, FillSignAction.SelectTool(FillTool.INITIALS))
+        send(session, FillSignAction.ChoosePicture("ini"))
+        val placed = send(session, FillSignAction.TapPage(page = 0, x = 500f, y = 700f))
+        assertThat(placed.pendingPictures.single().heightPt).isEqualTo(FillSignSession.INITIALS_WIDTH_PT)
     }
 }

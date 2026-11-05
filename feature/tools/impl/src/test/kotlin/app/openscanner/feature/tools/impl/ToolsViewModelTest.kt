@@ -11,6 +11,7 @@ import app.openscanner.core.navigation.PdfCopyRoute
 import app.openscanner.core.navigation.ToolDescriptor
 import app.openscanner.core.navigation.ToolGroup
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -90,6 +91,13 @@ class ToolsViewModelTest {
             asked++
             return documents
         }
+    }
+
+    /** Holds the library's documents until the test completes them, so the chooser's loading state can be read. */
+    private class HeldDocuments : ToolDocuments {
+        val held = CompletableDeferred<List<Document>>()
+
+        override suspend fun live(): List<Document> = held.await()
     }
 
     private fun document(id: String, title: String) = Document(
@@ -283,5 +291,65 @@ class ToolsViewModelTest {
         assertThat(vm.uiState.value.route).isNull()
         assertThat(vm.uiState.value.choosing).isEqualTo(tool)
         assertThat(vm.uiState.value.documents.map { it.id.value }).containsExactly("doc-8")
+    }
+
+    @Test
+    fun `the chooser is still loading until the library's documents arrive, and then lists them`() {
+        val documents = HeldDocuments()
+        val tool = FakeTool("convert.export", ToolGroup.SHARE, needsDocument = true)
+        val vm = ToolsViewModel(setOf(tool), FakeRecent(), documents)
+
+        vm.onAction(ToolsAction.Open(tool))
+
+        assertThat(vm.uiState.value.choosing).isEqualTo(tool)
+        assertThat(vm.uiState.value.loadingDocuments).isTrue()
+        assertThat(vm.uiState.value.documents).isEmpty()
+
+        documents.held.complete(listOf(document("d1", "Receipt")))
+
+        assertThat(vm.uiState.value.loadingDocuments).isFalse()
+        assertThat(vm.uiState.value.documents.map { it.title }).containsExactly("Receipt")
+    }
+
+    /** A library that cannot be read until the test says it can. */
+    private class FlakyDocuments(private val documents: List<Document>) : ToolDocuments {
+        var broken = true
+
+        override suspend fun live(): List<Document> {
+            if (broken) throw IllegalStateException("the library is locked")
+            return documents
+        }
+    }
+
+    @Test
+    fun a_library_that_cannot_be_read_says_so_and_retries_instead_of_reading_as_empty() {
+        val documents = FlakyDocuments(listOf(document("d1", "Receipt")))
+        val tool = FakeTool("convert.export", ToolGroup.SHARE, needsDocument = true)
+        val vm = ToolsViewModel(setOf(tool), FakeRecent(), documents)
+
+        vm.onAction(ToolsAction.Open(tool))
+
+        assertThat(vm.uiState.value.choosing).isEqualTo(tool)
+        assertThat(vm.uiState.value.loadingDocuments).isFalse()
+        assertThat(vm.uiState.value.documentsFailed).isTrue()
+        assertThat(vm.uiState.value.documents).isEmpty()
+
+        documents.broken = false
+        vm.onAction(ToolsAction.RetryChooser)
+
+        assertThat(vm.uiState.value.documentsFailed).isFalse()
+        assertThat(vm.uiState.value.documents.map { it.title }).containsExactly("Receipt")
+    }
+
+    @Test
+    fun dismissing_a_failed_chooser_clears_the_failure() {
+        val tool = FakeTool("convert.export", ToolGroup.SHARE, needsDocument = true)
+        val vm = ToolsViewModel(setOf(tool), FakeRecent(), FlakyDocuments(emptyList()))
+
+        vm.onAction(ToolsAction.Open(tool))
+        vm.onAction(ToolsAction.DismissChooser)
+
+        assertThat(vm.uiState.value.choosing).isNull()
+        assertThat(vm.uiState.value.documentsFailed).isFalse()
     }
 }

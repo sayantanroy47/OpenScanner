@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.common.PublicSuffixes
 import app.openscanner.engine.pdf.annot.PdfTextQuads
 
 /**
  * The addresses a hyperlink on a page can open (FR-ANN-013). Pure, so the rules are tested on the host.
  *
  * A link opens a web address (http or https) or a mail address (mailto:). What the person types is checked here before it is
- * written: a bare domain such as `example.com/a` is taken as https, and anything with a space, another scheme (javascript:,
- * file:) or no dot is refused, so a link the app writes always opens a page the person meant.
+ * written: a bare domain such as `example.com/a` is taken as https when it ends in a public suffix (`.com`, `.co.uk`; A7c-022), and
+ * anything with a space, another scheme (javascript:, file:), no dot, or an ending that is no suffix (`1.2`, and `notes.txt` once
+ * the app carries the list) is refused, so a link the app writes always opens a page the person meant.
  */
 internal object LinkAddress {
     /** The longest address the app keeps. A longer one is refused rather than cut. */
@@ -29,14 +31,14 @@ internal object LinkAddress {
         return when {
             webAddress.matches(trimmed) -> trimmed
             mailAddress.matches(trimmed) -> trimmed
-            bareDomain.matches(trimmed) -> "https://$trimmed"
+            bareDomain.matches(trimmed) && PublicSuffixes.hasKnownSuffix(trimmed.substringBefore('/')) -> "https://$trimmed"
             else -> null
         }
     }
 
     /** The web addresses written out in [text], in the order they appear: the plain URLs a page's text is scanned for. */
     fun findUrls(text: String): List<String> = plainUrl.findAll(text)
-        .map { it.value.trimEnd('.', ',', ';', ')') }
+        .map { trimmedUrl(it.value) }
         .filter { normalise(it) != null }
         .toList()
 
@@ -60,7 +62,7 @@ internal object LinkAddress {
             }
         }
         return plainUrl.findAll(written).mapNotNull { match ->
-            val address = match.value.trimEnd('.', ',', ';', ')')
+            val address = trimmedUrl(match.value)
             val normalised = normalise(address) ?: return@mapNotNull null
             val first = characterOwner[match.range.first]
             val last = characterOwner[match.range.first + address.length - 1]
@@ -71,3 +73,17 @@ internal object LinkAddress {
 
 /** A plain URL on a page: its address, and the first and last of the page's characters it is written in (both inclusive). */
 internal data class FoundUrl(val address: String, val first: Int, val last: Int)
+
+/**
+ * A plain URL without the punctuation after it: a full stop, comma or semicolon, and a closing bracket the URL did not open. A bracket that
+ * closes one the URL itself opened is part of it (a Wikipedia article's title), so it stays.
+ */
+private fun trimmedUrl(raw: String): String {
+    var end = raw.length
+    while (end > 0) {
+        val last = raw[end - 1]
+        val unopenedClose = last == ')' && raw.substring(0, end).count { it == ')' } > raw.substring(0, end).count { it == '(' }
+        if (last == '.' || last == ',' || last == ';' || unopenedClose) end-- else break
+    }
+    return raw.substring(0, end)
+}

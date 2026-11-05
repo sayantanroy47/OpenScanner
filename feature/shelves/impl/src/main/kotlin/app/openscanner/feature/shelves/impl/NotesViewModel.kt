@@ -20,11 +20,13 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.time.Clock
@@ -57,6 +59,10 @@ data class NotesUiState(
     val linkable: List<Document> = emptyList(),
     val lastChange: NotesChange? = null,
     val failed: Boolean = false,
+    /** How many notes were saved; the screen clears its draft when this moves (A9c-DEF03). */
+    val added: Int = 0,
+    /** How many text edits were saved; the edit form closes when this moves, and stays open with its words when a save fails. */
+    val edited: Int = 0,
 )
 
 /** What the person can do on a document's notes. */
@@ -105,10 +111,16 @@ class NotesViewModel(
     }
 
     private val failed = MutableStateFlow(false)
+    private val added = MutableStateFlow(0)
+    private val edited = MutableStateFlow(0)
     private val lastChange = MutableStateFlow<NotesChange?>(null)
 
     /** The flags the screen's own changes set, combined into one flow so the state keeps a small arity. */
-    private val own = combine(failed, lastChange) { broken, change -> broken to change }
+    private data class Own(val failed: Boolean, val change: NotesChange?, val saved: Int, val edits: Int)
+
+    private val own = combine(failed, lastChange, added, edited) { broken, change, saved, edits ->
+        Own(broken, change, saved, edits)
+    }
 
     val state: StateFlow<NotesUiState> = combine(
         documents.observeDocument(documentId),
@@ -124,8 +136,10 @@ class NotesViewModel(
             notes = noteList,
             linked = linked,
             linkable = live.filter { it.id != documentId && it.id !in linkedIds },
-            lastChange = flags.second,
-            failed = flags.first,
+            lastChange = flags.change,
+            failed = flags.failed,
+            added = flags.saved,
+            edited = flags.edits,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -136,20 +150,41 @@ class NotesViewModel(
     init {
         // A deletion older than the undo window can no longer be taken back, so its recording goes now (schema 21).
         viewModelScope.launch {
-            notes.purgeDeletedBefore(Clock.System.now().toEpochMilliseconds() - UNDO_WINDOW_MILLIS)
+            // Housekeeping: a purge that fails is tried again at the next start, and nothing on screen waits for it (A9c-X03).
+            try {
+                notes.purgeDeletedBefore(Clock.System.now().toEpochMilliseconds() - UNDO_WINDOW_MILLIS)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Exception) {
+                Unit
+            }
+        }
+    }
+
+    /** A write that the repository throws from is shown as a failure, not allowed to end the app (A9c-X03). */
+    private fun launchGuarded(block: suspend () -> Unit) = viewModelScope.launch {
+        try {
+            block()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            failed.value = true
         }
     }
 
     fun onAction(action: NotesAction) {
-        viewModelScope.launch {
+        launchGuarded {
             when (action) {
                 is NotesAction.AddText -> {
-                    failed.value = !notes.addText(documentId, action.body).isSuccess
+                    val saved = notes.addText(documentId, action.body).isSuccess
+                    failed.value = !saved
+                    if (saved) added.update { it + 1 }
                 }
 
                 is NotesAction.EditText -> {
                     val before = notes.editText(action.note, action.body)
                     failed.value = !before.isSuccess
+                    if (before.isSuccess) edited.update { it + 1 }
                     before.getOrNull()?.let { lastChange.value = NotesChange.Edited(action.note, it) }
                 }
 

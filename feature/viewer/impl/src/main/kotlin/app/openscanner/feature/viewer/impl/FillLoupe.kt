@@ -66,6 +66,18 @@ internal class LoupeThrottle(private val thresholdPx: Float) {
     }
 }
 
+/**
+ * Where the loupe's top-left corner goes, in screen pixels, for a finger at ([fingerX], [fingerY]): centred on the finger and hanging
+ * [gapPx] above it, so the finger does not cover it. A finger so near the top of the screen that the loupe would be cut off goes below
+ * it instead.
+ */
+internal fun loupeOrigin(fingerX: Float, fingerY: Float, diameterPx: Int, gapPx: Int): Pair<Int, Int> {
+    val left = (fingerX - diameterPx / 2f).roundToInt()
+    val above = (fingerY - diameterPx - gapPx).roundToInt()
+    val top = if (above < 0) (fingerY + gapPx).roundToInt() else above
+    return left to top
+}
+
 /** The region the loupe shows, as a render of the page (FR-FRM-002: drawn sharply at a higher scale than the screen's). */
 internal object LoupeRegion {
     /** The pixels per point the loupe's region is drawn at: the screen's scale times [LOUPE_MAGNIFICATION]. */

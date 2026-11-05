@@ -6,12 +6,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -131,7 +129,8 @@ private fun TrashList(state: TrashUiState, onAction: (TrashAction) -> Unit) {
     val counts = state.counts
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+        // The frame already stops the list above the navigation bar (OsWorkbenchListFrame, N1); a raw inset here padded it twice.
+        contentPadding = PaddingValues(bottom = OsSpacing.md),
     ) {
         item(key = "filters") {
             Row(
@@ -208,6 +207,14 @@ private fun TrashRow(
                 color = OsTheme.colors.inkFaint,
                 style = MaterialTheme.typography.bodySmall,
             )
+            // A row this build cannot put back says why, rather than showing a dimmed button with no reason (A9b-DEF04).
+            if (entry is TrashEntry.ItemEntry && !entry.canPutBack) {
+                Text(
+                    text = stringResource(R.string.os_feature_trash_impl_cannot_put_back),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -300,6 +307,9 @@ private fun TrashNotices(notice: TrashNotice?, onAction: (TrashAction) -> Unit) 
             TrashNotice.Kind.PUT_BACK -> resources.getString(R.string.os_feature_trash_impl_put_back_message, shown.title)
             TrashNotice.Kind.PUT_BACK_FAILED -> resources.getString(R.string.os_feature_trash_impl_put_back_failed, shown.title)
             TrashNotice.Kind.DELETED_FOREVER -> resources.getString(R.string.os_feature_trash_impl_deleted_forever_message, shown.title)
+            TrashNotice.Kind.DELETE_FAILED -> resources.getString(R.string.os_feature_trash_impl_delete_failed, shown.title)
+            TrashNotice.Kind.EMPTY_FAILED -> resources.getString(R.string.os_feature_trash_impl_empty_failed)
+            TrashNotice.Kind.TRASH_AGAIN_FAILED -> resources.getString(R.string.os_feature_trash_impl_trash_again_failed)
             TrashNotice.Kind.EMPTIED -> resources.getQuantityString(
                 R.plurals.os_feature_trash_impl_emptied_message,
                 shown.count,

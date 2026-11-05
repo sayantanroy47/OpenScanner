@@ -51,22 +51,36 @@ class DocumentNamingStage(
 ) {
     /** Reads [documentId]'s values, keeps them, and names the document. True when its title changed. */
     suspend fun run(documentId: DocumentId): Boolean {
-        val document = documents.document(documentId) ?: return false
         if (documents.isDraft(documentId)) return false
         val pages = documents.pages(documentId).mapNotNull { page ->
             ocr.readRecorded(page)?.let { ExtractionPage(page.id.value, page.index, it) }
         }
+        return name(documentId, pages, mayRename = true)
+    }
+
+    /**
+     * Reads [documentId]'s values from [pages] given here rather than from recognised page records, and names it: a PDF document's own
+     * text, which has no page records (A9-D02). [mayRename] false keeps the values and leaves the title, as for a file name the person
+     * chose. True when the title changed.
+     */
+    suspend fun runOnText(documentId: DocumentId, pages: List<ExtractionPage>, mayRename: Boolean): Boolean {
+        if (documents.isDraft(documentId)) return false
+        return name(documentId, pages, mayRename)
+    }
+
+    private suspend fun name(documentId: DocumentId, pages: List<ExtractionPage>, mayRename: Boolean): Boolean {
+        val document = documents.document(documentId) ?: return false
         val extraction = MetadataExtractor.extract(pages, locale(), today())
         fields.replace(documentId, extraction.fields.values)
         val chosen = policy()
-        if (!chosen.enabled || document.titleLocked) {
+        if (!chosen.enabled || document.titleLocked || !mayRename) {
             clearNameSuggestion(documentId)
             return false
         }
         val takenTitles = documents.liveTitlesExcept(documentId)
         val name = NamingTemplate.render(
             template = chosen.template,
-            facts = factsOf(extraction, confidentOnly = false),
+            facts = factsOf(extraction, pages, confidentOnly = false),
             locale = locale(),
             takenTitles = takenTitles,
         )
@@ -76,7 +90,7 @@ class DocumentNamingStage(
         }
         val confidentName = NamingTemplate.render(
             template = chosen.template,
-            facts = factsOf(extraction, confidentOnly = true),
+            facts = factsOf(extraction, pages, confidentOnly = true),
             locale = locale(),
             takenTitles = takenTitles,
         )
@@ -92,16 +106,22 @@ class DocumentNamingStage(
         return changed
     }
 
-    /** The facts a name is built from. When [confidentOnly], a value below the auto-apply threshold is left out, as if it were not read. */
-    private fun factsOf(extraction: Extraction, confidentOnly: Boolean): NamingFacts {
-        fun kept(field: MetadataField) = extraction.fields[field]?.takeIf { !confidentOnly || it.confidence >= SuggestionPolicy.AUTO_APPLY }
+    /**
+     * The facts a name is built from. When [confidentOnly], a value below the auto-apply threshold is left out, as if it were not read.
+     * An issuer or title that does not look like words is left out too, and so is a first line the recogniser was not sure of
+     * (review round 3, A9b-001): text that is not words never names a document, not even as a suggestion.
+     */
+    private fun factsOf(extraction: Extraction, pages: List<ExtractionPage>, confidentOnly: Boolean): NamingFacts {
+        fun kept(field: MetadataField) = extraction.fields[field]
+            ?.takeIf { !confidentOnly || it.confidence >= SuggestionPolicy.AUTO_APPLY }
+            ?.takeIf { field == MetadataField.DATE || NameQuality.isWordyLine(it.value) }
         return NamingFacts(
             date = kept(MetadataField.DATE)?.let { LocalDate.parse(it.value) },
             issuer = kept(MetadataField.ISSUER)?.value,
             title = kept(MetadataField.TITLE)?.value,
             // The first line has no confidence of its own, so when only confident values may name the document it is left out,
             // and a name that falls back to it waits in the inbox.
-            firstLine = extraction.firstLine.takeUnless { confidentOnly },
+            firstLine = NameQuality.firstLineOf(pages)?.takeUnless { confidentOnly },
         )
     }
 

@@ -52,7 +52,6 @@ class TableExporter(
             FilenameTemplate.resolve(spec.filename ?: FilenameTemplate.DEFAULT, document, pages.size),
         )
         val target = File(destination)
-        target.parentFile?.mkdirs()
         if (format == ExportFormat.XLSX) {
             val sheets = tables.mapIndexed { i, table ->
                 Sheet(
@@ -66,10 +65,10 @@ class TableExporter(
                     },
                 )
             }
-            writeAtomically(target, XlsxWriter.write(sheets))
+            AtomicFile.writeBytes(target, XlsxWriter.write(sheets))
             artifact(target.absolutePath, target.length(), FilenameTemplate.withExtension(stem, format))
         } else if (tables.size == 1) {
-            writeAtomically(target, CsvWriter.bytes(tables.single().grid(), bom))
+            AtomicFile.writeBytes(target, CsvWriter.bytes(tables.single().grid(), bom))
             artifact(target.absolutePath, target.length(), FilenameTemplate.withExtension(stem, format))
         } else {
             AtomicDirectory.write(target) { staging ->
@@ -90,16 +89,4 @@ class TableExporter(
         displayName = name,
     )
 
-    /** The same tmp-then-rename discipline the rest of the app uses (ARD 7.5). */
-    private fun writeAtomically(target: File, bytes: ByteArray) {
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        temp.writeBytes(bytes)
-        if (!temp.renameTo(target)) {
-            target.delete()
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                throw ExportException("export_write_failed")
-            }
-        }
-    }
 }

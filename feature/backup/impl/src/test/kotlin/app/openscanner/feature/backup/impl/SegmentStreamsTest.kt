@@ -70,12 +70,18 @@ class SegmentStreamsTest {
         listOf(
             BackupHeader.SIZE,
             BackupHeader.SIZE + sealedSegment + 5,
-            BackupHeader.SIZE + 3 * sealedSegment + 3,
-            sealed.size - 1,
+            BackupHeader.SIZE + 2 * sealedSegment + 3,
         ).forEach { at ->
             val tampered = sealed.copyOf().also { it[at] = (it[at].toInt() xor 0x01).toByte() }
             assertThat(failure(tampered)).isEqualTo(BackupError.CORRUPT)
         }
+    }
+
+    @Test
+    fun `a flipped byte in the short last segment is refused too, as the file ending early`() {
+        val sealed = seal(Random(12).nextBytes(3 * segment + 10))
+        val tampered = sealed.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0x01).toByte() }
+        assertThat(failure(tampered)).isEqualTo(BackupError.TRUNCATED)
     }
 
     @Test
@@ -107,9 +113,15 @@ class SegmentStreamsTest {
     }
 
     @Test
-    fun `a file cut inside a segment is refused`() {
+    fun `a file cut inside its last segment is reported as truncated, as an interrupted copy leaves it`() {
         val sealed = seal(Random(6).nextBytes(segment + 500))
-        assertThat(failure(sealed.copyOf(sealed.size - 100))).isEqualTo(BackupError.CORRUPT)
+        assertThat(failure(sealed.copyOf(sealed.size - 100))).isEqualTo(BackupError.TRUNCATED)
+    }
+
+    @Test
+    fun `a file cut inside a full segment that is not the last is reported as truncated`() {
+        val sealed = seal(Random(13).nextBytes(3 * segment))
+        assertThat(failure(sealed.copyOf(BackupHeader.SIZE + sealedSegment + 4000))).isEqualTo(BackupError.TRUNCATED)
     }
 
     @Test

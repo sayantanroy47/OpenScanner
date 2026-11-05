@@ -10,6 +10,7 @@ import app.openscanner.core.database.TagEntity
 import app.openscanner.core.database.TagRow
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
+import app.openscanner.core.model.NameSortKey
 import app.openscanner.core.model.Tag
 import app.openscanner.core.model.TagId
 import kotlinx.coroutines.flow.Flow
@@ -58,7 +59,7 @@ class TagRepository(
     suspend fun create(name: String): OsResult<Tag> = withContext(dispatchers.io) {
         val clean = name.trim()
         if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_tag_name_empty"))
-        val existing = tags.byName(clean)
+        val existing = named(clean)
         if (existing != null) return@withContext OsResult.success(existing.toDomain(0))
         runCatching {
             val row = TagEntity(id = Ids.tag().value, name = clean, createdAt = now())
@@ -71,11 +72,18 @@ class TagRepository(
         val clean = name.trim()
         if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_tag_name_empty"))
         if (tags.byId(id.value) == null) return@withContext OsResult.failure(OsError.NotFound)
-        val clash = tags.byName(clean)
-        if (clash != null && clash.id != id.value) return@withContext OsResult.failure(OsError.Failed("error_tag_exists"))
-        runCatching { tags.rename(id.value, clean) }
+        val clash = named(clean, except = id.value)
+        if (clash != null) return@withContext OsResult.failure(OsError.Failed("error_tag_exists"))
+        runCatching { tags.rename(id.value, clean, NameSortKey.of(clean)) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_tag_rename", it)) })
     }
+
+    /**
+     * The tag already called [name] to a person ("Tax" and "tax", "Café" and "CAFÉ" are one name; "año" and "ano" are two), other than
+     * [except]. The sort key finds the candidates with the index of the column; [NameSortKey.sameName] decides among them.
+     */
+    private suspend fun named(name: String, except: String? = null): TagEntity? =
+        tags.withSortKey(NameSortKey.of(name)).firstOrNull { it.id != except && NameSortKey.sameName(it.name, name) }
 
     /** Deletes a tag and its links. The returned [TagRemoval] is what [restoreRemoved] needs to take it back. */
     suspend fun remove(id: TagId): OsResult<TagRemoval> = withContext(dispatchers.io) {

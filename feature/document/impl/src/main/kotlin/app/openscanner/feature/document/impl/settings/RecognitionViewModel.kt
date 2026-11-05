@@ -13,6 +13,7 @@ import app.openscanner.core.domain.ocr.BackfillStatus
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.pack.PackDownloadScheduler
 import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.EgressConsentWriter
 import app.openscanner.core.security.EgressPurpose
 import app.openscanner.core.security.LanguagePack
 import app.openscanner.core.security.LanguagePackManager
@@ -22,16 +23,15 @@ import app.openscanner.core.security.PackState
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import app.openscanner.core.common.launchSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -80,6 +80,8 @@ data class SideloadReport(val installed: List<String>, val incomplete: List<Stri
 
 /** What the section renders: the person's choice, and what the device can do about it. */
 data class RecognitionUiState(
+    /** True when the consent a download needs could not be saved, so the download did not start (X7-010). */
+    val consentNotSaved: Boolean = false,
     val settings: RecognitionSettings = RecognitionSettings.Default,
     val packs: List<LanguagePackStatus> = emptyList(),
     val consent: EgressConsent = EgressConsent.None,
@@ -110,7 +112,8 @@ class RecognitionViewModel(
     private val downloads: PackDownloadScheduler,
     private val backfill: OcrBackfillScheduler,
     private val privacy: TypedSettingsStore<PrivacySettings>,
-    @Named("egressConsentSink") private val setConsent: (EgressConsent) -> Unit,
+    /** Writes the consent; false when the write was refused, so no download starts (X7-010). */
+    private val consentWriter: EgressConsentWriter,
     /** The held deletes (Milestone R D4): a removed pack goes when its undo window closes, not at the tap. */
     private val pending: PendingDeletes,
 ) : ViewModel() {
@@ -125,7 +128,7 @@ class RecognitionViewModel(
     val state: StateFlow<RecognitionUiState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("RecognitionViewModel.observe") {
             combine(
                 store.flow,
                 combine(languagePacks.registry, pending.pendingIds(PendingDeleteKinds.LANGUAGE_PACK)) { registry, held ->
@@ -151,7 +154,7 @@ class RecognitionViewModel(
         // render the defaults and then correct itself.
         // Read first and merged in with update: the state was read before the suspension and written after it, the collector
         // above could have written pack statuses in between, and assigning that stale copy would drop them.
-        viewModelScope.launch {
+        viewModelScope.launchSafely("RecognitionViewModel.seed") {
             val settings = store.get()
             _state.update { it.copy(settings = settings) }
         }
@@ -181,12 +184,18 @@ class RecognitionViewModel(
 
             RecognitionAction.ConfirmInstall -> {
                 val pack = local.value.confirming ?: return
-                local.value = local.value.copy(confirming = null)
+                local.value = local.value.copy(confirming = null, consentNotSaved = false)
                 // A consent that already covers downloads is kept as it is. One that does not (none, or a destination alone)
                 // is widened to allow them, and a connected destination stays connected, so its upload is not refused.
                 val consent = _state.value.consent
-                if (!consent.allows(EgressPurpose.LANGUAGE_PACK_DOWNLOAD)) setConsent(consent.withDownloads())
-                start(pack)
+                viewModelScope.launchSafely("RecognitionViewModel.consent") {
+                    // The download starts only once the wider consent is kept. A refused write is said, and nothing is downloaded.
+                    if (!consent.allows(EgressPurpose.LANGUAGE_PACK_DOWNLOAD) && !consentWriter.write(consent.withDownloads())) {
+                        local.value = local.value.copy(consentNotSaved = true)
+                        return@launchSafely
+                    }
+                    start(pack)
+                }
             }
 
             RecognitionAction.CancelConfirm -> {
@@ -199,7 +208,7 @@ class RecognitionViewModel(
             }
 
             is RecognitionAction.SetMobileData -> {
-                viewModelScope.launch { privacy.update { it.copy(downloadOnMobileData = action.allowed) } }
+                viewModelScope.launchSafely("RecognitionViewModel.mobileData") { privacy.update { it.copy(downloadOnMobileData = action.allowed) } }
             }
 
             RecognitionAction.DismissSideloadResult -> {
@@ -207,7 +216,7 @@ class RecognitionViewModel(
             }
 
             else -> {
-                viewModelScope.launch { updateSettings(action) }
+                viewModelScope.launchSafely("RecognitionViewModel.settings") { updateSettings(action) }
             }
         }
     }
@@ -218,7 +227,7 @@ class RecognitionViewModel(
      * freeze the screen.
      */
     fun sideload(offer: suspend () -> List<PackSideloader.Offered>) {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("RecognitionViewModel.sideload") {
             val outcome = withContext(Dispatchers.IO) { languagePacks.sideload(offer()) }
             local.value = local.value.copy(
                 sideload = SideloadReport(outcome.installed, outcome.incomplete, outcome.unrecognised),

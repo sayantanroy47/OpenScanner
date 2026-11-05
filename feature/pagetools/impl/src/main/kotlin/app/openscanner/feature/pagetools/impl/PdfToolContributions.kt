@@ -4,7 +4,6 @@ package app.openscanner.feature.pagetools.impl
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
-import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.DocumentApplicability
 import androidx.navigation3.runtime.NavKey
@@ -20,8 +19,9 @@ import dev.zacsweers.metro.SingleIn
 
 /*
  * The PDF tools as `DocumentAction` contributions (ADR-0014, R.6). The document screen's "Do more" sheet collects them through
- * `Set<DocumentAction>`, so none of them names a tool. They apply to a PDF document, the only kind these tools can read: a
- * scan the app made has no PDF file, so the sheet leaves them out for it. Organize pages is not here: it folded into the Page
+ * `Set<DocumentAction>`, so none of them names a tool. They read a PDF file, which a scan the app made does not have: for a scan the
+ * sheet offers them through the PDF copy step (needsPdf), which makes the copy first and then opens the tool on it (A6-017).
+ * Organize pages is not here: it folded into the Page
  * workbench (R.6), which is the one action for the page grid.
  */
 
@@ -32,7 +32,9 @@ object MergePdfAction : DocumentAction {
     override val order: Int = 20
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_merge
     override val icon: ImageVector get() = OsIcons.Merge
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    // A scan goes through the PDF copy step first (needsPdf), as in every PDF tool here, so the copy is made and kept (A6-010).
+    override val needsPdf: Boolean = true
+    override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey = PdfMergeRoute(initialDocumentId = document.id.value)
 }
 
@@ -43,7 +45,9 @@ object SplitPdfAction : DocumentAction {
     override val order: Int = 30
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_split
     override val icon: ImageVector get() = OsIcons.Crop
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    // A scan goes through the PDF copy step first (needsPdf), as in every PDF tool here (A6-010, A6-017).
+    override val needsPdf: Boolean = true
+    override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey = PdfSplitRoute(document.id.value)
 }
 
@@ -54,7 +58,9 @@ object CompressPdfAction : DocumentAction {
     override val order: Int = 40
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_compress
     override val icon: ImageVector get() = OsIcons.Download
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    // A scan goes through the PDF copy step first (needsPdf), as in every PDF tool here (A6-010, A6-017).
+    override val needsPdf: Boolean = true
+    override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey = PdfCompressRoute(document.id.value)
 }
 
@@ -66,7 +72,9 @@ object ExpertCompressPdfAction : DocumentAction {
     override val order: Int = 45
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_expert
     override val icon: ImageVector get() = OsIcons.Sliders
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    // A scan goes through the PDF copy step first (needsPdf), as in every PDF tool here (A6-017).
+    override val needsPdf: Boolean = true
+    override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey = PdfExpertCompressRoute(document.id.value)
 }
 

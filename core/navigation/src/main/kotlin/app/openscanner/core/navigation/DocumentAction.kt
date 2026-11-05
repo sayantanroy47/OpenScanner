@@ -32,6 +32,14 @@ interface DocumentAction {
     fun isAvailable(document: Document): Boolean
 
     /**
+     * Why the action does not apply to [document] now, as the string resource of a plain reason ("Needs a password to open"), or null
+     * (CROSS-V2, A7b-017). An action that does not apply and gives a reason is shown in the "Do more" sheet as a row that cannot be
+     * tapped, with the reason under its name, rather than left out, so the person learns why it is missing. The default gives none:
+     * an action that simply does not belong to such a document (a PDF tool on a note) is still left out.
+     */
+    fun unavailableReason(document: Document): Int? = null
+
+    /**
      * Where the action sits in the "Do more" sheet for [document] (R.6, ranked by document type).
      *
      * An action that does not apply is [Rank.NONE]. One that applies is ranked by [DoMoreRanking], the one table for the sheet, so

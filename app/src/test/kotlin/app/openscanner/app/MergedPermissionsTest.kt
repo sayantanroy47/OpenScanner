@@ -25,21 +25,25 @@ class MergedPermissionsTest {
         val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
         val requested = info.requestedPermissions.orEmpty().toList()
 
-        assertThat(requested).containsExactly(
+        // The offline build takes these two out of its manifest (M7 7.6): with no INTERNET it cannot reach the network at all.
+        val network = if (BuildConfig.OFFLINE) {
+            emptyList()
+        } else {
+            listOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE")
+        }
+
+        val explained = listOf(
             // The app's own (see its manifest): the camera, the microphone for voice notes (M2 6.6) and voice comments on an
             // annotation (M4 4.3), consented language-pack downloads, and Evidence mode's place.
             "android.permission.CAMERA",
             "android.permission.RECORD_AUDIO",
-            "android.permission.INTERNET",
             "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.ACCESS_COARSE_LOCATION",
             // A pack download in the foreground with its progress in the shade (1.9-05); the notice is asked for, not assumed.
             "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
             "android.permission.POST_NOTIFICATIONS",
-            // WorkManager's: wake locks and reboot rescheduling for background work, the network state for the download's
-            // "Wi-Fi only" constraint, and its foreground service. None of them reaches the network on its own.
+            // WorkManager's: wake locks and reboot rescheduling for background work, and its foreground service.
             "android.permission.WAKE_LOCK",
-            "android.permission.ACCESS_NETWORK_STATE",
             "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.FOREGROUND_SERVICE",
             // The app lock's system prompt (FR-SEC-004, ARD 15.3), declared by androidx.biometric: USE_BIOMETRIC on current
@@ -49,5 +53,16 @@ class MergedPermissionsTest {
             // AndroidX's own signature permission guarding its non-exported dynamic receivers.
             "${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
         )
+        assertThat(requested).containsExactlyElementsIn(explained + network)
+    }
+
+    @Test
+    fun no_library_starts_a_provider_of_its_own_at_launch() {
+        // ONNX Runtime's AAR adds a provider that loads the runtime on the main thread at every start and sets up its telemetry; the
+        // manifest removes it (D3-001: the cold-start ANR's main-thread stack, and the zero-egress promise).
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PROVIDERS)
+        val providers = info.providers.orEmpty().map { it.name }
+        assertThat(providers).doesNotContain("ai.onnxruntime.TelemetryInitializer")
     }
 }

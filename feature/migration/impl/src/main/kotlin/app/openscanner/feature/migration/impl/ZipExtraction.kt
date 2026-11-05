@@ -4,6 +4,7 @@ package app.openscanner.feature.migration.impl
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
 /**
@@ -46,6 +47,9 @@ enum class ZipSkipReason {
 
     /** A name that would land outside the folder it is extracted to. Never written. */
     UNSAFE_PATH,
+
+    /** The entry's data is damaged (a CRC or a deflate stream that does not decode). Its partial file is removed; the others are read. */
+    DAMAGED,
 }
 
 /** A ZIP refused for one of the [ZipLimits]. Nothing from it is imported. */
@@ -80,16 +84,19 @@ object ZipExtraction {
         destination: File,
         limits: ZipLimits = ZipLimits(),
         accept: (path: String) -> Boolean,
+        checkCancelled: () -> Unit = {},
     ): ZipExtractionResult {
         destination.mkdirs()
         val root = destination.canonicalFile
         val files = ArrayList<ExtractedZipFile>()
         val skipped = ArrayList<SkippedZipEntry>()
+        val taken = HashSet<String>()
         var entries = 0
         var total = 0L
         val counted = CountingInput(input)
         ZipInputStream(counted).use { zip ->
             while (true) {
+                checkCancelled()
                 val entry = zip.nextEntry ?: break
                 // Directories, and the resource forks a Mac puts in a ZIP, are not files the person made: dropped without a
                 // word, so the summary does not count them as left out.
@@ -100,17 +107,20 @@ object ZipExtraction {
                 entries++
                 if (entries > limits.maxEntries) throw ZipRefusedException(ZipRefusedException.Reason.TOO_MANY_ENTRIES)
 
-                val path = safePath(entry.name)
-                if (path == null) {
+                val wanted = safePath(entry.name)
+                if (wanted == null) {
                     skipped += SkippedZipEntry(entry.name, ZipSkipReason.UNSAFE_PATH)
                     zip.closeEntry()
                     continue
                 }
-                if (!accept(path)) {
+                if (!accept(wanted)) {
                     skipped += SkippedZipEntry(entry.name, ZipSkipReason.UNSUPPORTED)
                     zip.closeEntry()
                     continue
                 }
+                // A ZIP may list one name twice: each copy is kept, under its own name, rather than overwriting the first.
+                val path = uniquePath(wanted, taken)
+                taken += path
                 val target = File(root, path)
                 if (!target.canonicalPath.startsWith(root.path + File.separator)) {
                     skipped += SkippedZipEntry(entry.name, ZipSkipReason.UNSAFE_PATH)
@@ -119,7 +129,16 @@ object ZipExtraction {
                 }
                 target.parentFile?.mkdirs()
                 val consumedAtStart = counted.count
-                val written = copyCapped(zip, target, limits, total, entry) { counted.count - consumedAtStart }
+                val written = try {
+                    copyCapped(zip, target, limits, total, entry, checkCancelled) { counted.count - consumedAtStart }
+                } catch (damaged: ZipException) {
+                    // One damaged entry does not refuse the whole archive (A11b-024): its partial file goes, it is named as left out,
+                    // and the entries after it are read on. A ZIP that cannot be read past it still fails in the next read.
+                    target.delete()
+                    skipped += SkippedZipEntry(entry.name, ZipSkipReason.DAMAGED)
+                    runCatching { zip.closeEntry() }
+                    continue
+                }
                 total += written
                 files += ExtractedZipFile(path = path, file = target, sizeBytes = written, modifiedMillis = entry.time)
                 zip.closeEntry()
@@ -148,6 +167,24 @@ object ZipExtraction {
         return segments.takeIf { it.isNotEmpty() }?.joinToString("/")
     }
 
+    /**
+     * [path], or the same name with ` (2)`, ` (3)` ... before its extension when [taken] already holds [path]: the first free one.
+     * A name with no extension gets the counter at its end.
+     */
+    fun uniquePath(path: String, taken: Set<String>): String {
+        if (path !in taken) return path
+        val slash = path.lastIndexOf('/')
+        val folder = path.substring(0, slash + 1)
+        val file = path.substring(slash + 1)
+        val dot = file.lastIndexOf('.').takeIf { it > 0 } ?: file.length
+        var counter = 2
+        while (true) {
+            val candidate = folder + file.substring(0, dot) + " ($counter)" + file.substring(dot)
+            if (candidate !in taken) return candidate
+            counter++
+        }
+    }
+
     /** True for an entry a Mac writes beside the files it zips: the `__MACOSX` folder, or a `._` shadow file of a name. */
     fun isMacMetadata(rawName: String): Boolean =
         rawName.replace('\\', '/').split('/').any { it == "__MACOSX" || it.startsWith("._") }
@@ -164,6 +201,7 @@ object ZipExtraction {
         limits: ZipLimits,
         totalSoFar: Long,
         entry: ZipEntry,
+        checkCancelled: () -> Unit,
         compressedSoFar: () -> Long,
     ): Long {
         var written = 0L
@@ -171,6 +209,7 @@ object ZipExtraction {
         target.outputStream().buffered().use { out ->
             val buffer = ByteArray(BUFFER)
             while (true) {
+                checkCancelled()
                 val read = zip.read(buffer)
                 if (read < 0) break
                 written += read

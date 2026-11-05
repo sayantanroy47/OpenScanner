@@ -10,6 +10,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -66,11 +67,11 @@ fun OsSpringSwitch(
 /**
  * The auto-capture window, from the DesignSystem board.
  *
- * 3.2 s is long enough to steady a phone and short enough not to feel like a wait. It is a **behavioural**
- * number rather than a taste one — the board settled it against Phase 5's detection latency — which is why
- * 1.4-17 exposes it as a setting instead of retuning it.
+ * 1.5 s (owner pick A1-011, with the sharpness gate) is long enough to steady a phone once the page is locked, and short
+ * enough not to feel like a wait. It is a **behavioural** number rather than a taste one, which is why 1.4-17 exposes
+ * it as a setting instead of retuning it. The settings default in `ScanningSettings` must equal this value.
  */
-const val DEFAULT_AUTO_CAPTURE_MILLIS: Int = 3200
+const val DEFAULT_AUTO_CAPTURE_MILLIS: Int = 1500
 
 /**
  * Drives the auto-capture countdown ring (FR-CAP-003).
@@ -78,8 +79,10 @@ const val DEFAULT_AUTO_CAPTURE_MILLIS: Int = 3200
  * @param active whether the detector currently has a steady, locked page.
  * @param key what "the same countdown" means; a new page restarts it even if [active] never went false.
  * @param autoCaptureMillis the window, from the user's setting. A parameter rather than the constant below
- *   because 1.4-17 makes it configurable, and a hard-coded 3200 here would be a second place to change.
- * @return the fraction elapsed, 0 to 1, **or null when motion is off and there is no ring to draw.**
+ *   because 1.4-17 makes it configurable, and a hard-coded 1500 here would be a second place to change.
+ * @return the fraction elapsed, 0 to 1, as a state the ring reads while it draws, **or null when motion is off and there is no
+ *   ring to draw.** A state rather than the number (A13c-040): read in composition, the number recomposed the whole camera chrome
+ *   on every frame of the countdown; read in the draw, only the ring is drawn again.
  *
  * ## Why null rather than a frozen ring
  *
@@ -93,7 +96,7 @@ fun rememberAutoCaptureProgress(
     active: Boolean,
     key: Any?,
     autoCaptureMillis: Int = DEFAULT_AUTO_CAPTURE_MILLIS,
-): Float? {
+): State<Float>? {
     val motion = OsTheme.motion
     if (!motion.animationsEnabled) return null
 
@@ -109,7 +112,7 @@ fun rememberAutoCaptureProgress(
             animationSpec = tween(durationMillis = autoCaptureMillis, easing = LinearEasing),
         )
     }
-    return progress.value
+    return progress.asState()
 }
 
 /**
@@ -120,12 +123,13 @@ fun rememberAutoCaptureProgress(
  */
 @Composable
 fun AutoCaptureRing(
-    progress: Float?,
+    progress: State<Float>?,
     modifier: Modifier = Modifier,
     size: Dp = 64.dp,
 ) {
     if (progress == null) return
     Box(modifier.size(size)) {
-        CountdownRing(progress = progress, size = size)
+        // Read in the ring's draw, not here: a frame of the countdown redraws the ring and recomposes nothing (A13c-040).
+        CountdownRing(progress = { progress.value }, size = size)
     }
 }

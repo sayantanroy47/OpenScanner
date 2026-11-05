@@ -99,7 +99,16 @@ class TrashRepository(
         .flowOn(dispatchers.default)
 
     /** How many things of [kind] are in Trash, for an owning screen's quiet "Trash, 1 rule" link. */
-    fun observeCount(kind: String): Flow<Int> = items.observeKind(kind).map { it.size }
+    fun observeCount(kind: String): Flow<Int> = items.observeKindCount(kind)
+
+    /**
+     * How many things are in Trash in all, documents and items: the number [observeEntries] lists, without merging or sorting
+     * the rows. Trashed documents (drafts included) are counted from their rows; only the items are a COUNT query.
+     */
+    fun observeTotalCount(): Flow<Int> = combine(
+        documents.observeTrashCount(),
+        items.observeCount(),
+    ) { trashedDocuments, itemRows -> trashedDocuments + itemRows }
 
     /** The space Trash holds on the phone: trashed documents and every item that keeps files (Storage counts it). */
     fun observeBytes(): Flow<Long> = combine(

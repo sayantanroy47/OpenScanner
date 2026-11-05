@@ -4,6 +4,10 @@ package app.openscanner.feature.library.impl.importing
 import app.openscanner.core.domain.importing.ImportOutcome
 import app.openscanner.core.domain.importing.PdfImportMode
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.Page
+import app.openscanner.core.model.PageId
+import app.openscanner.core.model.Point
+import app.openscanner.core.model.Quad
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
 import org.junit.Rule
@@ -59,6 +63,26 @@ class ImportScreenshotTest(
             ),
         )
         screenshot.capture("import_done")
+    }
+
+    /** The crop check after an import of pictures (audit3 S5): a doubted outline, the second of three pictures. */
+    @Test
+    fun cropCheck() {
+        val found = Quad(Point(0.1f, 0.12f), Point(0.88f, 0.1f), Point(0.9f, 0.86f), Point(0.12f, 0.9f))
+        val page = Page(
+            id = PageId("p2"),
+            documentId = DocumentId("d1"),
+            index = 1,
+            originalPath = "/missing/original.jpg",
+            engineVersion = "",
+        )
+        draw(
+            ImportUiState(
+                phase = ImportPhase.CHECK,
+                check = ImportCheck(page = page, position = 1, count = 3, quad = found, found = found, doubtful = true),
+            ),
+        )
+        screenshot.capture("import_crop_check")
     }
 
     companion object {

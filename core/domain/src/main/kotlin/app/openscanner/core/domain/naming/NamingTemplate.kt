@@ -62,10 +62,13 @@ object NamingTemplate {
      * True when [line] can name a document: at least [MIN_FIRST_LINE_LETTERS] letters, and a run of that many letters somewhere in a
      * row. A one-letter OCR fragment ("I"), a stray mark or digits with two letters are not names, so the template falls back to the
      * next part (and, with no date or title either, the document keeps the title the app gave it), instead of renaming it "I"
-     * (Milestone R, R.5 fix).
+     * (Milestone R, R.5 fix). A line whose words do not look like words (see [NameQuality.isWordyLine]) is not a name either.
      */
     fun isUsableFirstLine(line: String?): Boolean =
-        line != null && line.count { it.isLetter() } >= MIN_FIRST_LINE_LETTERS && LETTER_RUN.containsMatchIn(line)
+        line != null &&
+            line.count { it.isLetter() } >= MIN_FIRST_LINE_LETTERS &&
+            LETTER_RUN.containsMatchIn(line) &&
+            NameQuality.isWordyLine(line)
 
     /** The token names the template knows. */
     val TOKENS: List<String> = listOf("date", "issuer", "title", "firstline", "type", "counter")

@@ -58,5 +58,6 @@ fun reasonRes(reasonKey: String?): Int = when (reasonKey) {
     "recipe_work_file_missing" -> R.string.os_feature_recipes_impl_reason_work_missing
     "recipe_folder_missing" -> R.string.os_feature_recipes_impl_reason_folder
     "recipe_no_total" -> R.string.os_feature_recipes_impl_reason_no_total
+    "recipe_no_date" -> R.string.os_feature_recipes_impl_reason_no_date
     else -> R.string.os_feature_recipes_impl_reason_other
 }

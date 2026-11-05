@@ -30,6 +30,18 @@ class StagerPickedFiles(private val stager: ImportStager) : PickedFiles {
 }
 
 /**
+ * Whether PDF to document shows a scanned PDF's recognised text to check before it writes the document (G-005, C4). Remembered
+ * across sessions in the app's settings; an interface so the ViewModel can be tested without a settings file.
+ */
+interface ScannedTextChecks {
+    /** True when the text is to be checked; the stored choice, or true when none is stored or it cannot be read. */
+    suspend fun wanted(): Boolean
+
+    /** Stores the choice; false when the write was refused, and the choice then lasts only while the screen is open. */
+    suspend fun setWanted(wanted: Boolean): Boolean
+}
+
+/**
  * Queues the background import that turns a finished file into a library document. An interface so the Images to PDF
  * ViewModel can be tested with a queue that remembers what it was asked to import.
  */

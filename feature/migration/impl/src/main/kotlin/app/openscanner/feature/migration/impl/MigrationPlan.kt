@@ -70,6 +70,12 @@ data class MigrationItem(
     val filesDone: Int = 0,
     val pageCountAfterBatch: Int = -1,
     val failed: List<String> = emptyList(),
+    /**
+     * The title the document carries while it is imported: unique to this item, so a resumed worker can only find its own
+     * document, never one the person made meanwhile. The real [title] is put back when the item finishes (A11b-022). Null for
+     * an item made before this was kept.
+     */
+    val workingTitle: String? = null,
 )
 
 /** A file the import left out, by its name and where it was found. */
@@ -127,8 +133,8 @@ interface MigrationLabels {
  *
  * - Each PDF is one PDF document.
  * - The JPEG, PNG and WebP pictures of one folder are one scanned document, in the order of their names, so `Scan_2.jpg` comes
- *   before `Scan_10.jpg`. A folder's name is the scan's name; the top of a ZIP or a folder is named after the ZIP or the folder,
- *   or after the one picture there is.
+ *   before `Scan_10.jpg`. A folder's name is the scan's name. Pictures at the top of a ZIP or a folder are one scanned document
+ *   only when their names share a dated stamp (see [scanStamp]); each other one is a document of its own.
  * - Everything else is skipped and listed.
  *
  * A name is read by [ScanNameParser]. The date is the one the name records, else the earliest file's own time. The items are
@@ -139,7 +145,6 @@ object MigrationPlanner {
 
     fun plan(
         files: List<ScannedFile>,
-        sourceName: String,
         zone: ZoneId,
         labels: MigrationLabels,
     ): MigrationPlan {
@@ -155,7 +160,16 @@ object MigrationPlanner {
             }
         }
         for ((folder, group) in pictures) {
-            drafts += pictureItem(folder, group.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }, sourceName, zone, labels)
+            val ordered = group.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
+            // Pictures in a folder are one scan. Pictures at the top of a folder or ZIP are one scan only when their names share a
+            // dated stamp (a scanner app's page counter); any other picture is a document of its own, so a dump of a camera roll
+            // does not become one long scan (A11b-026).
+            val scans = if (folder.isEmpty()) {
+                ordered.groupBy { scanStamp(it.name, zone)?.let { stamp -> "stamp:$stamp" } ?: "file:${it.locator}" }.values
+            } else {
+                listOf(ordered)
+            }
+            for (scan in scans) drafts += pictureItem(folder, scan, zone, labels)
         }
 
         val ordered = drafts
@@ -181,17 +195,12 @@ object MigrationPlanner {
     private fun pictureItem(
         folder: String,
         group: List<ScannedFile>,
-        sourceName: String,
         zone: ZoneId,
         labels: MigrationLabels,
     ): MigrationItem {
-        // A folder is named after the scan it holds; the top of a ZIP or a folder is named after the source, or after its one
-        // picture when there is only one.
-        val name = when {
-            folder.isNotEmpty() -> folder.substringAfterLast('/')
-            group.size == 1 -> group.single().name
-            else -> sourceName
-        }
+        // A folder is named after the scan it holds. Pictures at the top are named after their own name, or after the first page of
+        // the stamped scan they belong to.
+        val name = if (folder.isNotEmpty()) folder.substringAfterLast('/') else group.first().name
         val parsed = ScanNameParser.parse(name, zone)
         val date = parsed.datedAtMillis ?: group.minOf { it.modifiedMillis }
         return MigrationItem(
@@ -210,6 +219,20 @@ object MigrationPlanner {
         parsed.app == ScanApp.UNKNOWN -> labels.plainTitle()
         else -> labels.fallbackTitle(parsed.app, Instant.ofEpochMilli(dateMillis).atZone(zone).toLocalDate().toString())
     }
+
+    /**
+     * The stamp a scanner app gives the pages of one dated scan: the name without its extension and without its page counter, so
+     * `Scan 2026-10-01 10.30 (2).jpg` and `Scan 2026-10-01 10.30 (3).jpg` both give `scan 2026-10-01 10.30`. Null when the name has
+     * no date, because a name without one (a camera's `IMG_0001`) is never taken as a page of a scan.
+     */
+    internal fun scanStamp(name: String, zone: ZoneId): String? {
+        if (ScanNameParser.parse(name, zone).datedAtMillis == null) return null
+        val stem = name.substringBeforeLast('.', name)
+        return stem.replace(pageCounter, "").trim().lowercase().takeIf { it.isNotEmpty() }
+    }
+
+    /** A page counter at the end of a stem: ` (2)`, or a separator and a number such as `_001`. A dot does not count, so a time is kept. */
+    private val pageCounter = Regex("""(\s*\(\d{1,3}\)|[\s_-]+\d{1,3})$""")
 
     /**
      * The exporter most items came from, or [ScanApp.UNKNOWN] when none was recognised or no app leads: a folder with one scan
@@ -246,7 +269,8 @@ object NaturalOrder : Comparator<String> {
         for (index in 0 until minOf(left.size, right.size)) {
             val x = left[index]
             val y = right[index]
-            val result = if (x.first().isDigit() && y.first().isDigit()) compareNumbers(x, y) else x.lowercase().compareTo(y.lowercase())
+            // ASCII digits only: a name that starts with an Arabic-Indic or other digit is text, not a number to compare by value.
+            val result = if (x.first() in '0'..'9' && y.first() in '0'..'9') compareNumbers(x, y) else x.lowercase().compareTo(y.lowercase())
             if (result != 0) return result
         }
         return left.size.compareTo(right.size)

@@ -70,8 +70,7 @@ class OfficeExporter(
         )
         val bytes = OfficeExport.deliverable(office, built, stem).bytes
         val target = File(destination)
-        target.parentFile?.mkdirs()
-        writeAtomically(target, bytes)
+        AtomicFile.writeBytes(target, bytes)
         ExportArtifact(
             path = target.absolutePath,
             format = format,
@@ -79,19 +78,6 @@ class OfficeExporter(
             sizeBytes = target.length(),
             displayName = FilenameTemplate.withExtension(stem, format),
         )
-    }
-
-    /** The same tmp-then-rename discipline the rest of the app uses (ARD 7.5). */
-    private fun writeAtomically(target: File, bytes: ByteArray) {
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        temp.writeBytes(bytes)
-        if (!temp.renameTo(target)) {
-            target.delete()
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                throw ExportException("export_write_failed")
-            }
-        }
     }
 
     private companion object {

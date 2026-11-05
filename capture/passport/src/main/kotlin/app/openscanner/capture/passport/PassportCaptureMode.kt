@@ -10,6 +10,8 @@ import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.SourceMode
 import app.openscanner.feature.camera.contract.CaptureContext
 import app.openscanner.feature.camera.contract.ConfigOnlyCaptureMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The Passport mode (M1 1.14-03, FR-CAP-020).
@@ -48,8 +50,10 @@ class PassportCaptureMode : ConfigOnlyCaptureMode(
         context.setPageSize(PageSize(preset = PaperPreset.AUTO, fit = PageFit.CONTAIN, marginMm = 0f))
         // The zone is what the app reads: when the shot does not show its lines, say so now, while the passport is still
         // on the table, rather than after the recogniser has failed (M1 1.14). The shot is kept either way.
+        // The look is a pass over the whole picture, so it runs off the thread that took the shot (the mode is called on the
+        // view model's main thread).
         val look = context.lumaOf(context.lastPageId(), ZONE_LOOK_EDGE)
-        if (look != null && !ZoneCheck.seen(look)) context.note(NOTE_NO_ZONE)
+        if (look != null && !withContext(Dispatchers.Default) { ZoneCheck.seen(look) }) context.note(NOTE_NO_ZONE)
         return true
     }
 

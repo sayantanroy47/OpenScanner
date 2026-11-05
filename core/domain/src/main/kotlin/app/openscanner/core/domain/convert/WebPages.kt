@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.convert
 
+import app.openscanner.core.common.PublicSuffixes
 import app.openscanner.engine.flow.TextDecoding
 import java.net.URI
 import java.nio.charset.Charset
@@ -30,10 +31,19 @@ interface WebTransport {
     suspend fun get(url: String, accept: String, maxBytes: Int): WebReply
 }
 
-/** A web page as the conversion reads it: its HTML as text, and the bytes of each picture it names, by the `src` it gives. */
+/**
+ * A web page as the conversion reads it: its HTML as text, and the bytes of each picture it names.
+ *
+ * A picture is keyed by the name the [html] gives it: each fetched picture is written into [html] as `openscanner-picture-N`, in place of
+ * the address it was fetched from or its placeholder (A5-013). A lazy-loaded picture (its real address was in `data-src` or `srcset`)
+ * is therefore named by the same key as any other.
+ *
+ * [picturesSkipped] is how many pictures the page names on another site, which were not fetched, so the person can be told (A5-013).
+ */
 class WebPage(
     val html: String,
     val pictures: Map<String, ByteArray>,
+    val picturesSkipped: Int = 0,
 )
 
 /** How much a web import will fetch. A page that needs more than this is a page the import does not make a PDF of. */
@@ -74,21 +84,51 @@ class WebPages(
         val base = runCatching { URI(pageAddress) }.getOrElse { throw ConversionException(ConversionFailure.WEB_UNAVAILABLE, it) }
         val pageHost = hostOf(pageAddress)
         val pictures = LinkedHashMap<String, ByteArray>()
-        for (src in pictureSources(html).take(limits.maxPictures)) {
-            val absolute = runCatching { base.resolve(src).toString() }.getOrNull() ?: continue
-            if (!absolute.startsWith("https://", ignoreCase = true)) continue
-            // A picture comes from the page's own site or not at all: a page must not make the person's phone fetch from
-            // another host without the person saying so. The check is made again on where the picture was finally read from.
-            if (!isSameSite(pageHost, absolute)) continue
-            val picture = transport.get(absolute, PICTURE_ACCEPT, limits.maxPictureBytes)
-            if (picture is WebReply.Ok &&
-                picture.contentType.lowercase().startsWith("image/") &&
-                isSameSite(pageHost, picture.finalUrl ?: absolute)
-            ) {
-                pictures[src] = picture.body
+        // Each address is fetched once, whichever tags name it; its key is the one the rewritten page uses for it.
+        val keys = HashMap<String, String?>()
+        var fetches = 0
+        var skipped = 0
+        val rewritten = StringBuilder()
+        var last = 0
+        for (tag in pictureTags(html)) {
+            rewritten.append(html, last, tag.range.first)
+            last = tag.range.last + 1
+            // The best candidate is the largest one on the page's own site that can be had (A5-013): a srcset's largest entry first,
+            // then the lazy-load attributes, then the plain src.
+            var chosen: String? = null
+            var offSite = false
+            for (candidate in tag.candidates) {
+                val absolute = runCatching { base.resolve(candidate).toString() }.getOrNull() ?: continue
+                if (!absolute.startsWith("https://", ignoreCase = true)) continue
+                // A picture comes from the page's own site or not at all: a page must not make the person's phone fetch from
+                // another host without the person saying so. The check is made again on where the picture was finally read from.
+                if (!isSameSite(pageHost, absolute)) {
+                    offSite = true
+                    continue
+                }
+                if (!keys.containsKey(absolute)) {
+                    keys[absolute] = null
+                    if (fetches < limits.maxPictures) {
+                        fetches++
+                        val picture = transport.get(absolute, PICTURE_ACCEPT, limits.maxPictureBytes)
+                        if (picture is WebReply.Ok &&
+                            picture.contentType.lowercase().startsWith("image/") &&
+                            isSameSite(pageHost, picture.finalUrl ?: absolute)
+                        ) {
+                            val key = "$PICTURE_KEY_PREFIX${pictures.size + 1}"
+                            pictures[key] = picture.body
+                            keys[absolute] = key
+                        }
+                    }
+                }
+                chosen = keys[absolute] ?: continue
+                break
             }
+            if (chosen == null && offSite) skipped++
+            rewritten.append(if (chosen != null) tag.rewrite(chosen) else tag.text)
         }
-        return WebPage(html, pictures)
+        rewritten.append(html, last, html.length)
+        return WebPage(rewritten.toString(), pictures, skipped)
     }
 
     private companion object {
@@ -107,32 +147,81 @@ private fun isSameSite(pageHost: String?, address: String): Boolean {
 }
 
 /**
- * The registrable domain of [host]: the part a site owns, which is its last two labels, or three where the second-level
- * label is one of the common ones under a country code (`shop.example.co.uk` is `example.co.uk`). An address is its own
- * domain.
- *
- * This stands in for the public-suffix list, which the app does not carry. A rarer multi-label suffix is read as one
- * site's, so the check is a little wider there, never narrower than the page's own domain.
+ * The registrable domain of [host]: the part a site owns (`example.co.uk` for `shop.example.co.uk`). Read from the Public Suffix List
+ * when the app carries it, and from the shared stand-in until then ([PublicSuffixes], A5b-026). A site under a shared hosting suffix is
+ * its own site, so a picture is never fetched from another tenant's site under one.
  */
-private fun registrableDomain(host: String): String {
-    val labels = host.split('.')
-    if (labels.size <= 2 || host.all { it.isDigit() || it == '.' } || ':' in host) return host
-    val countrySecondLevel = labels.last().length == 2 && labels[labels.size - 2] in SECOND_LEVEL_LABELS
-    return labels.takeLast(if (countrySecondLevel) 3 else 2).joinToString(".")
-}
-
-/** Second-level labels that sit under a country code, as in `example.co.uk` or `example.com.au`. */
-private val SECOND_LEVEL_LABELS = setOf("ac", "co", "com", "edu", "gov", "ltd", "net", "nic", "org", "plc", "sch")
+private fun registrableDomain(host: String): String = PublicSuffixes.registrableDomain(host)
 
 /**
- * The `src` of each `<img>` in [html], in order, with the entity for `&` decoded. A `data:` picture is not listed: it is already in the
- * page, and needs no fetch.
+ * One `<img>` tag of a page: where it sits in the page, its text, and the addresses its picture can be had from, best first (A5-013).
  */
-internal fun pictureSources(html: String): List<String> = IMAGE.findAll(html)
-    .map { it.groupValues[1].replace("&amp;", "&") }
-    .filterNot { it.startsWith("data:", ignoreCase = true) }
-    .distinct()
-    .toList()
+internal class PictureTag(
+    val range: IntRange,
+    val text: String,
+    val candidates: List<String>,
+    private val alt: String?,
+) {
+    /** The tag with its picture's address set to [key], which is how the page names the picture it was fetched as. */
+    fun rewrite(key: String): String = "<img src=\"$key\"" + (alt?.let { " alt=\"${escapeAttribute(it)}\"" } ?: "") + ">"
+}
+
+/**
+ * The `<img>` tags of [html], in order. A picture is named by its `srcset` (largest first), then by a lazy-load attribute, then by its
+ * `src`; a `data:` picture is already in the page and is not listed as a candidate. Lazy-loaded pictures are common (A5-013): their `src`
+ * is a placeholder, and the real address is in `data-src` or `srcset`.
+ */
+internal fun pictureTags(html: String): List<PictureTag> = IMG_TAG.findAll(html).map { match ->
+    val attributes = attributesOf(match.value)
+    PictureTag(
+        range = match.range,
+        text = match.value,
+        candidates = candidatesOf(attributes),
+        alt = attributes["alt"],
+    )
+}.toList()
+
+private fun attributesOf(tag: String): Map<String, String> {
+    val attributes = LinkedHashMap<String, String>()
+    for (match in ATTRIBUTE.findAll(tag)) {
+        val name = match.groupValues[1].lowercase()
+        // The value is in double quotes, single quotes or none: whichever group matched.
+        val value = (match.groups[2] ?: match.groups[3] ?: match.groups[4])?.value.orEmpty()
+        attributes.putIfAbsent(name, value.replace("&amp;", "&"))
+    }
+    return attributes
+}
+
+/** The addresses a picture can be had from, best first, without data URIs and repeats. */
+private fun candidatesOf(attributes: Map<String, String>): List<String> {
+    val out = ArrayList<String>()
+    attributes["srcset"]?.let { out += largestFirst(it) }
+    for (name in LAZY_ATTRIBUTES) attributes[name]?.let { out += it }
+    attributes["src"]?.let { out += it }
+    return out.map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("data:", ignoreCase = true) }
+        .distinct()
+}
+
+/**
+ * The candidates of a `srcset`, the largest first. A width (`640w`) or a density (`2x`) is the size; an entry with neither counts as 1x.
+ * A srcset uses one kind of descriptor, so the two are compared as they are written.
+ */
+private fun largestFirst(srcset: String): List<String> = srcset.split(',')
+    .mapNotNull { entry ->
+        val parts = entry.trim().split(Regex("\\s+"))
+        val url = parts.firstOrNull()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val descriptor = parts.getOrNull(1).orEmpty()
+        val size = when {
+            descriptor.endsWith("w") || descriptor.endsWith("x") -> descriptor.dropLast(1).toDoubleOrNull() ?: 1.0
+            else -> 1.0
+        }
+        url to size
+    }
+    .sortedByDescending { it.second }
+    .map { it.first }
+
+private fun escapeAttribute(value: String): String = value.replace("&", "&amp;").replace("\"", "&quot;")
 
 /** The text of a page: the charset its content type names, else the one its `<meta>` names, else the one [TextDecoding] finds. */
 internal fun decodeHtml(bytes: ByteArray, contentType: String): String {
@@ -148,7 +237,17 @@ internal fun decodeHtml(bytes: ByteArray, contentType: String): String {
     return TextDecoding.decode(bytes)
 }
 
-private val IMAGE = Regex("""(?i)<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']""")
+/** An `<img>` start tag, whole. */
+private val IMG_TAG = Regex("""(?i)<img\b[^>]*>""")
+
+/** One attribute of a tag: its name, then its value in double quotes, single quotes or none (groups 2, 3 and 4). */
+private val ATTRIBUTE = Regex("""(?i)([a-z_:][-a-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""")
+
+/** The lazy-load attributes a page names its real picture by while its `src` is a placeholder. */
+private val LAZY_ATTRIBUTES = listOf("data-src", "data-original", "data-lazy-src")
+
+/** The key a fetched picture is given in the rewritten page: the page names it by this, not by the placeholder it had. */
+private const val PICTURE_KEY_PREFIX = "openscanner-picture-"
 private val CONTENT_TYPE_CHARSET = Regex("""(?i)charset\s*=\s*["']?([A-Za-z0-9._-]+)""")
 private val META_CHARSET = Regex("""(?i)<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9._-]+)""")
 private const val META_SCAN_BYTES = 4096

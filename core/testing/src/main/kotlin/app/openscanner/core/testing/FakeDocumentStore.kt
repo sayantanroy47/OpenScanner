@@ -23,6 +23,7 @@ import app.openscanner.core.database.OcrResultDao
 import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageDao
 import app.openscanner.core.database.PageEntity
+import app.openscanner.core.database.PageOcrTextRow
 import app.openscanner.core.database.ScanHitRow
 import app.openscanner.core.database.SearchDao
 import app.openscanner.core.database.SearchHitRow
@@ -166,6 +167,31 @@ class FakeDocumentStore {
     /** Every version row, for an assertion about the snapshot taken before a destructive action. */
     fun versionRows(): List<VersionEntity> = versionEntities.values.toList()
 
+    // ---------------------------------------------------------------- failure injection
+
+    /**
+     * The writes [failOn] can make fail. Each name is the DAO method it stands for, so a test reads as the call it breaks.
+     */
+    enum class FakeWrite { SET_DRAFT, SET_TRASHED, DELETE_DOCUMENT, UPSERT_PAGE, SET_PAGE_INDEX, DELETE_PAGE }
+
+    private val failingWrites = mutableSetOf<FakeWrite>()
+
+    /**
+     * Makes [writes] throw from now on, the way a full disk or a locked database refuses a write: the call throws and the row is
+     * left as it was. A test uses this to reach the error path a caller takes when a write it needs is refused (an undo that
+     * cannot put a page back, a trash that did not happen). [clearFailures] lets the writes succeed again.
+     */
+    fun failOn(vararg writes: FakeWrite): FakeDocumentStore = apply { failingWrites += writes }
+
+    /** Lets every write succeed again. */
+    fun clearFailures(): FakeDocumentStore = apply { failingWrites.clear() }
+
+    private fun checkWrite(write: FakeWrite) {
+        check(write !in failingWrites) {
+            "$write was refused. The fake was told to fail it (failOn), as a full disk or a locked database would refuse it."
+        }
+    }
+
     // ---------------------------------------------------------------- shared internals
 
     /**
@@ -243,12 +269,12 @@ class FakeDocumentStore {
     /**
      * The `ORDER BY` of `LibraryOrder.CLAUSE`: the key and its direction, then the newest change, then the id.
      *
-     * Names compare without regard to case, as `COLLATE NOCASE` does. The fake sorts in memory, which is fine for the sizes a host
-     * test uses; the cost of the real statement is measured on the device.
+     * Names compare by the stored sort key, then the title, as the real statement does (schema 29). The fake sorts in memory, which is
+     * fine for the sizes a host test uses; the cost of the real statement is measured on the device.
      */
     private fun libraryOrder(sortKey: String, descending: Boolean): Comparator<DocumentEntity> {
         val primary: Comparator<DocumentEntity> = when (sortKey) {
-            "NAME" -> Comparator { a, b -> a.title.compareTo(b.title, ignoreCase = true) }
+            "NAME" -> compareBy<DocumentEntity> { it.sortTitle }.thenBy { it.title }
             "CREATED" -> compareBy { it.createdAt }
             "SIZE" -> compareBy { it.sizeBytes }
             "PAGES" -> compareBy { it.pageCount }
@@ -326,6 +352,10 @@ class FakeDocumentStore {
 
         override fun observeLiveCount(): Flow<Int> = observeLive().map { it.size }
 
+        override fun observeTrashedCount(): Flow<Int> = documentsFlow.map { all ->
+            all.count { it.trashedAt != null && it.pageCount > 0 }
+        }
+
         // The desk's first line and type counts (Milestone R, R.5). This fake keeps no page text, so no document needs a
         // first line read from it; a test that wants one sets it with [setFirstLine].
         override suspend fun setFirstLine(id: String, firstLine: String) {
@@ -336,7 +366,7 @@ class FakeDocumentStore {
 
         override suspend fun pageTexts(documentId: String): List<String> = emptyList()
 
-        override suspend fun pageTextsFrom(documentId: String, limit: Int, offset: Int): List<String> = emptyList()
+        override suspend fun pageTextsFrom(documentId: String, limit: Int, offset: Int): List<PageOcrTextRow> = emptyList()
 
         override suspend fun idsNeedingFirstLine(limit: Int): List<String> = emptyList()
 
@@ -348,6 +378,13 @@ class FakeDocumentStore {
         }
 
         override suspend fun countLive(): Int = documentsFlow.value.count { it.trashedAt == null && !it.isDraft }
+
+        // The search's narrow reads (X7-019), with the SQL's live rule.
+        override suspend fun liveIds(): List<String> =
+            documentsFlow.value.filter { it.trashedAt == null && !it.isDraft }.map { it.id }
+
+        override suspend fun liveByIds(ids: List<String>): List<DocumentEntity> =
+            documentsFlow.value.filter { it.id in ids && it.trashedAt == null && !it.isDraft }
 
         override suspend fun countDrafts(): Int = documentsFlow.value.count { it.isDraft }
 
@@ -391,14 +428,14 @@ class FakeDocumentStore {
             publish()
         }
 
-        override suspend fun rename(id: String, title: String, updatedAt: Long) {
-            documentRows[id]?.let { documentRows[id] = it.copy(title = title, updatedAt = updatedAt, titleLocked = true) }
+        override suspend fun rename(id: String, title: String, sortTitle: String, updatedAt: Long) {
+            documentRows[id]?.let { documentRows[id] = it.copy(title = title, updatedAt = updatedAt, titleLocked = true).keyed(sortTitle) }
             publish()
         }
 
-        override suspend fun renameAutomatically(id: String, title: String, updatedAt: Long): Int {
+        override suspend fun renameAutomatically(id: String, title: String, sortTitle: String, updatedAt: Long): Int {
             val current = documentRows[id]?.takeIf { !it.titleLocked } ?: return 0
-            documentRows[id] = current.copy(title = title, updatedAt = updatedAt)
+            documentRows[id] = current.copy(title = title, updatedAt = updatedAt).keyed(sortTitle)
             publish()
             return 1
         }
@@ -407,6 +444,7 @@ class FakeDocumentStore {
             documentRows.values.filter { it.id != id && it.trashedAt == null }.map { it.title }
 
         override suspend fun setTrashed(id: String, trashedAt: Long?, updatedAt: Long) {
+            checkWrite(FakeWrite.SET_TRASHED)
             documentRows[id]?.let { documentRows[id] = it.copy(trashedAt = trashedAt, updatedAt = updatedAt) }
             publish()
         }
@@ -419,6 +457,7 @@ class FakeDocumentStore {
         }
 
         override suspend fun setDraft(id: String, isDraft: Boolean, updatedAt: Long) {
+            checkWrite(FakeWrite.SET_DRAFT)
             documentRows[id]?.let { documentRows[id] = it.copy(isDraft = isDraft, updatedAt = updatedAt) }
             publish()
         }
@@ -438,6 +477,8 @@ class FakeDocumentStore {
                     pageCount = if (pdf) it.pageCount else counted,
                     sizeBytes = sizeBytes,
                     coverThumb = if (pdf) it.coverThumb else cover,
+                    // A change that moves the time clears the last export's size, as the real statement does (schema 29).
+                    exportSizeBytes = if (it.updatedAt == updatedAt) it.exportSizeBytes else null,
                     updatedAt = updatedAt,
                 )
             }
@@ -446,7 +487,13 @@ class FakeDocumentStore {
 
         override suspend fun setPdfDetails(id: String, pageCount: Int, sizeBytes: Long, coverThumb: String?, updatedAt: Long) {
             documentRows[id]?.let {
-                documentRows[id] = it.copy(pageCount = pageCount, sizeBytes = sizeBytes, coverThumb = coverThumb, updatedAt = updatedAt)
+                documentRows[id] = it.copy(
+                    pageCount = pageCount,
+                    sizeBytes = sizeBytes,
+                    coverThumb = coverThumb,
+                    exportSizeBytes = null,
+                    updatedAt = updatedAt,
+                )
             }
             publish()
         }
@@ -457,13 +504,49 @@ class FakeDocumentStore {
         }
 
         override suspend fun setPdfCounts(id: String, pageCount: Int, sizeBytes: Long, updatedAt: Long) {
-            documentRows[id]?.let { documentRows[id] = it.copy(pageCount = pageCount, sizeBytes = sizeBytes, updatedAt = updatedAt) }
+            documentRows[id]?.let {
+                documentRows[id] = it.copy(pageCount = pageCount, sizeBytes = sizeBytes, exportSizeBytes = null, updatedAt = updatedAt)
+            }
             publish()
         }
 
-        /** The real foreign key is `onDelete = CASCADE`, so a document's pages go with it. */
+        override suspend fun pdfCopiesOf(scanId: String): List<DocumentEntity> = documentRows.values
+            .filter { it.pdfCopyOf == scanId && it.trashedAt == null && !it.isDraft }
+            .sortedWith(compareByDescending<DocumentEntity> { it.updatedAt }.thenBy { it.id })
+
+        override suspend fun setPdfCopyOf(id: String, scanId: String?, sourceAt: Long?) {
+            check(scanId == null || documentRows.containsKey(scanId)) { "No document '$scanId': the real foreign key refuses the link." }
+            documentRows[id]?.let { documentRows[id] = it.copy(pdfCopyOf = scanId, pdfCopySourceAt = sourceAt) }
+            publish()
+        }
+
+        override suspend fun withContentHashes(hashes: List<String>): List<DocumentEntity> =
+            documentRows.values.filter { it.contentSha256 in hashes && it.trashedAt == null && !it.isDraft }
+
+        override suspend fun setContentHash(id: String, sha256: String) {
+            documentRows[id]?.let { documentRows[id] = it.copy(contentSha256 = sha256) }
+            publish()
+        }
+
+        override suspend fun unhashedPdfImports(): List<String> = documentRows.values
+            .filter { it.kind == "PDF" && it.sourceMode == "import" && it.contentSha256 == null && it.trashedAt == null && !it.isDraft }
+            .map { it.id }
+
+        override suspend fun setExportSize(id: String, bytes: Long?) {
+            documentRows[id]?.let { documentRows[id] = it.copy(exportSizeBytes = bytes) }
+            publish()
+        }
+
+        /**
+         * The real foreign keys: `onDelete = CASCADE` takes a document's pages with it, and `pdfCopyOf` is SET NULL, so a PDF copy of
+         * the document stays, unlinked (schema 29).
+         */
         override suspend fun delete(id: String) {
+            checkWrite(FakeWrite.DELETE_DOCUMENT)
             documentRows.remove(id)
+            documentRows.values.filter { it.pdfCopyOf == id }.forEach { copy ->
+                documentRows[copy.id] = copy.copy(pdfCopyOf = null)
+            }
             pageRows.entries.removeIf { it.value.documentId == id }
             cascadeDocument(id)
             publish()
@@ -615,7 +698,7 @@ class FakeDocumentStore {
 
     private inner class FakeFolderDao : FolderDao {
         private fun sorted(rows: Collection<FolderEntity>): List<FolderRow> = rows
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .sortedWith(compareBy<FolderEntity> { it.sortKey }.thenBy { it.name }.thenBy { it.id })
             .map(::folderRow)
 
         override fun observeChildren(parentId: String?): Flow<List<FolderRow>> = revision.map {
@@ -661,7 +744,7 @@ class FakeDocumentStore {
 
     private inner class FakeTagDao : TagDao {
         private fun sortedTags(rows: Collection<TagEntity>): List<TagRow> = rows
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .sortedWith(compareBy<TagEntity> { it.sortKey }.thenBy { it.name }.thenBy { it.id })
             .map(::tagRow)
 
         override fun observeAll(): Flow<List<TagRow>> = revision.map { sortedTags(tagRows.values) }
@@ -672,8 +755,8 @@ class FakeDocumentStore {
 
         override suspend fun byId(id: String): TagEntity? = tagRows[id]
 
-        override suspend fun byName(name: String): TagEntity? =
-            tagRows.values.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        override suspend fun withSortKey(sortKey: String): List<TagEntity> =
+            tagRows.values.filter { it.sortKey == sortKey }.sortedWith(compareBy<TagEntity> { it.name }.thenBy { it.id })
 
         /** The real `name` index is unique, so a second insert of a name the table holds throws. */
         override suspend fun insert(tag: TagEntity) {
@@ -684,8 +767,8 @@ class FakeDocumentStore {
             publish()
         }
 
-        override suspend fun rename(id: String, name: String) {
-            tagRows[id]?.let { tagRows[id] = it.copy(name = name) }
+        override suspend fun rename(id: String, name: String, sortKey: String) {
+            tagRows[id]?.let { tagRows[id] = it.copy(name = name).apply { this.sortKey = sortKey } }
             publish()
         }
 
@@ -767,6 +850,7 @@ class FakeDocumentStore {
                 .map { (_, rows) -> rows.minBy { it.pageIndex } }
 
         override suspend fun upsert(page: PageEntity) {
+            checkWrite(FakeWrite.UPSERT_PAGE)
             requireFreeIndex(page.documentId, page.pageIndex, exceptId = page.id)
             pageRows[page.id] = page
             publish()
@@ -787,6 +871,7 @@ class FakeDocumentStore {
             pageRows.values.filter { it.documentId == documentId }.maxOfOrNull { it.pageIndex }?.plus(1) ?: 0
 
         override suspend fun delete(id: String) {
+            checkWrite(FakeWrite.DELETE_PAGE)
             pageRows.remove(id)
             publish()
         }
@@ -797,6 +882,7 @@ class FakeDocumentStore {
         }
 
         override suspend fun setIndex(id: String, index: Int) {
+            checkWrite(FakeWrite.SET_PAGE_INDEX)
             val page = pageRows[id] ?: error("No page with id '$id' to re-index.")
             requireFreeIndex(page.documentId, index, exceptId = id)
             pageRows[id] = page.copy(pageIndex = index)
@@ -1085,3 +1171,6 @@ class FakeDocumentStore {
         }
     }
 }
+
+/** [this] with the sort key a rename query writes beside the title (schema 29); a copy already computed the same one from the title. */
+private fun DocumentEntity.keyed(sortTitle: String): DocumentEntity = apply { this.sortTitle = sortTitle }

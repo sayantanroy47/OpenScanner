@@ -363,6 +363,7 @@ class ZeroEgressTest {
 
         /** The `java.net` names that parse or encode an address and open nothing. */
         val PARSE_ONLY_IMPORTS = setOf(
+            "java.net.IDN",
             "java.net.URI",
             "java.net.URISyntaxException",
             "java.net.URLDecoder",

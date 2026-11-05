@@ -143,6 +143,23 @@ class LibraryQueryTest {
     }
 
     @Test
+    fun names_sort_by_letter_whatever_the_accent_and_numbers_by_value() = runTest {
+        // A14b-006: COLLATE NOCASE put "Éclair" after "Zebra" and "Scan 10" before "Scan 2".
+        store.seed(
+            documents = listOf(
+                doc("a", title = "Zebra"),
+                doc("b", title = "Éclair"),
+                doc("c", title = "Scan 10"),
+                doc("d", title = "Scan 2"),
+            ),
+        )
+
+        val ascending = grid(sort = LibrarySort(SortKey.NAME, descending = false))
+
+        assertThat(ascending).containsExactly("Éclair", "Scan 2", "Scan 10", "Zebra").inOrder()
+    }
+
+    @Test
     fun size_and_pages_sort_in_either_direction() = runTest {
         store.seed(
             documents = listOf(

@@ -3,6 +3,7 @@ package app.openscanner.feature.settings.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.storage.DocumentUsage
 import app.openscanner.core.data.storage.StorageRepository
 import app.openscanner.core.data.trash.TrashRepository
@@ -15,7 +16,6 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * What the storage manager shows: what the library takes, what Trash holds, and what the last clean-up gave back.
@@ -71,7 +71,7 @@ class StorageViewModel(
 
     init {
         refresh()
-        viewModelScope.launch { trash.observeBytes().collect { bytes -> state.update { it.copy(trashBytes = bytes) } } }
+        viewModelScope.launchSafely("StorageViewModel.init") { trash.observeBytes().collect { bytes -> state.update { it.copy(trashBytes = bytes) } } }
     }
 
     fun onAction(action: StorageAction) {
@@ -83,7 +83,7 @@ class StorageViewModel(
     }
 
     private fun refresh() {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("StorageViewModel.refresh") {
             val usage = storage.usage()
             val largest = storage.largestDocuments()
             state.update { it.copy(loaded = true, usage = usage, largest = largest) }
@@ -91,7 +91,9 @@ class StorageViewModel(
     }
 
     private fun clean(work: suspend () -> app.openscanner.core.common.OsResult<Long>) {
-        viewModelScope.launch {
+        // A second tap while a clean-up runs is the same clean-up: two at once would remove the same caches under each other.
+        if (state.value.working) return
+        viewModelScope.launchSafely("StorageViewModel.clean") {
             state.update { it.copy(working = true, freed = null, failed = false) }
             val result = work()
             state.update {

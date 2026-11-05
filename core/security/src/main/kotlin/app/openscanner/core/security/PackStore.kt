@@ -22,12 +22,35 @@ class PackStore(private val root: File) {
     /** Where a pack is assembled before it is moved into place; also where `.part` files wait for a resume. */
     fun staging(packId: String): File = File(File(root, STAGING), packId)
 
+    /** Where the old copy of a pack waits while a new one is renamed into place (see [commit]). */
+    private fun replacedDirectory(packId: String): File = File(root, "$packId$ASIDE_SUFFIX")
+
+    /**
+     * An interrupted [commit] left the old pack beside its place. It is put back before anything else reads or replaces the pack, so a
+     * killed process cannot make an installed pack look uninstalled.
+     */
+    private fun restoreReplaced(packId: String) {
+        val target = directory(packId)
+        val aside = replacedDirectory(packId)
+        if (!target.exists() && aside.exists()) aside.renameTo(target)
+    }
+
+    /**
+     * True when [bytes] more would fit on the device's storage, with [SPACE_MARGIN_BYTES] to spare for the manifest and the dictionary.
+     * A folder that does not exist yet is measured where it would be made.
+     */
+    fun hasRoomFor(bytes: Long): Boolean {
+        val existing = generateSequence(root.absoluteFile) { it.parentFile }.firstOrNull { it.exists() } ?: return false
+        return existing.usableSpace >= bytes + SPACE_MARGIN_BYTES
+    }
+
     /** The ids of the catalogue's downloadable packs that are completely installed. */
     fun installedIds(catalogue: List<LanguagePack>): Set<String> =
         catalogue.filter { !it.bundled && isInstalled(it) }.map { it.id }.toSet()
 
     /** True when [pack]'s manifest is there, current, and every file it lists is present at its recorded size. */
     fun isInstalled(pack: LanguagePack): Boolean {
+        restoreReplaced(pack.id)
         val manifest = manifest(pack.id) ?: return false
         if (manifest.version != pack.version || manifest.id != pack.id) return false
         return manifest.files.isNotEmpty() && manifest.files.all { (name, entry) ->
@@ -75,14 +98,28 @@ class PackStore(private val root: File) {
         )
         val target = directory(pack.id)
         synchronized(parsed) { parsed.remove(pack.id) }
-        target.deleteRecursively()
         target.parentFile?.mkdirs()
-        return staging.renameTo(target)
+        // The old pack is moved aside, not deleted, before the new one is renamed into place: a process killed between a delete and
+        // the rename would otherwise leave no pack at all, where the contract is that it leaves the old one or the new one.
+        val aside = replacedDirectory(pack.id)
+        // An earlier commit that died after moving the old pack aside: that pack is put back before anything else is done with it.
+        restoreReplaced(pack.id)
+        aside.deleteRecursively()
+        if (target.exists() && !target.renameTo(aside)) return false
+        val installed = staging.renameTo(target)
+        if (installed) {
+            aside.deleteRecursively()
+        } else if (aside.exists()) {
+            aside.renameTo(target)
+        }
+        return installed
     }
 
     /** Removes a pack and anything half-built for it. */
     fun remove(packId: String): Boolean {
         staging(packId).deleteRecursively()
+        // A copy an interrupted commit left beside the pack is part of it, so removing the pack frees that space too.
+        replacedDirectory(packId).deleteRecursively()
         synchronized(parsed) { parsed.remove(packId) }
         return directory(packId).deleteRecursively() || !directory(packId).exists()
     }
@@ -101,6 +138,8 @@ class PackStore(private val root: File) {
     companion object {
         const val MANIFEST = "pack.json"
         private const val STAGING = ".staging"
+        private const val ASIDE_SUFFIX = ".replaced"
+        private const val SPACE_MARGIN_BYTES = 16L * 1024 * 1024
         private val JSON = Json { ignoreUnknownKeys = true }
 
         /** Lower-case hex SHA-256 of a file, read in blocks. */

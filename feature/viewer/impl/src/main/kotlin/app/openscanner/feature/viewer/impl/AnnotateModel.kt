@@ -27,8 +27,14 @@ data class AnnotateUi(
     val picture: PdfImage? = null,
     /** The gesture that has just been released and is waiting for the page to be drawn again from the file. */
     val settling: AnnotateDraft? = null,
-    /** Whether a finger draws as well as the stylus. Off, a finger still scrolls and zooms. */
-    val fingerDraws: Boolean = false,
+    /**
+     * Whether a finger draws as well as the stylus. On by default, as in Acrobat and Xodo on a phone: one finger draws with the chosen
+     * tool and two fingers scroll and zoom (D3-017). Off, one finger scrolls too. The first stylus touch turns it off, so a palm resting
+     * on the screen while the pen writes leaves no mark; the Finger chip turns it back on.
+     */
+    val fingerDraws: Boolean = true,
+    /** True once a stylus has touched the page in this session: finger drawing was turned off for palm rejection then, once. */
+    val stylusSeen: Boolean = false,
     /** The selected annotation as it is stored, or null. */
     val selection: PdfAnnotation? = null,
     /** The gesture in progress, drawn on top of the page until it is released. */
@@ -128,6 +134,12 @@ sealed interface AnnotateAction {
     data class SetOpacity(val opacity: Float) : AnnotateAction
     data class SetFill(val color: PdfColor?) : AnnotateAction
     data object ToggleFingerDraws : AnnotateAction
+
+    /** A stylus touched the page: the first time, finger drawing is turned off so a resting palm draws nothing (D3-017). */
+    data object StylusSeen : AnnotateAction
+
+    /** The gesture in progress became a two-finger scroll or zoom: what it drew so far is dropped, and nothing is written. */
+    data object CancelGesture : AnnotateAction
     data object FinishShape : AnnotateAction
     data object SaveFavourite : AnnotateAction
     data class UseFavourite(val index: Int) : AnnotateAction
@@ -209,6 +221,9 @@ enum class AnnotateMessage {
     /** The address typed for a link is not a web address the app can open (FR-ANN-013). */
     LINK_ADDRESS_INVALID,
 
+    /** A comment has a letter the page font cannot draw, so it would be refused on save: the box stays open with the text (CROSS-E4). */
+    COMMENT_SCRIPT_NOT_DRAWABLE,
+
     /** The page has no plain web address to link (FR-ANN-013). */
     NO_LINKS_FOUND,
 
@@ -232,4 +247,10 @@ enum class AnnotateMessage {
 
     /** The voice comment recording was empty, so nothing was pinned (FR-ANN-010). */
     VOICE_EMPTY,
+
+    /** A text markup tool was used on a page with no text to mark, such as a scan without a text layer (FR-ANN-001). */
+    NO_TEXT_TO_MARK,
+
+    /** Flatten was asked with no annotations in the document, so there was nothing to bake (FR-ANN-012). */
+    NOTHING_TO_FLATTEN,
 }

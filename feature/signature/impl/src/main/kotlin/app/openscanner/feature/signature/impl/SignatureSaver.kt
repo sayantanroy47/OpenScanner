@@ -7,7 +7,9 @@ import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.engine.signature.InkStroke
 import app.openscanner.engine.signature.SignatureBitmap
 import app.openscanner.engine.signature.SignatureKind
+import app.openscanner.engine.signature.StrokeRenderer
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -52,13 +54,19 @@ class SignatureSaver(
         val signature = when (input) {
             is MakerInput.Drawn -> capture.fromStrokes(input.strokes) ?: return MakeOutcome.NoInk
             is MakerInput.Typed -> input.signature
-            is MakerInput.Picture -> when (val picture = capture.fromPicture(input.file)) {
+            is MakerInput.Picture -> when (val picture = pictureOf(input.file)) {
                 is PictureSignature.Cleaned -> picture.signature
                 PictureSignature.NoInk -> return MakeOutcome.NoInk
                 PictureSignature.Unreadable -> return MakeOutcome.Unreadable
             }
         }
-        val png = withContext(dispatchers.default) { SignatureImaging.encodePng(signature) }
+        // A drawn signature keeps its strokes as filled shapes beside its picture, so Finalize can write it as vector paths (A12a-011).
+        // A typed or photographed signature has no strokes and stays a picture.
+        val png = withContext(dispatchers.default) {
+            val picture = SignatureImaging.encodePng(signature)
+            val shapes = (input as? MakerInput.Drawn)?.let { StrokeRenderer.shapes(it.strokes) }
+            if (shapes == null) picture else SignatureVector.embed(picture, shapes)
+        }
         val record = signatures.addAsset(
             kind = kind.name,
             label = "",
@@ -67,5 +75,15 @@ class SignatureSaver(
             heightPx = signature.height,
         )
         return MakeOutcome.Kept(record, signature)
+    }
+
+    /**
+     * The cleaned signature in a photo or an imported picture, and the file gone afterwards, whatever came of it. The file is a plain
+     * copy in the app's cache; the library keeps only the sealed PNG, so a photo of the person's signature is not left on disk.
+     */
+    private suspend fun pictureOf(file: File): PictureSignature = try {
+        capture.fromPicture(file)
+    } finally {
+        withContext(NonCancellable + dispatchers.io) { file.delete() }
     }
 }

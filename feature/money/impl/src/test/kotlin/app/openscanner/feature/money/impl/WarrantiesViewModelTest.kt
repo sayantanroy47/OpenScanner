@@ -53,4 +53,17 @@ class WarrantiesViewModelTest {
 
         assertThat(state.warranties.single()).isEqualTo(saved)
     }
+
+    @Test
+    fun a_delete_that_cannot_be_written_is_reported() = runTest {
+        val saved = repository.save(draft("Lamp", LocalDate.of(2026, 2, 1))).getOrNull()!!
+        val vm = WarrantiesViewModel(repository, today = { today })
+        vm.state.first { it.warranties.isNotEmpty() }
+        repository.delete(saved.id)
+
+        vm.delete(saved)
+        val state = vm.state.first { it.deleteFailed }
+
+        assertThat(state.lastDeleted).isNull()
+    }
 }

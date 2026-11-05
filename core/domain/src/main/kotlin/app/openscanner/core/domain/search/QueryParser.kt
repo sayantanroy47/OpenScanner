@@ -29,6 +29,9 @@ data class ParsedQuery(
 
     /** True when an amount filter is present, which needs the text of each candidate document to be read. */
     val needsAmounts: Boolean get() = filters.any { it is SearchFilter.AmountBetween }
+
+    /** True when a filter reads the text of each candidate: an amount, or a word left out ("without IKEA"). */
+    val needsText: Boolean get() = filters.any { it.readsText }
 }
 
 /**
@@ -37,7 +40,8 @@ data class ParsedQuery(
  * as it always has.
  *
  * **Deliberately narrow.** Each rule is a short phrase with a clear meaning ("last March", "over 500", "in 2025"). A bare
- * number is never a year and never an amount, because a search for an invoice number must still find the invoice number.
+ * number is never a year, and it is an amount only after a bound word ("over", "under", "between"): a search for an invoice
+ * number must still find the invoice number.
  *
  * **Extending it.** A new filter is three things: a [SearchFilter] subclass, a branch in [SearchFilter.matches], and a
  * matcher added to [matchers]. Tags and folders (FR-LIB-002) arrive that way with phase 2.1.
@@ -71,24 +75,44 @@ object QueryParser {
 
     private class Match(val filter: SearchFilter, val consumed: Int)
 
-    private fun tokenize(input: String): List<Token> = input
-        .split(WHITESPACE)
-        .filter { it.isNotEmpty() }
-        .map { raw -> Token(raw, raw.lowercase().trim { it in EDGE_PUNCTUATION }) }
-        .filter { it.key.isNotEmpty() }
+    /**
+     * Words in quotation marks are literal: a quoted phrase is words for the index even when it reads like a filter, so
+     * "last March" in quotes is searched as those two words and not as a date. Their key carries [LITERAL_KEY], which no
+     * rule matches and no filler word equals.
+     */
+    private fun tokenize(input: String): List<Token> {
+        val tokens = ArrayList<Token>()
+        var inQuote = false
+        for (raw in input.split(WHITESPACE).filter { it.isNotEmpty() }) {
+            val quotes = raw.count { it in QUOTES }
+            val literal = inQuote || quotes > 0
+            if (quotes % 2 == 1) inQuote = !inQuote
+            val key = raw.lowercase().trim { it in EDGE_PUNCTUATION }
+            if (key.isEmpty()) continue
+            tokens += Token(raw, if (literal) LITERAL_KEY + key else key)
+        }
+        return tokens
+    }
 
-    /** The order matters: a longer phrase is tried before the shorter words inside it. */
-    private val matchers: List<(Scan, Int) -> Match?> = listOf(
+    /**
+     * The rules that make a filter. The order matters: a longer phrase is tried before the shorter words inside it.
+     * [exclusion] is not one of them: it asks whether the word after it starts a filter, so it must not ask itself.
+     */
+    private val filterMatchers: List<(Scan, Int) -> Match?> = listOf(
         this::relativeSpan,
         this::thisOrLastUnit,
         this::dayWord,
         this::yearPhrase,
         this::monthPhrase,
+        this::yearRange,
         this::amountBetween,
         this::amountBound,
         this::documentType,
         this::pinnedWord,
     )
+
+    /** Every rule, in the order a question is read: the filters, then the words left out. */
+    private val matchers: List<(Scan, Int) -> Match?> = filterMatchers + this::exclusion
 
     /** "last 7 days", "past 2 months": the N days, weeks, months or years up to and including today. */
     private fun relativeSpan(scan: Scan, i: Int): Match? {
@@ -201,6 +225,8 @@ object QueryParser {
             else -> return null
         }
         val number = parseMoneyWord(scan.tokens.getOrNull(i + offset)?.raw ?: return null) ?: return null
+        // "over 2 pages" and "under 10 years" are counts of something, not money.
+        if (scan.key(i + offset + 1) in COUNT_UNITS) return null
         val filter = if (lower) {
             SearchFilter.AmountBetween(number, null, phrase(scan, i, offset + 1))
         } else {
@@ -209,12 +235,27 @@ object QueryParser {
         return Match(filter, offset + 1)
     }
 
+    /** "between 2020 and 2025": the scanned dates from the first whole year to the last. Four-digit years only, so a sum is never one. */
+    private fun yearRange(scan: Scan, i: Int): Match? {
+        if (scan.key(i) != "between") return null
+        val first = yearOf(scan.key(i + 1)) ?: return null
+        if (scan.key(i + 2) != "and") return null
+        val last = yearOf(scan.key(i + 3)) ?: return null
+        val filter = SearchFilter.ScannedBetween(
+            LocalDate.of(minOf(first, last), 1, 1),
+            LocalDate.of(maxOf(first, last), 12, 31),
+            phrase(scan, i, 4),
+        )
+        return Match(filter, 4)
+    }
+
     /** "between 100 and 500". */
     private fun amountBetween(scan: Scan, i: Int): Match? {
         if (scan.key(i) != "between") return null
         val low = parseMoneyWord(scan.tokens.getOrNull(i + 1)?.raw ?: return null) ?: return null
         if (scan.key(i + 2) != "and") return null
         val high = parseMoneyWord(scan.tokens.getOrNull(i + 3)?.raw ?: return null) ?: return null
+        if (scan.key(i + 4) in COUNT_UNITS) return null
         return Match(SearchFilter.AmountBetween(minOf(low, high), maxOf(low, high), phrase(scan, i, 4)), 4)
     }
 
@@ -226,7 +267,21 @@ object QueryParser {
             return Match(SearchFilter.OfType(type, phrase(scan, i, 2)), 2)
         }
         val type = SINGLE_WORD_TYPES[first.removeSuffix("s")] ?: return null
+        if (leadsOwnPhrase(scan, i)) return null
         return Match(SearchFilter.OfType(type, phrase(scan, i, 1)), 1)
+    }
+
+    /**
+     * "table of contents", "book a meeting": the type word heads a phrase of its own, so it is words for the index and not a
+     * filter. A type word followed by a filter, a name or the end of the question is still the type: "invoices over 500",
+     * "receipts from IKEA", "bill for the plumber".
+     */
+    private fun leadsOwnPhrase(scan: Scan, i: Int): Boolean {
+        if (scan.key(i + 1) !in PHRASE_LINKS) return false
+        // "table of 2025" and "table of March" are a date filter on the question, as they are anywhere else.
+        if (yearPhrase(scan, i + 1) != null || monthPhrase(scan, i + 1) != null) return false
+        val next = scan.tokens.getOrNull(i + 2)?.key.orEmpty()
+        return next.isNotEmpty() && next !in FILLER
     }
 
     private fun pinnedWord(scan: Scan, i: Int): Match? = when (scan.key(i)) {
@@ -234,6 +289,33 @@ object QueryParser {
             Match(SearchFilter.Pinned(phrase(scan, i, 1)), 1)
 
         else -> null
+    }
+
+    /**
+     * "without IKEA", "not IKEA", "-IKEA": the document must not contain the word, in its title or its text (A9d-018).
+     *
+     * A word that starts a filter is not left out, so the filter keeps the meaning it had: "not pinned" is the words "not" and the
+     * pinned filter. A quoted word is always the words, as a quoted phrase is everywhere else.
+     */
+    private fun exclusion(scan: Scan, i: Int): Match? {
+        val token = scan.tokens.getOrNull(i) ?: return null
+        val (wordToken, consumed) = when {
+            token.raw.length > 1 && token.raw.startsWith("-") -> token to 1
+            token.key == "without" || token.key == "not" -> (scan.tokens.getOrNull(i + 1) ?: return null) to 2
+            else -> return null
+        }
+        val word = (if (consumed == 1) token.raw.substring(1) else wordToken.raw)
+            .trim { it in EDGE_PUNCTUATION || it in QUOTES }
+        if (word.isEmpty() || !word.first().isLetterOrDigit() || word.lowercase() in FILLER) return null
+        val quoted = wordToken.key.startsWith(LITERAL_KEY)
+        if (!quoted && startsFilter(word, scan.today)) return null
+        return Match(SearchFilter.Exclude(word, phrase(scan, i, consumed)), consumed)
+    }
+
+    /** True when [word], read alone, is one a filter rule takes: a kind of document, a month, a year, a day, "pinned". */
+    private fun startsFilter(word: String, today: LocalDate): Boolean {
+        val alone = Scan(listOf(Token(word, word.lowercase())), today)
+        return filterMatchers.any { matcher -> matcher(alone, 0) != null }
     }
 
     /** The words as typed, joined back together, so a chip can say what produced it. */
@@ -257,12 +339,24 @@ object QueryParser {
 
     private val WHITESPACE = Regex("\\s+")
     private const val EDGE_PUNCTUATION = ".,;:!?\"'()[]{}<>"
+    private const val QUOTES = "\"“”„"
+    private const val LITERAL_KEY = "\u0000"
     private const val CURRENCY = "\$£€¥"
 
     private val UNITS = setOf("day", "week", "month", "year")
+
+    /** Words that count things, so a number before one is a count ("over 2 pages"), not an amount of money. */
+    private val COUNT_UNITS = setOf(
+        "day", "days", "week", "weeks", "month", "months", "year", "years", "hour", "hours", "minute", "minutes",
+        "page", "pages", "item", "items", "time", "times", "document", "documents", "scan", "scans", "file", "files",
+        "word", "words", "line", "lines", "copy", "copies",
+    )
     private val OVER_WORDS = setOf("over", "above", "exceeding")
     private val UNDER_WORDS = setOf("under", "below")
     private val MONTH_PREFIXES = setOf("in", "of", "during", "last", "this", "previous")
+
+    /** The words that join a type word to the phrase it heads: "table of contents", "book a meeting". */
+    private val PHRASE_LINKS = setOf("of", "a", "an", "the")
 
     private val MONTHS: Map<String, Month> = buildMap {
         Month.entries.forEach { month ->

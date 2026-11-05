@@ -24,4 +24,10 @@ interface PageOrientationClassifier {
 
     /** The orientation of the page in [page], or null when the classifier cannot say. */
     suspend fun classify(page: LumaImage): PageOrientation?
+
+    /**
+     * A second, closer look at a page [classify] called upside down: true when it says so again. The default takes the first word,
+     * for a classifier with no closer look to give.
+     */
+    suspend fun confirmsHalfTurn(page: LumaImage): Boolean = true
 }

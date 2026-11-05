@@ -82,6 +82,11 @@ fun ImagesToPdfContent(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) onAction(ImagesToPdfAction.Picked(uris))
     }
+    // The photo picker lists only the gallery, so a picture saved in Downloads or a cloud folder could not be added (D2). The system file
+    // picker reaches every folder and provider; the picture is copied in as soon as it is chosen, so no lasting grant is needed.
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) onAction(ImagesToPdfAction.Picked(uris))
+    }
     val plan = state.plan
     val options = plan.options
     val working = state.phase == ConvertPhase.Working
@@ -118,6 +123,7 @@ fun ImagesToPdfContent(
             onDone()
         },
         onTryAgain = { onAction(ImagesToPdfAction.Create) },
+        onStop = { onAction(ImagesToPdfAction.Stop) },
     )
 
     // With no picture yet the options wait folded, so the desk has room to say what to do; they open once pictures are in.
@@ -204,6 +210,13 @@ fun ImagesToPdfContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
             ) {
+                // A removed picture can be put back for a few seconds, so a removal by mistake costs nothing (A5b-022).
+                state.removed?.let {
+                    OsSecondaryButton(
+                        text = stringResource(R.string.os_feature_convert_impl_images_undo_remove),
+                        onClick = { onAction(ImagesToPdfAction.UndoRemove) },
+                    )
+                }
                 if (plan.images.isNotEmpty()) {
                     PictureStrip(images = plan.images, selected = index, onSelect = { chosen = it })
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
@@ -240,6 +253,12 @@ fun ImagesToPdfContent(
                     },
                     enabled = !working,
                     icon = OsIcons.Add,
+                )
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_convert_impl_images_add_files),
+                    onClick = { filePicker.launch(arrayOf("image/*")) },
+                    enabled = !working,
+                    icon = OsIcons.Page,
                 )
             }
         },

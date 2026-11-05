@@ -30,6 +30,19 @@ object BackupRetention {
         PREFIX + DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(at).atZone(zone)) + EXTENSION
 }
 
+/**
+ * A scheduled backup built for a cloud destination and kept in the cache while its upload is resumed (FR-SND-013).
+ *
+ * A resumed upload sends the same file again, so the newest cloud copy is the file as it was built. One built long ago would be
+ * named as the newest backup while it is days old, so an older file is built again instead (A11b-020).
+ */
+object PendingBackup {
+    const val MAX_AGE_MILLIS = 24L * 60 * 60 * 1000
+
+    /** True when a file built at [builtAt] may still be sent at [now]. A file dated after [now] (the clock was set back) is not. */
+    fun isFresh(builtAt: Long, now: Long): Boolean = builtAt <= now && now - builtAt <= MAX_AGE_MILLIS
+}
+
 /** How hard a passphrase is to guess, for the hint under the field. A hint, not a rule: only [TOO_SHORT] is refused. */
 enum class PassphraseStrength {
     TOO_SHORT,
@@ -39,7 +52,8 @@ enum class PassphraseStrength {
     ;
 
     companion object {
-        const val MIN_LENGTH = 8
+        /** Twelve characters: long enough that a guessed passphrase is not a dictionary word (A11-012). Older backups still open. */
+        const val MIN_LENGTH = 12
 
         /**
          * Length counts most (a long sentence beats a short jumble); each kind of character used (lower, upper, digit, other) adds

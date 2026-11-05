@@ -4,8 +4,12 @@ package app.openscanner.feature.document.impl.evidence
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsLog
+import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.evidence.EvidenceService
+import app.openscanner.core.evidence.EvidenceBundle
 import app.openscanner.core.evidence.EvidenceManifest
 import app.openscanner.core.evidence.EvidenceProblem
 import app.openscanner.core.model.DocumentId
@@ -23,7 +27,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 
@@ -123,12 +126,13 @@ class VerifyViewModel(
                     state.value = if (verdict == null) {
                         VerifyUiState(checking = false, hasRecord = false, ofExport = true)
                     } else {
+                        val own = ownKeyFingerprint()
                         VerifyUiState(
                             checking = false,
                             valid = verdict.valid,
                             problems = verdict.problems,
                             manifest = verdict.manifest,
-                            signedByThisPhone = verdict.keyFingerprint?.equals(evidence.ownKeyFingerprint(), true),
+                            signedByThisPhone = signedByThisPhone(verdict.keyFingerprint, own),
                             ofExport = true,
                             countersigned = verdict.countersigned,
                             attestation = verdict.attestation,
@@ -146,7 +150,7 @@ class VerifyViewModel(
      */
     private fun launchCheck(failed: VerifyUiState, block: suspend () -> Unit) {
         checkJob?.cancel()
-        checkJob = viewModelScope.launch {
+        checkJob = viewModelScope.launchSafely("VerifyViewModel.launchCheck") {
             try {
                 block()
             } catch (cancelled: CancellationException) {
@@ -157,6 +161,15 @@ class VerifyViewModel(
             }
         }
     }
+
+    /**
+     * This phone's evidence key fingerprint, read by the service on its own dispatcher (the first read can make the key, which is slow on
+     * the main thread). Null when the key cannot be read, so the screen does not say "this phone" or "another phone" when it does not know.
+     */
+    private suspend fun ownKeyFingerprint(): String? = runCatching { evidence.ownKeyFingerprintOnIo() }.getOrNull()
+
+    private fun signedByThisPhone(recordKey: String?, own: String?): Boolean? =
+        if (recordKey == null || own == null) null else recordKey.equals(own, ignoreCase = true)
 
     private fun recheck(messageKey: String? = null) {
         state.update { VerifyUiState(checking = true) }
@@ -170,7 +183,7 @@ class VerifyViewModel(
                     valid = verdict.valid,
                     problems = verdict.problems,
                     manifest = verdict.manifest,
-                    signedByThisPhone = verdict.keyFingerprint?.equals(evidence.ownKeyFingerprint(), true),
+                    signedByThisPhone = signedByThisPhone(verdict.keyFingerprint, ownKeyFingerprint()),
                     countersigned = verdict.countersigned,
                     attestation = verdict.attestation,
                     counterSignBlocker = if (verdict.countersigned) null else evidence.counterSignBlocker(documentId),
@@ -180,9 +193,21 @@ class VerifyViewModel(
         }
     }
 
+    /** The signing that is running, if any: a second tap on Countersign while it runs does not sign the record again. */
+    private var countersignJob: Job? = null
+
     private fun countersign() {
-        viewModelScope.launch {
-            val result = evidence.countersign(documentId)
+        if (countersignJob?.isActive == true) return
+        countersignJob = viewModelScope.launchSafely("VerifyViewModel.countersign") {
+            // A signing that throws is a failed counter-signature the screen says, not an ended app: this scope has no catcher.
+            val result = try {
+                evidence.countersign(documentId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                OsLog.w(TAG, "countersign failed (${failure::class.simpleName})")
+                OsResult.failure<EvidenceBundle>(OsError.Failed("evidence_sign_failed", failure))
+            }
             val key = result.errorOrNull()?.messageKey
             when {
                 result.isSuccess -> recheck(messageKey = "countersigned")

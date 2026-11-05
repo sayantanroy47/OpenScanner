@@ -15,13 +15,13 @@ object TaxIdChecks {
     private val germanVatShape = Regex("""DE\d{9}""")
     private val frenchVatShape = Regex("""FR[0-9A-Z]{2}\d{9}""")
     private val italianVatShape = Regex("""IT\d{11}""")
-    private val spanishVatShape = Regex("""ES[A-HJNPQRSUVW]\d{7}[0-9A-J]""")
+    private val spanishVatShape = Regex("""ES[A-HJKNPQRSUVW]\d{7}[0-9A-J]""")
     private val dutchVatShape = Regex("""NL\d{9}B\d{2}""")
     private val belgianVatShape = Regex("""BE[01]\d{9}""")
     private val ukVatShape = Regex("""GB\d{9}""")
     private val nineDigits = Regex("""\d{9}""")
     private val elevenDigits = Regex("""\d{11}""")
-    private val spanishCifShape = Regex("""[A-HJNPQRSUVW]\d{7}[0-9A-J]""")
+    private val spanishCifShape = Regex("""[A-HJKNPQRSUVW]\d{7}[0-9A-J]""")
     private val dutchBodyShape = Regex("""\d{9}B\d{2}""")
     private val belgianBodyShape = Regex("""[01]\d{9}""")
     private val gstShape = Regex("""\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]""")
@@ -87,8 +87,10 @@ object TaxIdChecks {
 
     /**
      * Spain (CIF, the company form of the tax number): a letter, seven digits, and a control character. The odd positions are doubled and
-     * their digits summed, the even ones summed as they are; the control is a digit, or a letter for the organisation types that take one
-     * (P, Q, R, S, N, W), which is the letter at that index of "JABCDEFGHI". Example: ESA58818501 is valid.
+     * their digits summed, the even ones summed as they are; the control is the digit, or the letter at that index of "JABCDEFGHI".
+     * The organisation type sets which one is printed: K, P, Q, R, S, N and W take the letter; A, B, E and H take the digit; the other
+     * types take either. The AEAT does not publish this table, so it follows the published implementations (python-stdnum, recon),
+     * which agree on the letter set. Example: ESA58818501 is valid; ESK1234567D is valid; ESK12345674 is not.
      */
     fun spanishCif(value: String): Boolean {
         if (!value.matches(spanishCifShape)) return false
@@ -103,8 +105,13 @@ object TaxIdChecks {
             }
         }
         val control = (10 - sum % 10) % 10
-        val expected = if (value[0] in "PQRSNW") "JABCDEFGHI"[control].toString() else control.toString()
-        return value[8].toString() == expected
+        val digit = control.toString()[0]
+        val letter = "JABCDEFGHI"[control]
+        return when (value[0]) {
+            in "KPQRSNW" -> value[8] == letter
+            in "ABEH" -> value[8] == digit
+            else -> value[8] == digit || value[8] == letter
+        }
     }
 
     /**

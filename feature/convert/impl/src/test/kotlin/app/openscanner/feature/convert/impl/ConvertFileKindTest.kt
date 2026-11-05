@@ -42,6 +42,13 @@ class ConvertFileKindTest {
     }
 
     @Test
+    fun `a TIFF, which Android cannot decode, is named as a file this app cannot convert`() {
+        assertThat(ConvertFileKind.of("fax.tif", null)).isEqualTo(ConvertFileKind.UNSUPPORTED)
+        assertThat(ConvertFileKind.of("scan", "image/tiff")).isEqualTo(ConvertFileKind.UNSUPPORTED)
+        assertThat(convertersFor(ConvertFileKind.of("fax.tiff", "image/tiff"), "content://picked")).isEmpty()
+    }
+
+    @Test
     fun `a file neither its name nor its type explains is not converted here`() {
         assertThat(ConvertFileKind.of("archive.7z", "application/x-7z-compressed")).isEqualTo(ConvertFileKind.UNSUPPORTED)
         assertThat(ConvertFileKind.of(null, null)).isEqualTo(ConvertFileKind.UNSUPPORTED)

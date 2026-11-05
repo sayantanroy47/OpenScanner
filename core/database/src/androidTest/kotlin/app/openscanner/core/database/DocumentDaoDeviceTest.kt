@@ -159,7 +159,8 @@ class DocumentDaoDeviceTest {
     fun a_tag_name_is_unique_whatever_its_case() = runBlocking {
         db.tagDao().insert(TagEntity(id = "t1", name = "Tax", createdAt = 1L))
 
-        assertEquals("t1", db.tagDao().byName("tax")?.id)
+        // Written with its sort key (schema 29), so a lookup by the key of "tax" finds it.
+        assertEquals("t1", db.tagDao().withSortKey(app.openscanner.core.model.NameSortKey.of("tax")).singleOrNull()?.id)
         val clash = runCatching { db.tagDao().insert(TagEntity(id = "t2", name = "Tax", createdAt = 1L)) }
         assertTrue(clash.isFailure, "the unique name index must refuse a second Tax")
     }

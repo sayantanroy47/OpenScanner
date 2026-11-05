@@ -24,6 +24,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -35,11 +36,13 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 /**
  * Where a person who liked the app is sent to say so (M1 1.25-04): the page of the store it was installed from, found from the
@@ -85,13 +88,27 @@ object StoreLink {
 class ReviewPromptViewModel(
     private val store: TypedSettingsStore<SendToSettings>,
 ) : ViewModel() {
-    val show: StateFlow<Boolean> = store.flow
-        .map { it.shouldAskForReview }
+    /** Set at once by [answered], so the card leaves when the person answers, even if the write that remembers it fails. */
+    private val dismissed = MutableStateFlow(false)
+
+    val show: StateFlow<Boolean> = combine(store.flow.map { it.shouldAskForReview }, dismissed) { due, gone -> due && !gone }
         .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = false)
 
-    /** The person answered, either way; the card is not shown again. */
+    /**
+     * The person answered, either way; the card is not shown again. A write that fails is not a crash: the card is gone for this run,
+     * and the question stays due, so it can be asked again on a later launch.
+     */
     fun answered() {
-        viewModelScope.launch { store.update { it.copy(reviewAsked = true) } }
+        dismissed.value = true
+        viewModelScope.launchSafely("ReviewPrompt.answered") {
+            try {
+                store.update { it.copy(reviewAsked = true) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                // Nothing to show: the card is already gone, and the store is the only place the answer would be kept.
+            }
+        }
     }
 }
 

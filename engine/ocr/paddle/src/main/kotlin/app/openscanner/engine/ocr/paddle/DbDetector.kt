@@ -68,6 +68,13 @@ internal class DbDetector(
     private fun multipleOf32(value: Float): Int = max(MULTIPLE, (value / MULTIPLE).roundToInt() * MULTIPLE)
 
     companion object {
+        /**
+         * The default long side, used when no tier chooses one. Measured on the app's own models over the repository fixtures and
+         * a small-print stress set (A3b-002, 2026-10-29): the pooled character error rate was 0.21 at 1280, 0.06 at 1600, 0.07 at
+         * 2000 and 0.09 at the PP-OCRv5 benchmark's 736 minimum side; 960 was worst at 0.55. Detection time rose from 2.8 s to
+         * 3.1 s between 1280 and 1600 on this machine, and the plane memory from about 18 MB to about 29 MB per page. The
+         * standard and flagship tiers should therefore use 1600 (CROSS: TierPolicy in core/common); the Lite tier keeps 1280.
+         */
         const val DEFAULT_LONG_SIDE = 1280
         private const val MULTIPLE = 32
         private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)

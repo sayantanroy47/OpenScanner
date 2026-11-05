@@ -6,6 +6,7 @@ import android.content.ComponentName
 import app.openscanner.feature.sendto.api.RecentShareControl
 import androidx.compose.ui.Modifier
 import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.core.security.EgressConsentWriter
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
@@ -65,7 +66,7 @@ class DestinationsSectionScreenshotTest(
                     policy = DestinationPolicy.ALLOW_ALL,
                     profiles = profileStore(),
                     folders = noFolders(),
-                    setConsent = {},
+                    consentWriter = EgressConsentWriter { true },
                 )
             },
         )

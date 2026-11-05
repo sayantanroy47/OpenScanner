@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.evidence
 
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.evidence.CounterSigner
 import app.openscanner.core.domain.export.EvidenceZipExporter
 import app.openscanner.core.domain.export.ExportException
 import app.openscanner.core.domain.export.ExportFormat
@@ -95,6 +96,33 @@ class EvidenceServiceTest {
     private suspend fun exportPages(doc: Document) =
         repository.pages(doc.id).map { ExportPage(it.index, ByteArray(0), 10, 10) }
 
+    /** A counter-signer on a phone with no screen lock: it has no key to make, and says so. */
+    private class NoLockCounterSigner : CounterSigner {
+        override fun unavailable(): CounterSigner.Unavailable = CounterSigner.Unavailable.NO_SCREEN_LOCK
+        override fun sign(data: ByteArray): ByteArray = error("no key without a screen lock")
+        override fun publicKeyDer(): ByteArray = ByteArray(0)
+    }
+
+    @Test
+    fun countersigning_on_a_phone_with_no_screen_lock_says_so_rather_than_that_signing_failed() = runTest {
+        val doc = document(DocumentType.EVIDENCE, 2)
+        assertThat(service.seal(doc.id).isSuccess).isTrue()
+        val noLock = EvidenceService(
+            documents = repository,
+            fileStore = temp.store,
+            signer = SoftwareSigner(),
+            app = { EvidenceManifest.AppInfo("OpenScanner", "1.0.0", 10000) },
+            device = { EvidenceManifest.DeviceInfo("Acme", "Phone-1", 36) },
+            dispatchers = dispatchers,
+            now = { Instant.parse("2026-10-09T09:41:07Z") },
+            counterSigner = NoLockCounterSigner(),
+        )
+
+        val refused = noLock.countersign(doc.id)
+
+        assertThat(refused.errorOrNull()?.messageKey).isEqualTo("evidence_countersign_no_lock")
+    }
+
     @Test
     fun a_finished_evidence_document_is_sealed_once_and_the_record_holds() = runTest {
         val doc = document(DocumentType.EVIDENCE, 2)
@@ -135,6 +163,16 @@ class EvidenceServiceTest {
         addPage(doc, 9)
         val added = service.verify(doc.id)!!
         assertThat(added.problems).contains(EvidenceProblem.PageExtra("pages/page-003.jpg"))
+    }
+
+    @Test
+    fun a_seal_whose_original_has_gone_fails_and_does_not_throw_into_the_pipeline_that_seals_it() = runTest {
+        val doc = document(DocumentType.EVIDENCE, 2)
+        File(repository.pages(doc.id)[0].originalPath).delete()
+
+        assertThat(service.seal(doc.id).isSuccess).isFalse()
+        assertThat(service.sealIfNeeded(doc.id)).isFalse()
+        assertThat(service.bundleOf(doc.id)).isNull()
     }
 
     @Test

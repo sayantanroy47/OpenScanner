@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.document.impl.pdfcopy
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.OsFailure
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
@@ -66,9 +68,14 @@ fun PdfCopyContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = OsTheme.colors
+    // The system back gesture and key leave the screen too, and that would end the view model (and the copy being written with it):
+    // while the copy is made, back waits, as the arrow and the Cancel button do.
+    BackHandler(enabled = state.working) { }
     OsScreen(
         title = stringResource(R.string.os_feature_document_impl_pdf_copy_title),
-        onBack = onBack,
+        // Leaving while the copy is being written would cancel it part-way (the view model is cleared with the screen), so the way out
+        // waits for it, as the disabled Cancel button says.
+        onBack = { if (!state.working) onBack() },
         modifier = modifier.fillMaxSize(),
     ) { body ->
         when {
@@ -82,7 +89,15 @@ fun PdfCopyContent(
 
             state.failed -> OsFailure(
                 title = stringResource(R.string.os_feature_document_impl_pdf_copy_failed_title),
-                reason = stringResource(R.string.os_feature_document_impl_pdf_copy_failed_reason),
+                reason = if (state.pagesNotDrawn.isNotEmpty()) {
+                    pluralStringResource(
+                        R.plurals.os_feature_document_impl_pdf_copy_pages_not_drawn,
+                        state.pagesNotDrawn.size,
+                        state.pagesNotDrawn.joinToString(", "),
+                    )
+                } else {
+                    stringResource(R.string.os_feature_document_impl_pdf_copy_failed_reason)
+                },
                 fixLabel = stringResource(R.string.os_feature_document_impl_pdf_copy_try_again),
                 onFix = onMake,
                 otherWayLabel = stringResource(R.string.os_feature_document_impl_pdf_copy_back),
@@ -116,12 +131,22 @@ fun PdfCopyContent(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
+                state.reusedCopyMadeAt?.let { madeAt ->
+                    Text(
+                        text = stringResource(
+                            R.string.os_feature_document_impl_pdf_copy_reused,
+                            OsDates.dayMonth(OsDates.at(madeAt)),
+                        ),
+                        color = colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 OsPrimaryButton(
                     text = stringResource(
-                        if (state.working) {
-                            R.string.os_feature_document_impl_pdf_copy_working
-                        } else {
-                            R.string.os_feature_document_impl_pdf_copy_make
+                        when {
+                            state.working -> R.string.os_feature_document_impl_pdf_copy_working
+                            state.reusedCopyMadeAt != null -> R.string.os_feature_document_impl_pdf_copy_use
+                            else -> R.string.os_feature_document_impl_pdf_copy_make
                         },
                     ),
                     onClick = onMake,

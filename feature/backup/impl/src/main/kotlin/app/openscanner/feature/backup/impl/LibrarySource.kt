@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import androidx.room3.useReaderConnection
 import androidx.room3.useWriterConnection
+import androidx.sqlite.SQLiteException
 import app.openscanner.core.database.OpenScannerDatabase
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -35,6 +36,9 @@ interface LibrarySource {
     suspend fun copyDatabase(target: File)
 
     suspend fun counts(): LibraryCounts
+
+    /** The id of every document row, trashed or not: what a restore would replace (A11a-010). */
+    suspend fun documentIds(): Set<String>
 }
 
 /**
@@ -71,12 +75,24 @@ class RoomLibrarySource(
     override suspend fun copyDatabase(target: File) {
         target.parentFile?.mkdirs()
         target.delete()
-        // The writer connection, outside any transaction: VACUUM cannot run inside one, and holding the writer keeps the copy
-        // from waiting behind a long write.
-        database.useWriterConnection { connection ->
-            connection.usePrepared("VACUUM INTO ?") { statement ->
-                statement.bindText(1, target.absolutePath)
-                statement.step()
+        // A reader connection, outside any transaction (VACUUM cannot run inside one). VACUUM INTO reads one consistent snapshot of
+        // the committed state, so the writer lock is free while it runs: scans, edits and OCR writes are not held up behind a large
+        // library (A11b-019). Where the reader refuses the statement, the writer makes the copy as it did before, and the partial
+        // file the refusal may have left is removed first.
+        try {
+            database.useReaderConnection { connection ->
+                connection.usePrepared("VACUUM INTO ?") { statement ->
+                    statement.bindText(1, target.absolutePath)
+                    statement.step()
+                }
+            }
+        } catch (refused: SQLiteException) {
+            target.delete()
+            database.useWriterConnection { connection ->
+                connection.usePrepared("VACUUM INTO ?") { statement ->
+                    statement.bindText(1, target.absolutePath)
+                    statement.step()
+                }
             }
         }
     }
@@ -89,5 +105,13 @@ class RoomLibrarySource(
             if (statement.step()) statement.getLong(0) else 0L
         }
         LibraryCounts(documents, pages)
+    }
+
+    override suspend fun documentIds(): Set<String> = database.useReaderConnection { connection ->
+        connection.usePrepared("SELECT id FROM document") { statement ->
+            val ids = HashSet<String>()
+            while (statement.step()) ids += statement.getText(0)
+            ids
+        }
     }
 }

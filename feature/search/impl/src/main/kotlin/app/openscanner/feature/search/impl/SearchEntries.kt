@@ -11,6 +11,8 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.document.isPdfIndexId
+import app.openscanner.core.data.document.pdfIndexDocument
+import app.openscanner.core.data.document.pdfIndexPage
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.home.HomeTileRepository
 import app.openscanner.core.data.tag.TagRepository
@@ -20,7 +22,6 @@ import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.domain.search.TimelineMonth
 import app.openscanner.core.domain.search.Timeline
-import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.HomeTileKind
 import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
@@ -31,6 +32,7 @@ import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.ShelfRoute
 import app.openscanner.core.navigation.SmartFolderRoute
 import app.openscanner.core.navigation.TimelineRoute
+import app.openscanner.core.navigation.ViewerRoute
 import app.openscanner.core.navigation.ToolDescriptor
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osScreenViewModel
@@ -127,9 +129,11 @@ class SearchEntries(
                 onOpen = { documentId, pageId, query ->
                     // The question is a recent search once the person opens one of its results (a half-typed word never is).
                     recentSearches.remember(query)
-                    // A PDF document is found by its title row, which is no page: it opens as the library opens it.
+                    // A PDF document is found by its own rows (A9-D02): page 1, which is also its title row, opens it as the library
+                    // does; a later page opens the viewer on that page.
                     if (isPdfIndexId(pageId)) {
-                        navigator.goTo(DocumentRoute(documentId))
+                        val page = pdfIndexPage(pageId)
+                        navigator.goTo(if (page > 0) ViewerRoute(documentId, page = page, query = query) else DocumentRoute(documentId))
                     } else {
                         navigator.goTo(PageViewerRoute(documentId, pageId, query))
                     }
@@ -169,8 +173,12 @@ class SearchEntries(
             onOpenTimeline = { navigator.goTo(TimelineRoute) },
             pageInfo = { pageId ->
                 if (isPdfIndexId(pageId)) {
-                    // A PDF document's hit is its title row, not a page: its card picture stands for it, with no page number.
-                    repository.document(DocumentId(pageId.removePrefix("pdf:")))?.let { PageInfo(thumbPath = it.coverThumbPath, number = null) }
+                    // A PDF document's hit is one of its own rows: its card picture stands for it, with the page the words are on (the
+                    // title row is page 1, named only when the document has more than one).
+                    val page = pdfIndexPage(pageId)
+                    repository.document(pdfIndexDocument(pageId))?.let {
+                        PageInfo(thumbPath = it.coverThumbPath, number = if (page > 0 || it.pageCount > 1) page + 1 else null)
+                    }
                 } else {
                     repository.page(PageId(pageId))?.let {
                         PageInfo(thumbPath = it.thumbPath, number = it.index + 1)

@@ -189,4 +189,35 @@ class EntityFinderTest {
         assertThat(EntityFinder.webAddress("acme.com")).isEqualTo("https://acme.com")
         assertThat(EntityFinder.webAddress("HTTP://acme.com")).isEqualTo("HTTP://acme.com")
     }
+
+    @Test
+    fun a_total_under_its_label_with_no_currency_is_an_amount() {
+        val amount = only("TOTAL 14.56", EntityKind.AMOUNT)
+
+        assertThat(amount.text).isEqualTo("14.56")
+        assertThat(amount.value).isEqualTo("14.56")
+    }
+
+    @Test
+    fun a_receipt_sum_is_an_amount_and_its_line_prices_are_not() {
+        val amounts = find("Brot Vollkorn   2,49\nSUMME   14,56\nBar  20,00").filter { it.kind == EntityKind.AMOUNT }
+
+        assertThat(amounts.map { it.text }).containsExactly("14,56")
+    }
+
+    @Test
+    fun a_total_with_a_currency_is_one_amount_with_the_currency() {
+        assertThat(only("Total: EUR 14,56", EntityKind.AMOUNT).text).isEqualTo("EUR 14,56")
+    }
+
+    @Test
+    fun an_accented_label_in_capitals_introduces_a_total() {
+        assertThat(only("MONTANT TOTAL 120,00", EntityKind.AMOUNT).text).isEqualTo("120,00")
+    }
+
+    @Test
+    fun a_count_or_a_date_after_a_total_label_is_not_an_amount() {
+        assertThat(find("Total 3 items").filter { it.kind == EntityKind.AMOUNT }).isEmpty()
+        assertThat(find("Total due 17.10.2026").filter { it.kind == EntityKind.AMOUNT }).isEmpty()
+    }
 }

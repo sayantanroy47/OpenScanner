@@ -40,6 +40,9 @@ enum class SkipReason {
 
     /** Add to expenses had no total to file: an entry without an amount is not a ledger line (R.7). */
     NO_TOTAL,
+
+    /** Add to expenses had no date to file it under: the receipt shows none, and the ledger does not guess one (A12c-214). */
+    NO_DATE,
 }
 
 /** What one action would do to one document, decided from the facts without touching anything (FR-WFL-001 dry run). */
@@ -96,9 +99,30 @@ object RulePlanner {
      * What an automation's [steps] would do to one document in place (R.7). The shared steps plan as the rule actions they are;
      * the money steps plan as themselves, since what they find is known only when they read. An automation with a file step is
      * planned by the engine as one copy, not step by step.
+     *
+     * Each step is planned on the document as the steps before it leave it, as the engine runs them (it reads the document again
+     * before every step). So a preview and a run agree: a tag added twice plans one change, and a second move plans from the
+     * folder the first one put the document in (A11e).
      */
-    fun planSteps(steps: List<AutomationStep>, facts: DocumentFacts, context: PlanContext): List<PlannedStep> =
-        steps.map { step -> planStep(step, facts, context) }
+    fun planSteps(steps: List<AutomationStep>, facts: DocumentFacts, context: PlanContext): List<PlannedStep> {
+        var current = facts
+        return steps.map { step ->
+            val planned = planStep(step, current, context)
+            current = current.after(planned)
+            planned
+        }
+    }
+
+    /** The document as [step] leaves it, so the next step is planned on that. Steps that change nothing leave it as it is. */
+    private fun DocumentFacts.after(step: PlannedStep): DocumentFacts = when (step) {
+        is PlannedStep.Move -> copy(folder = step.to)
+        is PlannedStep.Rename -> copy(title = step.to)
+        is PlannedStep.AddTags -> copy(tags = tags + step.tags)
+        is PlannedStep.RemoveTags -> copy(tags = tags - step.tags.toSet())
+        is PlannedStep.SetColor -> copy(color = step.to)
+        is PlannedStep.SetPinned -> copy(pinned = step.to)
+        else -> this
+    }
 
     fun planStep(step: AutomationStep, facts: DocumentFacts, context: PlanContext): PlannedStep {
         val action = AutomationConversion.ruleActionOf(step)

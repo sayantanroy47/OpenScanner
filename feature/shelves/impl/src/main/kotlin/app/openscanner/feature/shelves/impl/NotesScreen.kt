@@ -102,19 +102,37 @@ fun NotesScreen(
         viewModel.onAction(NotesAction.DismissChange)
     }
 
+    // A microphone that would not open (another app or a call has it) is said, so a tap on Record does not look as if nothing happened.
+    var recordFailed by remember { mutableStateOf(false) }
+    // A recording the recorder would not finish is said, so a tap on Stop does not look as if the note was kept.
+    var recordLost by remember { mutableStateOf(false) }
+    val startRecording: () -> Unit = {
+        voiceScope.launch {
+            if (recorder.start()) {
+                recording = true
+                recordFailed = false
+                recordLost = false
+            } else {
+                recordFailed = true
+            }
+        }
+    }
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micDenied = !granted
-        if (granted) voiceScope.launch { if (recorder.start()) recording = true }
+        if (granted) startRecording()
     }
     val toggleRecording: () -> Unit = {
         if (recording) {
             recording = false
-            recorder.stop()?.let { made ->
+            val made = recorder.stop()
+            if (made != null) {
                 viewModel.onAction(NotesAction.AddVoice(made.file, made.durationMs))
+            } else {
+                recordLost = true
             }
         } else if (hasMicrophone(context)) {
             micDenied = false
-            voiceScope.launch { if (recorder.start()) recording = true }
+            startRecording()
         } else {
             askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -128,8 +146,11 @@ fun NotesScreen(
     ) { contentModifier ->
         NotesContent(
             state = state,
+            onDismissError = { viewModel.onAction(NotesAction.DismissError) },
             recording = recording,
             micDenied = micDenied,
+            recordFailed = recordFailed,
+            recordLost = recordLost,
             playingId = playing,
             onAddText = { viewModel.onAction(NotesAction.AddText(it)) },
             onEditText = { note, body -> viewModel.onAction(NotesAction.EditText(note, body)) },
@@ -172,6 +193,10 @@ internal fun NotesContent(
     recording: Boolean,
     micDenied: Boolean,
     playingId: NoteId?,
+    /** True when the last Record tap could not open the microphone, so it is said beside the Record button. */
+    recordFailed: Boolean = false,
+    /** True when a recording could not be finished and kept, so the person is told to record it again. */
+    recordLost: Boolean = false,
     onAddText: (String) -> Unit,
     onEditText: (NoteId, String) -> Unit,
     onDeleteNote: (NoteId) -> Unit,
@@ -181,15 +206,32 @@ internal fun NotesContent(
     onLink: (DocumentId) -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
     modifier: Modifier = Modifier,
+    onDismissError: (() -> Unit)? = null,
 ) {
     // Saved, not remembered: a note being typed survives the process being killed in the background (library-organise #26).
     var draft by rememberSaveable { mutableStateOf("") }
+    var pendingAdd by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.added) {
+        val sent = pendingAdd ?: return@LaunchedEffect
+        if (draft == sent) draft = ""
+        pendingAdd = null
+    }
+
     var editing by remember { mutableStateOf<NoteId?>(null) }
     var editDraft by rememberSaveable { mutableStateOf("") }
+    // The search over the documents a note can be linked to (A9c-019).
+    var linkQuery by rememberSaveable { mutableStateOf("") }
+    // The edit form closes only when its save has worked; a save that fails keeps the words typed (A9c-DEF03).
+    var pendingEdit by remember { mutableStateOf<NoteId?>(null) }
+    LaunchedEffect(state.edited) {
+        val sent = pendingEdit ?: return@LaunchedEffect
+        if (editing == sent) editing = null
+        pendingEdit = null
+    }
 
     LazyColumn(modifier) {
         item {
-            OsBanner(visible = state.failed) {
+            OsBanner(visible = state.failed, onDismiss = onDismissError) {
                 Text(
                     text = stringResource(R.string.os_feature_shelves_impl_error_generic),
                     modifier = Modifier.padding(16.dp),
@@ -198,6 +240,22 @@ internal fun NotesContent(
             if (micDenied) {
                 Text(
                     text = stringResource(R.string.os_feature_shelves_impl_notes_mic_denied),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.warning,
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
+                )
+            }
+            if (recordFailed) {
+                Text(
+                    text = stringResource(R.string.os_feature_shelves_impl_notes_record_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.warning,
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
+                )
+            }
+            if (recordLost) {
+                Text(
+                    text = stringResource(R.string.os_feature_shelves_impl_notes_record_lost),
                     style = MaterialTheme.typography.bodyMedium,
                     color = OsTheme.colors.warning,
                     modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
@@ -219,8 +277,8 @@ internal fun NotesContent(
                         text = stringResource(R.string.os_feature_shelves_impl_notes_add_text),
                         enabled = draft.isNotBlank(),
                         onClick = {
+                            pendingAdd = draft
                             onAddText(draft)
-                            draft = ""
                         },
                     )
                     Spacer(Modifier.width(8.dp))
@@ -250,8 +308,8 @@ internal fun NotesContent(
                     draft = editDraft,
                     onDraft = { editDraft = it },
                     onSave = {
+                        pendingEdit = note.id
                         onEditText(note.id, editDraft)
-                        editing = null
                     },
                     onCancel = { editing = null },
                 )
@@ -289,7 +347,8 @@ internal fun NotesContent(
             )
         }
         item { OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_notes_link_more)) }
-        items(state.linkable, key = { it.id.value }) { candidate ->
+        item { PickerSearchField(query = linkQuery, onQuery = { linkQuery = it }) }
+        items(pickerDocuments(state.linkable, linkQuery), key = { it.id.value }) { candidate ->
             OsListRow(
                 title = candidate.title,
                 leading = OsIcons.Add,

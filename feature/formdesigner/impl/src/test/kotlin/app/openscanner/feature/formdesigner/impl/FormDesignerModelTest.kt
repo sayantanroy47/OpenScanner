@@ -145,8 +145,11 @@ class FormDesignerModelTest {
     fun `a date tool places a text field with the date format and keystroke scripts`() {
         val draft = FieldDraft.new(DesignTool.DATE, 0, PdfRect(0f, 0f, 100f, 20f), name = "dob")
         assertThat(draft.kind).isEqualTo(FormDesignKind.TEXT)
-        assertThat(draft.format).isEqualTo(FormDesignerModel.DATE_SCRIPT)
-        assertThat(draft.keystroke).isEqualTo(FormDesignerModel.DATE_SCRIPT)
+        assertThat(draft.format).isEqualTo(FormDesignerModel.DATE_FORMAT_SCRIPT)
+        assertThat(draft.keystroke).isEqualTo(FormDesignerModel.DATE_KEYSTROKE_SCRIPT)
+        // The keystroke rule is the one Acrobat's date field carries, so typing is checked as a date.
+        assertThat(draft.keystroke).startsWith("AFDate_KeystrokeEx(")
+        assertThat(draft.format).startsWith("AFDate_FormatEx(")
     }
 
     @Test

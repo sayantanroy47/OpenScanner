@@ -2,9 +2,9 @@
 package app.openscanner.feature.pagetools.impl
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -24,16 +24,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.ConfirmSheet
@@ -50,6 +56,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.WorkbenchJob
 import app.openscanner.core.ui.osAssistedViewModel
+import kotlin.math.sign
 
 /**
  * The page organizer (FR-PDF-001, R.14a): the page on the desk, the pages in order in a strip under it, and the move, turn and remove
@@ -72,6 +79,8 @@ fun PageOrganizeScreen(
         onAction = viewModel::onAction,
         onBack = onBack,
         modifier = modifier,
+        pictureOf = viewModel::pagePicture,
+        turns = viewModel::quarterTurnsShown,
     )
 }
 
@@ -81,6 +90,8 @@ private fun OrganizeContent(
     onAction: (PageOrganizeAction) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier,
+    pictureOf: suspend (OutputPage, Int) -> String?,
+    turns: (OutputPage) -> Int,
 ) {
     // The page in front, by position; it follows the page when the page moves.
     var focus by rememberSaveable { mutableIntStateOf(0) }
@@ -96,6 +107,14 @@ private fun OrganizeContent(
         done = state.progressDone,
         total = state.progressTotal,
     )
+    // An extraction that is writing counts its pages and can be stopped (A6b-031); it is not drawn until it has counted them.
+    val extractWorking = workingJobOrNull(
+        title = stringResource(R.string.os_feature_pagetools_impl_organize_extracting),
+        busy = state.extracting,
+        done = state.extractDone,
+        total = state.extractTotal,
+        onStop = { onAction(PageOrganizeAction.StopExtract) },
+    )
     val keepEditing = stringResource(R.string.os_feature_pagetools_impl_organize_keep_editing)
     val job: WorkbenchJob = when {
         state.failedSave -> WorkbenchJob.Failed(
@@ -104,6 +123,7 @@ private fun OrganizeContent(
         )
 
         working != null -> working
+        extractWorking != null -> extractWorking
         state.extractedDocumentId != null -> WorkbenchJob.Done(
             title = stringResource(R.string.os_feature_pagetools_impl_organize_extracted_title),
             whereItWent = stringResource(R.string.os_feature_pagetools_impl_organize_extracted),
@@ -113,7 +133,11 @@ private fun OrganizeContent(
 
         state.justSaved -> WorkbenchJob.Done(
             title = stringResource(R.string.os_feature_pagetools_impl_organize_saved_title),
-            whereItWent = stringResource(R.string.os_feature_pagetools_impl_organize_saved),
+            whereItWent = if (state.placementsTaken > 0) {
+                pluralStringResource(R.plurals.os_feature_pagetools_impl_organize_saved_signatures_taken, state.placementsTaken, state.placementsTaken)
+            } else {
+                stringResource(R.string.os_feature_pagetools_impl_organize_saved)
+            },
             nextStep = keepEditing,
             onNextStep = { onAction(PageOrganizeAction.DismissMessage) },
         )
@@ -137,7 +161,17 @@ private fun OrganizeContent(
         primaryLabel = stringResource(R.string.os_feature_pagetools_impl_organize_save),
         onPrimary = { onAction(PageOrganizeAction.Save) },
         primaryEnabled = ready && state.dirty,
-        page = { OrganizeDesk(state = state, page = page, at = at, count = count, onBack = onBack) },
+        page = {
+            OrganizeDesk(
+                state = state,
+                page = page,
+                at = at,
+                count = count,
+                onBack = onBack,
+                pictureOf = pictureOf,
+                turns = turns,
+            )
+        },
         options = {
             OrganizeOptions(
                 state = state,
@@ -162,6 +196,8 @@ private fun OrganizeContent(
                 OrganizeStrip(
                     state = state,
                     at = at,
+                    pictureOf = pictureOf,
+                    turns = turns,
                     onFocus = { focus = it },
                     onPickUp = {
                         onAction(PageOrganizeAction.PickUp(it))
@@ -170,6 +206,11 @@ private fun OrganizeContent(
                     onDropAt = {
                         onAction(PageOrganizeAction.DropAt(it))
                         focus = it
+                    },
+                    onDragMove = { from, delta ->
+                        onAction(PageOrganizeAction.Move(from, delta))
+                        // The page moved is the one in front, so the desk follows it.
+                        focus = (from + delta).coerceIn(0, (count - 1).coerceAtLeast(0))
                     },
                 )
             })
@@ -217,11 +258,20 @@ private fun OrganizeContent(
 }
 
 /**
- * The desk: the page in front. Its cover shows when it is the document's first page; any other page is paper with its place and its
- * source written on it. A document that will not open says so, and one still opening is a skeleton.
+ * The desk: the page in front, drawn as its file shows it and turned as the person has turned it, with its place in the document in a
+ * corner. A blank page, or one whose file cannot be drawn, is paper with its place and its source written on it. A document that will
+ * not open says so, and one still opening is a skeleton.
  */
 @Composable
-private fun OrganizeDesk(state: PageOrganizeUiState, page: OutputPage?, at: Int, count: Int, onBack: () -> Unit) {
+private fun OrganizeDesk(
+    state: PageOrganizeUiState,
+    page: OutputPage?,
+    at: Int,
+    count: Int,
+    onBack: () -> Unit,
+    pictureOf: suspend (OutputPage, Int) -> String?,
+    turns: (OutputPage) -> Int,
+) {
     when (state.status) {
         OrganizeStatus.FAILED -> OsFailure(
             title = stringResource(R.string.os_feature_pagetools_impl_compress_open_failed),
@@ -237,21 +287,34 @@ private fun OrganizeDesk(state: PageOrganizeUiState, page: OutputPage?, at: Int,
 
         OrganizeStatus.READY, OrganizeStatus.SAVING -> {
             val source = page?.sourceIndex ?: -1
-            CoverDesk(
-                // The cover is this document's own first page; a page inserted from another file is that file's, not this one's.
-                thumbPath = if (page?.isOwn == true && source == 0) state.thumbPath else null,
-                description = if (page == null) null else {
-                    if (page.isBlank) {
-                        stringResource(R.string.os_feature_pagetools_impl_organize_blank)
-                    } else {
-                        stringResource(R.string.os_feature_pagetools_impl_organize_from, source + 1, page.rotation)
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-                badge = if (page == null) null else {
-                    stringResource(R.string.os_feature_pagetools_impl_organize_desk_page, at + 1, count)
-                },
-            )
+            val description = if (page == null) null else {
+                if (page.isBlank) {
+                    stringResource(R.string.os_feature_pagetools_impl_organize_blank)
+                } else {
+                    stringResource(R.string.os_feature_pagetools_impl_organize_from, source + 1, page.rotation)
+                }
+            }
+            val picture by produceState<String?>(null, state.revision, page) {
+                value = page?.let { pictureOf(it, DESK_PICTURE_PX) }
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .semantics { description?.let { contentDescription = it } },
+            ) {
+                TurnedPageThumbnail(
+                    path = picture,
+                    quarterTurns = if (page == null) 0 else turns(page),
+                    description = null,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (page != null) {
+                    DeskBadge(
+                        text = stringResource(R.string.os_feature_pagetools_impl_organize_desk_page, at + 1, count),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -356,52 +419,95 @@ private fun ColumnScope.OrganizeOptions(
 }
 
 /**
- * The pages in order, one tile each, under the desk: the page in front is shaded, and a tap puts another page in front. A long press
- * picks a page up, and the next tile tapped is where it goes (as the workbench's Pick and Drop does); tapping the picked tile again
- * puts it back. Each tile has a key of its own, so a move reuses the tiles it did not touch.
+ * The pages in order, one tile each, under the desk: each tile shows its page's picture, the page in front is shaded, and a tap puts
+ * another page in front. A long press picks a page up, and the next tile tapped is where it goes (as the workbench's Pick and Drop
+ * does); tapping the picked tile again puts it back. A long press that moves drags the page along the strip: each row the drag crosses
+ * moves it one place (A6-011). TalkBack picks a page up from the tile's custom action. Each tile has a key of its own, so a move reuses
+ * the tiles it did not touch.
  */
 @Composable
 private fun OrganizeStrip(
     state: PageOrganizeUiState,
     at: Int,
+    pictureOf: suspend (OutputPage, Int) -> String?,
+    turns: (OutputPage) -> Int,
     onFocus: (Int) -> Unit,
     onPickUp: (Int) -> Unit,
     onDropAt: (Int) -> Unit,
+    onDragMove: (Int, Int) -> Unit,
 ) {
     val keys = remember(state.pages) { tileKeysOf(state.pages) }
+    // One tile and its gap: the distance a drag must cross for the page to move one place.
+    val step = with(LocalDensity.current) { (TILE_WIDTH + STRIP_GAP).toPx() }
+    val pickLabel = stringResource(R.string.os_feature_pagetools_impl_organize_pick_up)
     LazyRow(
         Modifier.fillMaxWidth().height(STRIP_HEIGHT),
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(STRIP_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        itemsIndexed(state.pages, key = { index, _ -> keys[index] }) { position, _ ->
+        itemsIndexed(state.pages, key = { index, _ -> keys[index] }) { position, page ->
             val chosen = position == at
             val picked = position == state.picked
+            // A page chosen for extraction shows a dot, so the person can see which pages the Extract action will take.
+            val selected = position in state.selected
             val description = if (picked) {
                 stringResource(R.string.os_feature_pagetools_impl_organize_picked, position + 1)
             } else {
                 stringResource(R.string.os_feature_pagetools_impl_organize_page, position + 1)
             }
-            Box(
-                Modifier
-                    .size(width = TILE_WIDTH, height = TILE_HEIGHT)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (chosen) OsTheme.colors.accentSoft else OsTheme.colors.field)
-                    .then(if (picked) Modifier.border(2.dp, OsTheme.colors.accent, RoundedCornerShape(10.dp)) else Modifier)
-                    .combinedClickable(
-                        onClick = { if (state.picked != null) onDropAt(position) else onFocus(position) },
-                        onLongClick = { onPickUp(position) },
-                    )
-                    .semantics { contentDescription = description },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "${position + 1}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OsTheme.colors.ink,
-                )
+            val selectedWord = stringResource(R.string.os_feature_pagetools_impl_organize_selected)
+            // The picture is drawn off the main thread the first time the tile is shown, and again when the file is read again.
+            val picture by produceState<String?>(null, state.revision, page) {
+                value = pictureOf(page, STRIP_PICTURE_PX)
             }
+            // The gesture outlives a move (the tile keeps its key), so it reads the tile's place and callbacks as they are now.
+            val latestPosition by rememberUpdatedState(position)
+            val latestPick by rememberUpdatedState(onPickUp)
+            val latestMove by rememberUpdatedState(onDragMove)
+            PageTile(
+                picture = picture,
+                quarterTurns = turns(page),
+                number = "${position + 1}",
+                chosen = chosen,
+                marked = selected,
+                modifier = Modifier
+                    .size(width = TILE_WIDTH, height = TILE_HEIGHT)
+                    .then(if (picked) Modifier.border(2.dp, OsTheme.colors.accent, RoundedCornerShape(10.dp)) else Modifier)
+                    .pointerInput(Unit) {
+                        var carried = 0f
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                carried = 0f
+                                latestPick(latestPosition)
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                carried += amount.x
+                                val rows = DragReorder.steps(carried, step)
+                                // One place per event: the page's new place is read back before the next move is made.
+                                if (rows != 0) {
+                                    val direction = rows.sign
+                                    latestMove(latestPosition, direction)
+                                    carried = DragReorder.remainder(carried, step, direction)
+                                }
+                            },
+                            onDragEnd = { carried = 0f },
+                            onDragCancel = { carried = 0f },
+                        )
+                    }
+                    .clickable { if (state.picked != null) onDropAt(position) else onFocus(position) }
+                    .semantics {
+                        contentDescription = description
+                        if (selected) stateDescription = selectedWord
+                        customActions = listOf(
+                            CustomAccessibilityAction(pickLabel) {
+                                latestPick(latestPosition)
+                                true
+                            },
+                        )
+                    },
+            )
         }
     }
 }
@@ -465,9 +571,10 @@ private fun InsertPicker(
     }
 }
 
-private val STRIP_HEIGHT = 64.dp
-private val TILE_WIDTH = 56.dp
-private val TILE_HEIGHT = 48.dp
+private val STRIP_HEIGHT = 72.dp
+private val TILE_WIDTH = 48.dp
+private val TILE_HEIGHT = 60.dp
+private val STRIP_GAP = 8.dp
 
 /**
  * Turns an accumulated vertical drag into whole-row steps for the page organizer's drag reorder. Pure, so the arithmetic is

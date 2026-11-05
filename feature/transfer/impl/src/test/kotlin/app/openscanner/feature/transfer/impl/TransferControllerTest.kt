@@ -65,7 +65,14 @@ class TransferControllerTest {
         val servers = TransferServers { _, _, listener ->
             if (failStart) throw IOException("cannot bind")
             events = listener
-            FakeServer(LanEndpoint(url = "http://192.168.1.23:40000/", port = 40000, pin = "123456")).also { started += it }
+            FakeServer(
+                LanEndpoint(
+                    url = "https://192.168.1.23:40000/",
+                    port = 40000,
+                    pin = "123456",
+                    fingerprint = FINGERPRINT,
+                ),
+            ).also { started += it }
         }
     }
 
@@ -101,8 +108,9 @@ class TransferControllerTest {
         advanceUntilIdle()
 
         val serving = controller.phase.value as TransferPhase.Serving
-        assertThat(serving.url).isEqualTo("http://192.168.1.23:40000/")
+        assertThat(serving.url).isEqualTo("https://192.168.1.23:40000/")
         assertThat(serving.pin).isEqualTo("123456")
+        assertThat(serving.fingerprint).isEqualTo(FINGERPRINT)
         assertThat(serving.offered).containsExactly("Doc a", "Doc b").inOrder()
         val folder = requireNotNull(harness.preparedFolder)
         assertThat(folder.listFiles().orEmpty().map { it.name }).containsExactly("a.pdf", "b.pdf")
@@ -235,5 +243,9 @@ class TransferControllerTest {
         assertThat(stale.exists()).isFalse()
         controller.stop()
         advanceUntilIdle()
+    }
+
+    private companion object {
+        const val FINGERPRINT = "3F:9A:1C:00:42:7E:B5:D1:08:6A:C3:2F:91:E4:55:7B:0D:A8:36:FE:12:C9:84:5D:EB:20:7F:3A:99:61:C4:0B"
     }
 }

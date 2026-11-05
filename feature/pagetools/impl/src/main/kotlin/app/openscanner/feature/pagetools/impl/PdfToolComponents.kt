@@ -159,6 +159,7 @@ internal fun errorTextRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_overlay_pages_only" -> R.string.os_feature_pagetools_impl_error_workbench_overlay
     "pdf_no_source" -> R.string.os_feature_pagetools_impl_error_workbench_no_source
     "pdf_workbench_form" -> R.string.os_feature_pagetools_impl_error_workbench_form
+    "pdf_workbench_watermark_form" -> R.string.os_feature_pagetools_impl_error_workbench_watermark
     "pdf_workbench_unknown_token" -> R.string.os_feature_pagetools_impl_error_workbench_unknown_token
     "pdf_workbench_grid_changed" -> R.string.os_feature_pagetools_impl_error_workbench_grid_changed
     "pdf_workbench_one_file" -> R.string.os_feature_pagetools_impl_error_workbench_one_file
@@ -173,5 +174,15 @@ internal fun errorTextRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_workbench_nothing_to_split" -> R.string.os_feature_pagetools_impl_error_workbench_nothing_to_split
     "pdf_separators_unavailable" -> R.string.os_feature_pagetools_impl_error_workbench_separators
     "pdf_ocr_unavailable" -> R.string.os_feature_pagetools_impl_error_workbench_ocr
+    "pdf_needs_copy" -> R.string.os_feature_pagetools_impl_error_needs_copy
+    "pdf_copy_failed" -> R.string.os_feature_pagetools_impl_error_copy_failed
+    "pdf_source_denies_assembly" -> R.string.os_feature_pagetools_impl_error_source_denies_assembly
+    "pdf_merge_protected" -> R.string.os_feature_pagetools_impl_error_merge_protected
+    "pdf_edit_failed" -> R.string.os_feature_pagetools_impl_error_edit_failed
+    "pdf_restore_failed" -> R.string.os_feature_pagetools_impl_error_restore_failed
+    "pdf_engine_unavailable" -> R.string.os_feature_pagetools_impl_error_engine
+    REASON_STOPPED -> R.string.os_feature_pagetools_impl_error_stopped
+    "export_format_unavailable" -> R.string.os_feature_pagetools_impl_error_export_format
+    "export_pdf_document_format" -> R.string.os_feature_pagetools_impl_error_export_pdf_only
     else -> R.string.os_feature_pagetools_impl_error_generic
 }

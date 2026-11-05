@@ -66,6 +66,17 @@ interface DocumentDao {
     @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NULL AND isDraft = 0")
     fun observeLiveCount(): Flow<Int>
 
+    /**
+     * The ids of the live documents, and nothing else (X7-019): what a search needs to tell whether a hit's document is live, without
+     * reading every row of the library for each query.
+     */
+    @Query("SELECT id FROM document WHERE trashedAt IS NULL AND isDraft = 0")
+    suspend fun liveIds(): List<String>
+
+    /** The live documents among [ids] (X7-019): the few a search's hits name. The caller keeps [ids] under SQLite's bound-value limit. */
+    @Query("SELECT * FROM document WHERE id IN (:ids) AND trashedAt IS NULL AND isDraft = 0")
+    suspend fun liveByIds(ids: List<String>): List<DocumentEntity>
+
     /** How many documents there are in each state, for the diagnostics screen (M1 1.25-02). */
     @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NULL AND isDraft = 0")
     suspend fun countLive(): Int
@@ -75,6 +86,10 @@ interface DocumentDao {
 
     @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NOT NULL")
     suspend fun countTrashed(): Int
+
+    /** The trashed documents [observeTrash] lists: a document with no pages left (a merge's leftover) is not listed, so it is not counted. */
+    @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NOT NULL AND pageCount > 0")
+    fun observeTrashedCount(): Flow<Int>
 
     @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM document")
     fun observeTotalBytes(): Flow<Long>
@@ -88,16 +103,21 @@ interface DocumentDao {
     @Update
     suspend fun update(document: DocumentEntity)
 
-    /** A rename by the person: the title is theirs from now on, so automatic naming leaves it alone (M1 2.3-04). */
-    @Query("UPDATE document SET title = :title, updatedAt = :updatedAt, titleLocked = 1 WHERE id = :id")
-    suspend fun rename(id: String, title: String, updatedAt: Long)
+    /**
+     * A rename by the person: the title is theirs from now on, so automatic naming leaves it alone (M1 2.3-04). [sortTitle] is
+     * `NameSortKey.of(title)` (schema 29): the Name sort reads it, so it is written with the title.
+     */
+    @Query("UPDATE document SET title = :title, sortTitle = :sortTitle, updatedAt = :updatedAt, titleLocked = 1 WHERE id = :id")
+    suspend fun rename(id: String, title: String, sortTitle: String, updatedAt: Long)
 
     /**
      * The automatic name. It writes only while the title is unlocked, so a rename that lands in the meantime is never
      * overwritten; returns the rows changed, which is 0 when the document was locked.
      */
-    @Query("UPDATE document SET title = :title, updatedAt = :updatedAt WHERE id = :id AND titleLocked = 0")
-    suspend fun renameAutomatically(id: String, title: String, updatedAt: Long): Int
+    @Query(
+        "UPDATE document SET title = :title, sortTitle = :sortTitle, updatedAt = :updatedAt WHERE id = :id AND titleLocked = 0",
+    )
+    suspend fun renameAutomatically(id: String, title: String, sortTitle: String, updatedAt: Long): Int
 
     /** The titles of the live documents other than [id], which the `{counter}` token steps past. */
     @Query("SELECT title FROM document WHERE id != :id AND trashedAt IS NULL")
@@ -115,6 +135,9 @@ interface DocumentDao {
     /**
      * Recounts a scan from its pages. A PDF document has no page rows: its count and cover were written when it was imported
      * ([setPdfDetails]), and a recount from pages would wipe them, so the kind decides which counts are the pages'.
+     *
+     * A write that moves the document's time is a change to its content, so the size of its last export no longer holds and is
+     * cleared (schema 29); a cache write that keeps the time keeps it. In SQLite the right-hand `updatedAt` is the row's old value.
      */
     @Query(
         """
@@ -125,6 +148,7 @@ interface DocumentDao {
             coverThumb = CASE WHEN kind = 'PDF' THEN coverThumb ELSE (
                 SELECT thumbPath FROM page WHERE page.documentId = document.id ORDER BY pageIndex ASC LIMIT 1
             ) END,
+            exportSizeBytes = CASE WHEN updatedAt = :updatedAt THEN exportSizeBytes ELSE NULL END,
             updatedAt = :updatedAt
         WHERE id = :id
         """,
@@ -151,13 +175,16 @@ interface DocumentDao {
      * Sets a PDF document's page count and file size (phase 3.5). A PDF document has no page rows, so [refreshCounters] would
      * count it as empty; its counts come from its file instead.
      */
-    @Query("UPDATE document SET pageCount = :pageCount, sizeBytes = :sizeBytes, updatedAt = :updatedAt WHERE id = :id")
+    @Query(
+        "UPDATE document SET pageCount = :pageCount, sizeBytes = :sizeBytes, exportSizeBytes = NULL, updatedAt = :updatedAt " +
+            "WHERE id = :id",
+    )
     suspend fun setPdfCounts(id: String, pageCount: Int, sizeBytes: Long, updatedAt: Long)
 
     /** A PDF document's page count, size and cover, written once when it is imported (M3 3.1, FR-CAP-012). */
     @Query(
         "UPDATE document SET pageCount = :pageCount, sizeBytes = :sizeBytes, coverThumb = :coverThumb, " +
-            "updatedAt = :updatedAt WHERE id = :id",
+            "exportSizeBytes = NULL, updatedAt = :updatedAt WHERE id = :id",
     )
     suspend fun setPdfDetails(id: String, pageCount: Int, sizeBytes: Long, coverThumb: String?, updatedAt: Long)
 
@@ -429,10 +456,11 @@ interface DocumentDao {
      * almost always on its first page, so it is looked for a few pages at a time rather than by reading every page's text.
      */
     @Query(
-        "SELECT pt.text FROM page_text pt JOIN page p ON p.id = pt.pageId " +
+        "SELECT pt.text AS text, o.meanConfidence AS meanConfidence FROM page_text pt " +
+            "JOIN page p ON p.id = pt.pageId LEFT JOIN ocr_result o ON o.pageId = pt.pageId " +
             "WHERE pt.documentId = :documentId ORDER BY p.pageIndex ASC LIMIT :limit OFFSET :offset",
     )
-    suspend fun pageTextsFrom(documentId: String, limit: Int, offset: Int): List<String>
+    suspend fun pageTextsFrom(documentId: String, limit: Int, offset: Int): List<PageOcrTextRow>
 
     /** Live documents that have recognised text but no first line yet: the library's backfill works through these in batches. */
     @Query(
@@ -447,7 +475,57 @@ interface DocumentDao {
             "WHERE trashedAt IS NULL AND isDraft = 0 GROUP BY docType",
     )
     fun observeTypeCounts(): Flow<List<DocumentTypeCountRow>>
+
+    // ------------------------------------------------------------ schema 29: PDF copies, import hashes, export sizes
+
+    /**
+     * The live PDF copies made from [scanId] (A14-007), the most recently changed first. Normally one; a copy put back from Trash
+     * can make two, and the newest is the one the tools reuse.
+     */
+    @Query(
+        "SELECT * FROM document WHERE pdfCopyOf = :scanId AND trashedAt IS NULL AND isDraft = 0 " +
+            "ORDER BY updatedAt DESC, id ASC",
+    )
+    suspend fun pdfCopiesOf(scanId: String): List<DocumentEntity>
+
+    /**
+     * Links [id] to the scan it was made from, built from the scan as it was at [sourceAt] (the scan's `updatedAt`); a null [scanId]
+     * unlinks it. Leaves `updatedAt` alone: the link is bookkeeping, not a change the person made.
+     */
+    @Query("UPDATE document SET pdfCopyOf = :scanId, pdfCopySourceAt = :sourceAt WHERE id = :id")
+    suspend fun setPdfCopyOf(id: String, scanId: String?, sourceAt: Long?)
+
+    /** The live documents imported from a file with one of [hashes] (A9-D01). Callers pass at most a few hundred at a time. */
+    @Query("SELECT * FROM document WHERE contentSha256 IN (:hashes) AND trashedAt IS NULL AND isDraft = 0")
+    suspend fun withContentHashes(hashes: List<String>): List<DocumentEntity>
+
+    /** Records the hash of the file a document was imported from. Leaves `updatedAt` alone. */
+    @Query("UPDATE document SET contentSha256 = :sha256 WHERE id = :id")
+    suspend fun setContentHash(id: String, sha256: String)
+
+    /**
+     * The live PDF documents imported before hashes were kept (no hash yet): the candidates the duplicate check hashes on demand,
+     * and only when a file of the same size is being imported (A9-D01).
+     */
+    @Query(
+        "SELECT id FROM document WHERE kind = 'PDF' AND sourceMode = 'import' AND contentSha256 IS NULL " +
+            "AND trashedAt IS NULL AND isDraft = 0",
+    )
+    suspend fun unhashedPdfImports(): List<String>
+
+    /** Records the size of the export just built for [id] (A10-104). Leaves `updatedAt` alone: building an export changes nothing. */
+    @Query("UPDATE document SET exportSizeBytes = :bytes WHERE id = :id")
+    suspend fun setExportSize(id: String, bytes: Long?)
 }
+
+/**
+ * One page's recognised text and how sure the recogniser was of it (`ocr_result.meanConfidence`, 0 to 1). [meanConfidence] is null for a
+ * page with no recognition record, such as a PDF's own text layer, whose text is not a guess.
+ */
+data class PageOcrTextRow(
+    val text: String,
+    val meanConfidence: Float?,
+)
 
 /** One row of [DocumentDao.observeTypeCounts]: a document type's id and how many live documents have it. */
 data class DocumentTypeCountRow(
@@ -484,11 +562,16 @@ internal object LibraryFilterSql {
  * The library's ordering, as one `ORDER BY` that Room can compile: each key has an ascending and a descending term, and only the
  * term for the chosen key and direction is non-null, so the others sort as ties. The newest change breaks every tie, then the id,
  * so an order is total and a page never repeats or skips a document.
+ *
+ * Name sorts by the stored `sortTitle` (schema 29, A14b-006), which orders accented and non-Latin names as a person reads them and
+ * numbers by their value; `COLLATE NOCASE` folded A to Z only. Two titles with one key ("Café", "cafe") then sort by the title itself.
  */
 internal object LibraryOrder {
     const val CLAUSE: String =
-        "CASE WHEN :sortKey = 'NAME' AND :descending = 0 THEN d.title END COLLATE NOCASE ASC, " +
-            "CASE WHEN :sortKey = 'NAME' AND :descending = 1 THEN d.title END COLLATE NOCASE DESC, " +
+        "CASE WHEN :sortKey = 'NAME' AND :descending = 0 THEN d.sortTitle END ASC, " +
+            "CASE WHEN :sortKey = 'NAME' AND :descending = 0 THEN d.title END ASC, " +
+            "CASE WHEN :sortKey = 'NAME' AND :descending = 1 THEN d.sortTitle END DESC, " +
+            "CASE WHEN :sortKey = 'NAME' AND :descending = 1 THEN d.title END DESC, " +
             "CASE WHEN :sortKey = 'CREATED' AND :descending = 0 THEN d.createdAt END ASC, " +
             "CASE WHEN :sortKey = 'CREATED' AND :descending = 1 THEN d.createdAt END DESC, " +
             "CASE WHEN :sortKey = 'MODIFIED' AND :descending = 0 THEN d.updatedAt END ASC, " +

@@ -57,6 +57,7 @@ class RecipeRunSetupViewModelTest {
         documents = FakeRecipeDocuments(
             titles = mapOf("d1" to "One", "d2" to "Two", "scan" to "A scan"),
             files = mapOf("d1" to File("/library/d1.pdf"), "d2" to File("/library/d2.pdf")),
+            exports = mapOf("scan" to File("/cache/exports/scan.pdf")),
         )
     }
 
@@ -75,14 +76,14 @@ class RecipeRunSetupViewModelTest {
     )
 
     @Test
-    fun `a copy counts the PDFs it takes and the documents it leaves out`() = runTest {
-        val state = viewModel("smaller", listOf("d1", "d2", "scan")).state.value
+    fun `a copy takes the PDFs and the scans, and leaves out only the documents the library does not have`() = runTest {
+        val state = viewModel("smaller", listOf("d1", "d2", "scan", "gone")).state.value
 
         assertThat(state.loading).isFalse()
         assertThat(state.recipeName).isEqualTo("Smaller")
         assertThat(state.makesCopies).isTrue()
-        assertThat(state.chosen).isEqualTo(3)
-        assertThat(state.runnable).isEqualTo(2)
+        assertThat(state.chosen).isEqualTo(4)
+        assertThat(state.runnable).isEqualTo(3)
         assertThat(state.skipped).isEqualTo(1)
         assertThat(state.needsPassword).isFalse()
     }
@@ -134,8 +135,20 @@ class RecipeRunSetupViewModelTest {
     }
 
     @Test
-    fun `a copy with no PDF to run on starts nothing and says so`() = runTest {
+    fun `a scan is exported to a PDF for the run, and the run takes that file`() = runTest {
         val viewModel = viewModel("smaller", listOf("scan"))
+        assertThat(viewModel.state.value.runnable).isEqualTo(1)
+
+        viewModel.onAction(RecipeRunSetupAction.Start)
+
+        val (_, runDocuments) = host.created.single()
+        assertThat(runDocuments.map { it.documentId }).containsExactly("scan")
+        assertThat(runDocuments.single().sourcePath).isEqualTo(File("/cache/exports/scan.pdf").absolutePath)
+    }
+
+    @Test
+    fun `a copy of a document the library does not have starts nothing and says so`() = runTest {
+        val viewModel = viewModel("smaller", listOf("gone"))
         assertThat(viewModel.state.value.runnable).isEqualTo(0)
 
         viewModel.onAction(RecipeRunSetupAction.Start)
@@ -163,7 +176,7 @@ class RecipeRunSetupViewModelTest {
         val offered = viewModel.state.value
         assertThat(offered.choosing).isTrue()
         assertThat(offered.recent.map { it.id }).containsExactly("d1", "d2", "scan")
-        assertThat(offered.recent.first { it.id == "scan" }.isPdf).isFalse()
+        assertThat(offered.recent.first { it.id == "scan" }.copyable).isTrue()
         assertThat(offered.runnable).isEqualTo(0)
 
         viewModel.onAction(RecipeRunSetupAction.Toggle("d2"))

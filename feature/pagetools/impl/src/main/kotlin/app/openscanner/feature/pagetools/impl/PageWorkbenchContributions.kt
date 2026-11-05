@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
-import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.PdfWorkbenchRoute
 import app.openscanner.core.navigation.ToolDescriptor
@@ -33,6 +32,12 @@ class PageWorkbenchTool : ToolDescriptor {
     override val icon: ImageVector = OsIcons.Pages
     override val order: Int = 10
 
+    /** Opens in the grid with the document the person is looking at, when All tools is opened from a document (A12c-404). */
+    override val takesOptionalDocument: Boolean = true
+
+    /** The grid reads a PDF file: a scan chosen for it goes through the PDF copy step first, not into a "needs a copy" error (A6-017). */
+    override val needsPdf: Boolean = true
+
     override fun routeFor(documentId: String?): NavKey = PdfWorkbenchRoute(documentId = documentId)
 }
 
@@ -44,7 +49,9 @@ object WorkbenchPdfAction : DocumentAction {
     override val order: Int = 10
     override val labelRes: Int = R.string.os_feature_pagetools_impl_action_workbench
     override val icon: ImageVector get() = OsIcons.Pages
-    // The grid reads the document's PDF file, which a scan the app made does not have.
-    override fun isAvailable(document: Document): Boolean = document.kind == DocumentKind.PDF
+    // The grid reads the document's PDF file, which a scan the app made does not have. A scan is offered it and goes through the PDF copy
+    // step first (needsPdf), so Organize pages is the top tile for a scan too, as the ranking has it (A6-017).
+    override val needsPdf: Boolean = true
+    override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey = PdfWorkbenchRoute(documentId = document.id.value)
 }

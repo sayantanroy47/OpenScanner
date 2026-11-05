@@ -22,11 +22,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
@@ -73,7 +75,41 @@ fun PdfStructureScreen(
         key = "pdf-structure-${documentId.value}-${section.name}",
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    PdfStructureContent(state = state, onAction = viewModel::onAction, onBack = onBack, modifier = modifier)
+    // Bookmarks edited and not saved are not lost to a leave by mistake: the person is asked first (A5-015).
+    var confirmLeave by rememberSaveable { mutableStateOf(false) }
+    PdfStructureContent(
+        state = state,
+        onAction = viewModel::onAction,
+        onBack = {
+            if (state.bookmarksDirty) {
+                confirmLeave = true
+            } else {
+                onBack()
+            }
+        },
+        modifier = modifier,
+    )
+    if (state.confirmProposal) {
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_pdfstructure_impl_proposal_title),
+            consequence = stringResource(R.string.os_feature_pdfstructure_impl_proposal_consequence),
+            confirmLabel = stringResource(R.string.os_feature_pdfstructure_impl_proposal_confirm),
+            onConfirm = { viewModel.onAction(PdfStructureAction.ConfirmProposal) },
+            onDismiss = { viewModel.onAction(PdfStructureAction.KeepBookmarks) },
+        )
+    }
+    if (confirmLeave) {
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_pdfstructure_impl_leave_title),
+            consequence = stringResource(R.string.os_feature_pdfstructure_impl_leave_consequence),
+            confirmLabel = stringResource(R.string.os_feature_pdfstructure_impl_leave_confirm),
+            onConfirm = {
+                confirmLeave = false
+                onBack()
+            },
+            onDismiss = { confirmLeave = false },
+        )
+    }
 }
 
 private fun extrasOf(documentId: DocumentId, section: PdfStructureSection): CreationExtras = MutableCreationExtras().apply {
@@ -225,6 +261,15 @@ fun PdfStructureContent(
                                 onClick = { onAction(PdfStructureAction.DiscardProposal) },
                             )
                         }
+                        if (renaming != null) {
+                            OsTextButton(
+                                text = stringResource(R.string.os_feature_pdfstructure_impl_bookmark_rename_cancel),
+                                onClick = {
+                                    renaming = null
+                                    bookmarkTitle = ""
+                                },
+                            )
+                        }
                         if (state.undoable) {
                             OsTextButton(
                                 text = stringResource(R.string.os_feature_pdfstructure_impl_undo),
@@ -272,7 +317,11 @@ fun PdfStructureContent(
                     PdfStructureSection.SEARCHABLE -> SidecarSwitches(state = state, onAction = onAction)
                     PdfStructureSection.BOOKMARKS -> OutlineEditor(
                         state = state,
-                        onAction = onAction,
+                        // A move, indent or delete changes which bookmark each index names, so a rename begun before it is dropped.
+                        onAction = { action ->
+                            if (action is PdfStructureAction.EditBookmark && action.edit !is BookmarkEdit.Rename) renaming = null
+                            onAction(action)
+                        },
                         onRename = { index, entry ->
                             renaming = index
                             bookmarkTitle = entry.title
@@ -332,8 +381,9 @@ private fun jobFor(
         )
 
         state.section == PdfStructureSection.SEARCHABLE && searchable is SearchableResult.Done -> WorkbenchJob.Done(
-            title = stringResource(
-                R.string.os_feature_pdfstructure_impl_searchable_done,
+            title = pluralStringResource(
+                R.plurals.os_feature_pdfstructure_impl_searchable_done,
+                searchable.pagesRead.size,
                 searchable.pagesRead.size,
                 searchable.pagesKept,
             ),
@@ -364,7 +414,7 @@ private fun SectionPage(state: PdfStructureUiState, modifier: Modifier = Modifie
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = stringResource(R.string.os_feature_pdfstructure_impl_pages_figure, state.pageCount),
+                text = pluralStringResource(R.plurals.os_feature_pdfstructure_impl_pages_figure, state.pageCount, state.pageCount),
                 style = MaterialTheme.typography.headlineMedium,
                 color = OsTheme.colors.ink,
             )
@@ -600,7 +650,11 @@ private fun SectionNotes(state: PdfStructureUiState) {
     }
     if (state.section == PdfStructureSection.BOOKMARKS && state.unmappedBookmarks > 0) {
         Text(
-            text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_unmapped, state.unmappedBookmarks),
+            text = pluralStringResource(
+                R.plurals.os_feature_pdfstructure_impl_bookmarks_unmapped,
+                state.unmappedBookmarks,
+                state.unmappedBookmarks,
+            ),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(horizontal = OsSpacing.md, vertical = OsSpacing.xxs),

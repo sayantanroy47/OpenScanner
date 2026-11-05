@@ -108,6 +108,18 @@ class AutomationKeyTrashTest {
         assertThat(items.snapshot).isEmpty()
     }
 
+    @Test
+    fun `a key whose Trash row cannot be written is not left behind in the vault`() = runTest {
+        val failing = AutomationKeyTrash(vault = vault, trash = { error("Trash is unavailable") }, titleOfOldKey = { "Old automation key" })
+        vault.write(AutomationKey.VAULT_NAME, AutomationKey.generate())
+        val before = vault.read(AutomationKey.VAULT_NAME)
+
+        assertThat(runCatching { failing.replace() }.isFailure).isTrue()
+
+        assertThat(vault.names()).containsExactly(AutomationKey.VAULT_NAME)
+        assertThat(vault.read(AutomationKey.VAULT_NAME)).isEqualTo(before)
+    }
+
     private class MemoryVault : SecretVault {
         private val values = mutableMapOf<String, String>()
 
@@ -120,5 +132,7 @@ class AutomationKeyTrashTest {
         override fun delete(name: String) {
             values.remove(name)
         }
+
+        fun names(): Set<String> = values.keys.toSet()
     }
 }

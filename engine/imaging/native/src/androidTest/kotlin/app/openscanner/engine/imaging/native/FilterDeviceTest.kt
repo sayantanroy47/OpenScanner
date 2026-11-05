@@ -9,6 +9,7 @@ import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.FilterIds
 import app.openscanner.core.model.FilterRef
+import app.openscanner.engine.imaging.PageLighting
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -137,6 +138,47 @@ class FilterDeviceTest {
             runBlocking { ops().applyFilter(page(), FilterRef(FilterIds.MAGIC_COLOR), Adjustments(detail = 0.4f)) }
         assertArrayEquals(first.jpeg, second.jpeg)
     }
+
+    @Test
+    fun a_colour_look_divides_out_the_shadow_models_lighting_first_and_only_a_colour_look() {
+        // SH1: a stand-in model that answers the page's own left-to-right light (0.5 to 1) as its lighting.
+        var asked = 0
+        val lighting = object : PageLighting {
+            override val size = 16
+
+            override fun lightingOf(input: FloatArray): FloatArray {
+                asked++
+                return FloatArray(3 * size * size) { i -> 0.5f + 0.5f * ((i % size) + 0.5f) / size }
+            }
+        }
+        val modelled = AndroidImageOps(DefaultAppDispatchers(), pageLighting = lighting)
+        val withModel =
+            decode(runBlocking { modelled.applyFilter(page(), FilterRef(FilterIds.MAGIC_COLOR), Adjustments()) }.jpeg)
+        assertEquals(1, asked)
+        // The paper on the dark side comes out as bright as on the lit side.
+        val left = luma(withModel.getPixel(20, 40))
+        val right = luma(withModel.getPixel(580, 40))
+        assertTrue("left $left right $right", abs(left - right) <= 8)
+        // A grey look never asks the model.
+        runBlocking { modelled.applyFilter(page(), FilterRef(FilterIds.RECEIPT), Adjustments()) }
+        assertEquals(1, asked)
+        // A model with no answer leaves the look exactly as the classic pass makes it.
+        val silent = object : PageLighting {
+            override val size = 16
+
+            override fun lightingOf(input: FloatArray): FloatArray? = null
+        }
+        val classic = runBlocking { ops().applyFilter(page(), FilterRef(FilterIds.MAGIC_COLOR), Adjustments()) }
+        val fallback = runBlocking {
+            AndroidImageOps(DefaultAppDispatchers(), pageLighting = silent)
+                .applyFilter(page(), FilterRef(FilterIds.MAGIC_COLOR), Adjustments())
+        }
+        assertArrayEquals(classic.jpeg, fallback.jpeg)
+    }
+
+    private fun luma(pixel: Int) = (77 * Color.red(pixel) + 150 * Color.green(pixel) + 29 * Color.blue(pixel)) shr 8
+
+    private fun abs(v: Int) = kotlin.math.abs(v)
 
     @Test
     fun the_analysis_sees_colour_in_a_tinted_page_and_none_in_a_grey_one() = runBlocking {

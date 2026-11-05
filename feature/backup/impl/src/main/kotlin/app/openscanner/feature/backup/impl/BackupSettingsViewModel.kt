@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.launchSafely
 import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.feature.sendto.api.UploadDestination
@@ -18,7 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** An upload destination scheduled backups can go to. */
@@ -68,11 +68,11 @@ class BackupSettingsViewModel(
         // A restore is mentioned for two weeks: long enough to be read after the restart, not forever.
         val lastRestore = PendingRestore.lastOutcome(context)
             ?.takeIf { (_, at) -> System.currentTimeMillis() - at < NOTICE_MILLIS }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("BackupSettingsViewModel.init") {
             val found = withContext(dispatchers.io) { store.passphrase() != null }
             passphraseSet.update { it || found }
         }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("BackupSettingsViewModel.init") {
             combine(store.settings.flow, passphraseSet) { settings, hasPassphrase ->
                 BackupSettingsState(settings, hasPassphrase, targets, lastRestore)
             }.collect { _state.value = it }
@@ -82,7 +82,7 @@ class BackupSettingsViewModel(
     /** Sets the schedule. Anything but off needs the passphrase set first. */
     fun setSchedule(schedule: BackupSchedule) {
         if (schedule != BackupSchedule.OFF && !passphraseSet.value) return
-        viewModelScope.launch {
+        viewModelScope.launchSafely("BackupSettingsViewModel.setSchedule") {
             if (schedule == BackupSchedule.OFF) {
                 withContext(dispatchers.io) { store.clearPassphrase() }
                 store.clearPending()
@@ -98,7 +98,7 @@ class BackupSettingsViewModel(
      */
     fun setPassphrase(passphrase: String, then: BackupSchedule? = null) {
         if (PassphraseStrength.of(passphrase) == PassphraseStrength.TOO_SHORT) return
-        viewModelScope.launch {
+        viewModelScope.launchSafely("BackupSettingsViewModel.setPassphrase") {
             withContext(dispatchers.io) { store.setPassphrase(passphrase) }
             passphraseSet.value = true
             if (then != null) setSchedule(then)
@@ -107,13 +107,13 @@ class BackupSettingsViewModel(
 
     /** Scheduled backups go to [folderUri], a tree whose grant the picker persisted. */
     fun setFolder(folderUri: String) {
-        viewModelScope.launch { update { it.copy(folderUri = folderUri, destinationId = null) } }
+        viewModelScope.launchSafely("BackupSettingsViewModel.setFolder") { update { it.copy(folderUri = folderUri, destinationId = null) } }
     }
 
     /** Scheduled backups go to the upload destination [id]. */
     fun setDestination(id: String) {
         if (_state.value.targets.none { it.id == id }) return
-        viewModelScope.launch { update { it.copy(destinationId = id) } }
+        viewModelScope.launchSafely("BackupSettingsViewModel.setDestination") { update { it.copy(destinationId = id) } }
     }
 
     private suspend fun update(transform: (BackupSettings) -> BackupSettings) {

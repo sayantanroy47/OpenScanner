@@ -75,6 +75,25 @@ class RecipeEngineTest {
     }
 
     @Test
+    fun `a run the worker gives up on is ended, with the documents it had not finished failed`() = runTest {
+        val documents = sourceDocuments(sources, 3)
+        val engine = cleanEngine()
+        engine.create("run-abandon", recipe, documents)
+
+        engine.abandon("run-abandon", RecipeEngine.REASON_STEP_FAILED)
+
+        val persisted = store.load("run-abandon")!!
+        assertThat(persisted.finished).isTrue()
+        assertThat(persisted.items.map { it.state })
+            .containsExactly(RecipeItemState.FAILED, RecipeItemState.FAILED, RecipeItemState.FAILED).inOrder()
+        assertThat(persisted.items.map { it.reasonKey }.distinct()).containsExactly(RecipeEngine.REASON_STEP_FAILED)
+        assertThat(engine.progressOf("run-abandon")).isEqualTo(3 to 3)
+        // A run that was ended is not run again when it is resumed: nothing ran, and nothing runs now.
+        engine.resume("run-abandon")
+        assertThat(log).isEmpty()
+    }
+
+    @Test
     fun `a step that fails ends only its own document, and the rest of the batch runs`() = runTest {
         val documents = sourceDocuments(sources, 50)
         val failing = ScriptedStep("b", log) {
@@ -120,6 +139,16 @@ class RecipeEngineTest {
         assertThat(summary.failed).isEqualTo(1)
         assertThat(summary.items.single { it.state == RecipeItemState.FAILED }.reasonKey).isEqualTo(RecipeEngine.REASON_PUBLISH_FAILED)
         assertThat(files.published.map { it.first }).containsExactly("doc0", "doc2", "doc3").inOrder()
+    }
+
+    @Test
+    fun `a publish that fails leaves no working copy behind, since a failed document is never resumed`() = runTest {
+        val documents = sourceDocuments(sources, 2)
+        files.failPublishFor = setOf("doc0")
+
+        cleanEngine().start("run-publish-copy", recipe, documents)
+
+        assertThat(files.workFile("run-publish-copy", "doc0").exists()).isFalse()
     }
 
     @Test

@@ -82,6 +82,11 @@ class SearchFilterTest {
     }
 
     @Test
+    fun `a date or version written with dots is not an amount`() {
+        assertThat(MoneyText.amountsIn("Issued 24.10.2025, version 1.2.3, paid 12.50")).containsExactly(12.5)
+    }
+
+    @Test
     fun `a full stop that ends the sentence is not part of a currency amount`() {
         assertThat(MoneyText.amountsIn("Paid \$1,234.56.")).containsExactly(1234.56)
     }
@@ -100,5 +105,44 @@ class SearchFilterTest {
     fun `text with no digits has no money value`() {
         assertThat(MoneyText.parse("abc")).isNull()
         assertThat(MoneyText.parse("")).isNull()
+    }
+
+    @Test
+    fun `a whole number straight after a total word is the amount`() {
+        assertThat(MoneyText.amountsIn("TOTAL 500")).containsExactly(500.0)
+        assertThat(MoneyText.amountsIn("Amount: 1200")).containsExactly(1200.0)
+        assertThat(MoneyText.amountsIn("Total TTC 75")).containsExactly(75.0)
+        assertThat(MoneyText.amountsIn("Gesamt=20")).containsExactly(20.0)
+    }
+
+    @Test
+    fun `a year, a date, a count or an invoice number is not the amount of a total word`() {
+        assertThat(MoneyText.amountsIn("Total 2025")).isEmpty()
+        assertThat(MoneyText.amountsIn("Total 24.10.2025")).isEmpty()
+        assertThat(MoneyText.amountsIn("Total 2025-01-05")).isEmpty()
+        assertThat(MoneyText.amountsIn("Total 3 pages")).isEmpty()
+        assertThat(MoneyText.amountsIn("Invoice number 500")).isEmpty()
+        assertThat(MoneyText.amountsIn("Invoice 500 total")).isEmpty()
+    }
+
+    @Test
+    fun `an excluded word leaves out a document that holds it and keeps one that does not`() {
+        val exclude = SearchFilter.Exclude("IKEA", "without IKEA")
+
+        assertThat(exclude.matches(receipt.copy(foundWords = setOf("ikea")))).isFalse()
+        assertThat(exclude.matches(receipt.copy(foundWords = emptySet()))).isTrue()
+    }
+
+    @Test
+    fun `an excluded word is found without capitals or accents, as the search folds the text`() {
+        assertThat(WordText.fold("Café IKEA")).isEqualTo("cafe ikea")
+
+        val exclude = SearchFilter.Exclude("Café", "without Café")
+        assertThat(exclude.matches(receipt.copy(foundWords = setOf(WordText.fold("Café"))))).isFalse()
+    }
+
+    @Test
+    fun `a document whose text was never read is left out by an exclusion, as an amount filter leaves it out`() {
+        assertThat(SearchFilter.Exclude("IKEA", "without IKEA").matches(receipt.copy(foundWords = null))).isFalse()
     }
 }

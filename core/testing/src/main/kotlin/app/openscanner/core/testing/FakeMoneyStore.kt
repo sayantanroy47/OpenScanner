@@ -32,14 +32,14 @@ class FakeMoneyStore {
 
         override suspend fun category(id: String): ExpenseCategoryEntity? = categoryRows.value[id]
 
-        override suspend fun categoryNamed(name: String): ExpenseCategoryEntity? =
-            categoryRows.value.values.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        override suspend fun categoriesWithSortKey(sortKey: String): List<ExpenseCategoryEntity> =
+            categoryRows.value.values.filter { it.sortKey == sortKey }.sortedWith(compareBy({ it.name }, { it.id }))
 
         override suspend fun seedCategories(categories: List<ExpenseCategoryEntity>) {
             val next = LinkedHashMap(categoryRows.value)
             categories.forEach { row ->
                 // The unique index on the name is case-sensitive, so the fake matches it exactly. The repository's case-insensitive
-                // check runs before the insert, through categoryNamed, which the SQL answers with COLLATE NOCASE.
+                // check runs before the insert, through the sort key (schema 29) and NameSortKey.sameName.
                 val clashingName = next.values.any { it.name == row.name && it.id != row.id }
                 if (!next.containsKey(row.id) && !clashingName) next[row.id] = row
             }
@@ -53,10 +53,10 @@ class FakeMoneyStore {
             categoryRows.value = current + (category.id to category)
         }
 
-        override suspend fun renameCategory(id: String, name: String) {
+        override suspend fun renameCategory(id: String, name: String, sortKey: String) {
             val current = categoryRows.value
             val row = current[id] ?: return
-            categoryRows.value = current + (id to row.copy(name = name))
+            categoryRows.value = current + (id to row.copy(name = name).apply { this.sortKey = sortKey })
         }
 
         override suspend fun deleteCategory(id: String) {
@@ -138,7 +138,7 @@ class FakeMoneyStore {
 
     /** The categories the way the query sorts them: by sort order, then by name without regard to case. */
     private fun sortedCategories(rows: Collection<ExpenseCategoryEntity>): List<ExpenseCategoryEntity> =
-        rows.sortedWith(compareBy<ExpenseCategoryEntity> { it.sortOrder }.thenBy { it.name.lowercase() })
+        rows.sortedWith(compareBy<ExpenseCategoryEntity> { it.sortOrder }.thenBy { it.sortKey }.thenBy { it.name }.thenBy { it.id })
 
     private fun ledgerBetween(
         rows: Collection<ExpenseEntryEntity>,

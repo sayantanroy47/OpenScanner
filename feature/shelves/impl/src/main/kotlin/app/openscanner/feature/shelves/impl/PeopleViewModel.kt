@@ -16,13 +16,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 
 /** The people, pets, vehicles and homes the library knows, and whether the last add failed. */
 data class PeopleUiState(
     val people: List<Person> = emptyList(),
     val loaded: Boolean = false,
     val failed: Boolean = false,
+    /** How many adds were saved; a screen clears its form when this moves (A9c-DEF03). */
+    val added: Int = 0,
 )
 
 /** What the person can do on the people screen. */
@@ -46,9 +48,16 @@ class PeopleViewModel(
     private val people: PersonRepository,
 ) : ViewModel() {
     private val failed = MutableStateFlow(false)
+    private val added = MutableStateFlow(0)
 
-    val state: StateFlow<PeopleUiState> = combine(people.observeAll(), failed) { list, broken ->
-        PeopleUiState(people = list, loaded = true, failed = broken)
+    /** A save that worked counts in [added], so the screen clears its form; one that failed keeps the text and says so. */
+    private fun recordAdd(saved: Boolean) {
+        failed.value = !saved
+        if (saved) added.update { it + 1 }
+    }
+
+    val state: StateFlow<PeopleUiState> = combine(people.observeAll(), failed, added) { list, broken, saved ->
+        PeopleUiState(people = list, loaded = true, failed = broken, added = saved)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -57,8 +66,8 @@ class PeopleViewModel(
 
     fun onAction(action: PeopleAction) {
         when (action) {
-            is PeopleAction.Add -> viewModelScope.launch {
-                failed.value = !people.create(action.name, action.kind).isSuccess
+            is PeopleAction.Add -> guardedLaunch(onFailed = { failed.value = true }) {
+                recordAdd(people.create(action.name, action.kind).isSuccess)
             }
 
             PeopleAction.DismissError -> failed.value = false

@@ -91,6 +91,10 @@ data class PdfStructureUiState(
     val unmappedBookmarks: Int = 0,
     val autoBookmarksOffered: Boolean = false,
     val proposal: List<OutlineEntry>? = null,
+    /** True when the bookmarks on the screen have been changed and not saved (A5-015): leaving or replacing them asks first. */
+    val bookmarksDirty: Boolean = false,
+    /** True while the person is asked whether the suggested bookmarks should replace their unsaved edits (A5-015). */
+    val confirmProposal: Boolean = false,
     val labelRanges: List<PageLabelRange> = emptyList(),
     val message: PdfStructureMessage? = null,
 )
@@ -124,6 +128,12 @@ sealed interface PdfStructureAction {
     data object GenerateBookmarks : PdfStructureAction
 
     data object UseProposal : PdfStructureAction
+
+    /** The person confirmed that the suggested bookmarks replace their unsaved edits (A5-015). */
+    data object ConfirmProposal : PdfStructureAction
+
+    /** The person kept their unsaved bookmarks; the suggestion is not used (A5-015). */
+    data object KeepBookmarks : PdfStructureAction
 
     data object DiscardProposal : PdfStructureAction
 
@@ -196,12 +206,26 @@ class PdfStructureViewModel(
             }
             is PdfStructureAction.AddBookmark -> addBookmark(action.title, action.page)
             is PdfStructureAction.EditBookmark -> _state.update {
-                it.copy(bookmarks = applyBookmarkEdit(it.bookmarks, action.edit), message = null)
+                it.copy(bookmarks = applyBookmarkEdit(it.bookmarks, action.edit), message = null, bookmarksDirty = true)
             }
             PdfStructureAction.GenerateBookmarks -> generateBookmarks()
+            // Suggested bookmarks replace the ones on the screen; when those have unsaved edits, the person is asked first (A5-015).
             PdfStructureAction.UseProposal -> _state.update { state ->
-                state.copy(bookmarks = state.proposal ?: state.bookmarks, proposal = null)
+                if (state.bookmarksDirty) {
+                    state.copy(confirmProposal = true)
+                } else {
+                    state.copy(bookmarks = state.proposal ?: state.bookmarks, proposal = null, bookmarksDirty = true)
+                }
             }
+            PdfStructureAction.ConfirmProposal -> _state.update { state ->
+                state.copy(
+                    bookmarks = state.proposal ?: state.bookmarks,
+                    proposal = null,
+                    bookmarksDirty = true,
+                    confirmProposal = false,
+                )
+            }
+            PdfStructureAction.KeepBookmarks -> _state.update { it.copy(confirmProposal = false) }
             PdfStructureAction.DiscardProposal -> _state.update { it.copy(proposal = null) }
             PdfStructureAction.SaveBookmarks -> launchWithFile { file ->
                 val result = actions.saveOutline(file, _state.value.bookmarks)
@@ -295,7 +319,13 @@ class PdfStructureViewModel(
             _state.update { it.copy(message = PdfStructureMessage.NO_PAGE) }
             return
         }
-        _state.update { it.copy(bookmarks = Outline.add(it.bookmarks, afterIndex = null, title = title, pageIndex = page), message = null) }
+        _state.update {
+            it.copy(
+                bookmarks = Outline.add(it.bookmarks, afterIndex = null, title = title, pageIndex = page),
+                message = null,
+                bookmarksDirty = true,
+            )
+        }
     }
 
     private fun addLabelRange(action: PdfStructureAction.AddLabelRange) {
@@ -319,7 +349,8 @@ class PdfStructureViewModel(
 
     private suspend fun reloadBookmarks(file: File) {
         val outline = actions.outline(file)
-        _state.update { it.copy(bookmarks = outline.entries, unmappedBookmarks = outline.unmapped) }
+        // What the file holds is what the screen shows now, so nothing is unsaved (A5-015).
+        _state.update { it.copy(bookmarks = outline.entries, unmappedBookmarks = outline.unmapped, bookmarksDirty = false) }
     }
 
     /** Runs [block] with the document's file, one action at a time, or reports that the file is missing. */

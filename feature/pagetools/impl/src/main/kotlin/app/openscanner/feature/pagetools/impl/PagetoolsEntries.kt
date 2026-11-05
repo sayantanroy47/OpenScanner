@@ -43,12 +43,19 @@ class PagetoolsEntries
             entry<PdfMergeRoute> { route ->
                 MergeScreen(
                     initialDocumentId = route.initialDocumentId?.let { DocumentId(it) },
+                    initialDocumentIds = route.documentIds.map { DocumentId(it) },
                     onBack = { back() },
                     onDone = { back() },
+                    onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
                 )
             }
             entry<PdfSplitRoute> { route ->
-                SplitScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
+                SplitScreen(
+                    documentId = DocumentId(route.documentId),
+                    onBack = { back() },
+                    onDone = { back() },
+                    onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
+                )
             }
             entry<PdfCompressRoute> { route ->
                 CompressScreen(
@@ -56,16 +63,27 @@ class PagetoolsEntries
                     onBack = { back() },
                     onDone = { back() },
                     onExpert = { navigator.goTo(PdfExpertCompressRoute(route.documentId)) },
+                    onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
                 )
             }
             entry<PdfExpertCompressRoute> { route ->
                 ExpertCompressScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
             }
             entry<PdfProtectRoute> { route ->
-                ProtectScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
+                ProtectScreen(
+                    documentId = DocumentId(route.documentId),
+                    onBack = { back() },
+                    onDone = { back() },
+                    onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
+                )
             }
             entry<PdfUnlockRoute> { route ->
-                UnlockScreen(documentId = DocumentId(route.documentId), onBack = { back() }, onDone = { back() })
+                UnlockScreen(
+                    documentId = DocumentId(route.documentId),
+                    onBack = { back() },
+                    onDone = { back() },
+                    onOpenDocument = { id -> navigator.goTo(DocumentRoute(id)) },
+                )
             }
             entry<PdfWorkbenchRoute> { route ->
                 PageWorkbenchScreen(

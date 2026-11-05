@@ -39,7 +39,7 @@ class IdPhotoExporter(
     suspend fun export(photo: PixelImage, preset: IdPhotoPreset): Exported? {
         val limit = preset.maxKb.toLong() * BYTES_PER_KB
         if (limit <= 0L) {
-            val jpeg = codec.encode(photo, TOP_QUALITY) ?: return null
+            val jpeg = encode(photo, TOP_QUALITY, preset) ?: return null
             return Exported(jpeg, TOP_QUALITY, fits = true, belowMinimum = jpeg.size < preset.minKb * BYTES_PER_KB)
         }
         val longEdge = maxOf(photo.width, photo.height)
@@ -57,7 +57,7 @@ class IdPhotoExporter(
         val encoded = HashMap<Int, ByteArray>()
         val base = ExportSpec(ExportFormat.JPG, quality = TOP_QUALITY, maxLongEdgePx = longEdge)
         val outcome = optimizer.fit(base, limit) { spec ->
-            val bytes = codec.encode(photo, spec.quality)
+            val bytes = encode(photo, spec.quality, preset)
             if (bytes == null) {
                 OsResult.failure(OsError.Failed("idphoto_encode"))
             } else {
@@ -71,6 +71,10 @@ class IdPhotoExporter(
             is SizeOptimizer.FitOutcome.Failed -> null
         }
     }
+
+    /** [photo] at [quality], with the preset's dpi in its header so it prints at the true size; the size is measured with the header in. */
+    private fun encode(photo: PixelImage, quality: Int, preset: IdPhotoPreset): ByteArray? =
+        codec.encode(photo, quality)?.let { JpegDensity.withDpi(it, preset.dpi) }
 
     private fun finish(encoded: Map<Int, ByteArray>, quality: Int, preset: IdPhotoPreset, fits: Boolean): Exported? {
         val jpeg = encoded[quality] ?: return null

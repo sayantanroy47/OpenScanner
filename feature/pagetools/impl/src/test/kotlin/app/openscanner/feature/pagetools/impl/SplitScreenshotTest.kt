@@ -32,7 +32,7 @@ class SplitScreenshotTest(private val variant: ThemeVariant) : PageToolScreensho
             add(testDocument("doc", "Report"))
             inspectAnswer = { _, _ -> PdfOpenResult.Opened(testInfo(5)) }
         }
-        val viewModel = SplitViewModel(id, tools)
+        val viewModel = SplitViewModel(id, tools, NoPageThumbnails)
         viewModel.onAction(SplitAction.SetRanges("1-2, 4"))
         screenshot.setContent {
             LocalViewModelFactoryProvider(

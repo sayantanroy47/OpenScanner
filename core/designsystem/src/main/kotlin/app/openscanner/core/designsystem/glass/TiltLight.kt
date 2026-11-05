@@ -19,6 +19,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.openscanner.core.designsystem.theme.OsTheme
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 
 /**
@@ -80,7 +81,10 @@ fun ProvideTiltLight(content: @Composable () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        snapshotFlow { target.floatValue }.collect { value ->
+        // collectLatest: while a spring is running, each new target cancels it and starts from where the light is now.
+        // With collect, every step the phone tilted through queued behind the last, and the light trailed the phone
+        // by the whole queue.
+        snapshotFlow { target.floatValue }.collectLatest { value ->
             light.animateTo(value, spring(dampingRatio = 0.9f, stiffness = 60f))
         }
     }

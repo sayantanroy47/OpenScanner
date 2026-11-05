@@ -68,10 +68,19 @@ class EgressLogExporter(private val auditLog: EgressAuditLog) {
             Instant.ofEpochMilli(entry.at).toString(),
             entry.purpose.name,
             entry.outcome.name,
-            entry.destination,
+            safeCell(entry.destination),
             entry.bytesSent.toString(),
             entry.bytesReceived.toString(),
-            entry.errorKey.orEmpty(),
+            safeCell(entry.errorKey.orEmpty()),
         )
+
+        /** Characters that make a spreadsheet read a cell as a formula (OWASP, CSV injection). */
+        private const val FORMULA_STARTS = "=+-@\t\r"
+
+        /**
+         * A text cell that starts with one of [FORMULA_STARTS] gets a leading apostrophe, so a spreadsheet shows it as text rather than
+         * running it. Destinations and error keys are the app's own, so this is a guard against a value the app did not expect.
+         */
+        internal fun safeCell(value: String): String = if (value.isNotEmpty() && value[0] in FORMULA_STARTS) "'$value" else value
     }
 }

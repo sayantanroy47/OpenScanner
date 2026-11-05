@@ -2,6 +2,8 @@
 package app.openscanner.feature.tools.impl
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,8 +53,10 @@ import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.designsystem.layout.LocalDockClearance
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.Document
 import app.openscanner.core.navigation.AllToolsRoute
@@ -126,8 +133,9 @@ fun ToolsContent(
     )
     val matchingLinks = links.filter { ToolsCatalog.matches(state.query, listOf(it.title, it.subtitle)) }
     val money = state.sections.firstOrNull { it.group == ToolGroup.RECORDS }
+    val dockClearance = LocalDockClearance.current
 
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         ScreenHeader(
             title = stringResource(R.string.os_feature_tools_impl_stop_title),
             subtitle = stringResource(R.string.os_feature_tools_impl_stop_subtitle),
@@ -148,7 +156,7 @@ fun ToolsContent(
                     modifier = Modifier.padding(top = 32.dp),
                 )
             } else {
-                LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 148.dp)) {
+                LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = dockClearance)) {
                     item(key = "results") {
                         OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_results_heading)) {
                             ToolRows(matching) { onAction(ToolsAction.Open(it)) }
@@ -161,7 +169,7 @@ fun ToolsContent(
                 }
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 148.dp)) {
+            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = dockClearance)) {
                 item(key = "jobs") {
                     OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_jobs_heading)) {
                         ToolRows(state.jobs) { onAction(ToolsAction.Open(it)) }
@@ -217,6 +225,9 @@ fun ToolsContent(
         DocumentChooser(
             tool = tool,
             documents = state.documents,
+            loading = state.loadingDocuments,
+            failed = state.documentsFailed,
+            onRetry = { onAction(ToolsAction.RetryChooser) },
             onChoose = { onAction(ToolsAction.ChooseDocument(it)) },
             onDismiss = { onAction(ToolsAction.DismissChooser) },
         )
@@ -243,6 +254,10 @@ fun AllToolsScreen(
             onOpen(route)
             viewModel.onAction(ToolsAction.RouteConsumed)
         }
+    }
+    // The sheet lists the tools that apply to the document it was opened from (A12c-405).
+    LaunchedEffect(documentId) {
+        documentId?.let { viewModel.onAction(ToolsAction.ForDocument(it)) }
     }
     AllToolsContent(
         state = state,
@@ -272,27 +287,35 @@ fun AllToolsContent(
         opened = true
         state.everything.firstOrNull { it.id == openToolId }?.let { onAction(ToolsAction.Open(it, documentId)) }
     }
-    Column(modifier.fillMaxSize()) {
+    // With a document, a tool that does not apply to it is not listed (A12c-405); with none, every tool is.
+    val listed: (ToolDescriptor) -> Boolean = { tool -> state.forDocument?.let { tool.appliesTo(it) } ?: true }
+    val dockClearance = LocalDockClearance.current
+    Column(modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         ScreenHeader(
             title = stringResource(R.string.os_feature_tools_impl_all_title),
             subtitle = stringResource(R.string.os_feature_tools_impl_all_subtitle),
             onBack = onBack,
         )
-        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 148.dp)) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = dockClearance)) {
             state.sections.forEach { section ->
-                item(key = "group-${section.group.name}") {
-                    OsSettingsSectionFrame(
-                        title = stringResource(groupTitleRes(section.group)),
-                        art = groupArt(section.group),
-                    ) {
-                        ToolRows(section.tools + section.folded) { onAction(ToolsAction.Open(it, documentId)) }
+                val shown = (section.tools + section.folded).filter(listed)
+                // A group with no tool for this document is not drawn: its heading would stand over nothing.
+                if (shown.isNotEmpty()) {
+                    item(key = "group-${section.group.name}") {
+                        OsSettingsSectionFrame(
+                            title = stringResource(groupTitleRes(section.group)),
+                            art = groupArt(section.group),
+                        ) {
+                            ToolRows(shown) { onAction(ToolsAction.Open(it, documentId)) }
+                        }
                     }
                 }
             }
-            if (state.advanced.isNotEmpty()) {
+            val advanced = state.advanced.filter(listed)
+            if (advanced.isNotEmpty()) {
                 item(key = "advanced") {
                     OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_advanced_heading)) {
-                        ToolRows(state.advanced) { onAction(ToolsAction.Open(it, documentId)) }
+                        ToolRows(advanced) { onAction(ToolsAction.Open(it, documentId)) }
                     }
                 }
             }
@@ -303,6 +326,9 @@ fun AllToolsContent(
         DocumentChooser(
             tool = tool,
             documents = state.documents,
+            loading = state.loadingDocuments,
+            failed = state.documentsFailed,
+            onRetry = { onAction(ToolsAction.RetryChooser) },
             onChoose = { onAction(ToolsAction.ChooseDocument(it)) },
             onDismiss = { onAction(ToolsAction.DismissChooser) },
         )
@@ -439,7 +465,6 @@ private fun ToolsSearchField(query: String, placeholder: String, onQuery: (Strin
                 icon = OsIcons.Close,
                 contentDescription = clear,
                 onClick = { onQuery("") },
-                size = 40.dp,
                 tint = OsTheme.colors.inkFaint,
             )
         }
@@ -449,16 +474,26 @@ private fun ToolsSearchField(query: String, placeholder: String, onQuery: (Strin
 /**
  * The library the document tool works on, offered as a sheet. Choosing a document opens the tool on it; dismissing the
  * sheet opens nothing.
+ *
+ * The sheet opens fully and its list scrolls under the heading. It used to open half-way with a list that did not scroll, so in
+ * three-button navigation the rows past the first ran under the back and home buttons and could not be reached (device pass
+ * D5-004); Material's sheet keeps the list's end above the bar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DocumentChooser(
     tool: ToolDescriptor,
     documents: List<Document>,
+    loading: Boolean,
+    failed: Boolean,
+    onRetry: () -> Unit,
     onChoose: (Document) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp)) {
             Text(
                 text = stringResource(R.string.os_feature_tools_impl_chooser_title),
@@ -472,26 +507,41 @@ private fun DocumentChooser(
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(8.dp))
-            if (documents.isEmpty()) {
+            // A library that could not be read says so and offers a retry; it is not shown as an empty library (A12b-D03).
+            // Nothing says "empty" while the list is still being read, and a PDF-only tool names PDFs, not all documents.
+            if (failed) {
                 Text(
-                    text = stringResource(R.string.os_feature_tools_impl_chooser_empty),
+                    text = stringResource(R.string.os_feature_tools_impl_chooser_failed),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+                OsTextButton(text = stringResource(R.string.os_feature_tools_impl_chooser_retry), onClick = onRetry)
+            } else if (!loading && documents.isEmpty()) {
+                Text(
+                    text = stringResource(
+                        if (tool.pdfOnly) R.string.os_feature_tools_impl_chooser_empty_pdf else R.string.os_feature_tools_impl_chooser_empty,
+                    ),
                     color = OsTheme.colors.inkMuted,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
             } else {
-                documents.forEachIndexed { index, document ->
-                    if (index > 0) OsDivider()
-                    OsListRow(
-                        title = document.title,
-                        subtitle = pluralStringResource(
-                            R.plurals.os_feature_tools_impl_chooser_pages,
-                            document.pageCount,
-                            document.pageCount,
-                        ),
-                        onClick = { onChoose(document) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                // No taller than the room under the heading, and no taller than the list: a short library keeps a short sheet.
+                Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    documents.forEachIndexed { index, document ->
+                        if (index > 0) OsDivider()
+                        OsListRow(
+                            title = document.title,
+                            subtitle = pluralStringResource(
+                                R.plurals.os_feature_tools_impl_chooser_pages,
+                                document.pageCount,
+                                document.pageCount,
+                            ),
+                            onClick = { onChoose(document) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }

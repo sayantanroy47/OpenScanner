@@ -10,6 +10,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * Every file write in the app goes through [FileStore], so the properties that keep a crash from
@@ -77,17 +79,96 @@ class FileStoreTest {
     }
 
     @Test
-    fun `clearing exports removes export folders too`() = runTest {
+    fun `a stream that fails part-way leaves no scratch file and keeps the old file`() = runTest {
         val store = store()
-        val folder = store.exportFile("doc_key", "d")
-        File(folder, "page-1.jpg").apply { parentFile?.mkdirs() }.writeBytes(byteArrayOf(1))
-        val pdf = store.exportFile("doc_other", "pdf").apply { parentFile?.mkdirs() }
-        pdf.writeBytes(byteArrayOf(2))
+        val target = store.originalFile(DocumentId("d5"), PageId("p5"))
+        store.writeAtomically(target, byteArrayOf(7))
+        // The first chunk arrives, then the disk is full: the write fails, and its partial scratch file must go with it.
+        val breaking = object : InputStream() {
+            private var chunks = 0
 
-        store.clearExportCache()
+            override fun read(): Int = throw IOException("No space left on device")
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (chunks++ > 0) throw IOException("No space left on device")
+                buffer.fill(1, offset, offset + length)
+                return length
+            }
+        }
+
+        val result = store.writeAtomically(target, breaking)
+
+        assertThat(result.isSuccess).isFalse()
+        assertThat(target.readBytes()).isEqualTo(byteArrayOf(7))
+        assertThat(target.parentFile?.listFiles()?.map { it.name }).containsExactly("original.jpg")
+    }
+
+    @Test
+    fun `a leftover temp file in the share folder is swept too`() = runTest {
+        val store = store()
+        store.writeShared("share.pdf", byteArrayOf(1))
+        val leftover = File(store.sharedFile("share.pdf").parentFile, "share.pdf.abcd1234.tmp")
+        leftover.writeBytes(byteArrayOf(0))
+        leftover.setLastModified(System.currentTimeMillis() - 60L * 60 * 1000)
+
+        assertThat(store.sweepTempFiles()).isEqualTo(1)
+        assertThat(leftover.exists()).isFalse()
+        assertThat(store.sharedFile("share.pdf").readBytes()).isEqualTo(byteArrayOf(1))
+    }
+
+    @Test
+    fun `clearing exports removes old export folders and reports the bytes freed`() = runTest {
+        val store = store()
+        val exportRoot = store.exportFile("probe", "pdf").parentFile!!
+        val folder = File(exportRoot, "doc_key").apply { mkdirs() }
+        val page = File(folder, "page-1.jpg").apply { writeBytes(byteArrayOf(1, 1, 1)) }
+        val pdf = File(exportRoot, "doc_other.pdf").apply { writeBytes(byteArrayOf(2, 2)) }
+        ageTree(exportRoot)
+
+        val freed = store.clearExportCache()
 
         assertThat(folder.exists()).isFalse()
+        assertThat(page.exists()).isFalse()
         assertThat(pdf.exists()).isFalse()
+        assertThat(freed).isEqualTo(5L)
+    }
+
+    @Test
+    fun `clearing exports keeps a live transfer, the files it shares and signature captures`() = runTest {
+        val store = store()
+        val exportRoot = store.exportFile("probe", "pdf").parentFile!!
+        val session = File(exportRoot, "transfer/part-1.bin").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1, 1)) }
+        val shared = File(exportRoot, "transfer-share/share-1/report.pdf").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(2, 2, 2)) }
+        val signature = File(exportRoot, "signatures/capture.png").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(3)) }
+        val copy = File(exportRoot, "doc_key/page-1.jpg").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(4, 4, 4, 4)) }
+        ageTree(exportRoot)
+
+        val freed = store.clearExportCache()
+
+        assertThat(session.exists()).isTrue()
+        assertThat(shared.exists()).isTrue()
+        assertThat(signature.exists()).isTrue()
+        assertThat(copy.exists()).isFalse()
+        // Only the copy is freed: the live folders are counted as still present.
+        assertThat(freed).isEqualTo(4L)
+    }
+
+    @Test
+    fun `clearing exports spares an export written a moment ago`() = runTest {
+        val store = store()
+        val exportRoot = store.exportFile("probe", "pdf").parentFile!!
+        val fresh = File(exportRoot, "doc_new.pdf").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(5)) }
+
+        val freed = store.clearExportCache()
+
+        assertThat(fresh.exists()).isTrue()
+        assertThat(freed).isEqualTo(0L)
+    }
+
+    // Every file and folder under the root is an hour old, so the grace period does not spare it.
+    private fun ageTree(root: File) {
+        val old = System.currentTimeMillis() - 60L * 60 * 1000
+        root.walkBottomUp().forEach { it.setLastModified(old) }
     }
 
     @Test
@@ -116,6 +197,62 @@ class FileStoreTest {
         assertThat(store.pageDir(documentId, pageId).exists()).isFalse()
         // The document directory itself survives, because other pages may live in it.
         assertThat(store.documentDir(documentId).exists()).isTrue()
+    }
+
+    /** A stream that counts its closes: it reads [CountingStream.SIZE] bytes, or every read fails when [failing]. */
+    private class CountingStream(private val failing: Boolean = false) : InputStream() {
+        var closes = 0
+        private var left = SIZE
+
+        override fun read(): Int = if (failing) throw IOException("No space left on device") else -1
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (failing) throw IOException("No space left on device")
+            if (left == 0) return -1
+            val count = minOf(length, left)
+            buffer.fill(1, offset, offset + count)
+            left -= count
+            return count
+        }
+
+        override fun close() {
+            closes++
+        }
+
+        companion object {
+            const val SIZE = 5
+        }
+    }
+
+    @Test
+    fun `a stream given to a write is closed whether the write works or fails`() = runTest {
+        val store = store()
+        val written = CountingStream()
+        assertThat(store.writeAtomically(store.originalFile(DocumentId("d7"), PageId("p7")), written).isSuccess).isTrue()
+        assertThat(written.closes).isEqualTo(1)
+
+        val broken = CountingStream(failing = true)
+        assertThat(store.writeAtomically(store.originalFile(DocumentId("d7"), PageId("p8")), broken).isSuccess).isFalse()
+        assertThat(broken.closes).isEqualTo(1)
+    }
+
+    @Test
+    fun `a render is named as the JPEG it holds`() {
+        val render = store().renderFile(DocumentId("d9"), PageId("p9"), "key")
+
+        assertThat(render.name).isEqualTo("render_key.jpg")
+    }
+
+    @Test
+    fun `a pdf work copy left by a killed edit is swept`() = runTest {
+        val store = store()
+        val work = store.pdfWorkFile(DocumentId("d10"))
+        work.parentFile?.mkdirs()
+        work.writeBytes(byteArrayOf(0))
+        work.setLastModified(System.currentTimeMillis() - 60L * 60 * 1000)
+
+        assertThat(store.sweepTempFiles()).isEqualTo(1)
+        assertThat(work.exists()).isFalse()
     }
 
     @Test

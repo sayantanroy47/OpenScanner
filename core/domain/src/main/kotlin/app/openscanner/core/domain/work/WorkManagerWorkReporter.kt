@@ -100,7 +100,8 @@ class WorkManagerWorkReporter(
                 tags = info.tags,
                 done = progress.getInt(WorkTags.KEY_DONE, NOT_WRITTEN).takeIf { it != NOT_WRITTEN },
                 total = progress.getInt(WorkTags.KEY_TOTAL, NOT_WRITTEN).takeIf { it != NOT_WRITTEN },
-                title = progress.getString(WorkTags.KEY_TITLE),
+                // A finished job's progress is cleared; a worker that also wrote its title to the output keeps it there (D3-031).
+                title = progress.getString(WorkTags.KEY_TITLE) ?: output.getString(WorkTags.KEY_TITLE),
                 reasonKey = output.getString(WorkTags.KEY_REASON),
                 detail = output.getString(WorkTags.KEY_DETAIL),
                 needsUnmeteredNetwork = info.constraints.requiredNetworkType == NetworkType.UNMETERED,

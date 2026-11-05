@@ -39,6 +39,8 @@ class PdfDocumentExporter(
     private val attachmentsOf: suspend (document: Document) -> List<app.openscanner.engine.pdf.PdfAttachment> = {
         emptyList()
     },
+    /** The paper a page that names none is fitted to when its shape is no standard sheet's (A4-D1): the region's own. */
+    private val regionPaper: () -> PaperPreset = RegionPaper::default,
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.PDF
 
@@ -50,7 +52,8 @@ class PdfDocumentExporter(
     ): ExportArtifact = withContext(dispatchers.io) {
         if (pages.isEmpty()) throw ExportException("export_no_pages")
         // A sequence, so each page's picture is read as the writer reaches it and let go after (M1 1.24).
-        val enginePages = pages.asSequence().map { page -> page.toEnginePage(spec.pageSize) }
+        val paper = regionPaper()
+        val enginePages = pages.asSequence().map { page -> page.toEnginePage(spec.pageSize, paper) }
         val title = FilenameTemplate.resolve(
             spec.filename ?: FilenameTemplate.DEFAULT,
             document,
@@ -61,7 +64,7 @@ class PdfDocumentExporter(
         // whether OCR has run. With the switch off there is no layer and no text font at all.
         val textLayers: List<List<PdfWord>>? = if (spec.includeTextLayer) {
             val text = textsOf(document)
-            pages.map { page -> text(page.index)?.let { PdfTextLayer.of(it) }.orEmpty() }
+            pages.map { page -> unmasked(text(page.index)?.let { PdfTextLayer.of(it) }.orEmpty(), page.index, spec) }
         } else {
             null
         }
@@ -85,8 +88,24 @@ class PdfDocumentExporter(
         }
     }
 
-    private fun ExportPage.toEnginePage(preset: PaperPreset): PdfPageImage {
-        val (widthPt, heightPt) = pageSizeInPoints(this, preset)
+    /**
+     * [words] without any word a mask of page [pageIndex] touches (A4a-001). A share-safe copy blacks out the picture; a word left in
+     * the invisible layer under the black box would still be found by search and copied by a select-all, which is the leak a redaction
+     * exists to stop. The share sheet already turns the layer off for a masked copy; this holds for every other caller too.
+     */
+    private fun unmasked(words: List<PdfWord>, pageIndex: Int, spec: ExportSpec): List<PdfWord> {
+        if (spec.masks.isEmpty() || words.isEmpty()) return words
+        val regions = spec.masks.filter { it.pageIndex == pageIndex }.flatMap { it.regions }
+        if (regions.isEmpty()) return words
+        return words.filter { word ->
+            regions.none { region ->
+                word.left < region.right && word.right > region.left && word.top < region.bottom && word.bottom > region.top
+            }
+        }
+    }
+
+    private fun ExportPage.toEnginePage(preset: PaperPreset, paper: PaperPreset): PdfPageImage {
+        val (widthPt, heightPt) = pageSizeInPoints(this, preset, paper)
         val bits = bilevel
         if (bits != null) {
             return PdfPageImage.Bilevel(bits, widthPx, heightPx, widthPt, heightPt)
@@ -106,10 +125,16 @@ class PdfDocumentExporter(
  *
  * The export's own paper wins when it names one. Otherwise the page's own sheet does - the paper the user chose in the
  * review screen, or the one a capture mode composed onto (an ID card on A4) - because the render was made for that
- * sheet, and a PDF page of any other size would not print at the size it was composed at. With neither, the page keeps
- * its shape at a nominal 150 DPI. Internal so a test can pin the paper-size maths without going through an export.
+ * sheet, and a PDF page of any other size would not print at the size it was composed at. With neither, the page is the
+ * standard sheet its shape is (A4, Letter, Legal), or keeps its shape fitted inside [regionPaper] ([RegionPaper], A4-D1): a
+ * render's pixel count says nothing about the paper, so no nominal DPI is assumed. Internal so a test can pin the paper-size
+ * maths without going through an export.
  */
-internal fun pageSizeInPoints(page: ExportPage, preset: PaperPreset): Pair<Float, Float> {
+internal fun pageSizeInPoints(
+    page: ExportPage,
+    preset: PaperPreset,
+    regionPaper: PaperPreset = RegionPaper.default(),
+): Pair<Float, Float> {
     val own = page.recipe.pageSize
     val named = preset.widthMm > 0f && preset.heightMm > 0f
     val widthMm = if (named)
@@ -130,5 +155,6 @@ internal fun pageSizeInPoints(page: ExportPage, preset: PaperPreset): Pair<Float
         val height = if (portrait) heightMm else widthMm
         return width / 25.4f * 72f to height / 25.4f * 72f
     }
-    return page.sheetWidthPx * (72f / 150f) to page.sheetHeightPx * (72f / 150f)
+    val (sheetWidthMm, sheetHeightMm) = RegionPaper.sizeMm(page.sheetWidthPx, page.sheetHeightPx, regionPaper)
+    return sheetWidthMm / 25.4f * 72f to sheetHeightMm / 25.4f * 72f
 }

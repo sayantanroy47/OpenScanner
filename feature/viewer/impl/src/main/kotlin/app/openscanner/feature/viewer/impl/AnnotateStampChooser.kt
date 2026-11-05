@@ -81,6 +81,9 @@ internal fun AnnotateStampChooser(
                 custom = typed
                 if (typed.isNotBlank()) {
                     onAction(PdfViewerAction.Annotate(AnnotateAction.ChooseStamp(StampChoice.Text(typed))))
+                } else if (stamp is StampChoice.Text && stamp.template !in StampCatalogue.starterText) {
+                    // A cleared custom field clears the custom stamp it chose, so nothing stays selected that the field no longer shows (A7c-023).
+                    onAction(PdfViewerAction.Annotate(AnnotateAction.ChooseStamp(null)))
                 }
             },
             label = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_stamp_custom_label),

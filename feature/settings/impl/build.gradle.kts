@@ -5,6 +5,21 @@ plugins {
     id("openscanner.metro")
 }
 
+// The address the About row and the licence notices point to for this build (A11c-020). A release sets the gradle property
+// openscanner.sourceUrl to the page that carries that build's source archive; unset, it is the repository's own address.
+val sourceUrl = (project.findProperty("openscanner.sourceUrl") as? String)?.takeIf { it.isNotBlank() }
+    ?: "https://github.com/sayantanroy47/OpenScanner"
+
+android {
+    // Library modules have resource values off by default; this one writes the source address as a string resource.
+    buildFeatures {
+        resValues = true
+    }
+    defaultConfig {
+        resValue("string", "os_feature_settings_impl_source_url", sourceUrl)
+    }
+}
+
 dependencies {
     implementation(project(":feature:settings:api"))
     implementation(project(":core:ui"))

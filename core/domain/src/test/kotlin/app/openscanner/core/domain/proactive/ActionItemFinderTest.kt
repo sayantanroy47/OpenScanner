@@ -17,6 +17,34 @@ class ActionItemFinderTest {
 
     private fun kindOf(line: String) = find(page(line)).single().kind
 
+    // ------------------------------------------------------------------ the date a request is for (A3-016)
+
+    @Test
+    fun a_reply_by_a_date_carries_that_date_on_the_request_not_as_a_due_date() {
+        val found = find(page("Please reply by 5 November 2026")).single()
+
+        assertThat(found.kind).isEqualTo(ActionKind.REPLY)
+        assertThat(found.byDate).isEqualTo(java.time.LocalDate.of(2026, 11, 5))
+    }
+
+    @Test
+    fun return_by_a_date_is_a_return_request_with_that_date() {
+        val found = find(page("Return by 12 March 2027")).single()
+
+        assertThat(found.kind).isEqualTo(ActionKind.RETURN)
+        assertThat(found.byDate).isEqualTo(java.time.LocalDate.of(2027, 3, 12))
+    }
+
+    @Test
+    fun a_request_with_no_by_date_has_none() {
+        assertThat(find(page("Please reply to the letter above")).single().byDate).isNull()
+    }
+
+    @Test
+    fun a_date_further_along_the_line_is_not_taken_as_the_deadline() {
+        assertThat(find(page("Please reply to the office, closed on 5 November 2026")).single().byDate).isNull()
+    }
+
     // ------------------------------------------------------------------ each language
 
     @Test
@@ -156,4 +184,9 @@ class ActionItemFinderTest {
         app.openscanner.core.model.Point(right, bottom),
         app.openscanner.core.model.Point(left, bottom),
     )
+
+    @Test
+    fun a_request_in_capitals_with_accents_is_still_found() {
+        assertThat(kindOf("BITTE ÜBERWEISEN SIE DEN BETRAG")).isEqualTo(ActionKind.PAY)
+    }
 }

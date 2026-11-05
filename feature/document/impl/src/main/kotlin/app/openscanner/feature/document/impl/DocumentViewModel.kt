@@ -5,9 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.OsError
+import app.openscanner.core.common.launchSafely
+import app.openscanner.core.common.safeLaunchHandler
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.data.trash.addPages
+import app.openscanner.core.domain.document.UndoToken
 import app.openscanner.core.model.TrashItem
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
@@ -47,8 +50,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /** What the page-move sheet is choosing a destination for. */
 enum class MoveSheet { PAGES, MERGE }
@@ -57,7 +62,7 @@ enum class MoveSheet { PAGES, MERGE }
  * What a move did, for the message that offers to take it back: a [kind] the screen has words for, how many pages it touched,
  * and the way back (M1 1.18-03).
  */
-class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?) {
+class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> OsResult<Unit>)?) {
     enum class Kind {
         MOVED,
         SPLIT,
@@ -87,6 +92,27 @@ class MoveNotice(val kind: Kind, val pages: Int, val undo: (suspend () -> Unit)?
 
         /** The document's colour label was set or cleared (M2 2.1, FR-LIB-002). */
         COLORED,
+
+        /** Selected pages went to Trash; [pages] is how many, and the undo takes them back from there (FR-UX-005). */
+        DELETED,
+
+        /** Selected pages were copied next to themselves; the undo removes the copies. */
+        DUPLICATED,
+        DUPLICATE_FAILED,
+
+        /** Pages were turned a quarter; the undo turns them back. */
+        ROTATED,
+        ROTATE_FAILED,
+
+        /** Pages were put back to the crop, filter and clean-up they were captured with; the undo puts their edits back (A8-022). */
+        RESET,
+        RESET_FAILED,
+
+        /** A page was moved a place within the document; the undo puts it back. */
+        PAGE_MOVED,
+
+        /** The name could not be saved, so the document keeps its old one. */
+        RENAME_FAILED,
     }
 }
 
@@ -129,9 +155,20 @@ data class DocumentUiState(
     val splitting: Boolean = false,
     /** The pages whose text reads badly enough that a retake is worth it, and that the person has not waved off (1.21-01). */
     val retake: Set<PageId> = emptySet(),
+    /** How many pages have no recorded reading yet, or null before the first count (A8-013). */
+    val pagesWithoutReading: Int? = null,
 ) {
     val selectionMode: Boolean get() = selected.isNotEmpty()
+
+    /** The document's own "Searchable" status: every page has been read (A8-013). Not per page: the chip never flickers while paging. */
+    val searchable: Boolean get() = documentSearchable(pagesWithoutReading, pages.size)
 }
+
+/**
+ * The document-level rule behind the "Searchable" chip (A8-013): a document is searchable when it has pages and every one of them has a
+ * recorded reading. Until the count is known ([unread] null), it is not.
+ */
+internal fun documentSearchable(unread: Int?, pageCount: Int): Boolean = unread == 0 && pageCount > 0
 
 sealed interface DocumentAction {
     data object ToggleDetails : DocumentAction
@@ -147,6 +184,9 @@ sealed interface DocumentAction {
     data class ClearField(val fieldId: String) : DocumentAction
     data object ShowRename : DocumentAction
     data object DismissRename : DocumentAction
+
+    /** Asks the pipeline to read the document's pages again, after a read that failed (the status chip's Try again). */
+    data object RetryProcessing : DocumentAction
     data class Rename(val title: String) : DocumentAction
     data class ToggleSelection(val pageId: PageId) : DocumentAction
     data object ClearSelection : DocumentAction
@@ -159,10 +199,12 @@ sealed interface DocumentAction {
     data class DuplicateSelected(val pageIds: List<PageId>) : DocumentAction
     data class MovePage(val pageId: PageId, val delta: Int) : DocumentAction
     data class RotatePage(val pageId: PageId, val degrees: Int) : DocumentAction
-    data class ResetPage(val pageId: PageId) : DocumentAction
+
+    /** Turns every selected page by [degrees], behind one undo (the selection bar's Rotate). */
+    data class RotateSelected(val degrees: Int) : DocumentAction
+    data class ResetPages(val pageIds: List<PageId>) : DocumentAction
     data class GoToPage(val index: Int) : DocumentAction
     data object UndoDelete : DocumentAction
-    data object TrashDocument : DocumentAction
     data object ShowFields : DocumentAction
     data object DismissFields : DocumentAction
 
@@ -310,6 +352,18 @@ class DocumentViewModel(
                 combine(customFields.observeDefs(type), customFields.observeValues(documentId)) { defs, values -> defs to values }
             }
 
+    /**
+     * How many pages have no recorded reading, counted again whenever the document or its pages change. The reading writes its record
+     * without touching the page rows, so the document row (its processing state) is what says a pass has finished (A8-013). Null until
+     * it is first counted, so the screen does not say "Searchable" before it knows.
+     */
+    private val unreadPages: StateFlow<Int?> = combine(
+        repository.observeDocument(documentId),
+        repository.observePages(documentId),
+    ) { _, _ -> Unit }
+        .mapLatest<Unit, Int?> { repository.pagesWithoutReading(documentId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val state: StateFlow<DocumentUiState> = combine(
         repository.observeDocument(documentId),
         repository.observePages(documentId),
@@ -317,7 +371,8 @@ class DocumentViewModel(
         combine(fieldsStage.observe(documentId), retake, extracted.observe(documentId), customSection) { fields, retakeIds, values, custom ->
             Pair(Triple(fields, retakeIds, values), custom)
         },
-    ) { document, pages, local, (triple, custom) ->
+        unreadPages,
+    ) { document, pages, local, (triple, custom), unread ->
         val (fields, retakeIds, values) = triple
         local.copy(
             retake = retakeIds,
@@ -330,6 +385,7 @@ class DocumentViewModel(
             customValues = custom.second,
             selected = local.selected.filterTo(mutableSetOf()) { id -> pages.any { it.id == id } },
             currentPageIndex = local.currentPageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
+            pagesWithoutReading = unread,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -339,11 +395,10 @@ class DocumentViewModel(
 
     /**
      * Takes the document back out of the trash: the undo offered after a delete. That undo outlives this screen (the delete closed
-     * it), so this uses no scope of the view model's, only the actions, which belong to the app.
+     * it), so this uses no scope of the view model's, only the actions, which belong to the app. A failure is returned, so the
+     * snackbar says the undo did not happen rather than that the document is back (A8b-019).
      */
-    suspend fun restoreFromTrash() {
-        actions.restore(documentId)
-    }
+    suspend fun restoreFromTrash(): OsResult<Unit> = actions.restore(documentId)
 
     fun onAction(action: DocumentAction) {
         // Every entry is braced because most of them need a block. `when-entry-bracing` wants the whole
@@ -368,10 +423,20 @@ class DocumentViewModel(
             }
 
             is DocumentAction.Rename -> {
-                viewModelScope.launch {
-                    actions.rename(documentId, action.title)
-                    screen.update { it.copy(renameVisible = false) }
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
+                    // A name that could not be saved is said, and the old name stays; the sheet closes either way.
+                    val renamed = actions.rename(documentId, action.title).isSuccess
+                    screen.update {
+                        it.copy(
+                            renameVisible = false,
+                            notice = if (renamed) it.notice else MoveNotice(MoveNotice.Kind.RENAME_FAILED, 0, null),
+                        )
+                    }
                 }
+            }
+
+            DocumentAction.RetryProcessing -> {
+                actions.reprocess(documentId)
             }
 
             is DocumentAction.ToggleSelection -> {
@@ -393,7 +458,9 @@ class DocumentViewModel(
             }
 
             is DocumentAction.DeleteSelected -> {
-                viewModelScope.launch {
+                // NonCancellable: the two steps below are one change. Leaving the screen between them (the view model is cleared)
+                // would leave pages both in Trash and in the document, and their Trash rows would then be put back over them.
+                viewModelScope.launch(NonCancellable + safeLaunchHandler("DocumentViewModel.onAction")) {
                     val ids = screen.value.selected.toList()
                     if (ids.isEmpty()) return@launch
                     // Into Trash first, then out of the document: a process death between the two leaves a page in both
@@ -415,31 +482,56 @@ class DocumentViewModel(
                     }
                     lastTrashed = trashed
                     lastDeleted = removed
-                    screen.update { it.copy(selected = emptySet()) }
+                    // The notice is set here, once the pages are out of the document: the undo is offered for what did happen.
+                    screen.update {
+                        it.copy(
+                            selected = emptySet(),
+                            notice = MoveNotice(
+                                MoveNotice.Kind.DELETED,
+                                removed.size,
+                                { putBackFromTrash(trashed) },
+                            ),
+                        )
+                    }
                 }
             }
 
             is DocumentAction.DuplicateSelected -> {
-                viewModelScope.launch {
-                    action.pageIds.forEach { actions.duplicatePage(it) }
-                    screen.update { it.copy(selected = emptySet()) }
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
+                    val tokens = action.pageIds.mapNotNull { actions.duplicatePage(it).getOrNull() }
+                    screen.update {
+                        it.copy(
+                            selected = emptySet(),
+                            notice = if (tokens.isEmpty()) {
+                                MoveNotice(MoveNotice.Kind.DUPLICATE_FAILED, 0, null)
+                            } else {
+                                MoveNotice(MoveNotice.Kind.DUPLICATED, tokens.size, { undoAll(tokens) })
+                            },
+                        )
+                    }
                 }
             }
 
             is DocumentAction.MovePage -> {
-                viewModelScope.launch {
-                    actions.movePage(documentId, action.pageId, action.delta)
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
+                    // A reorder that changed nothing (already at the end) offers nothing; one that did is taken back from the snackbar.
+                    val undo = actions.movePage(documentId, action.pageId, action.delta).getOrNull() ?: return@launchSafely
+                    screen.update {
+                        it.copy(notice = MoveNotice(MoveNotice.Kind.PAGE_MOVED, 1, { undo.undo() }))
+                    }
                 }
             }
 
             is DocumentAction.RotatePage -> {
-                viewModelScope.launch {
-                    actions.rotatePage(action.pageId, action.degrees)
-                }
+                viewModelScope.launchSafely("DocumentViewModel.onAction") { rotate(listOf(action.pageId), action.degrees) }
             }
 
-            is DocumentAction.ResetPage -> {
-                viewModelScope.launch { actions.resetPage(action.pageId) }
+            is DocumentAction.RotateSelected -> {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") { rotate(screen.value.selected.toList(), action.degrees) }
+            }
+
+            is DocumentAction.ResetPages -> {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") { resetPages(action.pageIds) }
             }
 
             is DocumentAction.GoToPage -> {
@@ -447,19 +539,13 @@ class DocumentViewModel(
             }
 
             DocumentAction.UndoDelete -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     // Put back from Trash in page order, so each page lands at its old place among the ones before it.
                     val trashed = lastTrashed
                     lastTrashed = emptyList()
                     lastDeleted = emptyList()
                     trashed.forEach { item -> trash.putBack(item.id) }
                 }
-            }
-
-            DocumentAction.TrashDocument -> {
-                // The screen closes as the document goes to the trash, and closing it clears this view model, which would cancel
-                // a plain launch part-way: the move finishes whatever happens to the screen.
-                viewModelScope.launch(NonCancellable) { actions.trash(documentId) }
             }
 
             DocumentAction.ShowFields -> {
@@ -471,7 +557,7 @@ class DocumentViewModel(
             }
 
             is DocumentAction.ShowMove -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     val targets = repository.observeLive().first().filter { it.id != documentId }
                     screen.update {
                         it.copy(
@@ -488,7 +574,7 @@ class DocumentViewModel(
             }
 
             is DocumentAction.MoveSelected -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     val ids = screen.value.selected.toList()
                     screen.update { it.copy(moveSheet = null, selected = emptySet()) }
                     val target = action.target
@@ -514,7 +600,7 @@ class DocumentViewModel(
             }
 
             is DocumentAction.SplitAtSeparators -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     screen.update { it.copy(detailsVisible = false, splitting = true) }
                     val result = separators.split(documentId, action.titleTemplate)
                     val cut = result.getOrNull()
@@ -524,7 +610,7 @@ class DocumentViewModel(
 
                         made.isEmpty() -> MoveNotice(MoveNotice.Kind.NO_SEPARATORS, 0, null)
 
-                        // Undo puts the parts and the separator sheets back into this one document (1.16-04).
+                        // Undo puts the parts and the separator sheets back into this one document (1.16-04), and says so if it cannot.
                         else -> MoveNotice(MoveNotice.Kind.CUT_AT_SEPARATORS, made.size, cut.undo)
                     }
                     screen.update { it.copy(splitting = false, notice = notice) }
@@ -532,7 +618,7 @@ class DocumentViewModel(
             }
 
             is DocumentAction.MergeInto -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     screen.update { it.copy(moveSheet = null) }
                     val moved = moves.merge(documentId, action.target).getOrNull()
                     screen.update {
@@ -543,7 +629,7 @@ class DocumentViewModel(
             }
 
             DocumentAction.StitchSelected -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     val ids = screen.value.selected.toList()
                     screen.update { it.copy(stitching = true) }
                     val result = moves.stitch(ids)
@@ -569,7 +655,7 @@ class DocumentViewModel(
             }
 
             DocumentAction.RemoveGlareSelected -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     val ids = screen.value.selected.toList()
                     screen.update { it.copy(fusing = true) }
                     val result = moves.fuseGlare(ids)
@@ -594,7 +680,7 @@ class DocumentViewModel(
             }
 
             is DocumentAction.SetColor -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     // The colour it had is read first, so the notice's undo puts exactly that back.
                     val before = repository.document(documentId)?.color
                     if (repository.setColor(documentId, action.color).isSuccess) {
@@ -609,18 +695,18 @@ class DocumentViewModel(
                 screen.update { it.copy(notice = null) }
             }
 
-            is DocumentAction.SaveField -> viewModelScope.launch {
+            is DocumentAction.SaveField -> viewModelScope.launchSafely("DocumentViewModel.onAction") {
                 val saved = suggestionActions.setFieldByPerson(documentId, action.fieldId, action.value)
                 screen.update { current -> current.copy(notice = fieldNotice(saved, MoveNotice.Kind.FIELD_SAVED)) }
             }
 
-            is DocumentAction.ClearField -> viewModelScope.launch {
+            is DocumentAction.ClearField -> viewModelScope.launchSafely("DocumentViewModel.onAction") {
                 val cleared = suggestionActions.clearFieldByPerson(documentId, action.fieldId)
                 screen.update { current -> current.copy(notice = fieldNotice(cleared, MoveNotice.Kind.FIELD_CLEARED)) }
             }
 
             DocumentAction.ReadFields -> {
-                viewModelScope.launch {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     screen.update { it.copy(fieldsReading = true) }
                     fieldsStage.run(documentId)
                     screen.update { it.copy(fieldsReading = false) }
@@ -629,12 +715,51 @@ class DocumentViewModel(
         }
     }
 
+    /**
+     * Moves the document to Trash, and answers once it has. The screen closes, and says the document is in Trash, only on success.
+     * The move is not cut short by the screen going away: the Trash row and the document change together, or not at all (A8b-018).
+     */
+    suspend fun trashDocument(): OsResult<Unit> = withContext(NonCancellable) { actions.trash(documentId) }
+
+    /** Takes back every token, latest first. The undo failed if any one of them did, and the screen says so (A8b-019). */
+    private suspend fun undoAll(tokens: List<UndoToken>): OsResult<Unit> =
+        tokens.asReversed().map { it.undo() }.firstOrNull { !it.isSuccess } ?: OsResult.success(Unit)
+
+    /** Puts [items] back from Trash. A row that could not be put back is a failed undo, not a silent one (A8b-019). */
+    private suspend fun putBackFromTrash(items: List<TrashItem>): OsResult<Unit> =
+        if (items.map { trash.putBack(it.id) }.all { it }) OsResult.success(Unit) else OsResult.failure(OsError.Failed("error_undo_failed"))
+
+    /**
+     * Resets every page in [ids] to the edits it was captured with, and offers one undo for all of them. A page that could not be reset
+     * is left out of the undo. The reset is reachable from the selection, as the Review's Reset is from its page (A8-022).
+     */
+    private suspend fun resetPages(ids: List<PageId>) {
+        val tokens = ids.mapNotNull { actions.resetPage(it).getOrNull() }
+        screen.update {
+            it.copy(
+                notice = if (tokens.isEmpty()) {
+                    MoveNotice(MoveNotice.Kind.RESET_FAILED, 0, null)
+                } else {
+                    MoveNotice(MoveNotice.Kind.RESET, tokens.size, { undoAll(tokens) })
+                },
+            )
+        }
+    }
+
+    /** Turns [ids] by [degrees] and offers one undo for all of them; a page that could not be turned is left out of it. */
+    private suspend fun rotate(ids: List<PageId>, degrees: Int) {
+        val tokens = ids.mapNotNull { actions.rotatePage(it, degrees).getOrNull() }
+        screen.update {
+            it.copy(
+                notice = if (tokens.isEmpty()) {
+                    MoveNotice(MoveNotice.Kind.ROTATE_FAILED, 0, null)
+                } else {
+                    MoveNotice(MoveNotice.Kind.ROTATED, tokens.size, { undoAll(tokens) })
+                },
+            )
+        }
+    }
+
     /** How many pages the last delete removed, for the snackbar's label. */
     fun lastDeletedCount(): Int = lastDeleted.size
-}
-
-private inline fun MutableStateFlow<DocumentUiState>.update(
-    transform: (DocumentUiState) -> DocumentUiState,
-) {
-    value = transform(value)
 }

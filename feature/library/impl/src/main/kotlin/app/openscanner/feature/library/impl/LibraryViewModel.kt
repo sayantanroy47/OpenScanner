@@ -3,6 +3,7 @@ package app.openscanner.feature.library.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderContents
 import app.openscanner.core.data.pdf.ExternalPdfRepository
@@ -13,14 +14,12 @@ import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
-import app.openscanner.core.domain.export.ExportArtifact
-import app.openscanner.core.domain.export.ExportFormat
-import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.organize.OrganizeUndo
 import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentColor
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.ExternalPdf
 import app.openscanner.core.model.DocumentId
@@ -36,7 +35,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,7 +44,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -69,6 +67,9 @@ sealed interface LibrarySheet {
     data object NewFolder : LibrarySheet
 
     data class RenameFolder(val folder: Folder) : LibrarySheet
+
+    /** Where a folder goes: the folder picker, with the folder and everything in it left out (A9a-D02). */
+    data class MoveFolder(val folder: Folder) : LibrarySheet
 
     /** Deleting a folder asks what happens to what is in it. */
     data class DeleteFolder(val folder: Folder) : LibrarySheet
@@ -102,6 +103,7 @@ enum class NoticeKind {
     RENAMED,
     FOLDER_DELETED,
     FOLDER_CREATED,
+    FOLDER_MOVED,
     TAG_DELETED,
     FAILED,
 }
@@ -132,6 +134,11 @@ data class LibraryUiState(
     val selected: List<DocumentId> = emptyList(),
     /** How many documents were just merged into one, for the undo snackbar; null when none were. */
     val justMerged: Int? = null,
+    /**
+     * The selection that holds a PDF, in the order chosen, for the merge screen to read and merge (DF1-014); null otherwise. The screen
+     * takes it once, with [LibraryAction.PdfMergeOpened].
+     */
+    val pdfMerge: List<DocumentId>? = null,
     /** The folder being shown; null is the top level. */
     val folder: FolderId? = null,
     /** The folders from the top level down to [folder], for the breadcrumb. */
@@ -149,8 +156,6 @@ data class LibraryUiState(
     val layout: LibraryLayout = LibraryLayout.GRID,
     val sheet: LibrarySheet? = null,
     val notice: LibraryNotice? = null,
-    /** The files a share asked for, for the screen to hand to the share sheet; null when there is no share to start. */
-    val shareRequest: List<ExportArtifact>? = null,
     /** How many documents of each type are in the library, for the type chips (Milestone R, R.5). */
     val typeCounts: Map<DocumentType, Int> = emptyMap(),
     /** How many suggestions are waiting for a look, for the strip above the documents (Milestone R, N2). */
@@ -190,6 +195,9 @@ sealed interface LibraryAction {
     data object MergeSelected : LibraryAction
     data object UndoMerge : LibraryAction
     data object DismissMerge : LibraryAction
+
+    /** The screen has taken [LibraryUiState.pdfMerge] and opened the merge with it. */
+    data object PdfMergeOpened : LibraryAction
 
     /**
      * Restores [ids]. The snackbar carries them: it outlives the state that showed it (the screen dismisses that state as soon as
@@ -235,13 +243,12 @@ sealed interface LibraryAction {
     /** Gives every selected document a colour label, or clears it for null, with one undo (FR-LIB-002). */
     data class ColorSelection(val color: DocumentColor?) : LibraryAction
 
-    /** Exports every selected document as a PDF and offers them to the share sheet; Undo removes the copies. */
-    data object ShareSelection : LibraryAction
-    data object ShareConsumed : LibraryAction
-
     /** Makes a folder in the folder being shown. */
     data class CreateFolder(val name: String) : LibraryAction
     data class RenameFolder(val id: FolderId, val name: String) : LibraryAction
+
+    /** Moves a folder under [parent] (null for the top level). Undo puts it back under the folder it was in (A9a-D02). */
+    data class MoveFolder(val id: FolderId, val parent: FolderId?) : LibraryAction
 
     /** Deletes a folder; [contents] says what happens to what is in it. */
     data class DeleteFolder(val id: FolderId, val contents: FolderContents) : LibraryAction
@@ -321,13 +328,15 @@ class LibraryViewModel(
 
     /** Takes [uri] off the list of PDFs opened from outside. Nothing in the library or the file is touched. */
     fun forgetOutside(uri: String) {
-        viewModelScope.launch { outside.forget(uri) }
+        launchGuarded { outside.forget(uri) }
     }
 
     /** The selection and the merge just made: what the screen is doing rather than what the library holds. */
     private data class Selection(
         val selected: List<DocumentId> = emptyList(),
         val merged: Int? = null,
+        /** A selection with a PDF in it, waiting for the merge screen (DF1-014). */
+        val pdfMerge: List<DocumentId>? = null,
         /** Select was chosen in the menu: the selection bar shows before anything is chosen. */
         val choosing: Boolean = false,
     )
@@ -335,11 +344,10 @@ class LibraryViewModel(
     private val selection = MutableStateFlow(Selection())
     private var mergeUndo: (suspend () -> Unit)? = null
 
-    /** The transient parts of the screen: the sheet, the notice and the share request. */
+    /** The transient parts of the screen: the sheet and the notice. */
     private data class Transient(
         val sheet: LibrarySheet? = null,
         val notice: LibraryNotice? = null,
-        val share: List<ExportArtifact>? = null,
     )
 
     private val transient = MutableStateFlow(Transient())
@@ -360,7 +368,7 @@ class LibraryViewModel(
 
     init {
         // The stored choices are read once and again whenever they change; this ViewModel is the only writer while it lives.
-        viewModelScope.launch {
+        viewModelScope.launchSafely("LibraryViewModel.init") {
             viewSettings.flow.collect { stored ->
                 layout.value = if (stored.layout == LibraryViewSettings.LAYOUT_LIST) LibraryLayout.LIST else LibraryLayout.GRID
                 nav.update { it.copy(sort = stored.toSort()) }
@@ -368,9 +376,9 @@ class LibraryViewModel(
         }
         // A library read before first lines existed gets them in batches, when it opens (Milestone R, R.5). The count is bounded, so
         // a library that is still changing cannot keep this running; the rest is picked up the next time the library opens.
-        viewModelScope.launch {
+        viewModelScope.launchSafely("LibraryViewModel.init") {
             repeat(FIRST_LINE_ROUNDS) {
-                if (repository.backfillFirstLines() == 0) return@launch
+                if (repository.backfillFirstLines() == 0) return@launchSafely
             }
         }
     }
@@ -396,15 +404,15 @@ class LibraryViewModel(
 
     /** The parts of the state that are not the document list. */
     private val places: Flow<Places> = combine(
-        // The Trash is merged and sorted only to be counted, so that work runs off the main thread (library-organise #20).
-        trash.observeEntries().flowOn(Dispatchers.Default),
+        // Counted by the database, not by merging every trashed row on each library change (A9-X04).
+        trash.observeTotalCount(),
         header,
         repository.observeDrafts(),
         combine(lastTrashed, discardedScan) { justTrashed, scan -> justTrashed to scan },
         folders.observeAll(),
     ) { inTrash, totals, drafts, (justTrashed, scan), all ->
         Places(
-            trashCount = inTrash.size,
+            trashCount = inTrash,
             libraryBytes = totals.bytes,
             libraryCount = totals.count,
             typeCounts = totals.types,
@@ -459,6 +467,7 @@ class LibraryViewModel(
             // refers to a row the screen cannot show.
             selected = now.selection.selected,
             justMerged = now.selection.merged,
+            pdfMerge = now.selection.pdfMerge,
             folder = folderNow,
             breadcrumb = breadcrumbOf(folderNow, place.folders),
             subfolders = place.folders.filter { it.parentId == folderNow },
@@ -470,7 +479,6 @@ class LibraryViewModel(
             layout = now.layout,
             sheet = now.transient.sheet,
             notice = now.transient.notice,
-            shareRequest = now.transient.share,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -479,7 +487,7 @@ class LibraryViewModel(
     )
 
     fun onAction(action: LibraryAction) {
-        viewModelScope.launch {
+        launchGuarded {
             when (action) {
                 is LibraryAction.TrashDocument -> {
                     val document = repository.document(action.id)
@@ -490,7 +498,9 @@ class LibraryViewModel(
                 }
 
                 is LibraryAction.UndoTrash -> {
-                    action.ids.forEach { id -> actions.restore(id) }
+                    // A document that does not come back is said, rather than left in Trash after its Undo went quietly.
+                    val restored = action.ids.count { id -> actions.restore(id).isSuccess }
+                    if (restored < action.ids.size) notify(NoticeKind.FAILED, 0, undo = null)
                 }
 
                 LibraryAction.DismissUndo -> {
@@ -521,7 +531,14 @@ class LibraryViewModel(
 
                 LibraryAction.MergeSelected -> {
                     val ids = selection.value.selected
-                    val target = ids.firstOrNull() ?: return@launch
+                    val target = ids.firstOrNull() ?: return@launchGuarded
+                    // Moving pages only takes scan pages, so a selection that holds a PDF goes to the merge screen, which reads each
+                    // document in the order chosen (DF1-014).
+                    val chosen = ids.mapNotNull { repository.document(it) }
+                    if (chosen.any { it.kind == DocumentKind.PDF }) {
+                        selection.update { Selection(pdfMerge = ids) }
+                        return@launchGuarded
+                    }
                     // Each source is merged in turn, so the pages land in the order the documents were chosen; the undo
                     // takes them back in reverse.
                     val undos = ids.drop(1).mapNotNull { source -> moves.merge(source, target).getOrNull()?.undo }
@@ -544,6 +561,10 @@ class LibraryViewModel(
                 LibraryAction.DismissMerge -> {
                     // Only the notice goes: the snackbar is still up, and its Undo runs the merge's undo, kept until the next merge.
                     selection.update { it.copy(merged = null) }
+                }
+
+                LibraryAction.PdfMergeOpened -> {
+                    selection.update { it.copy(pdfMerge = null) }
                 }
 
                 is LibraryAction.Retry -> {
@@ -610,10 +631,6 @@ class LibraryViewModel(
 
                 is LibraryAction.ColorSelection -> colorSelection(action.color)
 
-                LibraryAction.ShareSelection -> shareSelection()
-
-                LibraryAction.ShareConsumed -> transient.update { it.copy(share = null) }
-
                 is LibraryAction.CreateFolder -> {
                     val result = organize.createFolder(action.name, nav.value.filter.folder)
                     if (result.isSuccess) {
@@ -630,6 +647,8 @@ class LibraryViewModel(
                 }
 
                 is LibraryAction.DeleteFolder -> deleteFolder(action.id, action.contents)
+
+                is LibraryAction.MoveFolder -> moveFolder(action.id, action.parent)
 
                 is LibraryAction.DeleteTag -> {
                     val undo = organize.deleteTag(action.id).getOrNull()
@@ -649,6 +668,23 @@ class LibraryViewModel(
                 LibraryAction.BeginChoosing -> selection.update { it.copy(choosing = true) }
 
                 is LibraryAction.RenameShared -> renameShared(action.title)
+            }
+        }
+    }
+
+    /**
+     * Runs one library action on the view model's scope. A write that throws (a database read that fails, a settings file the disk
+     * refuses for a reason other than an IO error) is said as a failed notice; it is not left to end the app (A9c-X03). Cancellation
+     * is passed on, so a view model that is cleared still stops its work.
+     */
+    private fun launchGuarded(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                notify(NoticeKind.FAILED, 0, undo = null)
             }
         }
     }
@@ -718,14 +754,14 @@ class LibraryViewModel(
         if (undo != null) notify(NoticeKind.COLORED, ids.size, undo) else notify(NoticeKind.FAILED, 0, undo = null)
     }
 
-    private suspend fun shareSelection() {
-        val ids = selection.value.selected
-        if (ids.isEmpty()) return
-        val bulk = organize.exportDocuments(ids, ExportSpec(format = ExportFormat.PDF)).getOrNull()
-        selection.update { it.copy(selected = emptyList(), choosing = false) }
-        if (bulk != null) {
-            transient.update { it.copy(share = bulk.artifacts) }
-            notify(NoticeKind.SHARED, ids.size, bulk.undo)
+    private suspend fun moveFolder(id: FolderId, parent: FolderId?) {
+        // Read before the folder moves: the undo puts it back under the folder it was in.
+        val before = state.value.folders.firstOrNull { it.id == id }?.parentId
+        // The domain refuses a folder inside itself or one of its own subfolders, and a name the new parent already has.
+        val result = organize.moveFolder(id, parent)
+        transient.update { it.copy(sheet = null) }
+        if (result.isSuccess) {
+            notify(NoticeKind.FOLDER_MOVED, 0, OrganizeUndo(0) { organize.moveFolder(id, before) })
         } else {
             notify(NoticeKind.FAILED, 0, undo = null)
         }

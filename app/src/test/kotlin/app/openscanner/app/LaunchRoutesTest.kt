@@ -44,6 +44,15 @@ class LaunchRoutesTest {
     }
 
     @Test
+    fun a_shared_batch_with_repeats_opens_the_import_on_its_question() {
+        // X7-012: the share target kept the batch because some of it is already in the library.
+        val intent = Intent(LaunchRoutes.ACTION_IMPORT_HELD).putExtra(LaunchRoutes.EXTRA_HELD_BATCH, "123")
+
+        assertThat(LaunchRoutes.routeFor(intent)).isEqualTo(ImportRoute(held = "123"))
+        assertThat(LaunchRoutes.routeFor(Intent(LaunchRoutes.ACTION_IMPORT_HELD))).isNull()
+    }
+
+    @Test
     fun the_plain_launcher_intent_and_no_intent_open_nothing_in_particular() {
         assertThat(LaunchRoutes.routeFor(Intent(Intent.ACTION_MAIN))).isNull()
         assertThat(LaunchRoutes.routeFor(null)).isNull()

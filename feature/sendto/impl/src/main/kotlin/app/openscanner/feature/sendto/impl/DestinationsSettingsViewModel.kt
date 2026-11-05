@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsLog
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.send.UploadJob
 import app.openscanner.core.data.send.UploadQueueRepository
@@ -23,6 +24,7 @@ import app.openscanner.core.navigation.SharePointLibraryRoute
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.SendingRoute
 import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.EgressConsentWriter
 import app.openscanner.feature.sendto.api.DestinationConnection
 import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.feature.sendto.api.DestinationPolicy
@@ -30,7 +32,6 @@ import app.openscanner.feature.sendto.api.UploadDestination
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import java.io.IOException
@@ -39,7 +40,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** What the Destinations settings show. */
@@ -61,6 +61,8 @@ data class DestinationsSettingsState(
     val libraryFolders: List<Folder> = emptyList(),
     /** The upload destinations this build offers and the policy allows, in their order: where a profile can send. */
     val destinations: List<UploadDestination> = emptyList(),
+    /** True when a connection could not begin because the consent it needs could not be saved (X7-010). */
+    val consentNotSaved: Boolean = false,
 )
 
 /**
@@ -84,7 +86,8 @@ class DestinationsSettingsViewModel(
     private val profiles: ProfileStore,
     /** The library's folders, which "Move to a folder after sending" chooses from. */
     private val folders: FolderRepository,
-    @Named("egressConsentSink") private val setConsent: (EgressConsent) -> Unit,
+    /** Writes the consent; false when the write was refused, and the connection does not begin (X7-010). */
+    private val consentWriter: EgressConsentWriter,
 ) : ViewModel() {
     private val local = MutableStateFlow(DestinationsSettingsState())
     private val _state = MutableStateFlow(DestinationsSettingsState())
@@ -97,7 +100,7 @@ class DestinationsSettingsViewModel(
     private val begun = mutableSetOf<String>()
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("DestinationsSettingsViewModel.init") {
             combine(
                 settings.flow,
                 queue.observeAll(),
@@ -156,9 +159,14 @@ class DestinationsSettingsViewModel(
      */
     suspend fun connect(context: Context, destinationId: String): Intent? {
         val destination = uploads.firstOrNull { it.id == destinationId } ?: return null
+        local.value = local.value.copy(consentNotSaved = false)
         val current = privacy.get().consent
         if (current == EgressConsent.None.name || current == EgressConsent.DownloadsOnly.name) {
-            setConsent(EgressConsent.Destinations)
+            // A refused write means the upload would be refused too, so the sign-in does not begin.
+            if (!consentWriter.write(EgressConsent.Destinations)) {
+                local.value = local.value.copy(consentNotSaved = true)
+                return null
+            }
         }
         // The sign-in intent is built from the key store, a disk read the first time, so it is not built on the main thread.
         val intent = withContext(Dispatchers.IO) { destination.connectIntent(context) }
@@ -168,7 +176,7 @@ class DestinationsSettingsViewModel(
 
     /** Completes any connection the browser began, then reads every connection again. Called when the screen is resumed. */
     fun onResume() {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("DestinationsSettingsViewModel.onResume") {
             // Off the main thread: a destination reads its sign-in from the key store, which is a disk read.
             val finished = withContext(Dispatchers.IO) {
                 uploads.filter { it.isOffered() && it.finishConnect() }.map { it.id }
@@ -180,7 +188,7 @@ class DestinationsSettingsViewModel(
 
     /** Forgets [destinationId]'s sign-in. Nothing is sent to it until the person connects again. */
     fun disconnect(destinationId: String) {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("DestinationsSettingsViewModel.disconnect") {
             // Clearing the sign-in reads and deletes the key store's entries, so it runs off the main thread.
             withContext(Dispatchers.IO) { uploads.firstOrNull { it.id == destinationId }?.disconnect() }
             refreshConnections()
@@ -191,7 +199,6 @@ class DestinationsSettingsViewModel(
         navigator.goTo(SendingRoute)
     }
 
-    /** Opens the editor for a new profile, or for the profile [profileId]. */
     /** The picker a connected destination offers to choose what it sends to, or null when it has nothing to choose (M7 7.1, 7.4). */
     fun chooseRoute(destinationId: String): NavKey? = when (destinationId) {
         DestinationIds.SHAREPOINT -> SharePointLibraryRoute
@@ -203,12 +210,13 @@ class DestinationsSettingsViewModel(
         chooseRoute(destinationId)?.let(navigator::goTo)
     }
 
+    /** Opens the editor for a new profile, or for the profile [profileId]. */
     fun openProfile(profileId: Long?) {
         navigator.goTo(ProfileEditorRoute(profileId = profileId))
     }
 
     private fun refreshConnections() {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("DestinationsSettingsViewModel.refreshConnections") {
             val shown = uploads.filter { it.isOffered() && policy.allows(it.id) }
             val (found, problems) = withContext(Dispatchers.IO) {
                 shown.associate { it.id to it.connection() } to
@@ -223,7 +231,7 @@ class DestinationsSettingsViewModel(
     }
 
     private fun update(change: (SendToSettings) -> SendToSettings) {
-        viewModelScope.launch {
+        viewModelScope.launchSafely("DestinationsSettingsViewModel.update") {
             // A full disk or a settings file that will not write must not end the app on a switch. The change is lost, and the next
             // read shows what was actually stored.
             try {

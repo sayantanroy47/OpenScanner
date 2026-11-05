@@ -93,8 +93,14 @@ interface ProactiveDao {
     )
     suspend fun documentsWithIssuer(issuer: String, excludeId: String): List<String>
 
-    /** The recognised text of each page of [documentId], in page order. */
-    @Query("SELECT text FROM page_text WHERE documentId = :documentId ORDER BY pageId ASC")
+    /**
+     * The recognised text of each page of [documentId], in page order. The order comes from the page's index, not its id: page ids
+     * are random, so ordering by id would shuffle a document's pages.
+     */
+    @Query(
+        "SELECT pt.text FROM page_text pt JOIN page p ON p.id = pt.pageId " +
+            "WHERE pt.documentId = :documentId ORDER BY p.pageIndex ASC",
+    )
     suspend fun pageTextOf(documentId: String): List<String>
 
     @Query("SELECT * FROM document_action WHERE documentId = :documentId ORDER BY pageIndex ASC, id ASC")

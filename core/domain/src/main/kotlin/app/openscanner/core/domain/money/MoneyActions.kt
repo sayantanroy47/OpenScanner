@@ -25,6 +25,8 @@ import app.openscanner.engine.pdf.ReportPage
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 /** The formats a ledger report is written in. */
@@ -66,6 +68,9 @@ data class ReportLabels(
     val notLinked: String,
     val generated: String,
     val receipts: String,
+    val tax: String,
+    val currency: String,
+    val note: String,
 )
 
 /**
@@ -144,10 +149,10 @@ class MoneyActions(
         val name = "expenses-${report.range.from}-${report.range.to}.${format.extension}"
         when (format) {
             LedgerFormat.CSV -> fileStore.writeShared(name, LedgerExport.csv(report, categoryName))
-            LedgerFormat.XLSX -> fileStore.writeShared(name, LedgerExport.xlsx(report, categoryName))
+            LedgerFormat.XLSX -> fileStore.writeShared(name, LedgerExport.xlsx(report, categoryName, labels))
             LedgerFormat.PDF -> {
                 val appendix = if (includeReceipts) receiptPages(report, labels) else emptyList()
-                val pages = ReportPages.ledger(report, categoryName, uncategorised, labels) + appendix
+                val pages = ReportPages.ledger(report, categoryName, uncategorised, labels, locale()) + appendix
                 val path = fileStore.sharedPath(name)
                 when (val written = pdfWriter.write(path, title, pages)) {
                     is PdfWriteResult.Written -> OsResult.success(path)
@@ -189,7 +194,7 @@ class MoneyActions(
         val written = pdfWriter.write(
             sheetPath,
             warranty.product,
-            ReportPages.claimSheet(warranty, today(), receipt != null, photo != null, labels),
+            ReportPages.claimSheet(warranty, today(), receipt != null, photo != null, labels, locale()),
         )
         if (written is PdfWriteResult.Failed) return@withContext OsResult.failure(OsError.Failed(written.reasonKey, written.cause))
         val sheet = fileStore.readBytesAt(sheetPath, MAX_PART_BYTES)
@@ -217,15 +222,19 @@ class MoneyActions(
 
 /** The pages of the text PDFs this module writes, laid out by [ReportLayout] from plain values. */
 internal object ReportPages {
+    /** A date as the person's locale writes it in a medium form, such as `14 Oct 2026` in English (A12b-D02). The files keep ISO dates. */
+    fun dateText(date: LocalDate, locale: Locale): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(date)
+
     fun ledger(
         report: ExpenseReport,
         categoryName: (ExpenseCategoryId?) -> String,
         uncategorised: String,
         labels: ReportLabels,
+        locale: Locale,
     ): List<ReportPage> {
         val rows = report.entries.map { entry ->
             listOf(
-                entry.occurredOn.toString(),
+                dateText(entry.occurredOn, locale),
                 entry.vendor,
                 entry.categoryId?.let { categoryName(it) }?.takeIf { it.isNotEmpty() } ?: uncategorised,
                 entry.currency + " " + MoneyFormat.plain(entry.amountMinor, entry.currency),
@@ -234,8 +243,9 @@ internal object ReportPages {
         val footer = report.totalsByCurrency.map { (currency, total) ->
             listOf("", labels.totals, "", currency + " " + MoneyFormat.plain(total, currency))
         }
+        val range = dateText(report.range.from, locale) + " - " + dateText(report.range.to, locale)
         val summary = buildList {
-            add(labels.period to "${report.range.from} - ${report.range.to}")
+            add(labels.period to range)
             add(labels.entries to report.count.toString())
             report.byCategory.forEach { category ->
                 category.totalsByCurrency.forEach { (currency, total) ->
@@ -245,7 +255,7 @@ internal object ReportPages {
         }
         return ReportLayout.paginate(
             title = labels.reportHeading,
-            subtitle = labels.period + ": " + report.range.from + " - " + report.range.to,
+            subtitle = labels.period + ": " + range,
             summary = summary,
             columns = listOf(
                 ReportColumn(labels.date, 2f),
@@ -264,6 +274,7 @@ internal object ReportPages {
         hasReceipt: Boolean,
         hasPhoto: Boolean,
         labels: ReportLabels,
+        locale: Locale,
     ): List<ReportPage> {
         val status = when (WarrantyStatuses.of(warranty, today)) {
             WarrantyStatus.ACTIVE -> labels.statusActive
@@ -278,9 +289,9 @@ internal object ReportPages {
             summary = listOf(
                 labels.model to warranty.model.ifEmpty { "-" },
                 labels.serial to warranty.serial.ifEmpty { "-" },
-                labels.purchased to warranty.purchasedOn.toString(),
+                labels.purchased to dateText(warranty.purchasedOn, locale),
                 labels.months to warranty.months.toString(),
-                labels.expires to warranty.expiresOn.toString(),
+                labels.expires to dateText(warranty.expiresOn, locale),
                 labels.status to status,
             ),
             columns = listOf(
@@ -290,7 +301,7 @@ internal object ReportPages {
             rows = listOf(
                 listOf(labels.receipt, if (hasReceipt) linked else missing),
                 listOf(labels.photo, if (hasPhoto) linked else missing),
-                listOf(labels.generated, today.toString()),
+                listOf(labels.generated, dateText(today, locale)),
             ),
         )
     }

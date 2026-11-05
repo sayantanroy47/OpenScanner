@@ -4,6 +4,7 @@ package app.openscanner.feature.pagetools.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.pdf.PdfPasswords
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.DocumentId
@@ -20,7 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 /** The permissions a protected PDF can withhold, one switch each (FR-PDF-007). */
 enum class PermissionSwitch { PRINT, PRINT_HIGH_QUALITY, COPY, MODIFY, ANNOTATE, FILL_FORMS, ASSEMBLE }
@@ -56,6 +57,9 @@ data class ProtectUiState(
 }
 
 sealed interface ProtectAction {
+    /** Stops the protected copy that is being written. Nothing is kept from it (A6b-020). */
+    data object Stop : ProtectAction
+
     /** Opens the file, when it is encrypted, with the password the person typed. */
     data class Unlock(val password: String) : ProtectAction
 
@@ -89,6 +93,17 @@ class ProtectViewModel(
     }
 
     private val screen = MutableStateFlow(ProtectUiState())
+
+    /** The write running now, so Stop can cancel it. */
+    private var writing: Job? = null
+
+    /** Stops the protected copy that is being written: cancelled, and the screen says nothing was changed (A6b-020). */
+    private fun stop() {
+        val job = writing ?: return
+        writing = null
+        job.cancel()
+        screen.update { it.copy(busy = false, progressDone = 0, progressTotal = 0, errorKey = REASON_STOPPED, failedWrite = false) }
+    }
     val state: StateFlow<ProtectUiState> = screen.asStateFlow()
 
     private var opened: OpenedPdf? = null
@@ -108,13 +123,14 @@ class ProtectViewModel(
             }
 
             ProtectAction.Protect -> protect()
+            ProtectAction.Stop -> stop()
             ProtectAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
         }
     }
 
     private fun open(password: String?) {
         screen.update { it.copy(status = OrganizeStatus.LOADING, errorKey = null) }
-        viewModelScope.launch {
+        viewModelScope.launchSafely("ProtectViewModel.open") {
             when (val result = tools.openForTool(documentId, password)) {
                 is OpenState.Ready -> {
                     opened = result.opened
@@ -133,7 +149,7 @@ class ProtectViewModel(
         val current = screen.value
         if (!current.canProtect) return
         screen.update { it.copy(busy = true, errorKey = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
-        viewModelScope.launch {
+        writing = viewModelScope.launchSafely("ProtectViewModel.protect") {
             val result = tools.protect(
                 documentId = documentId,
                 password = document.password,
@@ -143,7 +159,12 @@ class ProtectViewModel(
                 permissions = current.permissions,
                 onProgress = { done, total -> screen.update { it.copy(progressDone = done, progressTotal = total) } },
             )
-            result.onSuccess { created -> screen.update { it.copy(busy = false, resultDocumentId = created.id.value) } }
+            // The passwords have done their job once the copy is written: they are not kept on the screen state after that.
+            result.onSuccess { created ->
+                screen.update {
+                    it.copy(busy = false, resultDocumentId = created.id.value, userPassword = "", ownerPassword = "", confirmation = "")
+                }
+            }
                 .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey, failedWrite = true) } }
         }
     }

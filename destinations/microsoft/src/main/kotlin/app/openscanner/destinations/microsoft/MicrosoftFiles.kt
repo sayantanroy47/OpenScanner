@@ -12,6 +12,8 @@ import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
+import java.io.File
+import java.net.URI
 
 /**
  * Where a file goes: a drive's root, and the folder under it.
@@ -77,32 +79,69 @@ internal class MicrosoftFiles(
             }
         }
 
-        val existing = when (val found = existingItem(request, location)) {
+        val target = when (val chosen = chooseTarget(request, location, total)) {
+            is Target.Done -> return chosen.result
+            is Target.Write -> chosen
+        }
+        return if (total <= smallMaxBytes) {
+            simple(request, location, total, target.name, target.behavior)
+        } else {
+            session(request, location, total, target.name, target.behavior)
+        }
+    }
+
+    /**
+     * Where the file is written, or the result to report instead. Under [ConflictPolicy.KEEP_BOTH] the app picks the name itself:
+     * the first of "Name.ext", "Name (2).ext", ... that holds no file, or that holds a file with the same content (a retry of a
+     * send whose reply was lost). Graph's own "rename" would name the copy in a way this app cannot find again, so a second copy
+     * would be written on the retry; the name chosen here is written with "fail", so a file that appears in between is a conflict
+     * for the next attempt rather than a silent copy.
+     */
+    private suspend fun chooseTarget(request: UploadRequest, location: MicrosoftLocation, total: Long): Target {
+        if (request.conflict == ConflictPolicy.KEEP_BOTH) {
+            for (copy in 0..MAX_COPIES) {
+                val name = if (copy == 0) request.displayName else numberedName(request.displayName, copy)
+                val existing = when (val found = existingItem(request, location, name)) {
+                    is Found.Item -> found.item
+                    is Found.Stop -> return Target.Done(found.result)
+                    Found.Absent -> return Target.Write(name, behavior = "fail")
+                }
+                val id = existing.string("id")
+                if (id != null && sameContent(existing, request.file, total)) {
+                    return Target.Done(UploadResult.Stored(remoteId = id, remoteSize = total))
+                }
+            }
+            return Target.Done(UploadResult.Failed(MicrosoftReasons.REFUSED))
+        }
+        val existing = when (val found = existingItem(request, location, request.displayName)) {
             is Found.Item -> found.item
-            is Found.Stop -> return found.result
+            is Found.Stop -> return Target.Done(found.result)
             Found.Absent -> null
         }
-        var behavior = conflictBehavior(request.conflict)
-        if (existing != null) {
-            val id = existing.string("id")
-            val sameContent = existing.long("size") == total &&
-                MicrosoftJson.quickXorHashOf(existing) == QuickXorHash.of(file)
-            if (id != null && sameContent) return UploadResult.Stored(remoteId = id, remoteSize = total)
-            if (id != null && request.conflict == ConflictPolicy.SKIP) {
-                return UploadResult.Stored(remoteId = id, remoteSize = existing.long("size"))
-            }
-        } else if (request.conflict == ConflictPolicy.SKIP) {
-            // Nothing is there now: write only if it is still absent when Microsoft applies the write. A file that
-            // appeared since
-            // the check is a conflict, and the next attempt reports it.
-            behavior = "fail"
+        if (existing == null) {
+            // Nothing is there now: Skip writes only if it is still absent when Microsoft applies the write (a file that appeared
+            // since the check is a conflict, and the next attempt reports it). Replace writes the new file.
+            val behavior = if (request.conflict == ConflictPolicy.SKIP) "fail" else "replace"
+            return Target.Write(request.displayName, behavior)
         }
+        val id = existing.string("id")
+        if (id != null && sameContent(existing, request.file, total)) {
+            return Target.Done(UploadResult.Stored(remoteId = id, remoteSize = total))
+        }
+        if (id != null && request.conflict == ConflictPolicy.SKIP) {
+            return Target.Done(UploadResult.Stored(remoteId = id, remoteSize = existing.long("size")))
+        }
+        return Target.Write(request.displayName, behavior = "replace")
+    }
 
-        return if (total <= smallMaxBytes) {
-            simple(request, location, total, behavior)
-        } else {
-            session(request, location, total, behavior)
-        }
+    /** The same size and the same quickXorHash: the item is this file. */
+    private fun sameContent(item: JsonObject, file: File, total: Long): Boolean =
+        item.long("size") == total && MicrosoftJson.quickXorHashOf(item) == QuickXorHash.of(file)
+
+    /** "Scan.pdf" as "Scan (2).pdf" for copy 2; a name with no extension gets the number at its end. */
+    private fun numberedName(name: String, copy: Int): String {
+        val dot = name.lastIndexOf('.')
+        return if (dot > 0) "${name.substring(0, dot)} ($copy)${name.substring(dot)}" else "$name ($copy)"
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -112,9 +151,9 @@ internal class MicrosoftFiles(
     /**
      * The item the request's name resolves to, if any. A 404 means there is none; any other failure stops the attempt.
      */
-    private suspend fun existingItem(request: UploadRequest, location: MicrosoftLocation): Found {
+    private suspend fun existingItem(request: UploadRequest, location: MicrosoftLocation, name: String): Found {
         val url = UrlCodec.url(
-            itemUrl(location, request.subfolder, request.displayName),
+            itemUrl(location, request.subfolder, name),
             listOf("\$select" to "id,name,size,file"),
         )
         val exchange = graph.send(EgressPurpose.DESTINATION_UPLOAD) { token ->
@@ -135,10 +174,11 @@ internal class MicrosoftFiles(
         request: UploadRequest,
         location: MicrosoftLocation,
         total: Long,
+        name: String,
         behavior: String,
     ): UploadResult {
         val url = UrlCodec.url(
-            itemUrl(location, request.subfolder, request.displayName) + "/content",
+            itemUrl(location, request.subfolder, name) + "/content",
             listOf("@microsoft.graph.conflictBehavior" to behavior),
         )
         val exchange = graph.send(EgressPurpose.DESTINATION_UPLOAD) { token ->
@@ -170,11 +210,12 @@ internal class MicrosoftFiles(
         request: UploadRequest,
         location: MicrosoftLocation,
         total: Long,
+        name: String,
         behavior: String,
     ): UploadResult {
         val body = "{\"item\":{\"@microsoft.graph.conflictBehavior\":${MicrosoftJson.quote(behavior)}," +
-            "\"name\":${MicrosoftJson.quote(request.displayName)}}}"
-        val url = itemUrl(location, request.subfolder, request.displayName) + "/createUploadSession"
+            "\"name\":${MicrosoftJson.quote(name)}}}"
+        val url = itemUrl(location, request.subfolder, name) + "/createUploadSession"
         val exchange = graph.send(EgressPurpose.DESTINATION_UPLOAD) { token ->
             HttpCall(
                 method = "POST",
@@ -382,10 +423,10 @@ internal class MicrosoftFiles(
         return isMicrosoftSessionUrl(url)
     }
 
-    private fun conflictBehavior(policy: ConflictPolicy): String = when (policy) {
-        ConflictPolicy.KEEP_BOTH -> "rename"
-        ConflictPolicy.REPLACE -> "replace"
-        ConflictPolicy.SKIP -> "fail"
+    private sealed interface Target {
+        class Write(val name: String, val behavior: String) : Target
+
+        class Done(val result: UploadResult) : Target
     }
 
     private sealed interface Found {
@@ -421,6 +462,9 @@ internal class MicrosoftFiles(
         /** Dropped chunks or status queries one attempt survives before handing the session back to the queue. */
         const val MAX_TRANSFER_FAILURES = 3
 
+        /** How many "name (n).ext" copies KEEP_BOTH looks through before it gives up. */
+        const val MAX_COPIES = 100
+
         /** The first wait inside an attempt, doubled after each failure up to [RETRY_CAP_MILLIS]. */
         const val RETRY_BASE_MILLIS = 1_000L
         const val RETRY_CAP_MILLIS = 16_000L
@@ -436,7 +480,6 @@ internal class MicrosoftFiles(
         private const val HTTP_NOT_FOUND = 404
         private const val HTTP_RANGE_NOT_SATISFIABLE = 416
         private const val HTTP_SERVER_ERROR = 500
-        private const val HTTPS_PREFIX_LENGTH = 8
 
         /**
          * The hosts Microsoft issues upload sessions on, and their subdomains. `1drv.com` is where a personal OneDrive account's session
@@ -444,11 +487,16 @@ internal class MicrosoftFiles(
          */
         private val TRUSTED_HOST_SUFFIXES = listOf("sharepoint.com", "onedrive.com", "live.com", "microsoft.com", "1drv.com")
 
-        /** True when [url] is an https address on one of the hosts Microsoft issues upload sessions on, or a subdomain of one. */
+        /**
+         * True when [url] is an https address on one of the hosts Microsoft issues upload sessions on, or a subdomain of one. The host
+         * is read as a client reads it (`java.net.URI`), so a `#` or `@` cannot move it: `https://evil.com#.sharepoint.com/up` names
+         * `evil.com` and is refused, where a text cut at `/`, `?` and `:` would have read it as a sharepoint host.
+         */
         internal fun isMicrosoftSessionUrl(url: String): Boolean {
-            if (!url.startsWith("https://", ignoreCase = true)) return false
-            val host = url.substring(HTTPS_PREFIX_LENGTH).substringBefore('/')
-                .substringBefore('?').substringBefore(':').lowercase()
+            val uri = runCatching { URI(url) }.getOrNull() ?: return false
+            // The scheme is null for a relative address, which the receiver of the equals call must not be.
+            if (!"https".equals(uri.scheme, ignoreCase = true)) return false
+            val host = uri.host?.lowercase() ?: return false
             return TRUSTED_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }
         }
     }

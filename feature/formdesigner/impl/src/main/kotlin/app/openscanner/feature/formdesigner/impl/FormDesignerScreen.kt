@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,6 +53,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
+import app.openscanner.engine.pdf.form.PdfFormField
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.A4_ASPECT
@@ -102,14 +112,24 @@ fun FormDesignerScreen(
     val exportName = stringResource(R.string.os_feature_formdesigner_impl_export_name)
     val title = stringResource(R.string.os_feature_formdesigner_impl_tool_title)
 
+    // A file the provider will not open is said, not thrown: an exception in this callback would close the app.
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) resolver.openInputStream(uri)?.let { viewModel.onAction(FormDesignerAction.Import(it)) }
+        if (uri != null) {
+            val input = runCatching { resolver.openInputStream(uri) }.getOrNull()
+            viewModel.onAction(if (input != null) FormDesignerAction.Import(input) else FormDesignerAction.ImportUnreadable)
+        }
     }
     val fdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(FDF_MIME)) { uri ->
-        if (uri != null) resolver.openOutputStream(uri)?.let { viewModel.onAction(FormDesignerAction.Export(it, xfdf = false)) }
+        if (uri != null) {
+            val output = runCatching { resolver.openOutputStream(uri) }.getOrNull()
+            viewModel.onAction(if (output != null) FormDesignerAction.Export(output, xfdf = false) else FormDesignerAction.ExportUnwritable)
+        }
     }
     val xfdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(XFDF_MIME)) { uri ->
-        if (uri != null) resolver.openOutputStream(uri)?.let { viewModel.onAction(FormDesignerAction.Export(it, xfdf = true)) }
+        if (uri != null) {
+            val output = runCatching { resolver.openOutputStream(uri) }.getOrNull()
+            viewModel.onAction(if (output != null) FormDesignerAction.Export(output, xfdf = true) else FormDesignerAction.ExportUnwritable)
+        }
     }
 
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
@@ -142,6 +162,16 @@ fun FormDesignerScreen(
                 viewModel.onAction(FormDesignerAction.Discard)
             },
             onDismiss = { confirmDiscard = false },
+        )
+    }
+    state.leaving?.let {
+        ConfirmSheet(
+            title = stringResource(R.string.os_feature_formdesigner_impl_unapplied_title),
+            consequence = stringResource(R.string.os_feature_formdesigner_impl_unapplied_body),
+            confirmLabel = stringResource(R.string.os_feature_formdesigner_impl_action_drop_change),
+            keepLabel = stringResource(R.string.os_feature_formdesigner_impl_keep_editing),
+            onConfirm = { viewModel.onAction(FormDesignerAction.LeaveAnyway) },
+            onDismiss = { viewModel.onAction(FormDesignerAction.KeepEditing) },
         )
     }
     if (confirmLeave) {
@@ -302,6 +332,12 @@ private fun FormWorkbench(
             if (pageSize != null) PageCanvas(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
         },
         options = {
+            if (state.undoable) {
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_formdesigner_impl_action_undo),
+                    onClick = { onAction(FormDesignerAction.Undo) },
+                )
+            }
             if (draft != null) {
                 FieldPanel(
                     draft = draft,
@@ -335,6 +371,14 @@ private fun FormWorkbench(
                     OsSecondaryButton(
                         text = stringResource(R.string.os_feature_formdesigner_impl_finish_group, state.pendingOptions.size),
                         onClick = { onAction(FormDesignerAction.FinishRadioGroup) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                // A group not yet made can be dropped, so the boxes are not stuck until the tool changes (A12b-029).
+                if (state.tool == DesignTool.RADIO && state.pendingOptions.isNotEmpty()) {
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_formdesigner_impl_clear_group),
+                        onClick = { onAction(FormDesignerAction.ClearRadioGroup) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -512,7 +556,71 @@ private fun PageCanvas(
                 dragTo = dragTo,
             )
         }
+        for (field in state.fields) {
+            FieldAccessNode(field = field, page = size, canvas = canvas, onAction = onAction)
+        }
     }
+}
+
+/** How far a screen reader's move or resize of a field goes, in points. */
+private const val FIELD_NUDGE_PT: Float = 10f
+
+/**
+ * A field of the page as a node a screen reader reaches (A12b-027): its name, a double tap selects it, and custom actions move it and make it
+ * larger or smaller. The page is a picture, and its fields are drawn, so these nodes are what gives the fields a place for a screen reader.
+ */
+@Composable
+private fun FieldAccessNode(field: PdfFormField, page: PdfSize, canvas: IntSize, onAction: (FormDesignerAction) -> Unit) {
+    if (canvas.width == 0 || canvas.height == 0 || page.width <= 0f || page.height <= 0f) return
+    val scaleX = canvas.width / page.width
+    val scaleY = canvas.height / page.height
+    val density = LocalDensity.current
+    val label = stringResource(R.string.os_feature_formdesigner_impl_field_node, field.name)
+    val select = stringResource(R.string.os_feature_formdesigner_impl_field_select)
+    val bigger = stringResource(R.string.os_feature_formdesigner_impl_field_bigger)
+    val smaller = stringResource(R.string.os_feature_formdesigner_impl_field_smaller)
+    val moveLeft = stringResource(R.string.os_feature_formdesigner_impl_field_move_left)
+    val moveRight = stringResource(R.string.os_feature_formdesigner_impl_field_move_right)
+    val moveUp = stringResource(R.string.os_feature_formdesigner_impl_field_move_up)
+    val moveDown = stringResource(R.string.os_feature_formdesigner_impl_field_move_down)
+    Box(
+        modifier = Modifier
+            .offset { IntOffset((field.rect.left * scaleX).roundToInt(), (field.rect.top * scaleY).roundToInt()) }
+            .size(with(density) { DpSize((field.rect.width * scaleX).toDp(), (field.rect.height * scaleY).toDp()) })
+            .semantics {
+                contentDescription = label
+                onClick(label = select) {
+                    onAction(FormDesignerAction.SelectField(field.id))
+                    true
+                }
+                customActions = listOf(
+                    CustomAccessibilityAction(bigger) {
+                        onAction(FormDesignerAction.ResizeField(field.id, FIELD_NUDGE_PT, FIELD_NUDGE_PT))
+                        true
+                    },
+                    CustomAccessibilityAction(smaller) {
+                        onAction(FormDesignerAction.ResizeField(field.id, -FIELD_NUDGE_PT, -FIELD_NUDGE_PT))
+                        true
+                    },
+                    CustomAccessibilityAction(moveLeft) {
+                        onAction(FormDesignerAction.NudgeField(field.id, -FIELD_NUDGE_PT, 0f))
+                        true
+                    },
+                    CustomAccessibilityAction(moveRight) {
+                        onAction(FormDesignerAction.NudgeField(field.id, FIELD_NUDGE_PT, 0f))
+                        true
+                    },
+                    CustomAccessibilityAction(moveUp) {
+                        onAction(FormDesignerAction.NudgeField(field.id, 0f, -FIELD_NUDGE_PT))
+                        true
+                    },
+                    CustomAccessibilityAction(moveDown) {
+                        onAction(FormDesignerAction.NudgeField(field.id, 0f, FIELD_NUDGE_PT))
+                        true
+                    },
+                )
+            },
+    )
 }
 
 /** The fields, the field open in the panel, the boxes of a radio group not yet made, and the drag in progress, drawn over the page. */
@@ -544,7 +652,8 @@ private fun DrawScope.drawDesign(
         val box = option.inView()
         drawRect(color = accent, topLeft = box.topLeft, size = box.size, style = dash)
     }
-    if (dragFrom != null && dragTo != null) {
+    // Only a drawing tool shows the box it will place. In select mode a drag moves a field, and a box here would mislead.
+    if (dragFrom != null && dragTo != null && state.tool.places) {
         val left = minOf(dragFrom.x, dragTo.x)
         val top = minOf(dragFrom.y, dragTo.y)
         val right = maxOf(dragFrom.x, dragTo.x)
@@ -611,8 +720,16 @@ private fun noticeText(notice: DesignNotice): String = when (notice) {
     DesignNotice.Saved -> stringResource(R.string.os_feature_formdesigner_impl_notice_saved)
     DesignNotice.Discarded -> stringResource(R.string.os_feature_formdesigner_impl_notice_discarded)
     DesignNotice.Deleted -> stringResource(R.string.os_feature_formdesigner_impl_notice_deleted)
-    is DesignNotice.Added -> stringResource(R.string.os_feature_formdesigner_impl_notice_added, notice.count)
-    is DesignNotice.Imported -> stringResource(R.string.os_feature_formdesigner_impl_notice_imported, notice.applied, notice.unmatched)
+    is DesignNotice.Added -> if (notice.skipped == 0) {
+        stringResource(R.string.os_feature_formdesigner_impl_notice_added, notice.count)
+    } else {
+        stringResource(R.string.os_feature_formdesigner_impl_notice_added_skipped, notice.count, notice.skipped)
+    }
+    is DesignNotice.Imported -> if (notice.skipped > 0) {
+        stringResource(R.string.os_feature_formdesigner_impl_notice_imported_skipped, notice.applied, notice.unmatched, notice.skipped)
+    } else {
+        stringResource(R.string.os_feature_formdesigner_impl_notice_imported, notice.applied, notice.unmatched)
+    }
     DesignNotice.ImportInvalid -> stringResource(R.string.os_feature_formdesigner_impl_notice_import_invalid)
     DesignNotice.Exported -> stringResource(R.string.os_feature_formdesigner_impl_notice_exported)
     DesignNotice.ExportFailed -> stringResource(R.string.os_feature_formdesigner_impl_notice_export_failed)

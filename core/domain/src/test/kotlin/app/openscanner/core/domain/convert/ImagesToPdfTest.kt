@@ -283,6 +283,33 @@ class ImagesToPdfTest {
     }
 
     @Test
+    fun `a write that fails leaves no PDF at the destination`() = runTest {
+        val partial = object : PdfExporter {
+            override val engineVersion: String = "partial"
+
+            override suspend fun write(
+                destination: String,
+                title: String,
+                pages: Sequence<PdfPageImage>,
+                textFor: ((index: Int) -> List<PdfWord>)?,
+                attachments: List<app.openscanner.engine.pdf.PdfAttachment>,
+            ): PdfWriteResult {
+                File(destination).writeBytes(byteArrayOf(1, 2, 3))
+                return PdfWriteResult.Failed("pdf_write_failed")
+            }
+        }
+        val destination = File(temp.root, "partial.pdf")
+
+        assertThrows(ConversionException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                converter(partial, picture("a.jpg", 100, 100)).build(sources("a.jpg"), ImagesToPdfOptions(), "Partial", destination)
+            }
+        }
+
+        assertThat(destination.exists()).isFalse()
+    }
+
+    @Test
     fun `the quality setting is clamped and applied to fitted pages`() = runTest {
         val low = RecordingPdf()
         val high = RecordingPdf()

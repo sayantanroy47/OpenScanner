@@ -37,6 +37,7 @@ import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.UndoHost
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.rules.OtherAppsTrigger
@@ -114,6 +115,7 @@ private fun OtherAppsDestination(onBack: () -> Unit, onAdvanced: () -> Unit) {
         undoHost?.showUndo(inTrash, undoLabel) { viewModel.undoNewKey(item) }
         viewModel.undoOffered()
     }
+    ChangeFailures(viewModel, undoHost)
     OtherAppsContent(
         state = state,
         onAction = viewModel::onAction,
@@ -121,6 +123,15 @@ private fun OtherAppsDestination(onBack: () -> Unit, onAdvanced: () -> Unit) {
         onBack = onBack,
         onAdvanced = onAdvanced,
     )
+}
+
+/** Says, once per failed change, that the change was not saved (the settings view model reports each one). */
+@Composable
+private fun ChangeFailures(viewModel: AutomationSettingsViewModel, undoHost: UndoHost?) {
+    val failed = stringResource(R.string.os_feature_automation_impl_change_failed)
+    LaunchedEffect(viewModel) {
+        viewModel.failures.collect { undoHost?.show(failed) }
+    }
 }
 
 /** The trigger's screen as a function of its state, so every row can be photographed without a ViewModel. */
@@ -135,6 +146,8 @@ internal fun OtherAppsContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val undoHost = LocalUndoHost.current
+    val copyFailed = stringResource(R.string.os_feature_automation_impl_key_copy_failed)
     var keyCopied by remember { mutableStateOf(false) }
     val advancedInside = listOf(
         stringResource(R.string.os_feature_automation_impl_advanced_names),
@@ -170,7 +183,7 @@ internal fun OtherAppsContent(
                         text = stringResource(R.string.os_feature_automation_impl_events_none),
                         color = OsTheme.colors.inkFaint,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(vertical = 16.dp),
                     )
                 }
                 state.installed.forEachIndexed { index, packageName ->
@@ -184,7 +197,7 @@ internal fun OtherAppsContent(
             }
 
             OsSettingsSectionFrame(title = stringResource(R.string.os_feature_automation_impl_key_title)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
                     Text(
                         text = stringResource(R.string.os_feature_automation_impl_key_subtitle),
                         color = OsTheme.colors.inkMuted,
@@ -196,9 +209,11 @@ internal fun OtherAppsContent(
                             icon = OsIcons.Copy,
                             onClick = {
                                 scope.launch {
-                                    val key = runCatching { keyForCopy() }.getOrNull() ?: return@launch
-                                    copyKey(context, label = context.getString(R.string.os_feature_automation_impl_key_title), key = key)
-                                    keyCopied = true
+                                    // A key that cannot be read or copied says so; before this the tap did nothing at all.
+                                    val key = runCatching { keyForCopy() }.getOrNull()
+                                    val copied = key != null &&
+                                        copyKey(context, label = context.getString(R.string.os_feature_automation_impl_key_title), key = key)
+                                    if (copied) keyCopied = true else undoHost?.show(copyFailed)
                                 }
                             },
                         )
@@ -236,6 +251,7 @@ internal fun OtherAppsContent(
 private fun OtherAppsAdvancedDestination(onBack: () -> Unit) {
     val viewModel = osViewModel<AutomationSettingsViewModel>(key = "automation_settings")
     val state by viewModel.state.collectAsStateWithLifecycle()
+    ChangeFailures(viewModel, LocalUndoHost.current)
     OtherAppsAdvancedContent(state = state, onAction = viewModel::onAction, onBack = onBack)
 }
 
@@ -251,18 +267,25 @@ internal fun OtherAppsAdvancedContent(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val undoHost = LocalUndoHost.current
+    val notSaved = stringResource(R.string.os_feature_automation_impl_change_failed)
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
-            // A folder being replaced gives back its grant first; the new one is kept below.
-            if (state.outputFolder != uri.toString()) releaseFolderGrant(context, state.outputFolder)
-            // The grant is kept across restarts, so a later automation can still write to the folder.
-            runCatching {
+            // The grant is kept across restarts, so a later automation can still write to the folder. A folder whose grant cannot be kept
+            // is not saved: exports would silently stop working after a restart.
+            val kept = runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                 )
+            }.isSuccess
+            if (kept) {
+                // A folder being replaced gives back its grant once the new one is kept, so the old folder is not left half-set.
+                if (state.outputFolder != uri.toString()) releaseFolderGrant(context, state.outputFolder)
+                onAction(AutomationSettingsAction.SetOutputFolder(uri.toString()))
+            } else {
+                undoHost?.show(notSaved)
             }
-            onAction(AutomationSettingsAction.SetOutputFolder(uri.toString()))
         }
     }
     AdvancedScreen(onBack = onBack, intro = stringResource(R.string.os_feature_automation_impl_advanced_intro)) {
@@ -330,15 +353,19 @@ private fun releaseFolderGrant(context: Context, folder: String?) {
     }
 }
 
-/** Copies the key to the clipboard, marked sensitive where the system can hide it from a preview. */
-private fun copyKey(context: Context, label: String, key: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+/**
+ * Copies the key to the clipboard, marked sensitive where the system can hide it from a preview. False when there is no clipboard
+ * or the system refuses the copy, so the screen can say so.
+ */
+private fun copyKey(context: Context, label: String, key: String): Boolean = runCatching {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@runCatching false
     val clip = ClipData.newPlainText(label, key)
     clip.description.extras = PersistableBundle().apply {
         putBoolean(SENSITIVE_EXTRA, true)
     }
     clipboard.setPrimaryClip(clip)
-}
+    true
+}.getOrDefault(false)
 
 /** The clipboard flag that asks the system not to show the content in a preview (API 33 and later; older systems ignore it). */
 private const val SENSITIVE_EXTRA = "android.content.extra.IS_SENSITIVE"

@@ -7,9 +7,11 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.domain.importing.ImportFormat
 import app.openscanner.core.domain.importing.ImportJob
 import app.openscanner.core.domain.importing.ImportOutcome
 import app.openscanner.core.domain.importing.ImportRequest
+import app.openscanner.core.domain.importing.ImportSniffer
 import app.openscanner.core.domain.importing.PdfImportMode
 import app.openscanner.core.domain.importing.StagedFile
 import app.openscanner.core.model.Document
@@ -18,10 +20,21 @@ import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.SourceMode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
+
+/**
+ * The import cannot go on: the person's permission to the folder or ZIP is gone, or the phone is full (A11b-023). It stops the run
+ * and says why, unlike a single file that cannot be read, which is listed as skipped and the rest carry on.
+ */
+class MigrationStoppedException(val reason: Reason) : IOException(reason.name) {
+    /** [STOPPED_BY_PERSON]: the person pressed Stop; the manifest and copies are kept, and Resume continues (A11a-011). */
+    enum class Reason { ACCESS_LOST, NO_SPACE, STOPPED_BY_PERSON }
+}
 
 /** What a finished migration made and left out (FR-LIB-018). [names] lists at most [MigrationImporter.MAX_NAMES] of the skipped files. */
 data class MigrationOutcome(
@@ -46,8 +59,9 @@ data class MigrationOutcome(
  * **Resuming without duplicates.** The manifest is rewritten before an item starts (as RUNNING) and after each batch, with the
  * document's id and how many files are done. A worker killed in the middle of a batch leaves RUNNING behind, and the next run:
  *
- * - for a PDF item, looks for a document already made from it since the job started (same title, not already recorded) and
- *   takes it, or else makes it again;
+ * - for a PDF item, looks for a document already made from it since the job started (carrying the item's working title, not
+ *   already recorded) and takes it, or else makes it again. The working title is unique to the item and the real title is put
+ *   back when the item finishes;
  * - for a picture item, deletes any pages past the count the last saved batch left (the killed batch's partial pages), so the
  *   batch can be imported once, whole.
  *
@@ -68,10 +82,12 @@ class MigrationImporter(
     suspend fun run(jobId: String, onProgress: suspend (done: Int, total: Int) -> Unit): MigrationOutcome? =
         withContext(dispatchers.io) {
             var manifest = store.read(jobId) ?: return@withContext null
+            stopIfAsked(jobId)
             manifest = ensureFolder(manifest)
             store.write(manifest)
             val total = MigrationLedger.filesTotal(manifest)
             for (item in MigrationLedger.remaining(manifest)) {
+                stopIfAsked(jobId)
                 manifest = when (item.kind) {
                     ItemKind.PDF -> importPdf(manifest, item, onProgress, total)
                     ItemKind.PICTURES -> importPictures(manifest, item, onProgress, total)
@@ -84,11 +100,39 @@ class MigrationImporter(
         }
 
     /**
+     * Ends the run when the person asked it to stop. Called between files and between batches, where the manifest is saved, so the
+     * stop keeps every batch already imported and Resume continues from the next one (A11a-011).
+     */
+    private fun stopIfAsked(jobId: String) {
+        if (store.stopRequested(jobId)) throw MigrationStoppedException(MigrationStoppedException.Reason.STOPPED_BY_PERSON)
+    }
+
+    /**
      * Removes what the job [jobId] left, its manifest and its extracted files, for an import that will not be resumed. The
      * documents it already made stay in the library.
      */
-    fun discard(jobId: String) {
-        runCatching { store.delete(jobId) }
+    suspend fun discard(jobId: String) {
+        withContext(NonCancellable) {
+            // Documents still under their working title get the real one back, so the library keeps no tag (A11b-022).
+            store.read(jobId)?.let { manifest ->
+                for (item in manifest.plan.items) restoreTitle(item, item.documentIds.map(::DocumentId))
+            }
+            runCatching { store.delete(jobId) }
+        }
+    }
+
+    /** The title a document of [item] carries while it is imported: the working title, made once and kept in the manifest (A11b-022). */
+    private fun workingTitleOf(item: MigrationItem): String = item.workingTitle ?: when (item.state) {
+        // A killed worker from before working titles were kept: its document is found by the title it was given.
+        ItemState.RUNNING -> item.title
+        else -> "${item.title} (${UUID.randomUUID().toString().take(TAG_LENGTH)})"
+    }
+
+    /** Puts [item]'s real title back on [documents], made under its working title. */
+    private suspend fun restoreTitle(item: MigrationItem, documents: List<DocumentId>) {
+        val working = item.workingTitle ?: return
+        if (working == item.title) return
+        for (id in documents) repository.rename(id, item.title)
     }
 
     /**
@@ -116,22 +160,28 @@ class MigrationImporter(
         onProgress: suspend (Int, Int) -> Unit,
         total: Int,
     ): MigrationManifest {
+        val working = workingTitleOf(item)
         if (item.state == ItemState.RUNNING) {
-            val earlier = findImported(item, manifest, DocumentKind.PDF)
+            val earlier = findImported(manifest, DocumentKind.PDF, working)
             if (earlier != null) {
-                val done = item.copy(state = ItemState.DONE, documentIds = listOf(earlier.id.value), filesDone = item.files.size)
+                val done = item.copy(
+                    state = ItemState.DONE,
+                    workingTitle = working,
+                    documentIds = listOf(earlier.id.value),
+                    filesDone = item.files.size,
+                )
                 return finish(manifest, done, listOf(earlier.id), onProgress, total)
             }
         }
-        var current = item.copy(state = ItemState.RUNNING, documentIds = emptyList(), failed = emptyList())
+        var current = item.copy(state = ItemState.RUNNING, workingTitle = working, documentIds = emptyList(), failed = emptyList())
         var next = save(manifest, current)
         val file = item.files.single()
-        val staged = stage(manifest.jobId, file)
+        val staged = stage(manifest.jobId, file, item.kind)
         val outcome = if (staged == null) {
             ImportOutcome(documents = emptyList(), pagesImported = 0, failed = listOf(file.name))
         } else {
             importOrFail(
-                ImportRequest(files = listOf(staged), title = item.title, pdfs = PdfImportMode.DOCUMENT),
+                ImportRequest(files = listOf(staged), title = working, pdfs = PdfImportMode.DOCUMENT),
                 failedNames = listOf(file.name),
             )
         }
@@ -151,13 +201,14 @@ class MigrationImporter(
         onProgress: suspend (Int, Int) -> Unit,
         total: Int,
     ): MigrationManifest {
+        val working = workingTitleOf(item)
         var document: DocumentId? = item.documentIds.firstOrNull()?.let(::DocumentId)
         var done = item.filesDone
         val failed = item.failed.toMutableList()
         if (item.state == ItemState.RUNNING) {
             if (document == null) {
                 // A worker killed in its first batch may already have made the document. It is adopted, emptied of the batch.
-                findImported(item, manifest, DocumentKind.SCAN)?.let { earlier ->
+                findImported(manifest, DocumentKind.SCAN, working)?.let { earlier ->
                     document = earlier.id
                     done = 0
                     trimPages(earlier.id, keep = 0)
@@ -168,6 +219,7 @@ class MigrationImporter(
         }
         var current = item.copy(
             state = ItemState.RUNNING,
+            workingTitle = working,
             documentIds = listOfNotNull(document).map { it.value },
             filesDone = done,
             failed = failed.toList(),
@@ -175,14 +227,16 @@ class MigrationImporter(
         var next = save(manifest, current)
 
         for (batch in item.files.drop(done).chunked(BATCH)) {
+            // Between batches, so the manifest already says how far the item got (A11a-011).
+            stopIfAsked(manifest.jobId)
             val staged = ArrayList<StagedFile>()
             for (file in batch) {
-                val copy = stage(manifest.jobId, file)
+                val copy = stage(manifest.jobId, file, item.kind)
                 if (copy == null) failed += file.name else staged += copy
             }
             if (staged.isNotEmpty()) {
                 val outcome = importOrFail(
-                    ImportRequest(files = staged, target = document, title = item.title),
+                    ImportRequest(files = staged, target = document, title = working),
                     failedNames = staged.map { it.displayName },
                 )
                 failed += outcome.failed
@@ -216,6 +270,7 @@ class MigrationImporter(
         for (id in documents) {
             repository.setCreatedAt(id, createdAt)
         }
+        restoreTitle(item, documents)
         if (folder != null && documents.isNotEmpty()) repository.moveToFolder(documents, folder)
         val saved = save(manifest, item.copy(state = ItemState.DONE))
         onProgress(MigrationLedger.filesDone(saved), total)
@@ -259,13 +314,14 @@ class MigrationImporter(
     }
 
     /**
-     * A document of this migration that a killed worker made before its manifest was saved: same title, made by the import
-     * path since the job started, and not already recorded by an item. Null when there is none.
+     * A document of this migration that a killed worker made before its manifest was saved: carries the item's [working] title,
+     * made by the import path since the job started, and not already recorded by an item. Null when there is none. The working title
+     * is unique to the item, so a document the person made meanwhile is never taken (A11b-022).
      */
-    private suspend fun findImported(item: MigrationItem, manifest: MigrationManifest, kind: DocumentKind): Document? {
+    private suspend fun findImported(manifest: MigrationManifest, kind: DocumentKind, working: String): Document? {
         val recorded = MigrationLedger.documentIds(manifest).toSet()
         return repository.observeLive().first().firstOrNull { document ->
-            document.title == item.title &&
+            document.title == working &&
                 document.kind == kind &&
                 document.sourceMode == SourceMode.IMPORT &&
                 document.id.value !in recorded &&
@@ -277,17 +333,43 @@ class MigrationImporter(
      * Copies [file] into the job's staging folder, from its document URI or its extracted path. Null when it cannot be read: the
      * file is then listed as skipped.
      */
-    private fun stage(jobId: String, file: PlannedFile): StagedFile? = runCatching {
+    private fun stage(jobId: String, file: PlannedFile, kind: ItemKind): StagedFile? {
         val dir = store.stagingDir(jobId).apply { mkdirs() }
         val target = File(dir, UUID.randomUUID().toString() + "-" + safeName(file.name))
-        if (file.locator.startsWith("content:")) {
-            val input = context.contentResolver.openInputStream(Uri.parse(file.locator)) ?: error("no stream")
-            input.use { source -> target.outputStream().use { source.copyTo(it) } }
-        } else {
-            File(file.locator).copyTo(target, overwrite = true)
+        try {
+            if (file.locator.startsWith("content:")) {
+                val input = context.contentResolver.openInputStream(Uri.parse(file.locator)) ?: error("no stream")
+                input.use { source -> target.outputStream().use { source.copyTo(it) } }
+            } else {
+                File(file.locator).copyTo(target, overwrite = true)
+            }
+        } catch (denied: SecurityException) {
+            // The person's grant to the folder or ZIP was taken back: no later file can be read either, so the import stops.
+            target.delete()
+            throw MigrationStoppedException(MigrationStoppedException.Reason.ACCESS_LOST)
+        } catch (full: IOException) {
+            target.delete()
+            // A full phone stops the import too: the rest would fail the same way, and a skip list would hide it (A11b-023).
+            if (isOutOfSpace(full)) throw MigrationStoppedException(MigrationStoppedException.Reason.NO_SPACE)
+            return null
+        } catch (unreadable: Exception) {
+            target.delete()
+            return null
         }
-        StagedFile(target, file.name)
-    }.getOrNull()
+        // The bytes are the authority: a file whose name says picture and whose bytes are not one is left out, not imported (A11b-025).
+        val head = runCatching { target.inputStream().use { readHead(it, ImportSniffer.HEAD_BYTES) } }.getOrNull()
+        if (head == null || !kindMatches(kind, ImportSniffer.detect(head))) {
+            target.delete()
+            return null
+        }
+        return StagedFile(target, file.name)
+    }
+
+    /** True when [format] is what an item of [kind] holds: a PDF for a PDF item, a picture for a picture item. */
+    private fun kindMatches(kind: ItemKind, format: ImportFormat): Boolean = when (kind) {
+        ItemKind.PDF -> format == ImportFormat.PDF
+        ItemKind.PICTURES -> format == ImportFormat.JPEG || format == ImportFormat.PNG || format == ImportFormat.WEBP
+    }
 
     private fun safeName(name: String): String = name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(MAX_NAME)
 
@@ -308,6 +390,13 @@ class MigrationImporter(
     companion object {
         /** Pictures per import request. A batch is what a killed worker repeats, so it stays small. */
         const val BATCH = 25
+
+        /** Characters of the random tag that makes an item's working title unique. */
+        private const val TAG_LENGTH = 8
+
+        /** True for the error a full disk gives a write. */
+        internal fun isOutOfSpace(failure: IOException): Boolean =
+            failure.message?.contains("No space left", ignoreCase = true) == true
 
         /** The most skipped names a result carries; the rest are counted. WorkManager data is limited in size. */
         const val MAX_NAMES = 100

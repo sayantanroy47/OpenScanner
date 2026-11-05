@@ -57,35 +57,48 @@ internal fun receiptLinesOf(pages: List<ExtractionPage>): List<ReceiptLine> =
         }
     }
 
+/** One recognised line, with the vertical extent of its words. */
+private class RowPiece(val line: OcrLine, val top: Float, val bottom: Float, val left: Float)
+
+/**
+ * The share of the shorter piece's height two pieces must overlap by to sit on one row. A printed row's label and its amount overlap
+ * nearly all of their height, while two neighbouring rows overlap only at their edges (A12c-107).
+ */
+private const val ROW_OVERLAP: Float = 0.4f
+
 /**
  * [page] with the pieces of each printed row joined into one line, left to right.
  *
  * A recogniser that finds text region by region (PP-OCR does) reports a receipt's `Subtotal ...... 14.00` as two lines, the label
  * in one column and the amount in another, and a reader that takes a line at a time then never sees a label beside its amount.
- * Two pieces are one row when each one's middle lies within the other's height. The words keep their own boxes, so a value read
- * from a row is grounded exactly as before; only the grouping changes.
+ * Two pieces are one row when they overlap vertically by at least [ROW_OVERLAP] of the shorter one's height. A photo taken a few
+ * degrees off level moves a row's far end down the page, so the test is on overlap rather than on each piece's middle, which a
+ * slanted row pulls out of the other's height. The words keep their own boxes, so a value read from a row is grounded exactly as
+ * before; only the grouping changes.
  */
 internal fun rowsOf(page: OcrPageResult): OcrPageResult {
-    class Piece(val line: OcrLine, val top: Float, val bottom: Float, val left: Float) {
-        val middle: Float get() = (top + bottom) / 2
-    }
     val pieces = page.lines.mapNotNull { line ->
         val words = line.words.filter { it.hasUsableBox }
         if (words.isEmpty()) return@mapNotNull null
         val boxes = words.map { it.bounds }
-        Piece(line, boxes.minOf { it[1] }, boxes.maxOf { it[3] }, boxes.minOf { it[0] })
+        RowPiece(line, boxes.minOf { it[1] }, boxes.maxOf { it[3] }, boxes.minOf { it[0] })
     }
     // Words with no box cannot be placed on a row; they are not lost, they stay as lines of their own after the rows.
     val unplaced = page.lines.filter { line -> line.words.none { it.hasUsableBox } }
-    val rows = ArrayList<MutableList<Piece>>()
+    val rows = ArrayList<MutableList<RowPiece>>()
     for (piece in pieces.sortedBy { it.top }) {
-        val row = rows.firstOrNull { row ->
-            row.any { other -> piece.middle in other.top..other.bottom && other.middle in piece.top..piece.bottom }
-        }
+        val row = rows.firstOrNull { row -> row.any { other -> sharesRow(piece, other) } }
         if (row != null) row += piece else rows += mutableListOf(piece)
     }
     val joined = rows.mapIndexed { index, row ->
         OcrLine(words = row.sortedBy { it.left }.flatMap { it.line.words }, blockIndex = index)
     }
     return page.copy(lines = joined + unplaced)
+}
+
+/** True when [a] and [b] overlap vertically by at least [ROW_OVERLAP] of the shorter one's height. */
+private fun sharesRow(a: RowPiece, b: RowPiece): Boolean {
+    val overlap = minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
+    val shorter = minOf(a.bottom - a.top, b.bottom - b.top)
+    return shorter > 0f && overlap >= ROW_OVERLAP * shorter
 }

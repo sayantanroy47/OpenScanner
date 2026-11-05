@@ -112,6 +112,13 @@ class SignatureRepository(
     fun observePlacements(documentId: DocumentId): Flow<List<SignaturePlacementRecord>> =
         dao.observePlacements(documentId.value).map { rows -> rows.map(::placementOf) }
 
+    /**
+     * How many placements each library entry has, in every document, as it changes. Removing an entry takes all of them out, so its
+     * confirmation counts them across the library, not in the one document (A12c-033).
+     */
+    fun observePlacementUses(): Flow<Map<String, Int>> =
+        dao.observePlacedAssetIds().map { ids -> ids.groupingBy { it }.eachCount() }
+
     suspend fun placements(documentId: DocumentId): List<SignaturePlacementRecord> = withContext(dispatchers.io) {
         dao.placements(documentId.value).map(::placementOf)
     }

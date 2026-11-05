@@ -115,6 +115,16 @@ class ProfileStore(
     }
 
     /**
+     * True when [profile] says it has a password but the vault holds none for it (X3-007, A11b-029). A backup carries the profile's
+     * row but never its secret, so a restored profile arrives this way, and so does one whose vault key the system dropped. Such a
+     * profile is not sent unprotected: the send stops with "password no longer available" (SendQueue) and the editor asks for the
+     * password again.
+     */
+    suspend fun passwordLost(profile: DestinationProfile): Boolean = withContext(Dispatchers.IO) {
+        profile.hasPassword && vault.read(passwordName(profile.id)) == null
+    }
+
+    /**
      * The destination a send to [destinationId] goes to: the profile's own destination for `profile:<id>`, and [destinationId] itself
      * otherwise. A profile that no longer exists resolves to its own id, which names no destination.
      */

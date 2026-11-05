@@ -91,7 +91,12 @@ class RestoreSwap(private val layout: RestoreLayout) {
 
     /** Runs whatever step the journal is at. Must be called before anything opens the database. */
     fun applyIfAny(): RestoreOutcome {
-        val (phase, attempts) = readState() ?: return RestoreOutcome.NONE
+        // No journal means nothing was confirmed. A staged library still here is a restore the process died in before the person
+        // confirmed it: its decrypted copy of the backup is put aside now, rather than kept in no_backup until the next restore.
+        val (phase, attempts) = readState() ?: run {
+            discard(layout.staging)
+            return RestoreOutcome.NONE
+        }
         return when (phase) {
             PHASE_PENDING -> {
                 if (!layout.stagedDatabase.isFile) return finish(RestoreOutcome.FAILED)
@@ -124,7 +129,9 @@ class RestoreSwap(private val layout: RestoreLayout) {
      */
     fun clearRollback() {
         if (readState()?.first != PHASE_SWAPPED) return
-        layout.rollback.deleteRecursively()
+        // A rename, not a delete in place: a delete that stopped part way would leave half the old library where a later put-back
+        // could find it. The trash is emptied off the main thread at the next start.
+        discard(layout.rollback)
         layout.state.delete()
     }
 
@@ -145,7 +152,9 @@ class RestoreSwap(private val layout: RestoreLayout) {
         moveNew()
         discard(layout.staging)
         writeState(PHASE_SWAPPED, 0)
-        recordOutcome(RestoreOutcome.APPLIED)
+        // The swap is done and journaled. Failing to write the note of it must not put the old library back: the restore stands,
+        // and only the Settings notice is lost.
+        runCatching { recordOutcome(RestoreOutcome.APPLIED) }
         RestoreOutcome.APPLIED
     } catch (failure: IOException) {
         runCatching { putBack() }
@@ -303,6 +312,9 @@ object PendingRestore {
     suspend fun confirmStarted(context: Context, database: () -> OpenScannerDatabase) {
         // What the swap put aside at this start, or at an earlier one, is deleted here, off the main thread.
         runCatching { swapFor(context).emptyTrash() }
+        // A snapshot a backup left when its process died is the library's text in clear. No backup can be running yet in a new
+        // process, so the leftover is removed; the next backup would replace it anyway.
+        runCatching { File(File(context.cacheDir, "backup"), "snapshot.db").delete() }
         if (!layoutFor(context).state.isFile) return
         database().useReaderConnection { connection ->
             connection.usePrepared("SELECT COUNT(*) FROM document") { statement -> statement.step() }

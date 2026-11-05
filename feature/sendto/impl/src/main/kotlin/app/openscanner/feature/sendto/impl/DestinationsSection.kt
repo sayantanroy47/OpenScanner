@@ -13,23 +13,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
@@ -249,11 +251,11 @@ class DestinationsSection(
                     text = stringResource(R.string.os_feature_sendto_impl_format_label),
                     style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                     color = OsTheme.colors.inkMuted,
-                    // Inset like the list rows above it (16 dp), so the label and chips line up with their titles.
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = OsSpacing.xs),
+                    // The card's frame insets it like the list rows above, so the label and chips line up with their titles (A13b-040).
+                    modifier = Modifier.padding(top = OsSpacing.xs),
                 )
                 FlowRow(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = OsSpacing.sm),
+                    modifier = Modifier.padding(bottom = OsSpacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
                     verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
                 ) {
@@ -282,7 +284,14 @@ class DestinationsSection(
                         problem = state.connectProblems[destination.id],
                         onConnect = {
                             scope.launch {
-                                val intent = viewModel.connect(context, destination.id) ?: return@launch
+                                val intent = viewModel.connect(context, destination.id)
+                                if (intent == null) {
+                                    // The consent the sign-in needs was not saved: the switch stays where it was, and the person is told.
+                                    if (viewModel.state.value.consentNotSaved) {
+                                        undoHost?.show(context.getString(R.string.os_feature_sendto_impl_consent_not_saved))
+                                    }
+                                    return@launch
+                                }
                                 // A phone with no browser has nothing to finish the sign-in in: the person is told, and nothing crashes.
                                 try {
                                     context.startActivity(intent)
@@ -327,7 +336,7 @@ class DestinationsSection(
                     choices = emailTokens,
                     // Appends inside the stored value, so two chips tapped quickly both land.
                     onInsert = { viewModel.appendEmailSubject(it) },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = OsSpacing.xs),
+                    modifier = Modifier.padding(vertical = OsSpacing.xs),
                 )
                 TemplateTokenField(
                     value = emailBody.value,
@@ -339,7 +348,7 @@ class DestinationsSection(
                 TemplateTokenChips(
                     choices = emailTokens,
                     onInsert = { viewModel.appendEmailBody(it) },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = OsSpacing.xs),
+                    modifier = Modifier.padding(vertical = OsSpacing.xs),
                 )
             }
 
@@ -349,6 +358,7 @@ class DestinationsSection(
                         text = stringResource(R.string.os_feature_sendto_impl_profiles_empty),
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                         color = OsTheme.colors.inkMuted,
+                        modifier = Modifier.padding(vertical = OsSpacing.xs),
                     )
                 }
                 state.profiles.forEach { profile ->
@@ -440,7 +450,7 @@ class RecentAppsSettingsViewModel(
 ) : ViewModel() {
     /** Forgets every recent app. Share lists none until the person shares again. */
     fun clearRecent() {
-        viewModelScope.launch { recent.clear() }
+        viewModelScope.launchSafely("DestinationsSection.clearRecent") { recent.clear() }
     }
 }
 
@@ -510,6 +520,8 @@ private const val TYPED_TEXT_PAUSE_MS = 400L
 private fun rememberTypedText(stored: String, onWrite: (String) -> Unit): MutableState<String> {
     val text = remember { mutableStateOf(stored) }
     var shown by remember { mutableStateOf(stored) }
+    val latestStored by rememberUpdatedState(stored)
+    val latestWrite by rememberUpdatedState(onWrite)
     LaunchedEffect(stored) {
         if (text.value == shown) text.value = stored
         shown = stored
@@ -518,6 +530,12 @@ private fun rememberTypedText(stored: String, onWrite: (String) -> Unit): Mutabl
         if (text.value != stored) {
             delay(TYPED_TEXT_PAUSE_MS)
             onWrite(text.value)
+        }
+    }
+    // Leaving the screen within the pause cancels the write above, so the characters typed last are written here instead of lost.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (text.value != latestStored) latestWrite(text.value)
         }
     }
     return text

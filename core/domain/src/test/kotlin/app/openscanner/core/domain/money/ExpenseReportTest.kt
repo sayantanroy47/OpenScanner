@@ -11,6 +11,7 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import java.util.zip.ZipInputStream
 import kotlin.time.Instant
 
@@ -102,6 +103,20 @@ class ExpenseReportTest {
     }
 
     @Test
+    fun an_entry_whose_category_was_deleted_joins_the_one_uncategorised_row() {
+        val deleted = ExpenseCategory(ExpenseCategoryId("user-gone"), "gone", "Gone")
+        val withLost = ledger + entry("2026-10-22", 500, category = deleted, vendor = "Lost")
+
+        val report = ExpenseReport.build(withLost, categories, october, uncategorised = "None")
+
+        val none = report.byCategory.filter { it.name == "None" }
+        assertThat(none).hasSize(1)
+        assertThat(none.single().categoryId).isNull()
+        assertThat(none.single().totalsByCurrency).isEqualTo(mapOf("EUR" to 1400L))
+        assertThat(none.single().count).isEqualTo(2)
+    }
+
+    @Test
     fun limiting_to_categories_keeps_only_entries_in_them_and_the_totals_follow() {
         val report = ExpenseReport.build(ledger, categories, october, categoryIds = setOf(meals.id))
 
@@ -157,11 +172,63 @@ class ExpenseReportTest {
         assertThat(bytes.take(3)).containsExactly(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()).inOrder()
     }
 
+    /** The words of a German screen, for the tests that check the words follow the labels. */
+    private val german = ReportLabels(
+        reportHeading = "Ausgabenbericht", period = "Zeitraum", entries = "Einträge", totals = "Summe", date = "Datum", vendor = "Händler",
+        category = "Kategorie", amount = "Betrag", warrantyHeading = "Garantie", product = "Produkt", model = "Modell", serial = "Seriennummer",
+        purchased = "Kaufdatum", months = "Monate", expires = "Endet", status = "Status", statusActive = "Gültig", statusSoon = "Bald",
+        statusExpired = "Abgelaufen", item = "Posten", detail = "Angabe", receipt = "Beleg", photo = "Foto", linked = "Beigefügt",
+        notLinked = "Nicht beigefügt", generated = "Erstellt am", receipts = "Belege", tax = "Steuer", currency = "Währung", note = "Notiz",
+    )
+
+    /** The text of each entry of a ZIP file, by its name. */
+    private fun zipTexts(bytes: ByteArray): Map<String, String> = ZipInputStream(bytes.inputStream()).use { zip ->
+        val texts = LinkedHashMap<String, String>()
+        generateSequence { zip.nextEntry }.forEach { entry -> texts[entry.name] = zip.readBytes().toString(Charsets.UTF_8) }
+        texts
+    }
+
+    @Test
+    fun the_xlsx_headers_and_totals_follow_the_labels_while_the_csv_keeps_its_fixed_names() {
+        val report = ExpenseReport.build(ledger, categories, october, uncategorised = "None")
+
+        val texts = zipTexts(LedgerExport.xlsx(report, { "x" }, german))
+        val strings = texts.getValue("xl/sharedStrings.xml")
+        assertThat(strings).contains("Datum")
+        assertThat(strings).contains("Währung")
+        assertThat(strings).contains("Summe")
+        assertThat(strings).doesNotContain(">Date<")
+
+        val csv = CsvReader.parse(LedgerExport.csv(report, { "x" }, bom = false).toString(Charsets.UTF_8))
+        assertThat(csv.first()).isEqualTo(LedgerExport.HEADER)
+    }
+
+    @Test
+    fun the_csv_dates_stay_iso_so_they_sort_and_import() {
+        val report = ExpenseReport.build(ledger, categories, october, uncategorised = "None")
+
+        val rows = CsvReader.parse(LedgerExport.csv(report, { "x" }, bom = false).toString(Charsets.UTF_8))
+
+        assertThat(rows[1][0]).isEqualTo("2026-10-02")
+    }
+
+    @Test
+    fun the_pdf_ledger_shows_its_dates_in_the_locale_and_the_range_too() {
+        val report = ExpenseReport.build(ledger, categories, october, uncategorised = "None")
+
+        val pages = ReportPages.ledger(report, { "x" }, "None", german, Locale.GERMANY)
+        val text = pages.flatMap { it.texts }.map { it.text }
+
+        assertThat(text).contains("02.10.2026")
+        assertThat(text).contains("01.10.2026 - 31.10.2026")
+        assertThat(text.any { it.contains("2026-10-") }).isFalse()
+    }
+
     @Test
     fun the_xlsx_export_is_a_zip_workbook_with_a_ledger_and_a_summary_sheet() {
         val report = ExpenseReport.build(ledger, categories, october)
 
-        val bytes = LedgerExport.xlsx(report, { "x" })
+        val bytes = LedgerExport.xlsx(report, { "x" }, german)
 
         assertThat(bytes.take(2)).containsExactly('P'.code.toByte(), 'K'.code.toByte()).inOrder()
         val workbook = ZipInputStream(bytes.inputStream()).use { zip ->

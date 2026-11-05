@@ -2,7 +2,6 @@
 package app.openscanner.feature.money.impl
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.money.ExpenseDraft
@@ -18,7 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Currency
 import java.util.Locale
@@ -27,7 +25,16 @@ import java.util.Locale
 enum class ExpenseField { VENDOR, DATE, AMOUNT, CURRENCY, TAX, NOTE }
 
 /** Why a form cannot be saved, or why a change did not happen. The screen words each one. */
-enum class FormProblem { VENDOR, DATE, AMOUNT, CURRENCY, TAX, CATEGORY, NOT_FOUND, STORAGE, RESTORE }
+enum class FormProblem { VENDOR, DATE, AMOUNT, CURRENCY, TAX, CATEGORY, NOT_FOUND, STORAGE, RESTORE, DELETE }
+
+/** The amounts a form was filled with: the currency, the text each amount field showed, and the minor units that text came from. */
+private data class FilledAmounts(
+    val currency: String,
+    val amount: String,
+    val amountMinor: Long,
+    val tax: String,
+    val taxMinor: Long?,
+)
 
 /** The entry form: what the fields hold, the categories to choose from, and what, if anything, is wrong with them. */
 data class ExpenseFormState(
@@ -45,11 +52,15 @@ data class ExpenseFormState(
     /** True when the form was filled from what the document's text said, so the person knows to check it. */
     val prefilled: Boolean = false,
     val saved: Boolean = false,
-    /** True while a save is being written, so a second tap on Save does not write the entry twice. */
+    /** True while a save or a delete is being written, so a second tap does not write or remove the entry twice. */
     val saving: Boolean = false,
     /** The entry a delete removed, until the undo is taken or the screen closes. */
     val deleted: ExpenseEntry? = null,
     val loaded: Boolean = false,
+    /** True when the receipt printed no currency, so the currency shown is the one the form assumed (A12c-213). */
+    val currencyAssumed: Boolean = false,
+    /** True once the person has changed a field, so leaving the form asks before it discards the change (A12c-216). */
+    val changed: Boolean = false,
 ) {
     val isNew: Boolean get() = entryId == null
 }
@@ -68,18 +79,28 @@ class ExpenseEditorViewModel(
     private val reads: FinancialReadRepository,
     private val today: () -> LocalDate = { LocalDate.now() },
     private val defaultCurrency: String = localeCurrency(Locale.getDefault()),
+    /** The locale the dates and amounts are shown and typed in (A12c-212). */
+    private val locale: Locale = Locale.getDefault(),
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ExpenseFormState())
     val state: StateFlow<ExpenseFormState> = mutableState.asStateFlow()
 
+    /** The amounts as the form was filled, so a field the person did not change is saved as the value it came from. */
+    private var filled: FilledAmounts? = null
+
     init {
-        viewModelScope.launch {
+        // A store that throws while the form opens shows the form's storage message, with the form open and blank (A12d-005).
+        launchGuarded("the expense form failed to open", onFailure = { storageFailed() }) {
             expenses.ensureBuiltInCategories()
-            launch {
+            launchGuarded("the categories failed to load", onFailure = {}) {
                 expenses.observeCategories().collect { list -> mutableState.update { it.copy(categories = list) } }
             }
             load()
         }
+    }
+
+    private fun storageFailed() {
+        mutableState.update { it.copy(saving = false, loaded = true, problem = FormProblem.STORAGE) }
     }
 
     private suspend fun load() {
@@ -90,6 +111,7 @@ class ExpenseEditorViewModel(
             if (entry == null) {
                 mutableState.update { it.copy(problem = FormProblem.NOT_FOUND, loaded = true) }
             } else {
+                filled = filledOf(entry.currency, entry.amountMinor, entry.taxMinor)
                 mutableState.update { it.copy(loaded = true).withEntry(entry) }
             }
             return
@@ -107,22 +129,28 @@ class ExpenseEditorViewModel(
                 documentId = document,
                 defaultCurrency = defaultCurrency,
                 fallbackVendor = "",
-                fallbackDate = today(),
             )
         }
+        draft?.let { filled = filledOf(it.currency, it.amountMinor, it.taxMinor) }
         mutableState.update { current ->
             if (draft != null) {
-                current.copy(loaded = true, documentId = document).withDraft(draft, prefilled = true)
+                current.copy(
+                    loaded = true,
+                    documentId = document,
+                    currencyAssumed = read?.currency == null,
+                ).withDraft(draft, prefilled = true)
             } else {
                 // No total was read, so there is no entry to suggest; what was read still fills its fields, or "Edit first" opened a
-                // blank form in the default currency after the read had shown the vendor and EUR.
+                // blank form in the default currency after the read had shown the vendor and EUR. A receipt with no date leaves the
+                // date blank for the person to enter (A12c-214); only a new entry that was not read starts on today.
                 val readDate = read?.date?.value?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 current.copy(
                     loaded = true,
                     documentId = document,
                     vendor = read?.vendor?.value?.takeIf { it.isNotBlank() }.orEmpty(),
-                    date = (readDate ?: today()).toString(),
+                    date = (readDate ?: today().takeIf { read == null })?.let { MoneyFormat.dateText(it, locale) }.orEmpty(),
                     currency = read?.currency?.value?.uppercase() ?: defaultCurrency,
+                    currencyAssumed = read != null && read.currency == null,
                     prefilled = read != null && (read.vendor != null || read.currency != null || readDate != null),
                 )
             }
@@ -135,15 +163,16 @@ class ExpenseEditorViewModel(
                 ExpenseField.VENDOR -> current.copy(vendor = value)
                 ExpenseField.DATE -> current.copy(date = value)
                 ExpenseField.AMOUNT -> current.copy(amount = value)
-                ExpenseField.CURRENCY -> current.copy(currency = value)
+                // A currency the person types is the one meant, so the note that it was assumed goes.
+                ExpenseField.CURRENCY -> current.copy(currency = value, currencyAssumed = false)
                 ExpenseField.TAX -> current.copy(tax = value)
                 ExpenseField.NOTE -> current.copy(note = value)
-            }.copy(problem = null)
+            }.copy(problem = null, changed = true)
         }
     }
 
     fun pickCategory(id: ExpenseCategoryId?) {
-        mutableState.update { it.copy(categoryId = id) }
+        mutableState.update { it.copy(categoryId = id, changed = true) }
     }
 
     /**
@@ -151,7 +180,7 @@ class ExpenseEditorViewModel(
      * [onAdded] runs once the category exists, so the screen clears its name field only then and keeps a refused name.
      */
     fun addCategory(name: String, onAdded: () -> Unit = {}) {
-        viewModelScope.launch {
+        launchGuarded("adding the category failed", onFailure = { fail(FormProblem.CATEGORY) }) {
             expenses.addCategory(name).fold(
                 onSuccess = { category ->
                     mutableState.update { it.copy(categoryId = category.id, problem = null) }
@@ -167,14 +196,22 @@ class ExpenseEditorViewModel(
         val current = mutableState.value
         // A save already in flight owns the form: a second tap would write the entry again, as its id is set only after the write.
         if (current.saving) return
-        val date = MoneyFormat.parseDate(current.date)
+        val date = MoneyFormat.parseDate(current.date, locale)
         if (date == null) return fail(FormProblem.DATE)
         val currency = MoneyFormat.parseCurrency(current.currency) ?: return fail(FormProblem.CURRENCY)
-        val amount = MoneyFormat.parse(current.amount, currency)?.takeIf { it >= 0 } ?: return fail(FormProblem.AMOUNT)
+        // A field the person did not change keeps the value it was filled with. Its text is not read back: a three-decimal currency
+        // shows `12.500`, which reads back as twelve thousand five hundred, so reading it again would multiply the amount by a thousand.
+        val shown = filled?.takeIf { it.currency == currency }
+        // A minus sign makes a refund or a credit note, which nets the period's total; the repository checks that its tax agrees.
+        val amount = shown?.takeIf { it.amount == current.amount }?.amountMinor
+            ?: MoneyFormat.parse(current.amount, currency)
+            ?: return fail(FormProblem.AMOUNT)
         val tax = if (current.tax.isBlank()) {
             null
         } else {
-            MoneyFormat.parse(current.tax, currency)?.takeIf { it >= 0 } ?: return fail(FormProblem.TAX)
+            shown?.takeIf { it.tax == current.tax }?.taxMinor
+                ?: MoneyFormat.parse(current.tax, currency)
+                ?: return fail(FormProblem.TAX)
         }
         val draft = ExpenseDraft(
             vendor = current.vendor,
@@ -187,11 +224,11 @@ class ExpenseEditorViewModel(
             documentId = current.documentId,
         )
         mutableState.update { it.copy(saving = true) }
-        viewModelScope.launch {
+        launchGuarded("saving the expense failed", onFailure = { mutableState.update { it.copy(saving = false, problem = FormProblem.STORAGE) } }) {
             val result: OsResult<ExpenseEntry> = current.entryId?.let { expenses.update(it, draft) } ?: expenses.add(draft)
             result.fold(
                 onSuccess = { entry ->
-                    mutableState.update { it.copy(entryId = entry.id, saved = true, problem = null, saving = false) }
+                    mutableState.update { it.copy(entryId = entry.id, saved = true, problem = null, saving = false, changed = false) }
                 },
                 onFailure = { error ->
                     mutableState.update { it.copy(saving = false) }
@@ -203,9 +240,20 @@ class ExpenseEditorViewModel(
 
     /** Removes the entry this form opened. The row is kept for [undoDelete]. */
     fun delete() {
-        val id = mutableState.value.entryId ?: return
-        viewModelScope.launch {
-            expenses.delete(id).onSuccess { row -> mutableState.update { it.copy(deleted = row) } }
+        val current = mutableState.value
+        val id = current.entryId ?: return
+        // A save or a delete already in flight owns the form, so a second tap does not ask the store for the entry again.
+        if (current.saving || current.deleted != null) return
+        mutableState.update { it.copy(saving = true) }
+        launchGuarded("deleting the expense failed", onFailure = { mutableState.update { it.copy(saving = false, problem = FormProblem.DELETE) } }) {
+            expenses.delete(id).fold(
+                onSuccess = { row -> mutableState.update { it.copy(deleted = row, saving = false) } },
+                onFailure = { error ->
+                    mutableState.update { it.copy(saving = false) }
+                    // An entry that is already gone is the case the screen words as no longer there, not as a failed delete.
+                    fail(if (error == OsError.NotFound) FormProblem.NOT_FOUND else FormProblem.DELETE)
+                },
+            )
         }
     }
 
@@ -215,7 +263,7 @@ class ExpenseEditorViewModel(
      */
     fun undoDelete() {
         val row = mutableState.value.deleted ?: return
-        viewModelScope.launch {
+        launchGuarded("restoring the expense failed", onFailure = { mutableState.update { it.copy(deleted = null, entryId = null, saved = false, problem = FormProblem.RESTORE) } }) {
             expenses.restore(row).fold(
                 onSuccess = { mutableState.update { it.copy(deleted = null, entryId = row.id, saved = false) } },
                 onFailure = {
@@ -232,7 +280,9 @@ class ExpenseEditorViewModel(
     private fun problemOf(error: OsError): FormProblem = when (error) {
         is OsError.Failed -> when (error.messageKey) {
             "error_expense_needs_vendor" -> FormProblem.VENDOR
+            "error_expense_needs_date" -> FormProblem.DATE
             "error_money_negative" -> FormProblem.AMOUNT
+            "error_money_tax_sign" -> FormProblem.TAX
             "error_money_currency" -> FormProblem.CURRENCY
             else -> FormProblem.STORAGE
         }
@@ -240,29 +290,43 @@ class ExpenseEditorViewModel(
         else -> FormProblem.STORAGE
     }
 
+    private fun filledOf(currency: String, amountMinor: Long, taxMinor: Long?): FilledAmounts = FilledAmounts(
+        currency = currency,
+        amount = MoneyFormat.editable(amountMinor, currency, locale),
+        amountMinor = amountMinor,
+        tax = taxMinor?.let { MoneyFormat.editable(it, currency, locale) }.orEmpty(),
+        taxMinor = taxMinor,
+    )
+
     private fun ExpenseFormState.withEntry(entry: ExpenseEntry): ExpenseFormState = copy(
         entryId = entry.id,
         documentId = entry.documentId,
         vendor = entry.vendor,
-        date = entry.occurredOn.toString(),
-        amount = MoneyFormat.editable(entry.amountMinor, entry.currency),
+        date = MoneyFormat.dateText(entry.occurredOn, locale),
+        amount = MoneyFormat.editable(entry.amountMinor, entry.currency, locale),
         currency = entry.currency,
-        tax = entry.taxMinor?.let { MoneyFormat.editable(it, entry.currency) }.orEmpty(),
+        tax = entry.taxMinor?.let { MoneyFormat.editable(it, entry.currency, locale) }.orEmpty(),
         categoryId = entry.categoryId,
         note = entry.note,
     )
 
     private fun ExpenseFormState.withDraft(draft: ExpenseDraft, prefilled: Boolean): ExpenseFormState = copy(
         vendor = draft.vendor,
-        date = draft.occurredOn.toString(),
-        amount = MoneyFormat.editable(draft.amountMinor, draft.currency),
+        date = draft.occurredOn?.let { MoneyFormat.dateText(it, locale) }.orEmpty(),
+        amount = MoneyFormat.editable(draft.amountMinor, draft.currency, locale),
         currency = draft.currency,
-        tax = draft.taxMinor?.let { MoneyFormat.editable(it, draft.currency) }.orEmpty(),
+        tax = draft.taxMinor?.let { MoneyFormat.editable(it, draft.currency, locale) }.orEmpty(),
         categoryId = draft.categoryId,
         note = draft.note,
         prefilled = prefilled,
     )
 }
 
-/** The currency of a locale, as its ISO code, or EUR when the platform does not name one. */
-fun localeCurrency(locale: Locale): String = runCatching { Currency.getInstance(locale).currencyCode }.getOrDefault("EUR")
+/**
+ * The currency of a locale's region, as its ISO code. A locale with no region, or a region with no currency of its own, has none to give, so
+ * the form uses [FALLBACK_CURRENCY] and says it was assumed. The person can change it for each expense (A12c-213).
+ */
+fun localeCurrency(locale: Locale): String = runCatching { Currency.getInstance(locale).currencyCode }.getOrDefault(FALLBACK_CURRENCY)
+
+/** The currency a form assumes where the locale names none: the one most payments are made in, which the form flags as assumed. */
+const val FALLBACK_CURRENCY: String = "USD"

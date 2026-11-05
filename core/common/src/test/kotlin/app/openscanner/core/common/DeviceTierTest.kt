@@ -43,6 +43,18 @@ class DeviceTierTest {
     }
 
     @Test
+    fun a_lite_phone_decodes_its_photographs_smaller_and_no_tier_decodes_less_than_the_lite_one() {
+        val lite = TierPolicy.of(DeviceTier.T0_LITE)
+        val standard = TierPolicy.of(DeviceTier.T1_STANDARD)
+        val flagship = TierPolicy.of(DeviceTier.T2_FLAGSHIP)
+
+        // A page at 300 dpi on A4 needs 3,508 px on the long side; the Lite phone keeps less than that to save its memory (S5-009).
+        assertThat(lite.decodeLongEdgePx).isEqualTo(3000)
+        assertThat(standard.decodeLongEdgePx).isEqualTo(3508)
+        assertThat(flagship.decodeLongEdgePx).isAtLeast(standard.decodeLongEdgePx)
+    }
+
+    @Test
     fun a_lite_phone_does_less_at_once_and_looks_at_less_and_keeps_less_in_memory() {
         val lite = TierPolicy.of(DeviceTier.T0_LITE)
         val standard = TierPolicy.of(DeviceTier.T1_STANDARD)
@@ -52,8 +64,11 @@ class DeviceTierTest {
         assertThat(lite.workerParallelism).isLessThan(standard.workerParallelism)
         assertThat(standard.workerParallelism).isAtMost(flagship.workerParallelism)
         assertThat(lite.analysisIntervalMillis).isGreaterThan(standard.analysisIntervalMillis)
-        // The detector is shown the same size on every tier: a smaller one lost the trailing "<" of a passport line and a test page.
-        assertThat(lite.textDetectionLongSide).isEqualTo(standard.textDetectionLongSide)
+        // The detector is shown 1600 on every tier (A3-014, A3-009): at 1280 the Lite tier dropped a whole line of 8 pt print, so
+        // no tier reads a smaller picture than another.
+        assertThat(lite.textDetectionLongSide).isEqualTo(1600)
+        assertThat(standard.textDetectionLongSide).isEqualTo(1600)
+        assertThat(flagship.textDetectionLongSide).isEqualTo(standard.textDetectionLongSide)
         assertThat(lite.recognitionMaxEdgePx).isLessThan(standard.recognitionMaxEdgePx)
         assertThat(lite.recognitionBatchSize).isLessThan(standard.recognitionBatchSize)
         assertThat(lite.maxRenderPixels).isLessThan(standard.maxRenderPixels)
