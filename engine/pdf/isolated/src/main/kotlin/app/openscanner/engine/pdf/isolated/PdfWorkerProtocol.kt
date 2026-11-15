@@ -31,7 +31,10 @@ sealed interface PdfWorkerRequest {
         override val requestId: Int,
         val descriptor: DescriptorProvider,
         val password: String? = null,
-    ) : PdfWorkerRequest
+    ) : PdfWorkerRequest {
+        /** Never prints the password: a request that reaches a log or a debugger shows only whether one was given. */
+        override fun toString(): String = "Open(requestId=$requestId, passwordGiven=${password != null})"
+    }
 
     data class PageSize(override val requestId: Int, val handle: Long, val page: Int) : PdfWorkerRequest
 

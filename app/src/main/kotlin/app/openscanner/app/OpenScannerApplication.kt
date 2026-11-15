@@ -63,8 +63,8 @@ class OpenScannerApplication : Application(), Configuration.Provider, Automation
             runCatching { graph.pendingDeletesAccessor.settle() }
             runCatching { graph.sendQueueAccessor.resumeUnfinished() }
             runCatching { graph.autoExportAccessor.start(container.applicationScope) }
-            // The library in the system's search (M7 7.5, FR-INT-006): after the first screen, never on the cold-start path.
-            runCatching { graph.libraryAppSearch.start() }
+            // The library in the system's search (M7 7.5, FR-INT-006) is started by MainActivity once the first screen is drawn, not here:
+            // building its index on every process start would sit on the cold-start path.
             // The organisation's "email to myself" address, when the person has set none of their own (M7 7.6, FR-INT-004).
             runCatching {
                 container.enterprisePolicy.value.defaultEmailRecipient?.let { address ->
@@ -153,6 +153,8 @@ class OpenScannerApplication : Application(), Configuration.Provider, Automation
         // cold-start ANR caught the main thread doing exactly that inside a graph constructor (D3-001). Warm here, it is a cache hit there.
         container.applicationScope.launch(Dispatchers.Default) {
             runCatching { java.time.ZoneId.systemDefault() }
+            // The public-suffix list is read by the first link or web import; read here, it is never read on the main thread (R14a-020).
+            runCatching { app.openscanner.core.common.PublicSuffixes.isBundled }
             runCatching { graph }
         }
         // A consent page hands the person back here when it is done, and the connection is finished the next time the app comes

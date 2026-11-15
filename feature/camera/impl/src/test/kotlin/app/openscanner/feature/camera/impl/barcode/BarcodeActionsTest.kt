@@ -109,12 +109,38 @@ class BarcodeActionsTest {
     }
 
     @Test
-    fun a_bare_date_is_the_start_of_an_all_day_event() {
-        val expected = ZonedDateTime.of(2026, 10, 8, 0, 0, 0, 0, berlin).toInstant().toEpochMilli()
+    fun a_bare_date_is_utc_midnight_of_that_day_whatever_the_zone() {
+        val expected = ZonedDateTime.of(2026, 10, 8, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
 
         assertThat(IcalTime.parse("20261008", berlin)).isEqualTo(expected)
         assertThat(IcalTime.isAllDay("20261008")).isTrue()
         assertThat(IcalTime.isAllDay("20261008T140000Z")).isFalse()
+    }
+
+    @Test
+    fun an_all_day_date_is_the_same_day_in_a_zone_east_and_a_zone_west_of_utc() {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val losAngeles = ZoneId.of("America/Los_Angeles")
+
+        // Local midnight in Tokyo is the previous day in UTC, so a local reading would start the event on 7 October.
+        assertThat(IcalTime.parse("20261008", tokyo)).isEqualTo(IcalTime.parse("20261008", losAngeles))
+        assertThat(IcalTime.display("20261008", tokyo)).isEqualTo(IcalTime.display("20261008", losAngeles))
+        assertThat(IcalTime.display("20261008", tokyo)).isEqualTo(IcalTime.display("20261008", ZoneOffset.UTC))
+        assertThat(IcalTime.display("20261008", losAngeles)).doesNotContain("20261008")
+    }
+
+    @Test
+    fun an_all_day_event_runs_from_utc_midnight_to_the_midnight_after_its_last_day() {
+        val start = ZonedDateTime.of(2026, 10, 8, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+        val dayAfter = ZonedDateTime.of(2026, 10, 9, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+        val dayAfterTheTwo = ZonedDateTime.of(2026, 10, 10, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        // An end date is exclusive, as DTEND is: "20261010" ends the event after the 9th.
+        assertThat(IcalTime.allDayRange("20261008", "20261010")).isEqualTo(start to dayAfterTheTwo)
+        // With no end, the event is one day.
+        assertThat(IcalTime.allDayRange("20261008", null)).isEqualTo(start to dayAfter)
+        // A timed start is not all-day.
+        assertThat(IcalTime.allDayRange("20261008T140000Z", null)).isNull()
     }
 
     @Test
@@ -153,6 +179,13 @@ class BarcodeActionsTest {
         assertThat(IcalTime.parse("20261008T090000", berlin)).isNotEqualTo(expected)
         assertThat(IcalTime.zoneOf("Eastern Standard Time")).isNull()
         assertThat(IcalTime.zoneOf(null)).isNull()
+    }
+
+    @Test
+    fun a_wifi_entry_kept_without_its_password_is_not_offered_for_copying_but_other_entries_are() {
+        assertThat(isWholeCode(historyText("WIFI:T:WPA;S:Cafe;P:secret;;"))).isFalse()
+        assertThat(isWholeCode(historyText("WIFI:T:nopass;S:Open;;"))).isTrue()
+        assertThat(isWholeCode("https://example.org")).isTrue()
     }
 
     @Test

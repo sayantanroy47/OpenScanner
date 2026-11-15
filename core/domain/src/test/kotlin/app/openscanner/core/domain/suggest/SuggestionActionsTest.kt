@@ -158,6 +158,21 @@ class SuggestionActionsTest {
     }
 
     @Test
+    fun `undoing a later filing teaches the earlier folder again, rather than forgetting it`() = runTest {
+        val doc = world.document(invoice, title = "Scan 14:03")
+        val bills = suggest(doc, Proposal(SuggestionKinds.FOLDER, "Bills", 0.7f, Reason(Reason.LEARNED_LABEL, "Bills"), "folder-1", learned = true))
+        world.actions.accept(bills)
+        val tax = suggest(doc, Proposal(SuggestionKinds.FOLDER, "Tax", 0.7f, Reason(Reason.LEARNED_LABEL, "Tax"), "folder-2", learned = true))
+        val taxChange = world.actions.accept(tax).getOrNull()!!
+        assertThat(world.classifier.examples(SuggestionKinds.FOLDER).map { it.label }).containsExactly("folder-2")
+
+        assertThat(world.actions.undo(taxChange).isSuccess).isTrue()
+
+        assertThat(world.documents.document(doc)?.folder).isEqualTo(FolderId("folder-1"))
+        assertThat(world.classifier.examples(SuggestionKinds.FOLDER).map { it.label }).containsExactly("folder-1")
+    }
+
+    @Test
     fun `accepting a tag attaches it, and undo takes off only the tag the change added`() = runTest {
         val doc = world.document(invoice, title = "Scan 14:03")
         val tag = world.tags.create("Tax").getOrThrow()
@@ -271,6 +286,27 @@ class SuggestionActionsTest {
         assertThat(change.source).isEqualTo(ChangeSource.AUTO)
         assertThat(change.kind).isEqualTo(SuggestionKinds.CORRESPONDENT)
         assertThat(change.suggestionId).isNull()
+    }
+
+    @Test
+    fun `an automatic correspondent does not overwrite one the person filed the document under since the proposal was made`() = runTest {
+        val doc = world.document(invoice, title = "Scan 14:03")
+        val acme = world.correspondents.ensure("Acme Ltd")!!
+        val chosen = world.correspondents.ensure("Other Bank")!!
+        // The person files the document first; the pipeline's proposal for Acme was made before that and still arrives.
+        world.correspondents.assign(doc, chosen.id)
+        val proposal = Proposal(
+            SuggestionKinds.CORRESPONDENT,
+            "Acme Ltd",
+            0.9f,
+            Reason(Reason.IDENTIFIER_IBAN, "X"),
+            targetId = acme.id,
+            validated = true,
+        )
+
+        assertThat(world.actions.applyAutomatically(doc, proposal)).isFalse()
+        assertThat(world.correspondents.correspondentOf(doc)).isEqualTo(chosen.id)
+        assertThat(world.suggestions.observeHistory().first()).isEmpty()
     }
 
     @Test

@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.correspondent
 
+import app.openscanner.core.testing.FakeImageOps
+import app.openscanner.engine.imaging.ImageOps
+import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
+import app.openscanner.engine.imaging.WarpResult
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import kotlin.random.Random
 
@@ -147,5 +153,24 @@ class LogoHashTest {
     fun `the threshold and the band fraction are the values the phase settled on`() {
         assertThat(LogoHash.MAX_DISTANCE).isEqualTo(10)
         assertThat(LogoHash.BAND_FRACTION).isEqualTo(0.2f)
+    }
+
+    /** An engine whose thumbnail is cancelled, as a caller's cancelled coroutine would find it. */
+    private class CancelledThumbnails(images: ImageOps) : ImageOps by images {
+        override suspend fun thumbnail(jpeg: ByteArray, maxEdgePx: Int): WarpResult = throw CancellationException("cancelled")
+    }
+
+    private object NoCodec : PixelCodec {
+        override fun decode(jpeg: ByteArray): PixelImage? = null
+
+        override fun encode(image: PixelImage, quality: Int): ByteArray? = null
+    }
+
+    @Test
+    fun `a cancelled letterhead hash is cancelled, not answered with a hash`() = runTest {
+        val thrown = runCatching {
+            LogoHash.ofFirstPage(byteArrayOf(1, 2, 3), CancelledThumbnails(FakeImageOps()), NoCodec)
+        }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(CancellationException::class.java)
     }
 }

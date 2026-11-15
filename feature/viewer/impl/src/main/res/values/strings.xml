@@ -119,7 +119,7 @@
     <string name="os_feature_viewer_impl_annotate_kind_ink">Pen</string>
     <string name="os_feature_viewer_impl_annotate_message_saved">Saved into the file. The original bytes are still at its start.</string>
     <string name="os_feature_viewer_impl_annotate_message_save_failed">The file could not be saved. The annotations are still here.</string>
-    <string name="os_feature_viewer_impl_annotate_message_refused">That change could not be made. Nothing was changed.</string>
+    <string name="os_feature_viewer_impl_annotate_message_refused">That change could not be made. Anything changed before the refusal is kept, and Undo takes it back.</string>
     <string name="os_feature_viewer_impl_annotate_message_nothing">Nothing to save.</string>
     <string name="os_feature_viewer_impl_annotate_tool_polyline">Polyline</string>
     <string name="os_feature_viewer_impl_annotate_tool_polygon">Polygon</string>
@@ -144,8 +144,9 @@
     <string name="os_feature_viewer_impl_annotate_message_some_kept">Some annotations were kept. A stamp whose picture is not in memory cannot be put back by undo.</string>
     <string name="os_feature_viewer_impl_annotate_message_import_empty">No annotations could be read from that file. Nothing was changed.</string>
     <string name="os_feature_viewer_impl_annotate_message_imported">The annotations were added to the document. Undo takes them back.</string>
+    <string name="os_feature_viewer_impl_annotate_message_imported_partly">Some annotations were not added: a picture or recording is missing, or the page is not in the document. Undo takes the rest back.</string>
     <string name="os_feature_viewer_impl_annotate_message_flattened">Every annotation was baked into its page. This cannot be undone.</string>
-    <string name="os_feature_viewer_impl_annotate_message_flatten_refused">The document would not flatten its annotations. Nothing was changed.</string>
+    <string name="os_feature_viewer_impl_annotate_message_flatten_refused">The document would not flatten all its annotations. A page already flattened stays flattened, and that cannot be undone.</string>
     <string name="os_feature_viewer_impl_annotate_message_voice_empty">The recording was empty, so nothing was pinned.</string>
 
     <string name="os_feature_viewer_impl_annotate_tool_stamp">Stamp</string>
@@ -196,6 +197,7 @@
     <string name="os_feature_viewer_impl_annotate_voice_play_failed">This voice comment could not be played.</string>
 
     <string name="os_feature_viewer_impl_annotate_filter_all">All</string>
+    <string name="os_feature_viewer_impl_annotate_filter_unreviewed">Unreviewed</string>
     <string name="os_feature_viewer_impl_annotate_filter_status_heading">Status</string>
     <string name="os_feature_viewer_impl_annotate_filter_reviewer_heading">Reviewer</string>
     <string name="os_feature_viewer_impl_annotate_filter_order_heading">Order</string>
@@ -282,7 +284,7 @@
     <string name="os_feature_viewer_impl_cover_alone">Cover page alone</string>
 
     <string name="os_feature_viewer_impl_external_title">Open this link?</string>
-    <string name="os_feature_viewer_impl_external_message">It leads outside this document, to %1$s. OpenScanner doesn\'t open it itself; your browser will, if you say so.</string>
+    <string name="os_feature_viewer_impl_external_message">It leads outside this document, to %1$s. OpenScanner doesn\'t open it itself; your browser or mail app will, if you say so.</string>
     <string name="os_feature_viewer_impl_external_open">Open</string>
     <string name="os_feature_viewer_impl_external_refused_title">This link cannot be opened</string>
     <string name="os_feature_viewer_impl_external_refused">It points to %1$s, which OpenScanner does not open from a document. Only web and mail addresses can be followed.</string>
@@ -298,6 +300,10 @@
     </plurals>
     <string name="os_feature_viewer_impl_content_edit_discard">Leave</string>
     <string name="os_feature_viewer_impl_content_edit_keep_editing">Keep editing</string>
+    <plurals name="os_feature_viewer_impl_content_edit_restore_dropped">
+        <item quantity="one">%1$d picture or redaction was not kept when the editor closed, so it is not in the queue. Add it again.</item>
+        <item quantity="other">%1$d pictures or redactions were not kept when the editor closed, so they are not in the queue. Add them again.</item>
+    </plurals>
     <string name="os_feature_viewer_impl_content_edit_intro">Tap the page to choose where a change goes. Nothing changes until you save.</string>
     <string name="os_feature_viewer_impl_content_edit_busy">Reading the file</string>
     <string name="os_feature_viewer_impl_content_edit_previous">Previous</string>
@@ -472,4 +478,11 @@
     <string name="os_feature_viewer_impl_pro_attachments_save_named">%1$s: save</string>
     <string name="os_feature_viewer_impl_pro_attachments_remove_named">%1$s: remove</string>
     <string name="os_feature_viewer_impl_pro_tool_failed">This tool cannot read this file.</string>
+    <string name="os_feature_viewer_impl_fill_not_saved">Fill and sign could not write its changes to the file, so they are not saved yet. They are still on screen: open Fill and sign and press Save to try again.</string>
+    <string name="os_feature_viewer_impl_fill_leave_title">Leave Fill and sign?</string>
+    <string name="os_feature_viewer_impl_fill_leave_body">The changes could not be saved to the file. Save again, leave without saving them, or stay here.</string>
+    <string name="os_feature_viewer_impl_fill_leave_save">Save again</string>
+    <string name="os_feature_viewer_impl_fill_leave_discard">Leave without saving</string>
+    <string name="os_feature_viewer_impl_fill_leave_stay">Stay</string>
+    <string name="os_feature_viewer_impl_fill_flatten_refused">The file could not be flattened, so nothing changed. The pages are shown as the file holds them.</string>
 </resources>

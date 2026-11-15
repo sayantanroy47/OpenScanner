@@ -38,7 +38,18 @@ object SplitPlanner {
     /** The share of the target a part may use, the same margin the scan size search keeps (SizeOptimizer). */
     const val SAFETY_MARGIN = 0.96
 
-    suspend fun plan(mode: SplitMode, info: PdfInfo, pageBytes: suspend (Int) -> Long): SplitPlan = when (mode) {
+    /**
+     * @param pairBytes the size of a file of two pages measured together, for a size target. It tells the fixed part of a file (the
+     *   structure every file has once) apart from each page's own share, so a part is filled to its real size rather than to the sum
+     *   of single-page files, which each carry that fixed part. Null means no fixed part is assumed.
+     * @param pageBytes the size of a file of one page, for a size target.
+     */
+    suspend fun plan(
+        mode: SplitMode,
+        info: PdfInfo,
+        pairBytes: (suspend (Int, Int) -> Long)? = null,
+        pageBytes: suspend (Int) -> Long,
+    ): SplitPlan = when (mode) {
         is SplitMode.Ranges -> when (val selection = PageRanges.parse(mode.text, info.pageCount)) {
             is PageSelection.Parsed -> SplitPlan.Parts(selection.groups)
             is PageSelection.Invalid -> SplitPlan.Invalid(selection.reasonKey)
@@ -55,7 +66,7 @@ object SplitPlanner {
         is SplitMode.ToTargetSize -> if (mode.targetBytes <= 0L) {
             SplitPlan.Invalid(REASON_TARGET)
         } else {
-            bySize(info.pageCount, mode.targetBytes, pageBytes)
+            bySize(info.pageCount, mode.targetBytes, pairBytes, pageBytes)
         }
     }
 
@@ -75,35 +86,62 @@ object SplitPlanner {
         return SplitPlan.Parts(parts)
     }
 
-    /** Fills each part with pages, in order, while the sum of their own sizes stays under the budget. */
-    private suspend fun bySize(pageCount: Int, targetBytes: Long, pageBytes: suspend (Int) -> Long): SplitPlan {
+    /**
+     * Fills each part with pages, in order, while its estimated size stays under the budget. The estimate of a part is its fixed part
+     * once plus each page's own share, so a page added to a part costs its size less the fixed part.
+     */
+    private suspend fun bySize(
+        pageCount: Int,
+        targetBytes: Long,
+        pairBytes: (suspend (Int, Int) -> Long)?,
+        pageBytes: suspend (Int) -> Long,
+    ): SplitPlan {
         val budget = (targetBytes * SAFETY_MARGIN).toLong()
+        val sizes = ArrayList<Long>(pageCount)
+        for (page in 0 until pageCount) sizes += pageBytes(page)
+        val fixed = fixedBytesOf(sizes, pairBytes)
         val parts = ArrayList<List<Int>>()
         val oversized = ArrayList<Int>()
         var current = ArrayList<Int>()
         var used = 0L
         for (page in 0 until pageCount) {
-            val size = pageBytes(page)
+            val size = sizes[page]
             if (size > budget) {
                 if (current.isNotEmpty()) {
                     parts += current
                     current = ArrayList()
-                    used = 0L
                 }
                 parts += listOf(page)
                 oversized += page
                 continue
             }
-            if (current.isNotEmpty() && used + size > budget) {
-                parts += current
-                current = ArrayList()
-                used = 0L
+            if (current.isEmpty()) {
+                current += page
+                used = size
+                continue
             }
-            current += page
-            used += size
+            val grown = used + (size - fixed).coerceAtLeast(0L)
+            if (grown > budget) {
+                parts += current
+                current = arrayListOf(page)
+                used = size
+            } else {
+                current += page
+                used = grown
+            }
         }
         if (current.isNotEmpty()) parts += current
         return SplitPlan.Parts(parts, oversized)
+    }
+
+    /**
+     * The fixed part of a file: two single-page files each hold it, and the two-page file holds it once, so the sum of the singles less
+     * the pair is the fixed part. It is kept between zero and the smaller single page; without a pair it is zero.
+     */
+    private suspend fun fixedBytesOf(sizes: List<Long>, pairBytes: (suspend (Int, Int) -> Long)?): Long {
+        if (pairBytes == null || sizes.size < 2) return 0L
+        val pair = pairBytes(0, 1)
+        return (sizes[0] + sizes[1] - pair).coerceIn(0L, minOf(sizes[0], sizes[1]))
     }
 
     const val REASON_COUNT = "pdf_split_count_invalid"

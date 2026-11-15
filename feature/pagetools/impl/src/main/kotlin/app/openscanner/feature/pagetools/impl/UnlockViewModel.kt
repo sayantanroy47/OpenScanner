@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.launchSafely
+import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.DocumentId
 import dev.zacsweers.metro.AppScope
@@ -15,6 +16,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,8 +127,19 @@ class UnlockViewModel(
         if (current.busy || current.status != OrganizeStatus.READY) return
         screen.update { it.copy(busy = true, errorKey = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
         writing = viewModelScope.launchSafely("UnlockViewModel.removeRestrictions") {
-            val result = tools.unlock(documentId, document.password, document.info) { done, total ->
-                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            val result = try {
+                tools.unlock(documentId, document.password, document.info) { done, total ->
+                    screen.update { it.copy(progressDone = done, progressTotal = total) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // A copy that throws has failed: the screen says so and is not left busy with no message (R4).
+                null
+            }
+            if (result == null) {
+                screen.update { it.copy(busy = false, errorKey = PdfToolActions.REASON_WRITE, failedWrite = true) }
+                return@launchSafely
             }
             result.onSuccess { created -> screen.update { it.copy(busy = false, resultDocumentId = created.id.value) } }
                 .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey, failedWrite = true) } }

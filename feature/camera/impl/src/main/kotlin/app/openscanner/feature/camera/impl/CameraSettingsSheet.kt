@@ -126,7 +126,8 @@ internal fun CameraSettingsSheet(
                 if (state.canSplit) {
                     OsSwitchRow(
                         title = stringResource(R.string.os_feature_camera_impl_several),
-                        subtitle = stringResource(R.string.os_feature_camera_impl_split_subtitle),
+                        // What the switch does (DT2-019): each page becomes a document. The separator sheets are another setting.
+                        subtitle = stringResource(R.string.os_feature_camera_impl_several_subtitle),
                         checked = state.multiDocument,
                         onCheckedChange = { onAction(CameraAction.ToggleMultiDocument) },
                     )

@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -165,10 +168,13 @@ fun WorkspaceLayout(
     modifier: Modifier = Modifier,
 ) {
     val panes = state.panes(wide)
-    // The tab strip clears the status bar; the padding is consumed here, so the viewer under it does not add the bar again.
+    // The tab strip clears the status bar. Compose does not consume an inset for the children of a padding modifier, so the bar is consumed
+    // here as well: the pane under the strip (its own systemBarsPadding) does not pad for the bar a second time (R07c-019).
     Column(
         modifier = modifier.fillMaxSize().background(OsTheme.colors.background)
-            .then(if (state.tabs.size > 1) Modifier.statusBarsPadding() else Modifier),
+            .then(
+                if (state.tabs.size > 1) Modifier.statusBarsPadding().consumeWindowInsets(WindowInsets.statusBars) else Modifier,
+            ),
     ) {
         if (state.tabs.size > 1) {
             TabStrip(

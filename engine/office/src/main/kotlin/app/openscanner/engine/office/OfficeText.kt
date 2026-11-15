@@ -135,8 +135,8 @@ internal object OfficeText {
      * The file name of a figure's picture, from its page and its block, both counted from 1. [slug] is put in front when the
      * picture is written next to other files (Markdown), so two exports in one folder never share a name.
      */
-    fun pictureName(pageNumber: Int, blockNumber: Int, slug: String = ""): String {
-        val stem = "figure-p$pageNumber-$blockNumber.png"
+    fun pictureName(pageNumber: Int, blockNumber: Int, slug: String = "", extension: String = "png"): String {
+        val stem = "figure-p$pageNumber-$blockNumber.$extension"
         return if (slug.isEmpty()) stem else "$slug-$stem"
     }
 

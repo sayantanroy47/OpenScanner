@@ -141,6 +141,17 @@ class PdfToolAdoptionTest {
     }
 
     @Test
+    fun an_edit_is_checked_against_the_file_as_it_is_under_the_lock() = runTest {
+        seedPdf()
+        // Another screen removed a page since this one read the file: page 3 of the three it showed no longer exists.
+        editor.inspected = info.copy(pageCount = 2, pages = List(2) { PdfPageInfo(widthPt = 612f, heightPt = 792f, rotation = 0) })
+
+        val saved = tools.editPages(id, null, info, listOf(OutputPage(sourceIndex = 0, rotation = 0), OutputPage(sourceIndex = 2, rotation = 0)))
+
+        assertThat(saved.errorOrNull()?.messageKey).isEqualTo(PdfToolActions.REASON_EDIT_INVALID)
+    }
+
+    @Test
     fun extract_reports_each_page_it_writes() = runTest {
         seedPdf()
         val seen = mutableListOf<Pair<Int, Int>>()
@@ -179,7 +190,11 @@ class PdfToolAdoptionTest {
     private class WritingEditor : PdfEditor {
         var stopCallerAfterWrite = false
 
-        override suspend fun inspect(path: String, password: String?): PdfOpenResult = error("not used by this test")
+        /** What the file holds when it is read again, for a test that changes it between the screen's read and the save. */
+        var inspected: PdfInfo? = null
+
+        override suspend fun inspect(path: String, password: String?): PdfOpenResult =
+            inspected?.let { PdfOpenResult.Opened(it) } ?: error("not used by this test")
 
         override suspend fun assemble(assembly: PdfAssembly): PdfWriteResult {
             val total = assembly.sources.sumOf { it.pages.size }

@@ -89,7 +89,8 @@ class OfficeSheetsTest {
         val parts = parts(file.bytes)
         assertThat(parts.getValue("xl/workbook.xml")).contains("name=\"Page 1 table 1\"")
         assertThat(parts.getValue("xl/workbook.xml")).contains("name=\"Text\"")
-        assertThat(parts.getValue("xl/worksheets/sheet1.xml")).contains("<c r=\"C2\"><v>4.5</v></c>")
+        // "4.50" was printed with two decimal places, and keeps them (cell format 4 is 0.00).
+        assertThat(parts.getValue("xl/worksheets/sheet1.xml")).contains("<c r=\"C2\" s=\"4\"><v>4.5</v></c>")
     }
 
     @Test

@@ -57,15 +57,25 @@ class DataStoreFlagStore(
     override fun snapshot(): Map<FeatureFlag, Boolean> =
         available.associateWith { isEnabled(it.key) }
 
+    /**
+     * The write is saved first and the cache changed only if it was: a refused write (R12a-007) leaves the value the person sees the
+     * one that is stored, rather than a value that vanishes at the next launch.
+     */
     override suspend fun set(key: String, enabled: Boolean) {
-        cache[key] = enabled
-        store.update { current -> current.copy(values = current.values + (key to enabled)) }
+        val previous = cache.put(key, enabled)
+        val saved = store.tryUpdate { current -> current.copy(values = current.values + (key to enabled)) }
+        if (!saved) restore(key, previous)
     }
 
     override suspend fun reset(key: String) {
         val value = defaults[key] ?: false
-        cache[key] = value
-        store.update { current -> current.copy(values = current.values - key) }
+        val previous = cache.put(key, value)
+        val saved = store.tryUpdate { current -> current.copy(values = current.values - key) }
+        if (!saved) restore(key, previous)
+    }
+
+    private fun restore(key: String, previous: Boolean?) {
+        if (previous == null) cache.remove(key) else cache[key] = previous
     }
 }
 

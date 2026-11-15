@@ -329,4 +329,12 @@ class ExpenseEditorViewModelTest {
         assertThat(state.deleted).isNull()
         assertThat(state.saving).isFalse()
     }
+
+    @Test
+    fun `a locale that names no region has no currency of its own, so a new entry flags the fallback as assumed`() {
+        assertThat(localeHasCurrency(Locale.US)).isTrue()
+        assertThat(localeHasCurrency(Locale.GERMANY)).isTrue()
+        assertThat(localeHasCurrency(Locale("en"))).isFalse()
+        assertThat(localeCurrency(Locale("en"))).isEqualTo(FALLBACK_CURRENCY)
+    }
 }

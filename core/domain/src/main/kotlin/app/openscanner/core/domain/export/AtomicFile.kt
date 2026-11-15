@@ -41,7 +41,8 @@ internal object AtomicFile {
     /** Renames [temp] over [target]. A target the rename cannot replace is removed first, as the other writers of the app do. */
     private fun commit(temp: File, target: File) {
         if (temp.renameTo(target)) return
-        target.delete()
+        // Recursively: a CSV of several tables was a folder at the same path, and a folder with files in it cannot be deleted whole.
+        target.deleteRecursively()
         if (!temp.renameTo(target)) throw ExportException("export_write_failed")
     }
 

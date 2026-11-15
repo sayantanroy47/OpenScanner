@@ -378,7 +378,11 @@ class SignatureOverlayViewModel(
     }
 
     private suspend fun place(action: SignatureOverlayAction.Place) {
-        val asset = signatures.asset(action.assetId) ?: return
+        // An entry removed meanwhile is said, not taken as a placement that silently does nothing (R11c-010).
+        val asset = signatures.asset(action.assetId) ?: run {
+            notify(SignatureNotice.CHANGE_FAILED)
+            return
+        }
         val aspect = asset.widthPx.toFloat() / asset.heightPx.toFloat()
         // Initials are a small mark, so they start at their own width rather than a signature's (A12c-035).
         val maxWidthPt = if (SignatureKind.fromName(asset.kind) == SignatureKind.INITIALS) INITIALS_START_WIDTH_PT else SIGNATURE_START_WIDTH_PT

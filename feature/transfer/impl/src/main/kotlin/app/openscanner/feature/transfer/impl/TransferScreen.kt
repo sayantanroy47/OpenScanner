@@ -163,17 +163,32 @@ internal fun TransferContent(
 private fun ChoosingBody(state: TransferUiState, onAction: (TransferAction) -> Unit, modifier: Modifier) {
     Column(modifier.fillMaxWidth()) {
         val ended = state.phase as? TransferPhase.Ended
-        OsBanner(visible = ended != null || state.shareFailed || state.shareOpenFailed) {
+        OsBanner(visible = ended != null || state.shareFailed || state.shareOpenFailed || state.shareSkipped > 0) {
             Column(Modifier.padding(16.dp)) {
-                Text(
-                    text = when {
-                        ended != null -> stringResource(endMessage(ended.reason))
-                        state.shareOpenFailed -> stringResource(R.string.os_feature_transfer_impl_share_not_opened)
-                        else -> stringResource(R.string.os_feature_transfer_impl_share_failed)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(8.dp))
+                if (ended != null || state.shareFailed || state.shareOpenFailed) {
+                    Text(
+                        text = when {
+                            ended != null -> stringResource(endMessage(ended.reason))
+                            state.shareOpenFailed -> stringResource(R.string.os_feature_transfer_impl_share_not_opened)
+                            else -> stringResource(R.string.os_feature_transfer_impl_share_failed)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                // The share went with the documents that could be made into PDFs; the ones that could not are named as left out, not dropped.
+                if (state.shareSkipped > 0) {
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.os_feature_transfer_impl_share_skipped,
+                            state.shareSkipped,
+                            state.shareSkipped,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OsTheme.colors.error,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 OsChip(
                     text = stringResource(R.string.os_feature_transfer_impl_dismiss),
                     onClick = { onAction(TransferAction.Dismiss) },
@@ -349,6 +364,13 @@ private fun ServingBody(serving: TransferPhase.Serving, onAction: (TransferActio
             style = MaterialTheme.typography.bodySmall,
             color = OsTheme.colors.inkMuted,
         )
+        if (serving.skipped > 0) {
+            Text(
+                text = pluralStringResource(R.plurals.os_feature_transfer_impl_skipped, serving.skipped, serving.skipped),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OsTheme.colors.error,
+            )
+        }
         serving.offered.forEach { title ->
             OsListRow(title = title, leading = OsIcons.Page)
         }

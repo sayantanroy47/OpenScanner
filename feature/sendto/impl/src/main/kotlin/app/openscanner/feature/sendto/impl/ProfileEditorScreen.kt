@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,10 +24,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
@@ -37,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsChip
@@ -334,26 +338,48 @@ private fun problemText(problems: Set<ProfileProblem>, problem: ProfileProblem, 
     )
 }
 
-/** A password field: the characters are masked, and the keyboard is the password one (FR-PDF-007). */
+/**
+ * A password field: the characters are masked, and the keyboard is the password one (FR-PDF-007). A Show button beside it reveals the
+ * characters while the person checks what they typed; the reveal is not saved, so a process the system ends hides them again.
+ */
 @Composable
 private fun ProfilePasswordField(value: String, onValueChange: (String) -> Unit, label: String) {
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = OsTheme.colors.ink),
-        cursorBrush = SolidColor(OsTheme.colors.accent),
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier
-            .fillMaxWidth()
-            // The field's label is a line of text above it, so the field names itself for TalkBack; its characters stay masked.
-            .semantics { contentDescription = label }
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(OsTheme.shape.chip))
-            .background(OsTheme.colors.field)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    )
+    var revealed by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = OsTheme.colors.ink),
+            cursorBrush = SolidColor(OsTheme.colors.accent),
+            visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier
+                .weight(1f)
+                // The field's label is a line of text above it, so the field names itself for TalkBack.
+                .semantics { contentDescription = label }
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(OsTheme.shape.chip))
+                .background(OsTheme.colors.field)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+        val toggleDescription = stringResource(
+            if (revealed) R.string.os_feature_sendto_impl_profile_password_hide_cd else R.string.os_feature_sendto_impl_profile_password_show_cd,
+        )
+        OsTextButton(
+            text = stringResource(
+                if (revealed) R.string.os_feature_sendto_impl_profile_password_hide else R.string.os_feature_sendto_impl_profile_password_show,
+            ),
+            onClick = { revealed = !revealed },
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .semantics { contentDescription = toggleDescription },
+        )
+    }
 }
 
 /**

@@ -120,6 +120,13 @@ class IdPhotoMaker(
     }
 
     /** Cuts [crop] out of [source] for [preset], with [background], and makes the file and, if asked, the sheet. */
+    /**
+     * The framing preview of [source] on [background], drawn off the main thread on this maker's own dispatcher, so the screen's
+     * view model never names a dispatcher of its own (a hard-coded one outlived its test and failed the next).
+     */
+    suspend fun preview(source: PixelImage, background: BackgroundChoice): PixelImage =
+        withContext(dispatchers.default) { IdPhotoRenderer.preview(source, background) }
+
     suspend fun make(
         source: PixelImage,
         crop: CropRect,
@@ -201,11 +208,16 @@ class IdPhotoMaker(
                     repository.purge(document.id)
                     return@withContext OsResult.failure(OsError.Failed("idphoto_write"))
                 }
-                // The pixels are exactly what the portal wants: no document filter, no straightening, no turning.
-                repository.updateRecipe(
+                // The pixels are exactly what the portal wants: no document filter, no straightening, no turning. A recipe that did not
+                // save would leave the default filter on the page, so that is a failed save, not a success with the wrong pixels.
+                val filed = repository.updateRecipe(
                     page.id,
                     page.recipe.copy(filter = FilterRef(FilterIds.ORIGINAL), orientationChecked = true),
                 )
+                if (filed.getOrNull() == null) {
+                    repository.purge(document.id)
+                    return@withContext OsResult.failure(OsError.Failed("idphoto_write"))
+                }
             }
         } catch (cancelled: CancellationException) {
             // A cancelled save still removes the half-filed picture, so no empty photo is left in the library (A12d-004).

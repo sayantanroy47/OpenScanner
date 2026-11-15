@@ -360,7 +360,10 @@ class ExportDocument(
                             // Its files keep their order within the document, and each name starts with the document's own name.
                             val stem = artifact.displayName.substringBeforeLast('.', artifact.displayName)
                             source.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }.forEach { file ->
-                                file.copyTo(File(staging, uniqueIn(names, "$stem - ${file.name}")), overwrite = true)
+                                // A page file is already named after the document ("Lease_001.jpg", "Lease (1 of 3).pdf"): the name
+                                // was "Lease - Lease_001.jpg", twice the length, which a long title took past what a file name holds.
+                                val named = if (file.name.startsWith(stem)) file.name else "$stem - ${file.name}"
+                                file.copyTo(File(staging, uniqueIn(names, named)), overwrite = true)
                                 copied++
                             }
                         } else {
@@ -430,6 +433,9 @@ class ExportDocument(
         /** A masked copy asked for in a format that carries text or originals, which the masks cannot black out. */
         const val REASON_MASKED_FORMAT = "export_masked_format"
 
+        /** The formats made from what a person can correct outside the page renders (the text, the table cells): never from the cache. */
+        val ALWAYS_FRESH = setOf(ExportFormat.TXT, ExportFormat.XLSX, ExportFormat.CSV)
+
         /** The formats a masked copy can be: the ones made of the (masked) page pictures alone. */
         val MASKABLE_FORMATS = setOf(ExportFormat.PDF, ExportFormat.JPG, ExportFormat.PNG, ExportFormat.ZIP, ExportFormat.LONG_IMAGE)
 
@@ -466,8 +472,10 @@ class ExportDocument(
             // The title is in the key because a PDF carries it: a renamed document must not be shared under its old name.
             val cacheKey = spec.cacheKey(pageSource.contentKey(document, spec) + "|" + document.title)
             // The text of a document is not in the page renders its key is made of, and a person can correct it between
-            // two exports, so a text export is always made fresh: it is small, and a stale one would be a wrong answer.
-            val cached = if (spec.format == ExportFormat.TXT) null else cachedArtifact(document, spec, cacheKey)
+            // two exports, so a text export is always made fresh: it is small, and a stale one would be a wrong answer. The same
+            // holds for the tables: a cell corrected in the table view is saved beside the page, not in its render or its text, so a
+            // workbook or CSV from the cache would still hold the cell as it was before the correction.
+            val cached = if (spec.format in ALWAYS_FRESH) null else cachedArtifact(document, spec, cacheKey)
             if (!force && cached != null) return@runCatching OsResult.success(cached)
 
             // A text export reads the pages' text, not their pictures: it waits for no render, and loses no page to a failed one.

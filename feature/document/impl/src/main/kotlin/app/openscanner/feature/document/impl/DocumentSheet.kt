@@ -56,6 +56,7 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.StorageBreakdown
 import app.openscanner.core.ui.AdvancedRow
 import app.openscanner.core.ui.processingStateLabel
+import app.openscanner.engine.ocr.UnreadScript
 import app.openscanner.feature.document.impl.proactive.ProactiveSectionHost
 import java.time.LocalDate
 
@@ -93,6 +94,10 @@ internal fun DocumentSheet(
     document: Document?,
     pageNumber: Int,
     pageText: String?,
+    /** Set when the page is in a script the recogniser did not read (round 4, O2): the Text tab says so instead of "no text". */
+    unreadScript: UnreadScript? = null,
+    /** Opens the reading languages in Settings. */
+    onOpenLanguages: () -> Unit = {},
     onCopyText: () -> Unit,
     onReadText: () -> Unit,
     storage: StorageBreakdown?,
@@ -161,8 +166,10 @@ internal fun DocumentSheet(
                 DocumentSheetTab.TEXT -> TextPanel(
                     pageNumber = pageNumber,
                     text = pageText,
+                    unreadScript = unreadScript,
                     onCopy = onCopyText,
                     onRead = onReadText,
+                    onOpenLanguages = onOpenLanguages,
                 )
 
                 DocumentSheetTab.DETAILS -> {
@@ -198,8 +205,10 @@ internal fun DocumentSheet(
 private fun TextPanel(
     pageNumber: Int,
     text: String?,
+    unreadScript: UnreadScript?,
     onCopy: () -> Unit,
     onRead: () -> Unit,
+    onOpenLanguages: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -217,6 +226,12 @@ private fun TextPanel(
                 onClick = onCopy,
             )
         }
+        // A page in a language this phone has no reading for (round 4, O2): what was made of it was nonsense and was not kept, so the
+        // tab says which language it seems to be, when that could be told, and opens the reading languages.
+        if (unreadScript != null && text.isNullOrBlank()) {
+            UnreadScriptNotice(unreadScript, onOpenLanguages)
+            return@Column
+        }
         Text(
             text = when {
                 text == null -> stringResource(R.string.os_feature_document_impl_text_reading)
@@ -231,6 +246,36 @@ private fun TextPanel(
             onClick = onRead,
         )
     }
+}
+
+/** What the Text tab says for a page in a script the recogniser did not read, and the way to its language (round 4, O2). */
+@Composable
+private fun UnreadScriptNotice(unread: UnreadScript, onOpenLanguages: () -> Unit) {
+    val pack = unreadScriptPackRes(unread.script)
+    Text(
+        text = if (pack == null) {
+            stringResource(R.string.os_feature_document_impl_text_unread_script)
+        } else {
+            stringResource(R.string.os_feature_document_impl_text_unread_script_named, stringResource(pack))
+        },
+        color = OsTheme.colors.inkMuted,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    OsTextButton(
+        text = stringResource(R.string.os_feature_document_impl_languages_label),
+        onClick = onOpenLanguages,
+    )
+}
+
+/** The name of the language pack that reads [script] (an ISO 15924 code), or null when the script was not told. */
+internal fun unreadScriptPackRes(script: String): Int? = when (script) {
+    UnreadScript.GREEK -> R.string.os_feature_document_impl_script_greek
+    UnreadScript.CJK -> R.string.os_feature_document_impl_script_cjk
+    UnreadScript.HANGUL -> R.string.os_feature_document_impl_script_korean
+    UnreadScript.CYRILLIC -> R.string.os_feature_document_impl_script_cyrillic
+    UnreadScript.ARABIC -> R.string.os_feature_document_impl_script_arabic
+    UnreadScript.DEVANAGARI -> R.string.os_feature_document_impl_script_devanagari
+    else -> null
 }
 
 /**

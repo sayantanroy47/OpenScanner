@@ -12,7 +12,28 @@ import java.util.zip.ZipOutputStream
 sealed interface Cell {
     data class Text(val value: String) : Cell
 
-    data class Number(val value: Double) : Cell
+    data class Number(val value: Double) : Cell {
+        /**
+         * The decimal places the number was written with ("4.50" has 2), so a spreadsheet shows it as it was printed rather than as
+         * 4.5; 0 shows it in the General format. Not part of what makes two numbers equal.
+         */
+        var decimals: Int = 0
+            private set
+
+        /** True when the number was written with thousands separators ("1,234.56"), and is shown with them. Not part of equality. */
+        var grouped: Boolean = false
+            private set
+
+        constructor(value: Double, decimals: Int, grouped: Boolean = false) : this(value) {
+            this.decimals = decimals.coerceIn(0, MAX_DECIMALS)
+            this.grouped = grouped
+        }
+
+        companion object {
+            /** The most decimal places a number is shown with: the workbook has a format for each count up to this. */
+            const val MAX_DECIMALS = 10
+        }
+    }
 
     /**
      * A calendar date, written as a date cell in the `yyyy-mm-dd` format, so a spreadsheet sorts, filters and subtracts it as a date
@@ -22,6 +43,12 @@ sealed interface Cell {
 
     companion object {
         private val PLAIN_NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?")
+
+        /**
+         * A number with thousands separators and a decimal point, or with two or more groups: "1,234.56", "-12,000.00", "1,234,567".
+         * One group with no decimal part ("1,234") stays text: in much of Europe it is one point two three four.
+         */
+        private val GROUPED_NUMBER = Regex("-?[1-9][0-9]{0,2}((,[0-9]{3})+\\.[0-9]+|(,[0-9]{3}){2,})")
 
         /**
          * The digits a spreadsheet keeps exactly. A number with more is stored rounded to these, so a 16-digit card or stock
@@ -48,7 +75,15 @@ sealed interface Cell {
             val trimmed = text.trim()
             if (trimmed.isEmpty()) return Text("")
             if (PLAIN_NUMBER.matches(trimmed) && trimmed.count { it.isDigit() } <= MAX_PRECISION_DIGITS && !isIdentifier(trimmed)) {
-                trimmed.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { return Number(it) }
+                val decimals = trimmed.substringAfter('.', "").length
+                trimmed.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { return Number(it, decimals) }
+            }
+            if (GROUPED_NUMBER.matches(trimmed)) {
+                val plain = trimmed.replace(",", "")
+                if (plain.count { it.isDigit() } <= MAX_PRECISION_DIGITS) {
+                    val decimals = plain.substringAfter('.', "").length
+                    plain.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { return Number(it, decimals, grouped = true) }
+                }
             }
             return Text(text)
         }
@@ -195,8 +230,15 @@ object XlsxWriter {
                 }
                 when (cell) {
                     is Cell.Number -> {
-                        data.append("<c r=\"$ref\"$style><v>${number(cell.value)}</v></c>")
-                        widths[c] = maxOf(widths[c], number(cell.value).length)
+                        // A number printed with decimals ("4.50") keeps them: the General format would show 4.5.
+                        val look = when {
+                            style.isNotEmpty() -> style
+                            cell.grouped -> " s=\"${GROUPED_STYLE_BASE + cell.decimals}\""
+                            cell.decimals > 0 -> " s=\"${DECIMAL_STYLE_BASE + cell.decimals - 1}\""
+                            else -> style
+                        }
+                        data.append("<c r=\"$ref\"$look><v>${number(cell.value)}</v></c>")
+                        widths[c] = maxOf(widths[c], number(cell.value).length * 4 / 3, cell.decimals + 2)
                     }
 
                     is Cell.Date -> {
@@ -348,14 +390,39 @@ object XlsxWriter {
         "<border><left/><right/><top/><bottom/><diagonal/></border></borders>"
     private const val STYLE_XFS = "<cellStyleXfs count=\"1\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>"
-    /** The date format: custom format 164, `yyyy-mm-dd` (the hyphen escaped as the format grammar wants it). */
-    private const val NUMBER_FORMATS = "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"yyyy\\-mm\\-dd\"/></numFmts>"
-    private const val CELL_XFS = "<cellXfs count=\"3\">" +
+    /** The cell format of a number with one decimal place; the one with n places is this plus n - 1 (cell formats 3 to 12). */
+    private const val DECIMAL_STYLE_BASE = 3
+
+    /** The cell format of a grouped number with no decimals; with n places it is this plus n (cell formats 13 to 23). */
+    private const val GROUPED_STYLE_BASE = 3 + Cell.Number.MAX_DECIMALS
+
+    /** The first custom format of a grouped number, `#,##0`; with n places it is this plus n (formats 175 to 185). */
+    private const val GROUPED_FORMAT_BASE = 165 + Cell.Number.MAX_DECIMALS
+
+    /**
+     * The date format: custom format 164, `yyyy-mm-dd` (the hyphen escaped as the format grammar wants it). Then 165 to 174: `0.0` to
+     * `0.0000000000`, a number with one to ten decimal places.
+     */
+    private val NUMBER_FORMATS = "<numFmts count=\"${2 + 2 * Cell.Number.MAX_DECIMALS}\">" +
+        "<numFmt numFmtId=\"164\" formatCode=\"yyyy\\-mm\\-dd\"/>" +
+        (1..Cell.Number.MAX_DECIMALS).joinToString("") { n -> "<numFmt numFmtId=\"${164 + n}\" formatCode=\"0.${"0".repeat(n)}\"/>" } +
+        (0..Cell.Number.MAX_DECIMALS).joinToString("") { n ->
+            val places = if (n == 0) "" else "." + "0".repeat(n)
+            "<numFmt numFmtId=\"${GROUPED_FORMAT_BASE + n}\" formatCode=\"#,##0$places\"/>"
+        } +
+        "</numFmts>"
+    private val CELL_XFS = "<cellXfs count=\"${4 + 2 * Cell.Number.MAX_DECIMALS}\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
         "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/>" +
-        "<xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/></cellXfs>"
+        "<xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
+        (1..Cell.Number.MAX_DECIMALS).joinToString("") { n ->
+            "<xf numFmtId=\"${164 + n}\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>"
+        } +
+        (0..Cell.Number.MAX_DECIMALS).joinToString("") { n ->
+            "<xf numFmtId=\"${GROUPED_FORMAT_BASE + n}\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>"
+        } + "</cellXfs>"
     private const val CELL_STYLES = "<cellStyles count=\"1\">" +
         "<cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>"
-    private const val STYLES = XML_HEAD + "<styleSheet xmlns=\"$NS_MAIN\">" +
+    private val STYLES = XML_HEAD + "<styleSheet xmlns=\"$NS_MAIN\">" +
         NUMBER_FORMATS + FONTS + FILLS + BORDERS + STYLE_XFS + CELL_XFS + CELL_STYLES + "</styleSheet>"
 }

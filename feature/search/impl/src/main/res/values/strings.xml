@@ -4,11 +4,15 @@
     <string name="os_feature_search_impl_placeholder">Words, numbers or a phrase</string>
     <string name="os_feature_search_impl_cd_clear">Clear</string>
     <string name="os_feature_search_impl_cd_delete">Delete document</string>
+    <string name="os_feature_search_impl_open_action">Open</string>
+    <string name="os_feature_search_impl_more_action">More actions</string>
     <string name="os_feature_search_impl_trashed">Document in Trash</string>
     <!-- What a failed question or change says in the snackbar (the search view model's message keys). -->
     <string name="os_feature_search_impl_error_delete">Couldn’t delete that document</string>
     <string name="os_feature_search_impl_error_restore">Couldn’t put that document back</string>
     <string name="os_feature_search_impl_error_smart_folder">This search can’t be saved as a smart folder</string>
+    <string name="os_feature_search_impl_failed_title">Search didn’t finish</string>
+    <string name="os_feature_search_impl_failed_message">Your documents are still in the library. Try again.</string>
     <string name="os_feature_search_impl_error_generic">Search didn’t finish. Try again.</string>
     <string name="os_feature_search_impl_prompt">Search your scans</string>
     <string name="os_feature_search_impl_prompt_subtitle">Find a document by any word on its pages. Text is recognised on the device and never leaves it.</string>
@@ -78,6 +82,11 @@
     <string name="os_feature_search_impl_timeline_title">Timeline</string>
     <string name="os_feature_search_impl_timeline_empty">Nothing scanned yet</string>
     <string name="os_feature_search_impl_timeline_empty_subtitle">Documents appear here by the month they were scanned.</string>
+    <!-- The library could not be read: no list to keep, so the screen says so and offers to read it again (R09c-011). -->
+    <string name="os_feature_search_impl_timeline_error_title">Couldn’t read your library</string>
+    <string name="os_feature_search_impl_timeline_error_message">Your documents are still in the library. Try again.</string>
+    <string name="os_feature_search_impl_timeline_retry">Try again</string>
+
     <plurals name="os_feature_search_impl_timeline_count">
         <item quantity="one">%1$d document</item>
         <item quantity="other">%1$d documents</item>

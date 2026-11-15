@@ -24,6 +24,8 @@ object MakeSearchableDocumentAction : DocumentAction {
     override val order: Int = 40
     override val labelRes: Int = R.string.os_feature_pdfstructure_impl_action_searchable
     override val icon: ImageVector get() = OsIcons.Scan
+    // A scan has no PDF file until its PDF copy is made, so it goes through the PDF copy step first (needsPdf), not to the screen (R4 fix).
+    override val needsPdf: Boolean = true
     // Offered only while the document has no text yet: a document whose text is read already is searchable (R.6 fix).
     override fun isAvailable(document: Document): Boolean = DocumentApplicability.canMakeSearchable(document)
     override fun destination(document: Document): NavKey =
@@ -37,6 +39,8 @@ object OutlineDocumentAction : DocumentAction {
     override val order: Int = 50
     override val labelRes: Int = R.string.os_feature_pdfstructure_impl_action_outline
     override val icon: ImageVector get() = OsIcons.Outline
+    // Offered for a scan too: a scan has no PDF file, so it goes through the PDF copy step first (R4 fix; was "file is missing").
+    override val needsPdf: Boolean = true
     override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey =
         PdfStructureRoute(documentId = document.id.value, section = PdfStructureSection.BOOKMARKS.name)
@@ -49,6 +53,8 @@ object PageLabelsDocumentAction : DocumentAction {
     override val order: Int = 60
     override val labelRes: Int = R.string.os_feature_pdfstructure_impl_action_labels
     override val icon: ImageVector get() = OsIcons.ListView
+    // Offered for a scan too: it goes through the PDF copy step first, as Bookmarks does (R4 fix; was "file is missing").
+    override val needsPdf: Boolean = true
     override fun isAvailable(document: Document): Boolean = true
     override fun destination(document: Document): NavKey =
         PdfStructureRoute(documentId = document.id.value, section = PdfStructureSection.LABELS.name)

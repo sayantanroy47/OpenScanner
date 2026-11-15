@@ -210,4 +210,61 @@ class PdfTextLayerTest {
         assertThat(layer).hasSize(1)
         assertThat(layer.single().right).isGreaterThan(layer.single().left)
     }
+
+    /** A word whose text runs down the page: its corners in the text's own order start at the box's top-right. */
+    private fun downward(text: String, left: Float, top: Float, right: Float, bottom: Float) = OcrWord(
+        text = text,
+        corners = listOf(Point(right, top), Point(right, bottom), Point(left, bottom), Point(left, top)),
+        confidence = 0.9f,
+    )
+
+    /** A word whose text runs up the page: it starts at the box's bottom-left. */
+    private fun upward(text: String, left: Float, top: Float, right: Float, bottom: Float) = OcrWord(
+        text = text,
+        corners = listOf(Point(left, bottom), Point(left, top), Point(right, top), Point(right, bottom)),
+        confidence = 0.9f,
+    )
+
+    @Test
+    fun `a word whose text runs down the page is written along it and padded across it`() {
+        val layer = PdfTextLayer.of(page(listOf(downward("Total", 0.8f, 0.2f, 0.83f, 0.5f))))
+
+        val word = layer.single()
+        assertThat(word.rotation).isEqualTo(90)
+        // Its length along the text is the box's own; the padding goes across the text, on the left and the right.
+        assertThat(word.top).isWithin(1e-6f).of(0.2f)
+        assertThat(word.bottom).isWithin(1e-6f).of(0.5f)
+        assertThat(word.left).isLessThan(0.8f)
+        assertThat(word.right).isGreaterThan(0.83f)
+        assertThat(PdfTextLayer.overlapOf(word, downward("Total", 0.8f, 0.2f, 0.83f, 0.5f))).isAtLeast(0.8f)
+    }
+
+    @Test
+    fun `a word whose text runs up the page is turned the other way`() {
+        val layer = PdfTextLayer.of(page(listOf(upward("Total", 0.05f, 0.4f, 0.08f, 0.7f))))
+
+        assertThat(layer.single().rotation).isEqualTo(270)
+    }
+
+    @Test
+    fun `a short upright word in a box taller than wide stays upright`() {
+        // A lone "2" in a table cell: the box is taller than wide, but the text runs left to right.
+        val layer = PdfTextLayer.of(page(listOf(word("2", 0.5f, 0.5f, 0.51f, 0.53f))))
+
+        assertThat(layer.single().rotation).isEqualTo(0)
+    }
+
+    @Test
+    fun `the words of a downward line are written top to bottom`() {
+        val line = listOf(downward("second", 0.8f, 0.5f, 0.83f, 0.7f), downward("first", 0.8f, 0.2f, 0.83f, 0.45f))
+
+        val layer = PdfTextLayer.of(page(line))
+
+        assertThat(layer.map { it.text }).containsExactly("first", "second").inOrder()
+    }
+
+    @Test
+    fun `a word written without a rotation is still upright for older callers`() {
+        assertThat(PdfWord("a", 0f, 0f, 1f, 1f).rotation).isEqualTo(0)
+    }
 }

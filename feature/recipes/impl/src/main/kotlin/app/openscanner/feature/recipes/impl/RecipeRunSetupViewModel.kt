@@ -205,6 +205,10 @@ class RecipeRunSetupViewModel(
         if (current.starting) return
         _state.update { it.copy(starting = true, startFailed = false) }
         viewModelScope.launchSafely("RecipeRunSetupViewModel.start") {
+            // The run's id once it is allocated, and whether the run was handed to the host: copies made for a run that never reached the
+            // host are given back here, while a run the host holds keeps them until it ends.
+            var copiesRunId: String? = null
+            var handedToHost = false
             try {
                 if (!chosenAutomation.makesCopies) {
                     val present = ids.filter { documents.document(DocumentId(it)) != null }
@@ -218,12 +222,15 @@ class RecipeRunSetupViewModel(
                 }
                 // The run's id comes first: each scan's copy is made for this run, and given back when the run ends (X7-011).
                 val runId = AutomationRunIds.next(chosenAutomation.id)
+                copiesRunId = runId
                 val batch = documents.batchOf(ids, runId)
                 if (batch.documents.isEmpty()) {
+                    documents.release(runId)
                     _state.update { it.copy(noDocuments = true) }
                     return@launchSafely
                 }
                 val password = current.password
+                handedToHost = true
                 host.create(runId, RecipeLibrary.recipeOf(chosenAutomation), batch.documents)
                 if (current.needsPassword) host.runWithSecret(runId, password) else host.queue(runId)
                 _state.update { it.copy(password = "", noDocuments = false, passwordMissing = false, startedRunId = runId) }
@@ -232,6 +239,7 @@ class RecipeRunSetupViewModel(
             } catch (failure: Exception) {
                 // An error from the database or the engine must not end the app: the run is not started, and the screen says so.
                 OsLog.e("Recipes", "run could not be started", failure)
+                if (!handedToHost) copiesRunId?.let { runCatching { documents.release(it) } }
                 _state.update { it.copy(startFailed = true) }
             } finally {
                 _state.update { it.copy(starting = false) }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.correspondent
 
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -103,7 +104,8 @@ object TaxIds {
 
 /**
  * The key a correspondent is matched on (FR-AI-006): lower-cased letters and digits, with the company word at the end taken off, so
- * "Acme Ltd", "ACME Limited" and "Acme, Ltd." are one correspondent.
+ * "Acme Ltd", "ACME Limited" and "Acme, Ltd." are one correspondent. Diacritics are folded ("Müller" and "Muller" are one), and the
+ * dots of an abbreviation are dropped ("S.A.S." is "SAS").
  */
 object CorrespondentKey {
     private val LEGAL_ENDINGS: Set<String> = setOf(
@@ -111,9 +113,28 @@ object CorrespondentKey {
         "sarl", "sas", "sa", "srl", "spa", "bv", "nv", "ab", "oy", "as", "pty", "pvt", "llp", "lp",
     )
 
+    /** A full stop between two letters: the dots of an abbreviation such as S.A.S. or S.p.A. */
+    private val DOT_IN_ABBREVIATION = Regex("""(?<=\p{L})\.(?=\p{L})""")
+    private val COMBINING_MARK = Regex("""\p{M}+""")
+    private val NOT_LETTER_OR_DIGIT = Regex("""[^\p{L}\p{Nd}]+""")
+
+    /** The key of [name], as the correspondents are stored and looked up. */
     fun of(name: String): String {
-        val words = name.lowercase(Locale.ROOT)
-            .replace(Regex("""[^\p{L}\p{Nd}]+"""), " ")
+        val folded = Normalizer.normalize(name.lowercase(Locale.ROOT).replace("ß", "ss"), Normalizer.Form.NFD)
+            .replace(COMBINING_MARK, "")
+            .replace(DOT_IN_ABBREVIATION, "")
+        return keyFrom(folded)
+    }
+
+    /**
+     * The key [name] had before diacritics were folded and abbreviation dots were dropped. Correspondents stored by an earlier build
+     * carry this key, so a lookup that misses on [of] tries it too, and the stored correspondent is found without a migration.
+     */
+    fun legacyOf(name: String): String = keyFrom(name.lowercase(Locale.ROOT))
+
+    private fun keyFrom(text: String): String {
+        val words = text
+            .replace(NOT_LETTER_OR_DIGIT, " ")
             .trim()
             .split(' ')
             .filter { it.isNotEmpty() }

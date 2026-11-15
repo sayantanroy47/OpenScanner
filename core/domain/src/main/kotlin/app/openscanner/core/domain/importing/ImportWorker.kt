@@ -75,16 +75,31 @@ class ImportWorker(
         )
         // The name the work sheet shows for this import, so its row says which file it is, not only "Importing" (D3-031).
         val shown = request.title ?: shownName(names)
-        val outcome = job.run(request) { done, total ->
-            // The ledger's real number rides with the worker's own keys: setProgress replaces the whole progress data (Milestone R, P2).
-            setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total, *WorkTags.progress(done, total, shown)))
+        val outcome = try {
+            job.run(request) { done, total ->
+                // The ledger's real number rides with the worker's own keys: setProgress replaces the whole progress data (Milestone R, P2).
+                setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total, *WorkTags.progress(done, total, shown)))
+            }
+        } catch (cancelled: CancellationException) {
+            // Stopped. The system runs the work again, and the job goes on where it stopped from the ledger it left beside the
+            // files (R02-011), so the files and the manifest stay. Cancelled by the person, it never runs again: they go now.
+            if (stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) {
+                job.abandon(request)
+                manifestPath?.let { File(it).delete() }
+                ImportStager.discard(request.files)
+            }
+            throw cancelled
         }
+        // Over: the manifest is no longer needed by a retry, and the staging folder it held open goes with it.
+        manifestPath?.let { File(it).delete() }
+        ImportStager.discard(request.files)
         val output = workDataOf(
             // Progress is cleared when the work ends, so the finished row keeps its name from the output.
             WorkTags.KEY_TITLE to shown,
             KEY_DOCUMENTS to outcome.documents.map { it.value }.toTypedArray(),
             KEY_PAGES to outcome.pagesImported,
             KEY_FAILED to outcome.failed.toTypedArray(),
+            KEY_PROTECTED to outcome.protectedFiles.toTypedArray(),
             KEY_NO_SPACE to outcome.noSpace,
             // Capped: the output shares WorkManager's 10 KB limit, and an import of more pictures than this is checked from the
             // Review's "Check the crops" instead, where every page is.
@@ -123,6 +138,7 @@ class ImportWorker(
         const val KEY_DOCUMENTS = "documents"
         const val KEY_PAGES = "pages"
         const val KEY_FAILED = "failed"
+        const val KEY_PROTECTED = "protected"
 
         /** Whether staging stopped because the phone was full; in the input and in the output. */
         const val KEY_NO_SPACE = "no_space"
@@ -162,7 +178,10 @@ internal class ImportManifest(
     val hashes: Array<String>? = null,
 ) {
     companion object {
-        /** Reads and deletes the manifest at [file]; null when it is missing or unreadable, which fails the import. */
+        /**
+         * Reads the manifest at [file]; null when it is missing or unreadable, which fails the import. It is not deleted here: a run the
+         * system stops is run again and reads it again (R02-011); the worker deletes it when the import is over.
+         */
         fun read(file: File): ImportManifest? = try {
             DataInputStream(file.inputStream().buffered()).use { input ->
                 val count = input.readInt()
@@ -178,9 +197,8 @@ internal class ImportManifest(
             }
         } catch (failure: IOException) {
             OsLog.w("Import", "manifest unreadable: ${failure.javaClass.simpleName}")
-            null
-        } finally {
             file.delete()
+            null
         }
 
         /** Writes [request]'s file list to [file]. */
@@ -296,6 +314,7 @@ class ImportScheduler(private val context: Context) {
                 documents = outputData.getStringArray(ImportWorker.KEY_DOCUMENTS).orEmpty().map(::DocumentId),
                 pagesImported = outputData.getInt(ImportWorker.KEY_PAGES, 0),
                 failed = outputData.getStringArray(ImportWorker.KEY_FAILED).orEmpty().toList(),
+                protectedFiles = outputData.getStringArray(ImportWorker.KEY_PROTECTED).orEmpty().toList(),
                 noSpace = outputData.getBoolean(ImportWorker.KEY_NO_SPACE, false),
                 checkPages = outputData.getStringArray(ImportWorker.KEY_CHECK_PAGES).orEmpty().map(::PageId),
             ),

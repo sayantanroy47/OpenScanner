@@ -78,14 +78,27 @@ object FtsQuery {
      * user typing "total:" means the word "total", not a column filter, and "£1,234.56" is one value
      * rather than three.
      */
-    fun termsOf(input: String): List<String> = input
-        .trim()
-        .split(WHITESPACE)
-        .map { token -> token.trim { character -> character in EDGE_PUNCTUATION } }
-        .filter { it.isNotBlank() }
-        // A term of only punctuation has nothing to match, and quoting it would make FTS look for a
-        // phrase that cannot exist.
-        .filter { token -> token.any { it.isLetterOrDigit() } }
+    fun termsOf(input: String): List<String> = TOKEN.findAll(input.trim())
+        .mapNotNull { match ->
+            val phrase = match.groups[1]
+            if (phrase != null) phraseTerm(phrase.value) else wordTerm(match.value)
+        }
+        .toList()
+
+    /**
+     * A run in quotation marks is one term, the phrase its words make, so "table tennis" is found as those two words side by side.
+     * A quote opens only at the start of a word, and closes at a quote that ends one; a run never closed runs to the end of the query, so a
+     * phrase still being typed is searched as typed. Quotes that enclose nothing are dropped.
+     */
+    private fun phraseTerm(content: String): String? =
+        content.split(WHITESPACE).mapNotNull { wordTerm(it) }.joinToString(" ").takeIf { it.isNotEmpty() }
+
+    /** One word of a query, with its edge punctuation taken off; null when nothing searchable is left. */
+    private fun wordTerm(token: String): String? =
+        token.trim { character -> character in EDGE_PUNCTUATION }
+            // A term of only punctuation has nothing to match, and quoting it would make FTS look for a
+            // phrase that cannot exist.
+            .takeIf { term -> term.isNotBlank() && term.any { it.isLetterOrDigit() } }
 
     /**
      * True when a term is worth prefix-matching.
@@ -96,7 +109,9 @@ object FtsQuery {
      * "12345" and "123456".
      */
     private fun shouldPrefixMatch(term: String): Boolean =
-        term.length >= MIN_PREFIX_LENGTH && term.any { it.isLetter() } && term.none { it.isDigit() }
+        term.length >= MIN_PREFIX_LENGTH && term.any { it.isLetter() } && term.none { it.isDigit() } &&
+            // A phrase is matched exactly, so "table tennis" is not widened to "table tennis…" by its last word.
+            term.none { it == ' ' }
 
     /**
      * Wraps a term in double quotes, escaping the ones inside it.
@@ -110,6 +125,12 @@ object FtsQuery {
     fun isSearchable(input: String): Boolean = termsOf(input).isNotEmpty()
 
     private val WHITESPACE = Regex("\\s+")
+
+    /**
+     * One token of a query: a run in quotation marks (group 1, without the marks) that starts a word and ends at a quote that is followed by
+     * a space or the end, or runs to the end when it is never closed; otherwise a word of non-space characters.
+     */
+    private val TOKEN = Regex("""(?:^|(?<=\s))["“”„]([^"“”„]*)(?:["“”„](?=\s|\z)|\z)|\S+""")
 
     /**
      * The punctuation dropped from a term's edges.

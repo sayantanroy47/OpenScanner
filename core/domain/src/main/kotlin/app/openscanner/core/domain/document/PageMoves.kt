@@ -22,6 +22,7 @@ import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
 import app.openscanner.engine.ocr.OcrPageResult
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 /**
@@ -182,7 +183,7 @@ class PageMoves(
         // Decoding every piece at once is the heavy part, so an out-of-memory here is the answer "too big", not a crash.
         val pieces = try {
             pages.map { page ->
-                val bytes = runCatching { pictureFile(page).readBytes() }.getOrNull()
+                val bytes = pictureBytes(page)
                     ?: return OsResult.failure(OsError.NotFound)
                 pixelCodec.decode(bytes) ?: return OsResult.failure(OsError.Failed("stitch_unreadable"))
             }
@@ -190,7 +191,7 @@ class PageMoves(
             return OsResult.failure(OsError.Failed("stitch_too_big"))
         }
         // Where the text says each pair of pieces meets, for the joins the pixels cannot decide on their own.
-        val texts = pages.map { runCatching { textOf(it) }.getOrNull() }
+        val texts = pages.map { textOrNull(it) }
         val hints = (0 until pages.size - 1).map { i ->
             val upper = texts[i] ?: return@map null
             val lower = texts[i + 1] ?: return@map null
@@ -250,9 +251,12 @@ class PageMoves(
     private suspend fun fuseShots(pages: List<Page>, pixelCodec: PixelCodec): OsResult<GlareFusion.Result.Fused> {
         val shots = try {
             pages.map { page ->
-                val bytes = runCatching { pictureFile(page).readBytes() }.getOrNull()
+                val bytes = pictureBytes(page)
                     ?: return OsResult.failure(OsError.NotFound)
-                pixelCodec.decode(bytes) ?: return OsResult.failure(OsError.Failed("glare_unreadable"))
+                // Each shot is brought to the fusion's working size as soon as it is decoded, so the full-size picture is let go before
+                // the next shot is decoded: one full-size shot is held at a time, not four (R02-015).
+                val shot = pixelCodec.decode(bytes) ?: return OsResult.failure(OsError.Failed("glare_unreadable"))
+                GlareFusion.working(shot)
             }
         } catch (_: OutOfMemoryError) {
             return OsResult.failure(OsError.Failed("glare_too_big"))
@@ -281,6 +285,24 @@ class PageMoves(
         return File(page.renderPath?.takeIf { File(it).isFile } ?: page.originalPath)
     }
 
+    /** The bytes of a page's picture, or null when they cannot be read. A cancellation is not an unreadable page: it reaches the caller. */
+    private suspend fun pictureBytes(page: Page): ByteArray? = try {
+        pictureFile(page).readBytes()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        null
+    }
+
+    /** The recognised text of a page, or null. A cancellation reaches the caller, as [pictureBytes]. */
+    private suspend fun textOrNull(page: Page): OcrPageResult? = try {
+        textOf(page)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        null
+    }
+
     /**
      * Files [image] as a page that takes the place of the first of [pages], and removes them all, with an undo.
      *
@@ -300,10 +322,26 @@ class PageMoves(
         val order = repository.pages(documentId).map { it.id }
         val made = repository.addPageFromBytes(documentId, jpeg, image.width, image.height).getOrNull()
             ?: return OsResult.failure(OsError.Failed(failure))
-        repository.updateRecipe(made.id, made.recipe.copy(filter = FilterRef(id = FilterIds.ORIGINAL)))
+        // A new page whose filter cannot be written would be filtered twice, so it does not stay: the operation fails whole.
+        repository.updateRecipe(made.id, made.recipe.copy(filter = FilterRef(id = FilterIds.ORIGINAL))).errorOrNull()?.let { error ->
+            repository.deletePage(made.id)
+            processing.request(documentId)
+            return OsResult.failure(error)
+        }
+        val ids = pages.map { it.id }
+        // The new page, added at the end, takes the place of the first piece. The order is written while the pieces are still in
+        // the document, and it names every page (the pieces last, to be removed), so no position is taken twice. A failed write
+        // leaves the document as it was, with the new page taken out again.
+        val without = order.filter { it !in ids }
+        val at = order.indexOf(pages.first().id).coerceAtMost(without.size)
+        val placed = without.toMutableList().apply { add(at, made.id) } + ids
+        repository.reorderPages(documentId, placed).errorOrNull()?.let { error ->
+            repository.deletePage(made.id)
+            processing.request(documentId)
+            return OsResult.failure(error)
+        }
         // The pieces go to Trash before their rows leave, as a deleted page does: the Trash keeps their files until the
         // purge, and Undo puts them back from there. Without a Trash the rows go and the files stay, and undo puts rows back.
-        val ids = pages.map { it.id }
         val title = repository.document(documentId)?.title.orEmpty()
         val gone = ids.mapNotNull { repository.page(it) }
         val trashed = trash?.addPages(gone) { page -> String.format(pieceTitleTemplate, title, page.index + 1) }?.map { it.id }
@@ -314,13 +352,11 @@ class PageMoves(
             // them. Putting each Trash row back is a no-op for a piece still in place and restores one the failed delete took.
             trashed?.forEach { trash?.putBack(it) }
             repository.deletePage(made.id)
+            // The pieces are back in their own places, and so is the order they had.
+            repository.reorderPages(documentId, order)
             processing.request(documentId)
             return OsResult.failure(deleted.errorOrNull() ?: OsError.Failed(failure))
         }
-        // The new page, which was added at the end, is moved to where the first piece was.
-        val without = order.filter { it !in ids }
-        val at = order.indexOf(pages.first().id).coerceAtMost(without.size)
-        repository.reorderPages(documentId, without.toMutableList().apply { add(at, made.id) })
         processing.request(documentId)
         return OsResult.success(
             PageMoveResult(
@@ -337,8 +373,11 @@ class PageMoves(
                         val back = trashed.map { trash?.putBack(it) ?: false }
                         if (back.all { it }) OsResult.success(Unit) else OsResult.failure(OsError.Failed("error_undo_failed"))
                     }
+                    // The pieces come back at the places they held when they were removed, which the new page's place has since
+                    // shifted, so the order the document had before the stitch is written back once they are in.
+                    val inOrder = if (restored.isSuccess) repository.reorderPages(documentId, order) else restored
                     processing.request(documentId)
-                    if (!deleted.isSuccess) deleted else restored
+                    if (!deleted.isSuccess) deleted else inOrder
                 },
             ),
         )

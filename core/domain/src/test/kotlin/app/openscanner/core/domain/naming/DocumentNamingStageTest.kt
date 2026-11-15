@@ -254,4 +254,17 @@ class DocumentNamingStageTest {
         run(mine)
         assertThat(titleOf(mine)).isEqualTo("Acme Ltd 1")
     }
+
+    @Test
+    fun `a date the person settled survives a later reading of the same text`() = runTest {
+        val id = document(invoice)
+        run(id)
+        fields.settle(id, MetadataField.DATE, "2026-05-01", 1f)
+        // A processing run (after a page is turned, say) reads the same text again.
+        run(id)
+        assertThat(fields.valueOf(id, MetadataField.DATE)?.value).isEqualTo("2026-05-01")
+        assertThat(fields.valueOf(id, MetadataField.DATE)?.confidence).isEqualTo(1f)
+        // The name follows the value the person settled, not the one the text gave.
+        assertThat(titleOf(id)).isEqualTo("2026-05-01 Acme Ltd")
+    }
 }

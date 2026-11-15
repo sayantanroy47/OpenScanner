@@ -3,10 +3,13 @@ package app.openscanner.feature.pagetools.impl
 
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.domain.pdf.PageProgress
+import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.pdf.SplitMode
 import app.openscanner.core.domain.pdf.SplitOutcome
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfBookmark
+import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfOpenResult
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +171,28 @@ class SplitViewModelTest {
         assertThat(model.state.value.resultDocumentIds).containsExactly("p1", "p2").inOrder()
         assertThat(model.state.value.oversizedPages).containsExactly(3)
         assertThat(model.state.value.busy).isFalse()
+    }
+
+    @Test
+    fun `a split that throws is not left busy, and says the write failed`() {
+        val throwing = object : PdfToolApi by tools {
+            override suspend fun split(
+                documentId: DocumentId,
+                password: String?,
+                info: PdfInfo,
+                mode: SplitMode,
+                onProgress: PageProgress?,
+            ): OsResult<SplitOutcome> = throw IllegalStateException("the disk went away")
+        }
+        val model = SplitViewModel(id, throwing, NoPageThumbnails)
+        model.onAction(SplitAction.SetRanges("1"))
+
+        model.onAction(SplitAction.Split)
+
+        assertThat(model.state.value.busy).isFalse()
+        assertThat(model.state.value.failedWrite).isTrue()
+        assertThat(model.state.value.errorKey).isEqualTo("pdf_write_failed")
+        assertThat(model.state.value.resultDocumentIds).isEmpty()
     }
 
     @Test

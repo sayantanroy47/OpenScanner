@@ -59,6 +59,8 @@ data class TableUiState(
     val readFailed: Boolean = false,
     /** True when the last change could not be written to the phone; the next change that is written clears it. */
     val saveFailed: Boolean = false,
+    /** True when the last change took a row or a column out, and [TableAction.Undo] puts its text back. */
+    val undoable: Boolean = false,
 ) {
     val table: Table? get() = tables.getOrNull(tableIndex)
 }
@@ -86,6 +88,9 @@ sealed interface TableAction {
 
     /** Throws away the cells, edits included, and reads the page's table again. */
     data object ReadAgain : TableAction
+
+    /** Puts back the row or column the last delete took out, with its text. */
+    data object Undo : TableAction
 }
 
 /**
@@ -124,6 +129,9 @@ class TableViewModel(
 
     private var page: Page? = null
 
+    /** The page's tables as they were before the last row or column was taken out; null when there is nothing to undo. */
+    private var undoTables: List<Table>? = null
+
     /** Held by each table save while it writes, so the saves land in the order of the edits. */
     private val saves = Mutex()
 
@@ -147,7 +155,7 @@ class TableViewModel(
                 state.update { it.copy(loading = false, empty = true) }
                 return@launchSafely
             }
-            val result = read { tables.tablesOf(loaded) ?: tables.recognize(loaded, force = false) }
+            val result = read { tables.currentTablesOf(loaded) }
             show(result.record, readFailed = result.failed)
         }
     }
@@ -173,6 +181,8 @@ class TableViewModel(
     private fun show(record: TableDocument?, readFailed: Boolean = false) {
         val all = record?.tables.orEmpty()
         val table = all.firstOrNull()
+        // A read again replaces the tables, so there is nothing left to put back.
+        undoTables = null
         state.update {
             it.copy(
                 loading = false,
@@ -202,8 +212,9 @@ class TableViewModel(
             is TableAction.ShowTable -> {
                 state.update {
                     if (action.index !in it.tables.indices) return
-                    it.copy(tableIndex = action.index, selected = CellRef(0, 0), editing = null)
+                    it.copy(tableIndex = action.index, selected = CellRef(0, 0), editing = null, undoable = false)
                 }
+                undoTables = null
             }
 
             TableAction.Edit -> {
@@ -229,12 +240,13 @@ class TableViewModel(
                 change { table, cell -> TableEdit.insertColumn(table, cell.column + 1) }
             }
 
+            // A row or a column taken out holds the person's text, so it can be put back with Undo.
             TableAction.DeleteRow -> {
-                change { table, cell -> TableEdit.deleteRow(table, cell.row) }
+                change(undoable = true) { table, cell -> TableEdit.deleteRow(table, cell.row) }
             }
 
             TableAction.DeleteColumn -> {
-                change { table, cell -> TableEdit.deleteColumn(table, cell.column) }
+                change(undoable = true) { table, cell -> TableEdit.deleteColumn(table, cell.column) }
             }
 
             TableAction.ReadAgain -> {
@@ -242,13 +254,26 @@ class TableViewModel(
                 state.update { it.copy(reading = true) }
                 viewModelScope.launchSafely("TableViewModel.readAgain") { readAgain(current) }
             }
+
+            TableAction.Undo -> {
+                val before = undoTables ?: return
+                undoTables = null
+                val current = state.value
+                val restored = before.getOrNull(current.tableIndex) ?: return
+                val selected = current.selected?.let { cell ->
+                    CellRef(cell.row.coerceAtMost(restored.rows - 1), cell.column.coerceAtMost(restored.columns - 1))
+                }
+                state.update { it.copy(tables = before, selected = selected, undoable = false) }
+                val target = page ?: return
+                save(target, before)
+            }
         }
     }
 
     /**
      * Applies [edit] to the table at [at], or at the selected cell, keeps the selection inside the result, and writes it down.
      */
-    private fun change(at: CellRef? = null, edit: (Table, CellRef) -> Table) {
+    private fun change(at: CellRef? = null, undoable: Boolean = false, edit: (Table, CellRef) -> Table) {
         val current = state.value
         val table = current.table ?: return
         val cell = at ?: current.selected ?: return
@@ -257,8 +282,14 @@ class TableViewModel(
         val selected = CellRef(cell.row.coerceAtMost(changed.rows - 1), cell.column.coerceAtMost(changed.columns - 1))
         // The other tables on the page are kept as they are: only the one shown changed.
         val all = current.tables.toMutableList().also { it[current.tableIndex] = changed }
-        state.update { it.copy(tables = all, userEdited = true, selected = selected) }
+        undoTables = if (undoable) current.tables else null
+        state.update { it.copy(tables = all, userEdited = true, selected = selected, undoable = undoable) }
         val target = page ?: return
+        save(target, all)
+    }
+
+    /** Writes [all] as the page's tables, a person's own. */
+    private fun save(target: Page, all: List<Table>) {
         // Not cancelled when the person leaves the screen straight after an edit: the in-memory copy is gone with it.
         // UNDISPATCHED takes the place in [saves] now, in the order of the edits; a dispatched launch could queue its turn later.
         viewModelScope.launch(NonCancellable + safeLaunchHandler("TableViewModel.save"), start = CoroutineStart.UNDISPATCHED) {

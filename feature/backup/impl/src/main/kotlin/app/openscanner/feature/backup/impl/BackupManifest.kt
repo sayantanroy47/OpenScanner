@@ -30,6 +30,11 @@ data class BackupManifest(
     val filesRoot: String,
     /** Every entry before this one: the database and each library file. */
     val entries: List<ManifestEntry>,
+    /**
+     * What the backup holds besides the library (format 2, R12b-010): [BackupArchive.PART_SETTINGS], [BackupArchive.PART_SIGNATURES],
+     * [BackupArchive.PART_BARCODES]. Empty for a format 1 backup, which holds none of them; the restore preview says which come back.
+     */
+    val parts: List<String> = emptyList(),
 ) {
     /** The bytes the restore will write: what the free-space check is about. */
     val totalBytes: Long get() = entries.sumOf { it.size }

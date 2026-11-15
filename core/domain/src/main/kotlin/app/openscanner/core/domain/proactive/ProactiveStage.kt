@@ -71,8 +71,12 @@ class ProactiveStage(
         val rows = if (fingerprints.isEmpty() && pages.isNotEmpty()) listOf(unreadMarker(documentId)) else fingerprints
         store.replaceFingerprints(documentId, rows, now())
 
-        val text = texts.values.filterNotNull().joinToString("\n") { it.text }
-        store.replaceReferences(documentId, ReferenceNumbers.find(text))
+        // The references belong to the document, not to a page, so a reading that did not see every page cannot tell that the ones on the
+        // unread pages are gone: they are kept, as the suggestions on those pages are.
+        if (unread.isEmpty()) {
+            val text = texts.values.filterNotNull().joinToString("\n") { it.text }
+            store.replaceReferences(documentId, ReferenceNumbers.find(text))
+        }
     }
 
     /**

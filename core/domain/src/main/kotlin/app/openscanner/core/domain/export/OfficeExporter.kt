@@ -11,6 +11,9 @@ import app.openscanner.engine.office.OfficeFormat
 import app.openscanner.engine.ocr.layout.LayoutPage
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 /**
  * A library document as a Word, PowerPoint, HTML, Markdown, JSON or EPUB file (M5 5.3, FR-CNV-006, 008, 009, 010).
@@ -63,7 +66,7 @@ class OfficeExporter(
         )
         val built: OfficeDocument = builder.build(
             title = document.title,
-            created = document.createdAt.toString(),
+            created = localTimestamp(document.createdAt.toEpochMilliseconds(), ZoneId.systemDefault()),
             language = OfficeDocument.UNDETERMINED_LANGUAGE,
             tags = emptyList(),
             pages = sources,
@@ -80,7 +83,16 @@ class OfficeExporter(
         )
     }
 
-    private companion object {
+    internal companion object {
+        /**
+         * The moment [epochMillis] as the person's clock read it, with its offset, to the second (`2026-10-18T01:30:00+05:30`). The
+         * writers take the date of a Markdown note from it, so a scan made at half past one in the morning in India is dated that day,
+         * not the day before as its UTC instant was; an EPUB turns it back to UTC itself.
+         */
+        fun localTimestamp(epochMillis: Long, zone: ZoneId): String =
+            java.time.Instant.ofEpochMilli(epochMillis).atZone(zone).truncatedTo(ChronoUnit.SECONDS)
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX"))
+
         /** The width a page is set at, in points: A4, the paper most scanned documents are. */
         const val A4_WIDTH_PT = 595f
 

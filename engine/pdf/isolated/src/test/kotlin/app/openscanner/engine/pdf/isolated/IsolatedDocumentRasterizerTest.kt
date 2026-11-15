@@ -61,6 +61,27 @@ class IsolatedDocumentRasterizerTest {
     }
 
     @Test
+    fun `a page too large to hold as a picture is refused before any tile is drawn`() = runTest {
+        // A 20000 x 20000 pt page at 300 dpi is about 83000 pixels a side: its ARGB picture would be far past the cap, so the app must not
+        // allocate it (a hostile MediaBox would otherwise exhaust the app's own heap).
+        var tilesRequested = 0
+        val rasterizer = rasterizer { request ->
+            when (request) {
+                is PdfWorkerRequest.Open -> PdfWorkerReply.Opened(handle = 3L, pageCount = 1)
+                is PdfWorkerRequest.PageSizes -> PdfWorkerReply.Sizes(listOf(PdfSize(20_000f, 20_000f)))
+                is PdfWorkerRequest.Render -> {
+                    tilesRequested++
+                    PdfWorkerReply.Failed(PdfWorkerFailure.PARSER_ERROR)
+                }
+                else -> PdfWorkerReply.Closed
+            }
+        }
+
+        assertThat(rasterizer.render(file, 0, dpi = 300, maxLongEdgePx = 0)).isNull()
+        assertThat(tilesRequested).isEqualTo(0)
+    }
+
+    @Test
     fun `renderRgb joins the worker tiles into rgb, and a zero edge cap draws the page at its size`() = runTest {
         // A 2 x 2 point page at 72 dpi is 2 x 2 pixels, drawn as one RGBA tile; the alpha byte is dropped.
         val rasterizer = rasterizer { request ->

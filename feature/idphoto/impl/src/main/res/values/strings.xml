@@ -61,7 +61,7 @@
     <string name="os_feature_idphoto_impl_back_to_frame">Back to framing</string>
     <string name="os_feature_idphoto_impl_document_title">ID photo · %1$s</string>
 
-    <string name="os_feature_idphoto_impl_could_not_read">This picture could not be opened.</string>
+    <string name="os_feature_idphoto_impl_could_not_read">This picture could not be opened. Pick another page, or retake the photo.</string>
     <string name="os_feature_idphoto_impl_no_face">No face was found. Frame the head by hand.</string>
     <string name="os_feature_idphoto_impl_several_faces">More than one face is in the picture. Frame the person by hand.</string>
     <string name="os_feature_idphoto_impl_faces_unavailable">Faces could not be looked for on this phone. Frame the head by hand.</string>

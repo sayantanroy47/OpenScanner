@@ -130,6 +130,8 @@ internal fun KitContent(
     val kit = state.kit
     // One lookup per change of the library, not a scan of every document for each checklist line (5,000 documents, 20 lines).
     val documentsById = remember(state.documents) { state.documents.associateBy { it.id } }
+    // The picker's list is filtered once per change, not on every keystroke in the line field above it.
+    val pickerCandidates = remember(state.documents, pickerQuery) { pickerDocuments(state.documents, pickerQuery) }
     OsWorkbenchListFrame(
         title = kit?.name ?: stringResource(R.string.os_feature_shelves_impl_kit_title),
         onBack = onBack,
@@ -168,6 +170,22 @@ internal fun KitContent(
                 OsBanner(visible = state.shareFailed, onDismiss = { onAction(KitAction.DismissError) }) {
                     Text(
                         text = stringResource(R.string.os_feature_shelves_impl_kit_share_failed),
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+            item {
+                OsBanner(visible = state.skipped.isNotEmpty(), onDismiss = { onAction(KitAction.DismissError) }) {
+                    Text(
+                        text = stringResource(R.string.os_feature_shelves_impl_kit_export_skipped, state.skipped.joinToString(", ")),
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+            item {
+                OsBanner(visible = state.overCap.isNotEmpty(), onDismiss = { onAction(KitAction.DismissError) }) {
+                    Text(
+                        text = stringResource(R.string.os_feature_shelves_impl_kit_export_over_cap, state.overCap.joinToString(", ")),
                         modifier = Modifier.padding(16.dp),
                     )
                 }
@@ -242,7 +260,7 @@ internal fun KitContent(
                 item {
                     PickerSearchField(query = pickerQuery, onQuery = { pickerQuery = it })
                 }
-                items(pickerDocuments(state.documents, pickerQuery), key = { it.id.value }) { document ->
+                items(pickerCandidates, key = { it.id.value }) { document ->
                     OsListRow(
                         title = document.title,
                         leading = OsIcons.Page,

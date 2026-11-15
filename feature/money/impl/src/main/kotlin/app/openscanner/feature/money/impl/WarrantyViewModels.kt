@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.money.impl
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsError
@@ -171,6 +172,11 @@ class WarrantyEditorViewModel(
      * name. Ignored for a warranty that already exists, and for a document no longer in the library.
      */
     private val prefillDocumentId: String? = null,
+    /**
+     * The form's saved state: what was typed and linked, and the picker that was open, are kept in it on each change and read back when the
+     * form opens, so a process death does not empty the form (R11c-011).
+     */
+    private val handle: SavedStateHandle,
     private val today: () -> LocalDate = { LocalDate.now() },
     /** The locale the purchase date is shown and typed in (A12c-212). */
     private val locale: Locale = Locale.getDefault(),
@@ -195,7 +201,7 @@ class WarrantyEditorViewModel(
                         purchasedOn = MoneyFormat.dateText(today(), locale),
                         receiptDocumentId = document?.id,
                         product = document?.title.orEmpty(),
-                    )
+                    ).withSaved()
                 }
             } else {
                 val row = warranties.warranty(id)
@@ -203,14 +209,35 @@ class WarrantyEditorViewModel(
                     if (row == null) {
                         current.copy(loaded = true, problem = WarrantyProblem.NOT_FOUND)
                     } else {
-                        current.copy(loaded = true).withWarranty(row)
+                        current.copy(loaded = true).withWarranty(row).withSaved()
                     }
                 }
             }
         }
     }
 
+    /**
+     * The form as it was before a process death, when the handle holds a change: the typed fields, the linked documents and the open picker
+     * replace what the store or the prefill gave. A form with no change in the handle is left as the store has it.
+     */
+    private fun WarrantyFormState.withSaved(): WarrantyFormState {
+        if (handle.get<Boolean>(KEY_CHANGED) != true) return this
+        return copy(
+            product = handle.get<String>(KEY_PRODUCT) ?: product,
+            model = handle.get<String>(KEY_MODEL) ?: model,
+            serial = handle.get<String>(KEY_SERIAL) ?: serial,
+            purchasedOn = handle.get<String>(KEY_PURCHASED_ON) ?: purchasedOn,
+            months = handle.get<String>(KEY_MONTHS) ?: months,
+            receiptDocumentId = if (handle.contains(KEY_RECEIPT)) handle.get<String>(KEY_RECEIPT)?.let { DocumentId(it) } else receiptDocumentId,
+            photoDocumentId = if (handle.contains(KEY_PHOTO)) handle.get<String>(KEY_PHOTO)?.let { DocumentId(it) } else photoDocumentId,
+            picking = handle.get<String>(KEY_PICKING)?.let { name -> DocumentSlot.entries.firstOrNull { it.name == name } },
+            changed = true,
+        )
+    }
+
     fun onField(field: WarrantyField, value: String) {
+        handle[fieldKey(field)] = value
+        handle[KEY_CHANGED] = true
         form.update { current ->
             when (field) {
                 WarrantyField.PRODUCT -> current.copy(product = value)
@@ -223,11 +250,15 @@ class WarrantyEditorViewModel(
     }
 
     fun openPicker(slot: DocumentSlot?) {
+        handle[KEY_PICKING] = slot?.name
         form.update { it.copy(picking = slot) }
     }
 
     /** Links the chosen document to [slot] and closes the picker. */
     fun linkDocument(slot: DocumentSlot, id: DocumentId) {
+        handle[linkKey(slot)] = id.value
+        handle[KEY_PICKING] = null
+        handle[KEY_CHANGED] = true
         form.update { current ->
             when (slot) {
                 DocumentSlot.RECEIPT -> current.copy(receiptDocumentId = id, picking = null, changed = true)
@@ -237,12 +268,27 @@ class WarrantyEditorViewModel(
     }
 
     fun unlinkDocument(slot: DocumentSlot) {
+        handle[linkKey(slot)] = null
+        handle[KEY_CHANGED] = true
         form.update { current ->
             when (slot) {
                 DocumentSlot.RECEIPT -> current.copy(receiptDocumentId = null, changed = true)
                 DocumentSlot.PHOTO -> current.copy(photoDocumentId = null, changed = true)
             }
         }
+    }
+
+    private fun fieldKey(field: WarrantyField): String = when (field) {
+        WarrantyField.PRODUCT -> KEY_PRODUCT
+        WarrantyField.MODEL -> KEY_MODEL
+        WarrantyField.SERIAL -> KEY_SERIAL
+        WarrantyField.PURCHASED_ON -> KEY_PURCHASED_ON
+        WarrantyField.MONTHS -> KEY_MONTHS
+    }
+
+    private fun linkKey(slot: DocumentSlot): String = when (slot) {
+        DocumentSlot.RECEIPT -> KEY_RECEIPT
+        DocumentSlot.PHOTO -> KEY_PHOTO
     }
 
     fun save() {
@@ -257,6 +303,8 @@ class WarrantyEditorViewModel(
             val result: OsResult<Warranty> = warranties.save(draft, current.warrantyId)
             result.fold(
                 onSuccess = { row ->
+                    // What is kept is the store's now, so the handle no longer holds a change to restore.
+                    handle[KEY_CHANGED] = false
                     form.update {
                         it.withWarranty(row).copy(problem = null, saving = false, changed = false, saveCount = it.saveCount + 1)
                     }
@@ -342,6 +390,19 @@ class WarrantyEditorViewModel(
 
     fun dismissPack() {
         form.update { it.copy(claimPackPath = null) }
+    }
+
+    companion object {
+        /** The keys the form's typed state is kept under in its saved-state handle (R11c-011). */
+        internal const val KEY_PRODUCT: String = "warranty.product"
+        internal const val KEY_MODEL: String = "warranty.model"
+        internal const val KEY_SERIAL: String = "warranty.serial"
+        internal const val KEY_PURCHASED_ON: String = "warranty.purchasedOn"
+        internal const val KEY_MONTHS: String = "warranty.months"
+        internal const val KEY_RECEIPT: String = "warranty.receipt"
+        internal const val KEY_PHOTO: String = "warranty.photo"
+        internal const val KEY_PICKING: String = "warranty.picking"
+        internal const val KEY_CHANGED: String = "warranty.changed"
     }
 
     private fun fail(problem: WarrantyProblem) {

@@ -126,13 +126,6 @@ class PagePlanTest {
     }
 
     @Test
-    fun `newIndexOf maps each kept page to its position in the edit`() {
-        val mapping = PagePlan.newIndexOf(pages(3, 0, 2))
-
-        assertThat(mapping).isEqualTo(mapOf(3 to 0, 0 to 1, 2 to 2))
-    }
-
-    @Test
     fun `turning a page wraps around the four quarter turns, in both directions`() {
         assertThat(PageRotation.turn(0, 1)).isEqualTo(90)
         assertThat(PageRotation.turn(270, 1)).isEqualTo(0)

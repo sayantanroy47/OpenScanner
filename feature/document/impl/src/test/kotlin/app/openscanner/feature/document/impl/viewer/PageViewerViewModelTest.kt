@@ -16,6 +16,7 @@ import app.openscanner.engine.ocr.OcrOutcome
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.OcrSelection
+import app.openscanner.engine.ocr.OcrText
 import app.openscanner.engine.ocr.OcrWord
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.TextRecognizer
@@ -50,9 +51,11 @@ class PageViewerViewModelTest {
         override val isAvailable = true
         override val supportedLanguages = emptySet<String>()
         var calls = 0
+        var failing = false
 
         override suspend fun recognize(request: OcrRequest): OcrOutcome {
             calls++
+            if (failing) return OcrOutcome.Failed("scripted_failure")
             fun word(text: String, x0: Float, x1: Float, line: Int) = OcrWord(
                 text,
                 listOf(
@@ -211,6 +214,39 @@ class PageViewerViewModelTest {
 
         assertThat(vm.state.value.editing).isNull()
         assertThat(vm.state.value.result?.userEdited).isFalse()
+    }
+
+    @Test
+    fun a_correction_can_be_taken_back_and_the_recognised_text_comes_back() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        val before = OcrText.of(vm.state.value.result!!)
+
+        vm.onAction(PageViewerAction.OpenEditor)
+        vm.onAction(PageViewerAction.SaveText("Changed\nsecond line"))
+        assertThat(vm.state.value.undo).isNotNull()
+        assertThat(OcrText.of(vm.state.value.result!!)).isNotEqualTo(before)
+
+        vm.onAction(PageViewerAction.UndoEdit)
+
+        assertThat(OcrText.of(vm.state.value.result!!)).isEqualTo(before)
+        assertThat(vm.state.value.undo).isNull()
+        assertThat(job.textOf(repository.page(pages[0])!!)).isEqualTo(before)
+    }
+
+    @Test
+    fun a_page_whose_text_could_not_be_read_is_read_again_when_it_is_shown_again() = runTest {
+        val (id, pages) = document(2)
+        recogniser.failing = true
+        val vm = viewModel(id, pages[0])
+        assertThat(vm.state.value.results).doesNotContainKey(pages[0])
+        assertThat(vm.state.value.reading).isFalse()
+
+        recogniser.failing = false
+        vm.onAction(PageViewerAction.Show(1))
+        vm.onAction(PageViewerAction.Show(0))
+
+        assertThat(vm.state.value.result).isNotNull()
     }
 
     @Test

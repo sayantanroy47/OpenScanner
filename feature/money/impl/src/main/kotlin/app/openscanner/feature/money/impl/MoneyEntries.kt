@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.money.impl
 
+import androidx.compose.runtime.Composable
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
@@ -32,6 +39,21 @@ import java.util.Locale
  * Each ViewModel is built here from the repositories the graph gives, as `SearchEntries` does, so the screens take their state and
  * their callbacks and nothing else. Routes that carry an argument read it from the route key.
  */
+/**
+ * A screen's ViewModel, built with the saved-state handle of its navigation entry, so what the person chose or typed survives process death
+ * (R11b-015). [create] receives the handle; a ViewModel that does not take one yet ignores it.
+ */
+@Composable
+private inline fun <reified VM : ViewModel> savedScreenViewModel(
+    key: String,
+    crossinline create: (SavedStateHandle) -> VM,
+): VM = viewModel<VM>(
+    key = key,
+    factory = viewModelFactory {
+        initializer { create(createSavedStateHandle()) }
+    },
+)
+
 @ContributesIntoSet(AppScope::class)
 @SingleIn(AppScope::class)
 @Inject
@@ -64,8 +86,8 @@ class MoneyEntries(
         }
 
         entry<ExpenseReportRoute> {
-            val viewModel = osScreenViewModel(key = "report") {
-                ReportViewModel(expenses = expenses, actions = actions)
+            val viewModel = savedScreenViewModel(key = "report") { handle ->
+                ReportViewModel(expenses = expenses, actions = actions, handle = handle)
             }
             ReportScreen(viewModel = viewModel, onBack = { navigator.back() })
         }
@@ -95,13 +117,14 @@ class MoneyEntries(
         }
 
         entry<WarrantyRoute> { route ->
-            val viewModel = osScreenViewModel(key = "warranty-${route.warrantyId}-${route.documentId}") {
+            val viewModel = savedScreenViewModel(key = "warranty-${route.warrantyId}-${route.documentId}") { handle ->
                 WarrantyEditorViewModel(
                     warrantyId = route.warrantyId,
                     warranties = warranties,
                     documentList = documents.observeLive(),
                     actions = actions,
                     prefillDocumentId = route.documentId,
+                    handle = handle,
                 )
             }
             WarrantyEditorScreen(viewModel = viewModel, onDone = { navigator.back() })

@@ -56,6 +56,9 @@ class TextTool : ToolDescriptor {
     override fun routeFor(documentId: String?): NavKey? = documentId?.let { DocumentRoute(documentId = it) }
 }
 
+/** The id of [VerifyTool]; the chooser names its empty list by it (R4). */
+internal const val VERIFY_TOOL_ID: String = "secure.verify"
+
 /**
  * Checks a document's evidence record against its pages (FR-SEC-005). It needs a document that has a record.
  */
@@ -63,7 +66,7 @@ class TextTool : ToolDescriptor {
 @SingleIn(AppScope::class)
 @Inject
 class VerifyTool : ToolDescriptor {
-    override val id: String = "secure.verify"
+    override val id: String = VERIFY_TOOL_ID
     override val group: ToolGroup = ToolGroup.PROTECT
     override val titleRes: Int = R.string.os_feature_tools_impl_tool_verify_title
     override val subtitleRes: Int = R.string.os_feature_tools_impl_tool_verify_subtitle

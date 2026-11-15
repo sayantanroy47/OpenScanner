@@ -17,10 +17,12 @@ import java.util.Locale
  * is linked by the number its parent is named by, as XFDF does), and `/OSDest` is the page a hyperlink jumps to. The reader also
  * resolves indirect annotation objects (`12 0 obj ... endobj` listed as `12 0 R`), which other tools write.
  *
- * Not carried: the bytes of a file attachment. The file names the attachment; its audio is not in the exchange.
+ * A stamp's picture is written as `/OSImage` (hexadecimal JPEG bytes) with `/OSAspect`, and a file attachment's bytes as `/OSFile` with
+ * `/OSMime`, both non-standard keys like `/NM`, so a tool that does not know them ignores them and the rest of the file still reads.
  */
 object FdfCodec {
     private const val HEADER = "%FDF-1.2\n%âãÏÓ\n"
+    private const val HEX_DIGITS = "0123456789ABCDEF"
 
     /** The FDF bytes for [annotations]. Annotations without an object number are named by their position in the list. */
     fun write(annotations: List<PdfAnnotation>, pageHeight: PageHeights): ByteArray {
@@ -113,6 +115,14 @@ object FdfCodec {
             val fileName = a.attachment?.name ?: "attachment"
             entry("FS", "<< /Type /Filespec /F " + textString(fileName) + " >>")
         }
+        a.image?.let {
+            entry("OSImage", hexString(it.jpeg))
+            entry("OSAspect", exchangeNumber(it.aspect))
+        }
+        a.attachment?.let {
+            entry("OSFile", hexString(it.bytes))
+            entry("OSMime", textString(it.mimeType))
+        }
         d.append(" >>")
         return d.toString()
     }
@@ -156,6 +166,17 @@ object FdfCodec {
         val fontSize = appearance?.let { Regex("([0-9]*\\.?[0-9]+)\\s+Tf").find(it)?.groupValues?.get(1)?.toFloatOrNull() }
         val linkDictionary = dictionary["A"] as? PdfDict
         val state = nameOf(dictionary["State"])
+        val picture = (dictionary["OSImage"] as? PdfString)?.bytes?.takeIf { it.isNotEmpty() }?.let { jpeg ->
+            val aspect = numberOf(dictionary["OSAspect"])?.takeIf { it > 0f }
+                ?: (rect.width / rect.height).takeIf { it > 0f && it.isFinite() }
+                ?: 1f
+            PdfImage(jpeg, aspect)
+        }
+        val attachment = (dictionary["OSFile"] as? PdfString)?.bytes?.takeIf { it.isNotEmpty() }?.let { bytes ->
+            val fileName = (dictionary["FS"] as? PdfDict)?.let { textOf(it["F"]) }?.takeIf { it.isNotBlank() } ?: "attachment"
+            val mimeType = textOf(dictionary["OSMime"])?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+            PdfAttachment(fileName, mimeType, bytes)
+        }
         return PdfAnnotation(
             id = textOf(dictionary["NM"])?.toIntOrNull()?.takeIf { it > 0 } ?: 0,
             page = page,
@@ -181,6 +202,8 @@ object FdfCodec {
             linkUri = (linkDictionary?.let { textOf(it["URI"]) }).orEmpty(),
             linkPage = numberOf(dictionary["OSDest"])?.toInt()?.takeIf { it >= 0 } ?: -1,
             stampName = if (kind == AnnotationKind.STAMP) nameOf(dictionary["Name"]).orEmpty() else "",
+            image = picture,
+            attachment = attachment,
         )
     }
 
@@ -215,8 +238,11 @@ object FdfCodec {
         hexString(byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + text.toByteArray(Charsets.UTF_16BE))
 
     private fun hexString(bytes: ByteArray): String {
-        val out = StringBuilder("<")
-        for (byte in bytes) out.append(String.format(Locale.ROOT, "%02X", byte.toInt() and 0xFF))
+        val out = StringBuilder(bytes.size * 2 + 2).append('<')
+        for (byte in bytes) {
+            val value = byte.toInt() and 0xFF
+            out.append(HEX_DIGITS[value shr 4]).append(HEX_DIGITS[value and 0xF])
+        }
         return out.append('>').toString()
     }
 
@@ -255,6 +281,23 @@ object FdfCodec {
     private fun floatsOf(value: Any?): List<Float> = (value as? List<*>)?.mapNotNull { numberOf(it) } ?: emptyList()
 }
 
+/** An `n g obj` header: the object number and generation, which is followed by the object's value. */
+private val OBJECT_HEADER = Regex("(?<![0-9])([0-9]+)\\s+([0-9]+)\\s+obj")
+
+/**
+ * Where each object of [text] starts: the position after its header, keyed by number and generation. The first header of a number
+ * wins, as the first match of a search would, so a file that repeats an object keeps the same reading.
+ */
+private fun objectHeaders(text: String): Map<Pair<Int, Int>, Int> {
+    val out = HashMap<Pair<Int, Int>, Int>()
+    for (match in OBJECT_HEADER.findAll(text)) {
+        val number = match.groupValues[1].toIntOrNull() ?: continue
+        val generation = match.groupValues[2].toIntOrNull() ?: continue
+        out.putIfAbsent(number to generation, match.range.last + 1)
+    }
+    return out
+}
+
 /** A dictionary read from an FDF: its entries by key, without the slash. */
 private class PdfDict(private val entries: Map<String, Any?>) {
     operator fun get(key: String): Any? = entries[key]
@@ -273,7 +316,12 @@ private class PdfRef(val number: Int, val generation: Int)
  * A reader of PDF objects from FDF text, starting at [start]. Values it cannot read make the reader throw, so a broken file is
  * refused rather than read in part.
  */
-private class FdfReader(private val text: String, start: Int) {
+private class FdfReader(
+    private val text: String,
+    start: Int,
+    /** The `n g obj` headers of the file, found once and shared by every reader of it, so a reference is a lookup and not a search. */
+    private val headers: Lazy<Map<Pair<Int, Int>, Int>> = lazy { objectHeaders(text) },
+) {
     private var pos = start
 
     /**
@@ -302,8 +350,8 @@ private class FdfReader(private val text: String, start: Int) {
     /** The object an indirect reference names, found by its `n g obj` header, or null when the file has no such object. */
     fun resolve(value: Any?): Any? {
         if (value !is PdfRef) return value
-        val header = Regex("(?<![0-9])" + value.number + "\\s+" + value.generation + "\\s+obj").find(text) ?: return null
-        return FdfReader(text, header.range.last + 1).value()
+        val body = headers.value[value.number to value.generation] ?: return null
+        return FdfReader(text, body, headers).value()
     }
 
     private fun skipSpace() {

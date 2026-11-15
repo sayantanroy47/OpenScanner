@@ -28,12 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.A4_ASPECT
+import app.openscanner.core.designsystem.component.OnWhitePaper
 import app.openscanner.core.designsystem.component.osPageOf
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.PageThumbnail
@@ -173,33 +175,37 @@ internal fun StampedDesk(
     /** The quarter turns the page shows beyond its file's own orientation (A6-010). */
     quarterTurns: Int = 0,
 ) {
-    Box(modifier.semantics { contentDescription = description }) {
-        TurnedPageThumbnail(path = thumbPath, quarterTurns = quarterTurns, description = null, modifier = Modifier.fillMaxSize())
-        StampText(preview.header, Alignment.TopCenter)
-        StampText(preview.exhibit, Alignment.TopEnd)
-        StampText(preview.footer, Alignment.BottomCenter)
-        StampText(preview.bates, Alignment.BottomEnd)
-        preview.watermark?.let { text ->
-            Text(
-                text = text,
-                style = MaterialTheme.typography.titleMedium,
-                color = OsTheme.colors.inkMuted.copy(alpha = preview.watermarkOpacity),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    // A PDF angle turns anticlockwise; the desk turns clockwise.
-                    .rotate(-preview.watermarkRotation),
-            )
-        }
-        watermarkPicture?.let { picture ->
-            Image(
-                bitmap = picture,
-                contentDescription = null,
-                alpha = preview.watermarkOpacity,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth(WATERMARK_PICTURE_SHARE)
-                    .rotate(-preview.watermarkRotation),
-            )
+    // The page is white paper once its picture loads, so its stamps and watermark are drawn in the paper's ink, not the theme's: in a dark
+    // theme the theme's ink is near-white, and it read as white text on a white page.
+    OnWhitePaper {
+        Box(modifier.background(Color.White).semantics { contentDescription = description }) {
+            TurnedPageThumbnail(path = thumbPath, quarterTurns = quarterTurns, description = null, modifier = Modifier.fillMaxSize())
+            StampText(preview.header, Alignment.TopCenter)
+            StampText(preview.exhibit, Alignment.TopEnd)
+            StampText(preview.footer, Alignment.BottomCenter)
+            StampText(preview.bates, Alignment.BottomEnd)
+            preview.watermark?.let { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OsTheme.colors.inkMuted.copy(alpha = preview.watermarkOpacity),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        // A PDF angle turns anticlockwise; the desk turns clockwise.
+                        .rotate(-preview.watermarkRotation),
+                )
+            }
+            watermarkPicture?.let { picture ->
+                Image(
+                    bitmap = picture,
+                    contentDescription = null,
+                    alpha = preview.watermarkOpacity,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth(WATERMARK_PICTURE_SHARE)
+                        .rotate(-preview.watermarkRotation),
+                )
+            }
         }
     }
 }

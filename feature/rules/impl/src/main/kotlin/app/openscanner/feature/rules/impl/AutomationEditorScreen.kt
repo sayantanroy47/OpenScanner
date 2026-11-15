@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +96,10 @@ fun AutomationEditorDestination(
 ) {
     val viewModel = osViewModel<AutomationEditorViewModel>(key = "automation-edit-${automationId.orEmpty()}-$runByHand")
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(automationId) { viewModel.start(automationId, runByHand) }
+    // What the person has made so far, in the saved state: after a process death the editor opens it, not the stored automation (R13b).
+    var kept by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(automationId) { viewModel.start(automationId, runByHand, kept) }
+    LaunchedEffect(state.loaded, state.draft) { if (state.loaded) kept = keptDraftJson(state.draft) }
     val undoHost = LocalUndoHost.current
     val resources = LocalResources.current
     val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
@@ -370,7 +374,7 @@ fun AutomationEditorContent(
                         subtitle = stringResource(stepAboutRes(kind)),
                         onClick = {
                             onAction(AutomationEditorAction.AddStep(kind))
-                            sheet = EditorSheet.Step(draft.steps.size)
+                            sheet = EditorSheet.Step(draft.indexOfNewStep(kind))
                         },
                     )
                 }
@@ -382,8 +386,9 @@ fun AutomationEditorContent(
                 step = step,
                 state = state,
                 parametersOf = parametersOf,
-                first = open.index == 0,
-                last = open.index == draft.steps.lastIndex,
+                // A move the run order would undo is the same draft, so its button is off, as a move past either end is.
+                first = draft.movingStep(open.index, up = true) == draft,
+                last = draft.movingStep(open.index, up = false) == draft,
                 onChange = { onAction(AutomationEditorAction.ReplaceStep(open.index, it)) },
                 onMove = { up ->
                     onAction(AutomationEditorAction.MoveStep(open.index, up))
@@ -614,13 +619,13 @@ private fun ConditionSheet(
                             OsChip(text = stringResource(opRes(op)), selected = condition.op == op, onClick = { onChange(condition.copy(op = op)) })
                         }
                     }
-                    // The field keeps what is typed, so it can be cleared to retype a number; only a number is committed.
+                    // The field keeps what is typed, so it can be cleared to retype a number; only a count of pages is committed.
                     var countText by remember(condition.count) { mutableStateOf(condition.count.toString()) }
                     OsTextField(
                         value = countText,
                         onValueChange = { text ->
                             countText = text
-                            text.toIntOrNull()?.let { onChange(condition.copy(count = it)) }
+                            text.toIntOrNull()?.takeIf { it >= 0 }?.let { onChange(condition.copy(count = it)) }
                         },
                         label = stringResource(R.string.os_feature_rules_impl_hint_pages),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

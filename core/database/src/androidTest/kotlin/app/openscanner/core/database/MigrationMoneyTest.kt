@@ -5,6 +5,7 @@ import androidx.room3.testing.MigrationTestHelper
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +26,7 @@ class MigrationMoneyTest {
     )
 
     @Test
-    fun migrate19To20KeepsEveryDocumentAndAddsTheMoneyTables() {
+    fun migrate19To20KeepsEveryDocumentAndAddsTheMoneyTables() = runTest {
         val before = helper.createDatabase(19)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
@@ -34,7 +35,7 @@ class MigrationMoneyTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(20, true, MIGRATION_19_20)
+        val after = helper.runMigrationsAndValidate(20, listOf(MIGRATION_19_20))
 
         after.prepare("SELECT title FROM document WHERE id = 'd1'").use { row ->
             row.step()

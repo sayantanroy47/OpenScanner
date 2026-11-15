@@ -19,6 +19,17 @@ object BackupRetention {
 
     fun isBackupName(name: String): Boolean = name.startsWith(PREFIX) && name.endsWith(EXTENSION)
 
+    /** What a backup is called while it is written (R12b-012): not a backup's name, so a killed write is never taken for one. */
+    const val PARTIAL = ".partial"
+
+    fun partialName(finalName: String): String = finalName + PARTIAL
+
+    /** True for a name this app gives a backup it is still writing: `OpenScanner-*.osbackup.partial`, possibly with a counter. */
+    fun isPartialName(name: String): Boolean = name.startsWith(PREFIX) && name.endsWith(EXTENSION + PARTIAL)
+
+    /** The final name of a partial one: [partialName] undone. */
+    fun finalName(partial: String): String = partial.removeSuffix(PARTIAL)
+
     /** The backups to delete from [files]: every backup but the newest [keep], newest by modified time and then by name. */
     fun toDelete(files: List<BackupFile>, keep: Int = KEEP): List<BackupFile> =
         files.filter { isBackupName(it.name) }

@@ -2,6 +2,7 @@
 package app.openscanner.core.data.undo
 
 import app.openscanner.core.common.OsLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -136,7 +137,17 @@ class PendingDeletes(
      * [commit] in the application's scope: what an undo snackbar's "closed" calls, because it can close as its screen
      * goes away, and the delete must still happen.
      */
-    fun commitLater(id: String, kind: String): Job = scope.launch { commit(id, kind) }
+    fun commitLater(id: String, kind: String): Job = scope.launch {
+        // Nothing awaits this job, so an exception would reach the application scope and end the process. A failed store write leaves
+        // the entry held (commitEntry keeps it when its committer fails), and the next start completes it.
+        try {
+            commit(id, kind)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            OsLog.w(TAG, "commit of ${kind} failed (${failure::class.simpleName}); kept for the next start")
+        }
+    }
 
     /**
      * Completes every delete an earlier process left held (see the class KDoc for why it completes). Run once at

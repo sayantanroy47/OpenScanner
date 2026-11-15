@@ -97,6 +97,7 @@ internal fun PersonContent(
     var pickerQuery by rememberSaveable { mutableStateOf("") }
 
     val person = state.person
+    val assignCandidates = remember(state.assignable, pickerQuery) { pickerDocuments(state.assignable, pickerQuery) }
     OsWorkbenchListFrame(
         title = person?.name ?: stringResource(R.string.os_feature_shelves_impl_person_title),
         onBack = onBack,
@@ -173,7 +174,7 @@ internal fun PersonContent(
             item {
                 PickerSearchField(query = pickerQuery, onQuery = { pickerQuery = it })
             }
-            items(pickerDocuments(state.assignable, pickerQuery), key = { it.id.value }) { document ->
+            items(assignCandidates, key = { it.id.value }) { document ->
                 OsListRow(
                     title = document.title,
                     subtitle = stringResource(R.string.os_feature_shelves_impl_person_add_row),

@@ -277,4 +277,16 @@ class OcrDocumentCodecTest {
         assertThat(decoded.frame).isNull()
         assertThat(decoded.text).isEqualTo("Invoice total")
     }
+
+    @Test
+    fun a_page_in_an_unread_script_keeps_its_script_and_languages_and_a_page_with_text_has_none() {
+        val unread = OcrPageResult.empty("p", "en", "paddleocr", "5")
+            .copy(unreadScript = UnreadScript(UnreadScript.GREEK, listOf("en", "de")))
+
+        val text = OcrDocumentCodec.encode(unread)
+
+        assertThat(OcrDocumentCodec.decode(text)!!.unreadScript).isEqualTo(UnreadScript(UnreadScript.GREEK, listOf("en", "de")))
+        assertThat(OcrDocumentCodec.encode(result())).doesNotContain("unreadScript")
+        assertThat(OcrDocumentCodec.decode(OcrDocumentCodec.encode(result()))!!.unreadScript).isNull()
+    }
 }

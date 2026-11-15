@@ -22,7 +22,8 @@ object WorkbenchRange {
     }
 
     fun parse(text: String, pageCount: Int): Result {
-        val items = text.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        // A range copied from a document often has an en or em dash, which reads the same as a hyphen.
+        val items = text.replace('–', '-').replace('—', '-').split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         if (items.isEmpty()) return Result.Invalid(REASON_EMPTY)
         if (pageCount <= 0) return Result.Invalid(REASON_OUTSIDE)
         val selected = LinkedHashSet<Int>()

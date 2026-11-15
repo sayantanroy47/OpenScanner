@@ -28,6 +28,7 @@ import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.domain.search.NaturalSearch
+import app.openscanner.core.domain.search.SearchHit
 import app.openscanner.core.domain.search.SmartFolder
 import app.openscanner.core.domain.search.SmartFolders
 import app.openscanner.core.model.FolderId
@@ -188,7 +189,7 @@ class HomeTilesViewModel(
 
     /** The documents a smart folder's query finds now, capped the way the search screen caps a count. A query that fails counts as none. */
     private suspend fun hitsOf(query: String): Int =
-        naturalSearch.ask(query, limit = COUNT_CAP).getOrNull()?.hits?.size ?: 0
+        naturalSearch.ask(query, limit = COUNT_CAP).getOrNull()?.hits?.let(::documentCount) ?: 0
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
@@ -332,6 +333,12 @@ internal fun HomeTilesContent(
  */
 internal suspend fun smartCounts(folders: List<SmartFolder>, hitsOf: suspend (String) -> Int): Map<String, Int> =
     folders.associate { it.id to hitsOf(it.query) }
+
+/**
+ * How many documents the hits are in. A word question has one hit per matching page, and a document with three matching pages is one
+ * document in the folder the tile opens, so the tile counts documents and not pages.
+ */
+internal fun documentCount(hits: List<SearchHit>): Int = hits.mapTo(HashSet()) { it.documentId }.size
 
 private fun tileIcon(kind: HomeTileKind) = when (kind) {
     HomeTileKind.SHELF -> OsIcons.IdCard

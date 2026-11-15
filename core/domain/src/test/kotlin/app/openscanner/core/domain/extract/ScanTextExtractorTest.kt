@@ -170,6 +170,17 @@ class ScanTextExtractorTest {
         assertThat(extract("Issued 12/03/1990").dateOfBirth).isNull()
     }
 
+    @Test
+    fun `a written date in another language after a born label is the date as printed`() {
+        assertThat(extract("Born: 12. März 1990").dateOfBirth).isEqualTo("12. März 1990")
+        assertThat(extract("Date of birth: 12 de enero de 1990").dateOfBirth).isEqualTo("12 de enero de 1990")
+    }
+
+    @Test
+    fun `a date of birth in the future is not read`() {
+        assertThat(extract("Date of birth: 12/03/2099").dateOfBirth).isNull()
+    }
+
     // ---- postcode --------------------------------------------------------------------------------------------------
 
     @Test

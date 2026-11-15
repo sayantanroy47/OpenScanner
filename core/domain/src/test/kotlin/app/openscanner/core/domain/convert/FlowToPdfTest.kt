@@ -366,6 +366,86 @@ class FlowToPdfTest {
         val bookmarks = editor.assemblies.single().bookmarks
         assertThat(bookmarks.map { it.title }).containsExactly("Named by heading", "Chapter 2", "Third").inOrder()
         assertThat(bookmarks.map { it.depth }).containsExactly(0, 0, 0).inOrder()
+        // The destination's own name is a workspace id, not a title: the PDF is not titled with it.
+        assertThat(editor.assemblies.single().title).isEmpty()
+    }
+
+    @Test
+    fun a_book_with_an_outline_carries_the_title_it_is_given() = runTest {
+        val opf = """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/></manifest>
+              <spine><itemref idref="one"/></spine>
+            </package>
+        """
+        val files = mapOf("OEBPS/one.xhtml" to xhtml("<h1>Only</h1><p>Body.</p>"))
+        val editor = RecordingEditor()
+
+        converter(editor = editor).convert(
+            FlowSource.Epub(bookOf("titled.epub", opf, files)),
+            FlowLayout(),
+            File(temp.root, "3f2a9c1e-uuid.pdf"),
+            title = "Moby Dick",
+        )
+
+        assertThat(editor.assemblies.single().title).isEqualTo("Moby Dick")
+    }
+
+    @Test
+    fun a_book_reports_its_progress_a_chapter_at_a_time_and_the_writing_last() = runTest {
+        val opf = """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+              <manifest>
+                <item id="one" href="one.xhtml" media-type="application/xhtml+xml"/>
+                <item id="two" href="two.xhtml" media-type="application/xhtml+xml"/>
+                <item id="three" href="three.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine><itemref idref="one"/><itemref idref="two"/><itemref idref="three"/></spine>
+            </package>
+        """
+        val files = mapOf(
+            "OEBPS/one.xhtml" to xhtml("<h1>One</h1>"),
+            "OEBPS/two.xhtml" to xhtml("<h1>Two</h1>"),
+            "OEBPS/three.xhtml" to xhtml("<h1>Three</h1>"),
+        )
+        val reported = mutableListOf<Pair<Int, Int>>()
+
+        converter().convert(
+            FlowSource.Epub(bookOf("progress.epub", opf, files)),
+            FlowLayout(),
+            File(temp.root, "progress.pdf"),
+            onProgress = { done, total -> reported += done to total },
+        )
+
+        assertThat(reported).containsExactly(1 to 4, 2 to 4, 3 to 4, 4 to 4).inOrder()
+    }
+
+    @Test
+    fun a_plain_text_reports_reading_then_writing() = runTest {
+        val source = File(temp.root, "plain.txt").apply { writeText("Some words.") }
+        val reported = mutableListOf<Pair<Int, Int>>()
+
+        converter().convert(FlowSource.PlainText(source), FlowLayout(), File(temp.root, "plain.pdf")) { done, total ->
+            reported += done to total
+        }
+
+        assertThat(reported).containsExactly(1 to 2, 2 to 2).inOrder()
+    }
+
+    @Test
+    fun a_long_text_reports_each_page_it_writes() = runTest {
+        val source = File(temp.root, "long.txt").apply { writeText((1..4000).joinToString("\n") { "Line $it of a long text." }) }
+        val reported = mutableListOf<Pair<Int, Int>>()
+
+        val made = converter().convert(FlowSource.PlainText(source), FlowLayout(), File(temp.root, "long.pdf")) { done, total ->
+            reported += done to total
+        }
+
+        // Reading is one step, then every page is one.
+        assertThat(made.pageCount).isGreaterThan(1)
+        assertThat(reported.last()).isEqualTo(made.pageCount + 1 to made.pageCount + 1)
+        assertThat(reported.map { it.first }).isInOrder()
+        assertThat(reported.size).isEqualTo(made.pageCount + 1)
     }
 
     @Test

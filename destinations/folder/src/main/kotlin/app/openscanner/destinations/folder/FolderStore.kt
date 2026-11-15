@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import app.openscanner.core.common.sha256Hex
+import app.openscanner.feature.sendto.api.FolderUnavailableException
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 
@@ -82,6 +84,16 @@ class SafFolderStore(
      */
     private fun query(uri: Uri, columns: Array<String>): Cursor? = resolver.query(uri, columns, Bundle(), null)
 
+    /**
+     * Runs a call that asks the provider about this folder. A provider that no longer has the folder (a removed SD card, a root that
+     * is gone) says so by a missing file, and that is [FolderUnavailableException], which the uploader reports rather than retrying.
+     */
+    private fun <T> reaching(call: () -> T): T = try {
+        call()
+    } catch (missing: FileNotFoundException) {
+        throw FolderUnavailableException(missing)
+    }
+
     override fun childrenNamed(name: String): List<FolderChild> = children().filter { it.name == name }
 
     override fun children(): List<FolderChild> {
@@ -92,7 +104,9 @@ class SafFolderStore(
             DocumentsContract.Document.COLUMN_SIZE,
         )
         val found = mutableListOf<FolderChild>()
-        query(children, columns)?.use { cursor ->
+        // A folder that is there always answers with a cursor, even an empty one; no cursor means the provider cannot find it.
+        val listing = reaching { query(children, columns) } ?: throw FolderUnavailableException()
+        listing.use { cursor ->
             while (cursor.moveToNext()) {
                 val childName = cursor.getString(1) ?: continue
                 found += FolderChild(
@@ -106,7 +120,7 @@ class SafFolderStore(
     }
 
     override fun create(name: String, mimeType: String, write: (OutputStream) -> Unit): FolderChild? {
-        val created = DocumentsContract.createDocument(resolver, root, mimeType, name) ?: return null
+        val created = reaching { DocumentsContract.createDocument(resolver, root, mimeType, name) } ?: return null
         try {
             val output = resolver.openOutputStream(created) ?: throw IOException("The provider would not open $name")
             output.use(write)
@@ -126,7 +140,7 @@ class SafFolderStore(
     override fun directory(name: String): FolderStore? {
         val existing = childDirectoryIdNamed(name)
         val id = existing
-            ?: DocumentsContract.createDocument(resolver, root, DocumentsContract.Document.MIME_TYPE_DIR, name)
+            ?: reaching { DocumentsContract.createDocument(resolver, root, DocumentsContract.Document.MIME_TYPE_DIR, name) }
                 ?.let { DocumentsContract.getDocumentId(it) }
             ?: return null
         return SafFolderStore(resolver, treeUri, documentId = id)
@@ -140,7 +154,9 @@ class SafFolderStore(
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
         )
-        query(children, columns)?.use { cursor ->
+        // Checked before a subfolder is made: a folder that is gone must not be taken for one that has no such subfolder yet.
+        val listing = reaching { query(children, columns) } ?: throw FolderUnavailableException()
+        listing.use { cursor ->
             while (cursor.moveToNext()) {
                 val childName = cursor.getString(1) ?: continue
                 if (childName == name && cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) return cursor.getString(0)

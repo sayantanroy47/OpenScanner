@@ -11,6 +11,7 @@ import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.forms.FlatMarkKind
 import app.openscanner.engine.pdf.forms.FlatMarks
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.TestScope
@@ -30,6 +31,7 @@ class FillSignSessionTest {
         library: FakeFillSignLibrary = FakeFillSignLibrary(),
         active: Boolean = true,
         written: MutableList<Int> = ArrayList(),
+        onFlattenRefused: () -> Unit = {},
     ): FillSignSession {
         val created = FillSignSession(
             documentId = documentId,
@@ -43,6 +45,9 @@ class FillSignSessionTest {
             active = active,
             onPageWritten = { page -> written += page },
             nowMillis = { october18 },
+            onFlattenRefused = onFlattenRefused,
+            // The scans are read on the test's dispatcher, so advanceUntilIdle runs their reads too.
+            scanReadContext = coroutineContext.minusKey(Job),
         )
         created.start()
         advanceUntilIdle()
@@ -686,5 +691,108 @@ class FillSignSessionTest {
         send(session, FillSignAction.ChoosePicture("ini"))
         val placed = send(session, FillSignAction.TapPage(page = 0, x = 500f, y = 700f))
         assertThat(placed.pendingPictures.single().heightPt).isEqualTo(FillSignSession.INITIALS_WIDTH_PT)
+    }
+
+    @Test
+    fun `a stamp applied while a field holds a typed value writes that value into the file with the stamp`() = runTest {
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Name")))
+        val library = FakeFillSignLibrary()
+        val session = session(pdf, library)
+        send(session, FillSignAction.Focus(1))
+        send(session, FillSignAction.Draft("Ann"))
+        send(session, FillSignAction.ApplyToPages("all", FillStamp.SELF_ATTESTED, null))
+        val done = send(session, FillSignAction.ConfirmApplyToPages)
+        assertThat(done.message).isEqualTo(FillSignMessage.APPLIED)
+        // The value is in the document before the stamp is drawn on the file, so a reopen from the file keeps both.
+        assertThat(pdf.texts).containsExactly(1 to "Ann")
+        assertThat(library.drawn).hasSize(1)
+    }
+
+    @Test
+    fun `abandoning fill and sign drops what is typed without writing it, and leaving afterwards writes nothing`() = runTest {
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Name")))
+        val session = session(pdf)
+        send(session, FillSignAction.Focus(1))
+        send(session, FillSignAction.Draft("lost"))
+        val dropped = session.abandon()
+        advanceUntilIdle()
+        assertThat(dropped).isTrue()
+        assertThat(pdf.texts).isEmpty()
+        assertThat(pdf.saves).isEqualTo(0)
+        // The document this session held is closed by the time it is left: nothing is written from it.
+        assertThat(session.finish()).isTrue()
+        assertThat(pdf.saves).isEqualTo(0)
+    }
+
+    @Test
+    fun `leaving fill and sign reports a save the document fails on instead of throwing`() = runTest {
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Name")))
+        val session = session(pdf)
+        send(session, FillSignAction.Focus(1))
+        send(session, FillSignAction.Draft("x"))
+        pdf.failSaves = true
+        // Thrown out of here, it would end the coroutine that closes the document and saves the place.
+        assertThat(session.finish()).isFalse()
+    }
+
+    @Test
+    fun `saving on stop writes the unsaved values, and a refused save keeps them on screen and says so`() = runTest {
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Name")))
+        val session = session(pdf)
+        send(session, FillSignAction.Focus(1))
+        send(session, FillSignAction.Draft("x"))
+        pdf.failSaves = true
+        // Refused: the screen stays with the value and the refusal, and the session stays open.
+        assertThat(session.saveUnsaved()).isFalse()
+        advanceUntilIdle()
+        assertThat(session.state.value.message).isEqualTo(FillSignMessage.WRITE_FAILED)
+        assertThat(session.state.value.draft).isEqualTo("x")
+        assertThat(session.state.value.active).isTrue()
+        // Once the file takes the write, the same values are saved, and nothing is written twice.
+        pdf.failSaves = false
+        assertThat(session.saveUnsaved()).isTrue()
+        assertThat(pdf.saves).isEqualTo(1)
+        assertThat(pdf.texts).containsExactly(1 to "x")
+    }
+
+    @Test
+    fun `a flatten the file refuses asks for the document to be read again from the file`() = runTest {
+        val library = FakeFillSignLibrary().apply { replaceFails = true }
+        var asked = 0
+        val session = session(FakeFormPdf(widgets = listOf(textField(1, "Name"))), library, onFlattenRefused = { asked++ })
+        val done = send(session, FillSignAction.Flatten)
+        assertThat(done.message).isEqualTo(FillSignMessage.WRITE_FAILED)
+        assertThat(asked).isEqualTo(1)
+    }
+
+    @Test
+    fun `a flatten that replaces the file does not ask for a reread`() = runTest {
+        var asked = 0
+        val session = session(FakeFormPdf(widgets = listOf(textField(1, "Name"))), onFlattenRefused = { asked++ })
+        val done = send(session, FillSignAction.Flatten)
+        assertThat(done.message).isEqualTo(FillSignMessage.FLATTENED)
+        assertThat(asked).isEqualTo(0)
+    }
+
+    @Test
+    fun `focusing a text field does not wait for the scans to be read, and the suggestions come when they are`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val library = FakeFillSignLibrary(scanned = mapOf("PASSPORT_NUMBER" to ScannedValue("X1234567", "Passport scan")))
+            .apply { scanGate = gate }
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Passport", tooltip = "Passport number")))
+        val session = session(pdf, library)
+        // The read is still waiting on the gate, and the focus is shown all the same, with no suggestion yet.
+        val focused = send(session, FillSignAction.Focus(1))
+        assertThat(focused.focusedId).isEqualTo(1)
+        assertThat(focused.suggestions).isEmpty()
+        // Typing is not held up by the read either.
+        val typed = send(session, FillSignAction.Draft("X"))
+        assertThat(typed.draft).isEqualTo("X")
+        gate.complete(Unit)
+        advanceUntilIdle()
+        val offered = session.state.value
+        assertThat(offered.suggestions).containsExactly(FillSuggestion("PASSPORT_NUMBER", "X1234567", scanned = true, source = "Passport scan"))
+        // Filling the suggestions in leaves what was typed as it was.
+        assertThat(offered.draft).isEqualTo("X")
     }
 }

@@ -35,7 +35,7 @@ class PageOrganizeScreenshotTest(private val variant: ThemeVariant) : PageToolSc
             add(testDocument("doc", "Contract"))
             inspectAnswer = { _, _ -> PdfOpenResult.Opened(testInfo(3)) }
         }
-        val viewModel = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, FakePdfLibrary())
+        val viewModel = PageOrganizeViewModel(id, androidx.lifecycle.SavedStateHandle(), tools, FakeSignaturePlacements(), NoPageThumbnails, FakePdfLibrary())
         screenshot.setContent {
             LocalViewModelFactoryProvider(
                 TestViewModelFactory(assisted = mapOf(PageOrganizeViewModel::class to { assistedFactoryOf(viewModel) })),

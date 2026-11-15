@@ -186,10 +186,24 @@ internal object NativePdfEdit {
     @JvmStatic external fun replaceImage(session: Long, document: Int, page: Int, name: String, bytes: ByteArray): Int
 
     /**
-     * Removes what is drawn under the rectangle (x0, y0) to (x1, y1) of page space, for good (FR-PDF-018): text, the pixels of images
-     * under it, and line art that touches it.
+     * A redaction, for good (FR-PDF-018). [rects] holds rectangles of page space, four floats each (left, top, right, bottom): the
+     * first is the box the person drew, the others the boxes of the words it touches ([RedactionWords.regions]). Text goes under the
+     * first; under all of them the pixels of pictures are cleared, line art that touches them goes, and a black box is left. A picture
+     * that was a JPEG is stored as a JPEG again. The touched words' own text is removed with [removeTextAt].
      */
-    @JvmStatic external fun redactRegion(session: Long, document: Int, page: Int, x0: Float, y0: Float, x1: Float, y1: Float): Int
+    @JvmStatic external fun redactRegions(session: Long, document: Int, page: Int, rects: FloatArray): Int
+
+    /**
+     * Removes the glyphs drawn over [points] (x, y pairs in page space) from [page], and nothing else: no picture, line art or black
+     * box. A redaction passes the middle of every character of each word its box touches ([RedactionWords]), so the whole word goes.
+     */
+    @JvmStatic external fun removeTextAt(session: Long, document: Int, page: Int, points: FloatArray): Int
+
+    /**
+     * Every character of [page] as [RedactionWords.FIELDS] floats: its code, then the left, top, right and bottom of its box in page
+     * space; a row whose code is [RedactionWords.LINE_END] ends a line. Null when the page cannot be read.
+     */
+    @JvmStatic external fun pageCharBoxes(session: Long, document: Int, page: Int): FloatArray?
 
     /**
      * Removes the old glyphs of a text run inside the rectangle (x0, y0) to (x1, y1) of page space, before its new text is overlaid
@@ -265,6 +279,12 @@ internal object NativePdfEdit {
 
     /** `[width, height, bitsPerComponent]` of image [index]; zeros where the image lacks an entry. */
     @JvmStatic external fun imageGeometry(session: Long, index: Int): IntArray
+
+    /**
+     * Image [index] of the last list decoded and written as a PNG file (grey or RGB), for a stream that is not a whole image file; null
+     * when it cannot be decoded, is a stencil mask, or is over 40 million pixels.
+     */
+    @JvmStatic external fun imagePng(session: Long, index: Int): ByteArray?
 
     /** The page resource name image [index] of the last list has (phase 5.1, FR-PDF-017); empty for an image inside a form. */
     @JvmStatic external fun imageName(session: Long, index: Int): String

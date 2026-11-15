@@ -90,6 +90,18 @@ interface FolderDao {
     @Query("UPDATE folder SET parentId = :parentId WHERE id = :id")
     suspend fun setParent(id: String, parentId: String?)
 
+    /**
+     * Renames one folder in place: the name, its sort key ([sortKey] is `NameSortKey.of(name)`) and the change time, and nothing
+     * else. A whole-row write would put back a parent or colour that a move or a colour change made after the row was read (R14a-016).
+     * Returns the rows changed, so a folder removed meanwhile reads as a failure rather than a saved rename.
+     */
+    @Query("UPDATE folder SET name = :name, sortKey = :sortKey, updatedAt = :now WHERE id = :id")
+    suspend fun rename(id: String, name: String, sortKey: String, now: Long): Int
+
+    /** Sets or clears one folder's colour label in place (null for none); the change time is written with it. Returns the rows changed. */
+    @Query("UPDATE folder SET color = :color, updatedAt = :now WHERE id = :id")
+    suspend fun setColor(id: String, color: String?, now: Long): Int
+
     @Query("DELETE FROM folder WHERE id = :id")
     suspend fun delete(id: String)
 
@@ -200,6 +212,37 @@ interface TagDao {
     @Query("SELECT * FROM document_tag WHERE tagId = :tagId")
     suspend fun linksOfTag(tagId: String): List<DocumentTagEntity>
 
+    /**
+     * Deletes a tag and returns the links it had, read in the same transaction (R14b-C10): a link added between a separate read and the
+     * delete would be removed by the cascade and missing from the undo.
+     */
+    @Transaction
+    suspend fun removeReturningLinks(id: String): List<DocumentTagEntity> {
+        val links = linksOfTag(id)
+        delete(id)
+        return links
+    }
+
+    /**
+     * Puts a deleted tag back with its links, in one transaction (R14b-C10). Links to a document purged since the removal are left out:
+     * the foreign key would refuse them, and the whole undo with them, after the tag was already back.
+     */
+    @Transaction
+    suspend fun restoreRemoved(tag: TagEntity, links: List<DocumentTagEntity>) {
+        insert(tag)
+        if (links.isEmpty()) return
+        val alive = links.map { it.documentId }.distinct().chunked(ID_CHUNK).flatMap { existingDocumentIds(it) }.toSet()
+        val kept = links.filter { it.documentId in alive }
+        if (kept.isNotEmpty()) link(kept)
+    }
+
+    /** Which of [ids] name a document row (any state): the documents a link may still point at. */
+    @Query("SELECT id FROM document WHERE id IN (:ids)")
+    suspend fun existingDocumentIds(ids: List<String>): List<String>
+
     @Query("SELECT COUNT(*) FROM tag")
     suspend fun count(): Int
 }
+
+/** How many ids one `IN` list of [TagDao.restoreRemoved] binds, under SQLite's bound-value limit. */
+private const val ID_CHUNK = 900

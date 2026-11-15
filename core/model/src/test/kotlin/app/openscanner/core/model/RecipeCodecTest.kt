@@ -234,4 +234,23 @@ class RecipeCodecTest {
         assertThat(RecipeCodec.decodeOrNull(null)?.isPristine).isTrue()
         assertThat(RecipeCodec.decode("not json").isPristine).isTrue()
     }
+
+    @Test
+    fun `operations a newer build wrote keep their places when this build adds one and writes the recipe back`() {
+        // A version this build cannot read makes the stored operations unreadable as typed ones, so all are kept as they were.
+        val stored = """{"ops":[{"op":"erase","version":"two"},{"op":"dewarp","version":1}]}"""
+        val decoded = RecipeCodec.decode(stored)
+        assertThat(decoded.unknownOps).hasSize(2)
+
+        val edited = decoded.copy(ops = listOf(RecipeOp(op = "crop")))
+        val written = RecipeCodec.json.parseToJsonElement(RecipeCodec.encode(edited)) as kotlinx.serialization.json.JsonObject
+        val names = (written["ops"] as kotlinx.serialization.json.JsonArray).map {
+            (it as kotlinx.serialization.json.JsonObject)["op"].toString().trim('"')
+        }
+        // The two older operations stay first, in their order; the new one follows them. No place marker is written.
+        assertThat(names).containsExactly("erase", "dewarp", "crop").inOrder()
+        assertThat(RecipeCodec.encode(edited)).doesNotContain(RecipeCodec.POSITION_KEY)
+        // The marker held in memory does not move the hash of what renders.
+        assertThat(RecipeCodec.decode(RecipeCodec.encode(decoded)).contentHash()).isEqualTo(decoded.contentHash())
+    }
 }

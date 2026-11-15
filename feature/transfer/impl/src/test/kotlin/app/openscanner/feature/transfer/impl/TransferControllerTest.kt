@@ -50,13 +50,15 @@ class TransferControllerTest {
         val started = mutableListOf<FakeServer>()
         var events: LanServerEvents? = null
         var preparedFolder: File? = null
+        /** Documents whose export fails: they are left out of the offers, as a document that cannot be made ready is. */
+        var unreadable: Set<String> = emptySet()
 
         val files = TransferFiles { documents, folder ->
             prepared++
             preparedFolder = folder
             prepareGate?.await()
             if (failExport) throw IOException("no pages")
-            documents.map { id ->
+            documents.filterNot { it.value in unreadable }.map { id ->
                 val file = File(folder, "${id.value}.pdf").apply { writeText("pdf ${id.value}") }
                 LanOffer(title = "Doc ${id.value}", fileName = file.name, mimeType = "application/pdf", file = file, sizeLabel = "1 KB")
             }
@@ -121,6 +123,19 @@ class TransferControllerTest {
         assertThat(controller.phase.value).isEqualTo(TransferPhase.Ended(TransferEnd.STOPPED))
         assertThat(harness.started.single().stopped).isEqualTo(1)
         assertThat(folder.exists()).isFalse()
+    }
+
+    @Test
+    fun `a document that cannot be made ready is left out, and the session says how many were left out`() = runTest {
+        val harness = Harness(temp.root).apply { unreadable = setOf("b") }
+        val controller = controller(harness)
+
+        controller.start(home, docs)
+        advanceUntilIdle()
+
+        val serving = controller.phase.value as TransferPhase.Serving
+        assertThat(serving.offered).containsExactly("Doc a")
+        assertThat(serving.skipped).isEqualTo(1)
     }
 
     @Test

@@ -140,12 +140,16 @@ object ProfileMatching {
     private fun isAddress(words: List<String>, joined: String): Boolean {
         if (joined in setOf("address", "postaladdress", "homeaddress", "residentialaddress", "streetaddress")) return true
         val places = "address" in words || "street" in words || "residence" in words || "addr" in words
-        return places && words.none { it in setOf("email", "ip", "mac", "web", "url", "website", "memo", "bank", "account") }
+        // "E-mail address" splits into e, mail, address: its joined words still say email, so it is not a postal address.
+        return places && !joined.contains("email") &&
+            words.none { it in setOf("email", "ip", "mac", "web", "url", "website", "memo", "bank", "account") }
     }
 
     private fun isEmail(words: List<String>, joined: String): Boolean {
         if (joined == "email" || joined == "emailaddress" || joined == "emailid") return true
-        return "email" in words || "mail" in words && "mailing" !in words
+        // A "Mail address" is the postal address; "E-mail" (mail as a word of its own) is the email address.
+        return "email" in words || joined.contains("email") ||
+            ("mail" in words && "mailing" !in words && "address" !in words)
     }
 
     private fun isPhone(words: List<String>, joined: String): Boolean {

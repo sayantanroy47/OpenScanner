@@ -31,7 +31,8 @@ class ZxingBarcodeDecoder(
     override suspend fun decode(luma: ByteArray, width: Int, height: Int): List<BarcodeValue> {
         if (!isAvailable()) return emptyList()
         return withContext(dispatchers.default) {
-            val groups = NativeBarcodes.nativeRead(luma, width, height, tryHarder)
+            // Null when the native side ran out of Java memory: that is nothing read, not a reason to throw into the camera.
+            val groups = NativeBarcodes.nativeRead(luma, width, height, tryHarder) ?: return@withContext emptyList()
             buildList {
                 var index = 0
                 while (index + GROUP <= groups.size) {

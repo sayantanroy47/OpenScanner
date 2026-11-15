@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -136,7 +137,10 @@ private fun SignatureLayerPage(
                 glass = context.glass,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CONTROLS_CLEARANCE),
             )
-        } else {
+        } else if (state.placements.isNotEmpty() || state.writing || state.notice != null) {
+            // The bar is for what is placed. With nothing placed it said "Nothing is placed yet" under the viewer's own controls,
+            // which are taller than it stands: its words showed through their glass as a ghost line (round 4). Signing starts
+            // from Fill and sign.
             SignatureBar(
                 state = state,
                 context = context,
@@ -279,12 +283,15 @@ internal fun NoticeLine(
     val failed = notice == SignatureNotice.NO_INK || notice == SignatureNotice.UNREADABLE ||
         notice == SignatureNotice.MAKE_FAILED || notice == SignatureNotice.NO_CAMERA ||
         notice == SignatureNotice.FINALIZE_FAILED || notice == SignatureNotice.CHANGE_FAILED
+    // The whole line is the dismiss target, and it is at least a 48 dp touch target (R11c-004): a one-line notice alone is about 24 dp.
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .clickable { onAction(SignatureOverlayAction.DismissNotice) }
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(vertical = 4.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text = noticeText(notice),

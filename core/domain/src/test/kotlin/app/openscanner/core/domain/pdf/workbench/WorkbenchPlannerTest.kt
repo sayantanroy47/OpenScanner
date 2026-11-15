@@ -213,6 +213,28 @@ class WorkbenchPlannerTest {
         assertThat(plan.bookmarks).isEmpty()
     }
 
+    @Test
+    fun `a stamped job keeps the outline on its output pages, and an N-up job keeps none`() {
+        val withOutline = file(a, 4).let { source ->
+            WorkbenchSource(
+                source.documentId,
+                source.path,
+                source.password,
+                source.info.copy(bookmarks = listOf(PdfBookmark("Intro", 1, 0), PdfBookmark("Appendix", 3, 1))),
+            )
+        }
+        val stamps = StampPlan(lines = listOf(StampLine("Page {page}", StampAnchor.BOTTOM_CENTER)))
+        val pages = arrayOf(page(a, 0), page(a, 1), page(a, 3))
+
+        val stamped = composition(WorkbenchPlanner.plan(job(*pages, sources = listOf(withOutline), stamps = stamps)))
+        val nUp = composition(
+            WorkbenchPlanner.plan(job(*pages, sources = listOf(withOutline), layout = WorkbenchLayout.NUp(2, 1), stamps = stamps)),
+        )
+
+        assertThat(stamped.bookmarks).containsExactly(PdfBookmark("Intro", 1, 0), PdfBookmark("Appendix", 2, 1)).inOrder()
+        assertThat(nUp.bookmarks).isEmpty()
+    }
+
     // ---------------------------------------------------------------- composition: layouts
 
     @Test
@@ -236,6 +258,29 @@ class WorkbenchPlannerTest {
 
         assertThat(composed.widthPt).isEqualTo(800f)
         assertThat(composed.heightPt).isEqualTo(600f)
+    }
+
+    @Test
+    fun `a page the engine reports as shown with its own rotation keeps the size it shows, not swapped again`() {
+        // The engine reports a page as it is shown: 800 wide and 600 high, with /Rotate 90 (the page was stored 600 by 800 and turned).
+        val turnedScan = file(a, 1, width = 800f, height = 600f, rotation = 90)
+        val stamps = StampPlan(lines = listOf(StampLine("x", StampAnchor.TOP_LEFT)))
+
+        val composed = composition(WorkbenchPlanner.plan(job(page(a, 0), sources = listOf(turnedScan), stamps = stamps))).pages.single()
+
+        assertThat(composed.widthPt).isEqualTo(800f)
+        assertThat(composed.heightPt).isEqualTo(600f)
+    }
+
+    @Test
+    fun `a crop of a page shown with its own rotation is cut in the frame it is shown in`() {
+        // Shown as it is, the page is 800 wide and 600 high; its top half is the upper 300 points.
+        val turnedScan = file(a, 1, width = 800f, height = 600f, rotation = 90)
+        val top = page(a, 0, part = PageCell(column = 0, row = 0, columns = 1, rows = 2))
+
+        val crop = assembly(WorkbenchPlanner.plan(job(top, sources = listOf(turnedScan)))).single().pages.single().crop
+
+        assertThat(crop).isEqualTo(PdfCropRegion(0f, 300f, 800f, 600f))
     }
 
     @Test
@@ -406,8 +451,8 @@ class WorkbenchPlannerTest {
     // ---------------------------------------------------------------- watermarks
 
     @Test
-    fun `a text watermark is one mark in the middle of the page, behind the content`() {
-        val stamps = StampPlan(watermark = WatermarkMark(text = "DRAFT", image = null, rotationDegrees = 0f, tiled = false))
+    fun `a text watermark is one mark in the middle of the page, behind the content when asked to be`() {
+        val stamps = StampPlan(watermark = WatermarkMark(text = "DRAFT", image = null, rotationDegrees = 0f, tiled = false, overContent = false))
 
         val plan = WorkbenchPlanner.plan(job(page(a, 0), stamps = stamps))
         val content = contentOf(plan, 0)
@@ -416,6 +461,15 @@ class WorkbenchPlannerTest {
         assertThat(content.indexOf("(DRAFT) Tj")).isLessThan(content.indexOf("/OsX0 Do"))
         assertThat(content.split("(DRAFT) Tj").size - 1).isEqualTo(1)
         assertThat(composition(plan).pages[0].alphas).containsExactly(0.25f).inOrder()
+    }
+
+    @Test
+    fun `a watermark is over the content by default, so a scan's opaque picture does not hide it`() {
+        val stamps = StampPlan(watermark = WatermarkMark(text = "DRAFT", image = null, rotationDegrees = 0f, tiled = false))
+
+        val content = contentOf(WorkbenchPlanner.plan(job(page(a, 0), stamps = stamps)), 0)
+
+        assertThat(content.indexOf("/OsX0 Do")).isLessThan(content.indexOf("(DRAFT) Tj"))
     }
 
     @Test

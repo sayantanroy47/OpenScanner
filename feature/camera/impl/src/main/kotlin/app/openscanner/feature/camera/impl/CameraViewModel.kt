@@ -3,6 +3,7 @@ package app.openscanner.feature.camera.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.common.UprightBitmap
 import app.openscanner.core.common.launchSafely
@@ -10,6 +11,7 @@ import app.openscanner.core.common.safeLaunchHandler
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.capture.SplitGroup
+import app.openscanner.core.data.capture.UnsettledOutline
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.data.trash.addPages
@@ -87,8 +89,11 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -117,6 +122,11 @@ data class CameraUiState(
     /** Set when a capture failed, so the screen can show one message without a log. */
     val lastErrorKey: String? = null,
     val capturing: Boolean = false,
+    /**
+     * True while one shutter press made during the last shot's capture and save waits to be taken (DT2-002): it is taken as soon as
+     * that shot is kept, and the shutter shows busy meanwhile, so no press is lost without a sign.
+     */
+    val shotQueued: Boolean = false,
     /** True while auto-capture is armed; a mode or the user can turn it off. */
     val autoCapture: Boolean = true,
     /** How long the page must stay locked and steady before auto-capture fires (FR-CAP-003). */
@@ -150,6 +160,16 @@ data class CameraUiState(
     val quality: Map<PageId, Int> = emptyMap(),
     /** A page the next capture replaces in place; set by the tray's retake chip and cleared by the capture. */
     val pendingRetake: PageId? = null,
+    /**
+     * The pages kept at the shutter whose outline is still being found behind it (R01a-003), in no order: the tray marks them as
+     * being worked on, and Done waits for them. The tray's order is the session's, whatever order they are settled in.
+     */
+    val unsettledPageIds: Set<PageId> = emptySet(),
+    /**
+     * What went wrong while a page was being finished behind the shutter, by page ([PAGE_UNREADABLE], [PAGE_NOT_SAVED],
+     * [PAGE_NOT_FINISHED]): the tray says it on that page and offers to take it again; the session goes on.
+     */
+    val pageProblems: Map<PageId, String> = emptyMap(),
     /** The code the sheet is showing, set once a code has really been read and cleared when the person closes it. */
     val barcodeResult: BarcodeValue? = null,
     /**
@@ -224,6 +244,11 @@ data class CameraUiState(
     val checkCropAfterShot: Boolean = true,
     /** The shot being checked: its picture and the crop the camera found, until the person keeps it or takes it again. */
     val cropCheck: CropCheck? = null,
+    /**
+     * True while a sheet covers the viewfinder (the settings, the more-modes list, the close question, a book's start page). The
+     * page is still looked at, but auto-capture does not take a page behind a sheet the person is reading.
+     */
+    val sheetOver: Boolean = false,
     /** The filter a Document-mode page starts on (Settings, Scanning; A1c-017); Auto unless the person chose another. */
     val defaultFilterId: String = FilterIds.AUTO,
 ) {
@@ -353,6 +378,8 @@ data class FinishNotice(
     val glareReduction: Float? = null,
     /** When a Long session's pieces were joined: true when they made one page, false when they were kept (M1 1.18-02). */
     val stitched: Boolean? = null,
+    /** True when [documents] were made one per page by Several documents, not at separator sheets (DT2-019). */
+    val onePerPage: Boolean = false,
 )
 
 /** The Text grab mode's result, from the shutter to the person closing the sheet. */
@@ -518,10 +545,37 @@ class CameraViewModel(
     /** Puts an outline on the page's edges in a still and says whether it is probably not the page (S1-C06). */
     private val refineOutline: suspend (DetectorRegistry?, LumaImage, Quad) -> CheckedOutline =
         { registry, still, quad -> StillOutline.refineChecked(registry, still, quad) },
+    /** Where the choices a draft's rows do not hold (the two-sided pass, the book's start page, Several) are kept; null in a build without it. */
+    private val draftViews: DraftViewStore? = null,
 ) : ViewModel() {
     /** Pages deleted from the tray and where they were, so their Undo can put them back in the tray at their place. */
     private val trayTrash = mutableMapOf<TrashItemId, Pair<CapturedPage, Int>>()
     private var trashToken = 0L
+
+    /**
+     * The pages whose outline is still to be settled behind the shutter, and what settling each needs (R01a-003). The worker takes
+     * them from [refinements] one at a time, in capture order, and settles a job only while it is the one held here: a page deleted,
+     * taken again or discarded meanwhile is dropped from here, and its job is skipped. Touched on the main thread only.
+     */
+    private val queuedRefinements = HashMap<PageId, Refinement>()
+
+    /** The jobs of unsettled pages deleted from the tray, so the delete's Undo can queue them again. Touched on the main thread. */
+    private val trashedRefinements = HashMap<TrashItemId, Refinement>()
+
+    /** The queue the one settling worker reads. Unbounded, but a queued shot is its file and a few numbers, never a picture. */
+    private val refinements = Channel<Refinement>(Channel.UNLIMITED)
+
+    /**
+     * Held while a page row is added (a shot kept) or one is taken out by the settling worker (a deferred crop check's Retake): the
+     * two would otherwise race for the draft's page indices, and a page that is not the last could be taken for the last.
+     */
+    private val pageRows = Mutex()
+
+    /** One crop check at a time: a shot kept at the shutter and one checked behind it never share the screen's one check. */
+    private val cropQuestions = Mutex()
+
+    /** How many shots a deferred crop check sent back to be taken again; a Done that waited for them sees the change and stops. */
+    private var checkRetakes = 0
 
     /** The mode a session opens in: the first run always opens in Document, so its first scan is a plain page. */
     private val openingModeId: String? = if (firstRun) CameraModeSettings.DEFAULT_MODE else requestedModeId
@@ -663,6 +717,11 @@ class CameraViewModel(
             }
         }
         viewModelScope.launchSafely("CameraViewModel.init") { startSession() }
+        // The one settling worker (R01a-003): the pages kept at the shutter get their outline here, one at a time and in the order
+        // they were taken, so only one still is decoded at once however fast the person shoots.
+        viewModelScope.launchSafely("CameraViewModel.settle") {
+            for (job in refinements) settleBehind(job)
+        }
         viewModelScope.launch(analysisContext + safeLaunchHandler("CameraViewModel.init")) {
             for (frame in frames) {
                 try {
@@ -691,15 +750,44 @@ class CameraViewModel(
         }
         if (resumeId != null && reopened != null) {
             documentId = resumeId
+            val pageIds = reopened.session.pages.map { it.id }
+            val kept = restoredDraftView(resumeId, pageIds)
             state.update {
                 it.copy(
                     session = reopened.session.withRememberedView(scanningNow),
-                    baselinePageIds = reopened.session.pages.map { it.id }.toSet(),
+                    // The sheets of a pass taken before the app closed were this session's: they are not baseline, so the pass can
+                    // finish and its backs are told apart from them.
+                    baselinePageIds = pageIds.toSet() - kept.view.frontPageIds.toSet(),
                     thumbnails = reopened.thumbnails,
                     // An unfinished scan is still the scan being made: its pages can be finished as they are.
                     resumedDraft = reopened.isDraft && reopened.session.pages.isNotEmpty(),
                     activeModeId = modes.all.firstOrNull { it.info.sourceMode == reopened.session.modeId }?.id
                         ?: it.activeModeId,
+                    duplexPhase = kept.view.duplexPhase,
+                    backOrder = kept.view.backOrder,
+                    frontPageIds = if (kept.view.duplexPhase == DuplexPhase.BACKS) kept.view.frontPageIds else emptyList(),
+                    bookStartPage = kept.view.bookStartPage,
+                    multiDocument = kept.view.multiDocument && !oneDocument,
+                    lastErrorKey = if (kept.notKept) TWO_SIDES_NOT_KEPT else it.lastErrorKey,
+                )
+            }
+            // Pages kept at the shutter whose outline the app closed before settling (a process death, or the camera left): they are
+            // settled now, in the draft's order, as they would have been. None is asked about on the crop check unless its outline is
+            // doubtful: the person framed them in an earlier visit.
+            reopened.session.pages.forEach { page ->
+                val note = reopened.unsettled[page.id] ?: return@forEach
+                queueRefinement(
+                    Refinement(
+                        pageId = page.id,
+                        documentId = resumeId,
+                        path = page.originalPath,
+                        viewport = note.viewport.asRect(),
+                        provisional = note.provisional,
+                        live = note.live,
+                        modeId = note.modeId,
+                        ask = false,
+                        fingerprinted = false,
+                    ),
                 )
             }
             return
@@ -730,6 +818,15 @@ class CameraViewModel(
                             startedAt = Clock.System.now(),
                         ).withRememberedView(scanningNow),
                     )
+                }
+                // A mode picked while the draft was still being made found no session to write to (selectMode), so the draft is
+                // made as the mode it was opened in; the mode in use now is written here.
+                val chosen = modes.byId(state.value.activeModeId)
+                if (chosen.id != mode.id) {
+                    launchGuarded(ACTION_FAILED) {
+                        repository.setSourceMode(document.id, chosen.info.sourceMode)
+                        repository.setDocumentType(document.id, chosen.info.defaultDocType, confidence = null)
+                    }
                 }
             },
             onFailure = { error ->
@@ -774,6 +871,102 @@ class CameraViewModel(
     /** Records the lenses the camera reported when it started, so the lens control can offer them. */
     fun onLenses(lenses: List<LensOption>, activeLensId: String?) {
         state.update { it.copy(lenses = lenses, activeLensId = activeLensId) }
+    }
+
+    /**
+     * The app came back to the front. CameraX rebinds the camera through the lifecycle, which is not a start, so onCameraState
+     * never hears of it: the torch the person turned on is lit again here (the light is off after a background stop, but the
+     * icon said On), and a focus lock taken on the last binding is let go, as the facade does for a new binding.
+     */
+    fun onLifecycleResumed() {
+        val current = state.value
+        if (current.camera !is CameraState.Previewing) return
+        if (current.session?.torchOn == true) facade.setTorch(true)
+        current.focusPoint?.takeIf { it.locked }?.let { point ->
+            // A focus at the same point, not a lock: the page is refocused once, and a later shot may refocus again when it goes stale.
+            facade.focusAt(point.x, point.y, lock = false)
+            state.update { it.copy(focusPoint = it.focusPoint?.copy(locked = false)) }
+        }
+    }
+
+    /** Set once the draft has gone (finished, discarded, or left empty): a view written after that is not kept. */
+    @Volatile
+    private var draftViewGone = false
+
+    /** What the draft's view is now, from the state. The sheets of a pass are the ones taken while it is on the fronts. */
+    private fun draftViewOf(current: CameraUiState): DraftView = DraftView(
+        duplexPhase = current.duplexPhase,
+        backOrder = current.backOrder,
+        frontPageIds = when (current.duplexPhase) {
+            DuplexPhase.OFF -> emptyList()
+            DuplexPhase.BACKS -> current.frontPageIds
+            DuplexPhase.FRONTS -> current.session?.pages.orEmpty()
+                .filter { it.id !in current.baselinePageIds }
+                .map { it.id }
+        },
+        bookStartPage = current.bookStartPage,
+        multiDocument = current.multiDocument,
+    )
+
+    /** The view last asked to be kept, so an action that changed nothing in it writes nothing. Touched on the main thread only. */
+    private var keptView = DraftView.DEFAULT
+
+    /**
+     * Keeps the draft's view as it is now, so a process killed later can give it back. Asked for after each action and each kept
+     * shot, and it writes only what changed. The write reads the state when it runs, not when it was asked for, so the last one
+     * to run holds the latest choices whatever order they ran in.
+     */
+    private fun keepDraftView() {
+        val store = draftViews ?: return
+        val documentId = state.value.session?.documentId ?: return
+        val view = draftViewOf(state.value)
+        if (view == keptView) return
+        keptView = view
+        viewModelScope.launchSafely("CameraViewModel.keepDraftView") {
+            withContext(workContext) {
+                if (draftViewGone) return@withContext
+                val latest = draftViewOf(state.value)
+                if (latest.isDefault) store.remove(documentId) else store.save(documentId, latest)
+            }
+        }
+    }
+
+    /** The draft has gone for good (finished or discarded): its view goes with it. */
+    private fun dropDraftView(documentId: DocumentId) {
+        val store = draftViews ?: return
+        draftViewGone = true
+        viewModelScope.launchSafely("CameraViewModel.dropDraftView") {
+            withContext(workContext) { store.remove(documentId) }
+        }
+    }
+
+    /** What a resumed draft gives back: its view, and whether the two-sided pass it held could not be kept. */
+    private data class RestoredDraft(val view: DraftView, val notKept: Boolean)
+
+    /**
+     * The view kept for the draft [documentId], checked against the pages the draft holds now. A pass whose sheets are not all there
+     * (or a back pass with no sheets) cannot go on, so it is not restored: the draft's pages stay as ordinary pages and [RestoredDraft.notKept]
+     * says so.
+     */
+    private suspend fun restoredDraftView(documentId: DocumentId, pageIds: List<PageId>): RestoredDraft {
+        val store = draftViews ?: return RestoredDraft(DraftView.DEFAULT, notKept = false)
+        val saved = recoverUnlessCancelled<DraftView?>(null) { withContext(workContext) { store.load(documentId) } }
+            ?: return RestoredDraft(DraftView.DEFAULT, notKept = false)
+        if (saved.duplexPhase == DuplexPhase.OFF) {
+            return RestoredDraft(saved.copy(frontPageIds = emptyList()), notKept = false)
+        }
+        val present = pageIds.toSet()
+        val passBroken = saved.frontPageIds.any { it !in present } ||
+            (saved.duplexPhase == DuplexPhase.BACKS && saved.frontPageIds.isEmpty())
+        if (passBroken) {
+            return RestoredDraft(saved.copy(duplexPhase = DuplexPhase.OFF, frontPageIds = emptyList()), notKept = true)
+        }
+        return RestoredDraft(saved, notKept = false)
+    }
+
+    /** Says whether a sheet covers the viewfinder; auto-capture waits for it to be gone (see [CameraUiState.sheetOver]). */
+    fun setSheetOver(over: Boolean) {
+        state.update { if (it.sheetOver == over) it else it.copy(sheetOver = over) }
     }
 
     private var torchRestored = false
@@ -866,7 +1059,9 @@ class CameraViewModel(
     }
 
     /** True when no shot is being taken or kept and the session is not being finished, so auto-capture may fire. */
-    private fun canShoot(): Boolean = !state.value.capturing && !state.value.busy && !captureInFlight
+    private fun canShoot(): Boolean = !state.value.capturing && !state.value.busy && !captureInFlight && !state.value.sheetOver &&
+        // A shot checked behind the shutter holds the camera while it is on screen, as a shot checked at the shutter does.
+        state.value.cropCheck == null
 
     /**
      * Asks the camera to focus and meter on the page at [centre], for the lock that has just begun (A1-010). The answer is recorded
@@ -1204,6 +1399,13 @@ class CameraViewModel(
                 // The volume keys and TalkBack's capture action reach here in every mode. A barcode mode has no page to
                 // take, so a press there must not add an unseen page to the session.
                 if (modes.byId(state.value.activeModeId).readsBarcodes) return
+                // A press while the last shot is still being taken and written is not dropped without a word (DT2-002): one is kept
+                // and taken as soon as that shot is kept, and the shutter shows busy until then. More presses in that time add nothing.
+                if (captureInFlight || state.value.capturing) {
+                    val now = state.value
+                    if (!now.busy && now.cropCheck == null) state.update { it.copy(shotQueued = true) }
+                    return
+                }
                 // A press is not a frame judged sharp, so a focus gone stale is refreshed first.
                 launchGuarded(CAPTURE_FAILED) { capture(refocus = true, fingerprinted = false) }
             }
@@ -1217,10 +1419,14 @@ class CameraViewModel(
 
             is CameraAction.PageBack -> {
                 val (page, index) = trayTrash.remove(action.itemId) ?: return
+                val unsettled = trashedRefinements.remove(action.itemId)
                 val session = state.value.session ?: return
                 if (session.pages.none { it.id == page.id }) {
                     val pages = session.pages.toMutableList().apply { add(index.coerceIn(0, size), page) }
                     state.update { it.copy(session = session.copy(pages = pages)) }
+                    // A page deleted before its outline was settled comes back still to be settled: its job is queued again (a new
+                    // job, so the old one, if it is still in the queue, is skipped).
+                    unsettled?.let { queueRefinement(it.copy()) }
                 }
             }
 
@@ -1233,7 +1439,7 @@ class CameraViewModel(
             }
 
             is CameraAction.DismissQuality -> {
-                state.update { it.copy(quality = it.quality - action.pageId) }
+                state.update { it.copy(quality = it.quality - action.pageId, pageProblems = it.pageProblems - action.pageId) }
                 launchGuarded(ACTION_FAILED) { actions.dismissQuality(action.pageId) }
             }
 
@@ -1303,11 +1509,13 @@ class CameraViewModel(
             }
 
             CameraAction.Finish -> {
-                launchGuarded(SAVE_FAILED) { finish() }
+                // A shot waiting on its crop check is not a page yet: Save would promote the draft with that shot in it, which
+                // the person has not kept, and Discard would leave it in the document. The check is answered first.
+                if (state.value.cropCheck == null) launchGuarded(SAVE_FAILED) { finish() }
             }
 
             CameraAction.Discard -> {
-                if (state.value.busy) return
+                if (state.value.busy || state.value.cropCheck != null) return
                 launchGuarded(SAVE_FAILED) { discard() }
             }
 
@@ -1443,6 +1651,7 @@ class CameraViewModel(
                 }
             }
         }
+        keepDraftView()
     }
 
     /**
@@ -1453,16 +1662,41 @@ class CameraViewModel(
      * stale before the shot; auto-capture passes false for a frame it judged sharp.
      */
     private suspend fun capture(refocus: Boolean, fingerprinted: Boolean) {
-        val current = state.value
         // A shot taken while the session is being joined, split or trashed would land in a draft that has already gone, and
-        // one taken while the last shot's pages are still being written would race them for the draft's next page index.
-        if (current.session == null || current.capturing || current.busy || captureInFlight) return
+        // one taken while the last shot's pages are still being written would race them for the draft's next page index. A shot
+        // on its crop check holds the camera until it is answered.
+        fun refused(current: CameraUiState) =
+            current.session == null || current.capturing || current.busy || captureInFlight || current.cropCheck != null
+        if (refused(state.value)) return
+        // In flight from here, the wait below included: a press meanwhile is queued (see the Shutter action), not a second capture.
         captureInFlight = true
         try {
+            // A shot kept whole at the shutter (see [refinesBehind]) comes after the pages still being settled behind it: they are
+            // before it in the tray, it may replace one of them, and only one still is decoded at a time.
+            if (keepsWhole(modes.byId(state.value.activeModeId), state.value) && state.value.unsettledPageIds.isNotEmpty()) {
+                state.first { it.unsettledPageIds.isEmpty() }
+                val now = state.value
+                if (now.session == null || now.busy || now.cropCheck != null) return
+            }
             takeAndKeep(refocus, fingerprinted)
         } finally {
             captureInFlight = false
+            takeQueuedShot()
         }
+    }
+
+    /**
+     * Takes the one press queued while the last shot was in flight (DT2-002). It is let go, not taken, when what came since means the
+     * press is no longer what the person wants: the session finishing or gone, or a crop check that opened over the shot (the person
+     * answered it, and a shot after the answer would be one they did not ask for).
+     */
+    private fun takeQueuedShot() {
+        if (!state.value.shotQueued) return
+        state.update { it.copy(shotQueued = false) }
+        val now = state.value
+        if (now.session == null || now.busy || now.cropCheck != null) return
+        if (modes.byId(now.activeModeId).readsBarcodes) return
+        launchGuarded(CAPTURE_FAILED) { capture(refocus = true, fingerprinted = false) }
     }
 
     /**
@@ -1516,23 +1750,31 @@ class CameraViewModel(
             rotationDegrees = still.rotationDegrees,
         )
         val liveQuad = quadAtShutter?.let { StillGeometry.toStill(it, viewport) }
-        val stillLuma = decodeStill(still.jpeg)
+        // The everyday shot is kept as it is and the shutter freed at once; its outline is found behind it (R01a-003).
+        if (refinesBehind(mode, current)) {
+            keepBehind(session, mode, still, viewport, liveQuad, fingerprinted, asked = cropAsked(current, mode))
+            return
+        }
+        // The still is decoded only when something reads it: the outline, or the other pages of a several-documents shot.
+        val stillLuma = if (mode.cutsOwnCrop && quadsAtShutter.size < 2) null else decodeStill(still.jpeg)
         // A mode that cuts its own crop (a book spread) cuts it inside what the viewfinder showed: the outline the detector
         // found is often one page of the two, and the halves of that would be two halves of one page. Without this the halves
         // were cut from the whole sensor picture, a fifth of which on each side the person never saw on a tall screen.
         val outline = if (mode.cutsOwnCrop) null else outlineInStill(stillLuma, liveQuad, viewport, mode, current.multiDocument)
         val pageQuad = outline?.quad ?: viewport.asQuad()
         val quarterTurned = still.rotationDegrees % 180 != 0
-        val persisted = persistence.persistPage(
-            documentId = session.documentId,
-            openStream = { still.jpeg.inputStream() },
-            width = if (quarterTurned) still.height else still.width,
-            height = if (quarterTurned) still.width else still.height,
-            quad = pageQuad,
-            // The camera's focal length goes into the page's first recipe (S1-C05, CROSS-2), so the straighten step gives the page
-            // its true shape without a second write of the recipe per shot.
-            focalOfLongEdge = still.focalOfLongEdge,
-        )
+        val persisted = pageRows.withLock {
+            persistence.persistPage(
+                documentId = session.documentId,
+                openStream = { still.jpeg.inputStream() },
+                width = if (quarterTurned) still.height else still.width,
+                height = if (quarterTurned) still.width else still.height,
+                quad = pageQuad,
+                // The camera's focal length goes into the page's first recipe (S1-C05, CROSS-2), so the straighten step gives the page
+                // its true shape without a second write of the recipe per shot.
+                focalOfLongEdge = still.focalOfLongEdge,
+            )
+        }
 
         persisted.fold(
             onSuccess = { taken ->
@@ -1585,6 +1827,8 @@ class CameraViewModel(
                     return@fold
                 }
                 state.update { it.copy(capturing = false) }
+                // A shot that joined the draft may be a sheet of a pass: its view is kept now, as an action's is at its end.
+                keepDraftView()
                 // Document mode's pages start on the filter the person chose in Settings (A1c-017); every other mode keeps its own.
                 val defaultFilter = state.value.defaultFilterId
                 if (mode.info.sourceMode == SourceMode.DOCUMENT && defaultFilter != FilterIds.AUTO) {
@@ -1670,25 +1914,10 @@ class CameraViewModel(
      * photo maker's cut, and a book spread, whose halves replace the outline as soon as it is kept (A1-013).
      */
     private suspend fun checkCrop(page: CapturedPage, quad: Quad, mode: CaptureMode, doubtful: Boolean): CapturedPage? {
-        val current = state.value
         val cropIsKept = !mode.joinsPieces && !mode.opensIdPhotoMaker && !mode.cutsOwnCrop
-        val asked = current.checkCropAfterShot && !current.continuous && !current.multiDocument &&
-            !(current.handsFree && mode.pageTurnCapture)
-        if (!cropIsKept || !(asked || doubtful)) return page
-        val decision = CompletableDeferred<CropDecision>()
-        cropDecision = decision
-        state.update {
-            it.copy(
-                capturing = false,
-                cropCheck = CropCheck(page.id, page.originalPath, quad, doubtful = doubtful),
-            )
-        }
-        val answer = try {
-            decision.await()
-        } finally {
-            cropDecision = null
-            state.update { it.copy(cropCheck = null) }
-        }
+        if (!cropIsKept || !(cropAsked(state.value, mode) || doubtful)) return page
+        val answer = askCrop(CropCheck(page.id, page.originalPath, quad, doubtful = doubtful), freeShutter = true) { true }
+            ?: CropDecision.Keep(quad)
         return when (answer) {
             is CropDecision.Keep -> {
                 if (answer.quad != quad) {
@@ -1705,6 +1934,263 @@ class CameraViewModel(
                 null
             }
         }
+    }
+
+    /**
+     * Shows [check] and waits for the person's answer; null, with nothing shown, when [stillWanted] says the page has gone by the
+     * time the screen's one check is free. One check at a time ([cropQuestions]): a shot checked at the shutter waits for one checked
+     * behind it to be answered, and the other way round, so no answer is lost. [freeShutter] clears the shutter's busy look, for a
+     * shot checked at the shutter; a check behind the shutter leaves a shot being taken alone.
+     */
+    private suspend fun askCrop(check: CropCheck, freeShutter: Boolean, stillWanted: () -> Boolean): CropDecision? =
+        cropQuestions.withLock {
+            if (!stillWanted()) return@withLock null
+            val decision = CompletableDeferred<CropDecision>()
+            cropDecision = decision
+            // A check at the shutter answers the shot the queued press was made over: the press is let go with it.
+            state.update {
+                if (freeShutter) it.copy(capturing = false, shotQueued = false, cropCheck = check) else it.copy(cropCheck = check)
+            }
+            try {
+                decision.await()
+            } finally {
+                cropDecision = null
+                state.update { it.copy(cropCheck = null) }
+            }
+        }
+
+    /** Whether a shot is shown on its crop because the person asked for that: not in a flow that takes pages by itself, nor in Several. */
+    private fun cropAsked(current: CameraUiState, mode: CaptureMode): Boolean =
+        current.checkCropAfterShot && !current.continuous && !current.multiDocument &&
+            !(current.handsFree && mode.pageTurnCapture)
+
+    /**
+     * True when a shot in [mode] is kept at once and its outline found behind the shutter (R01a-003), so the next shot can be taken
+     * straight away. A shot whose next step reads its outline or its tray picture is still kept whole at the shutter:
+     * - a mode that cuts its own crop (a book spread's halves are cut as the shot is kept) or joins pieces (the next piece is lined
+     *   up on the last one's picture);
+     * - the ID photo, which leaves for the maker with its one picture;
+     * - a retake, which replaces a page in place (and, opened from the review, leaves the camera with it);
+     * - several documents, whose other pages are cut from the same decoded still by their own outlines.
+     */
+    private fun refinesBehind(mode: CaptureMode, current: CameraUiState): Boolean =
+        mode.createsDocument && !mode.cutsOwnCrop && !mode.joinsPieces && !mode.opensIdPhotoMaker &&
+            !current.multiDocument && current.pendingRetake == null && retakePageId == null
+
+    /** True when a shot in [mode] makes a page that is kept whole at the shutter (see [refinesBehind]). */
+    private fun keepsWhole(mode: CaptureMode, current: CameraUiState): Boolean =
+        mode.createsDocument && !refinesBehind(mode, current)
+
+    /**
+     * Keeps a shot at once (R01a-003): its original and its row are written with the outline the viewfinder had (or what the
+     * viewfinder showed, with none), the page joins the tray marked as unsettled, the mode hears of it, and the shutter is free.
+     * The outline the still shows is then found behind it by the settling worker ([settleBehind]), which may also show it on its
+     * crop check. Only the JPEG's bytes are held, until they are written: a queued shot is its file and a few numbers.
+     */
+    private suspend fun keepBehind(
+        session: CaptureSession,
+        mode: CaptureMode,
+        still: CapturedStill,
+        viewport: StillGeometry.FractionRect,
+        live: Quad?,
+        fingerprinted: Boolean,
+        asked: Boolean,
+    ) {
+        val provisional = live ?: viewport.asQuad()
+        val quarterTurned = still.rotationDegrees % 180 != 0
+        // Written and joined under one hold, so a deferred check's Retake never looks at the tray between the row and the tray.
+        val (page, withPage, job) = pageRows.withLock {
+            val persisted = persistence.persistPage(
+                documentId = session.documentId,
+                openStream = { still.jpeg.inputStream() },
+                width = if (quarterTurned) still.height else still.width,
+                height = if (quarterTurned) still.width else still.height,
+                quad = provisional,
+                focalOfLongEdge = still.focalOfLongEdge,
+                unsettled = UnsettledOutline(viewport.asQuad(), provisional, live, mode.id),
+            )
+            val taken = persisted.getOrNull()
+            if (taken == null) {
+                state.update { it.copy(capturing = false, lastErrorKey = persisted.errorOrNull()?.messageKey ?: CAPTURE_FAILED) }
+                return
+            }
+            // As at the shutter: the page joins the tray as it is now, and a session discarded meanwhile has no draft for it.
+            val joined = state.value.session?.withPage(taken)
+            if (joined == null) {
+                persistence.discardPage(taken.id)
+                state.update { it.copy(capturing = false) }
+                return
+            }
+            val refinement = Refinement(
+                pageId = taken.id,
+                documentId = session.documentId,
+                path = taken.originalPath,
+                viewport = viewport,
+                provisional = provisional,
+                live = live,
+                modeId = mode.id,
+                ask = asked,
+                fingerprinted = fingerprinted,
+            )
+            // The page is unsettled from the moment it is in the tray, so Done waits for it; its job is queued below, whatever happens.
+            queuedRefinements[taken.id] = refinement
+            state.update {
+                it.copy(session = joined, focusedPageId = taken.id, unsettledPageIds = it.unsettledPageIds + taken.id)
+            }
+            Triple(taken, joined, refinement)
+        }
+        try {
+            var modeFailed = false
+            val accepted = try {
+                mode.onCaptured(contextFor(withPage, mode), withPage.pages.size - 1)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                modeFailed = true
+                false
+            }
+            if (!accepted) {
+                // Refused by the mode, as at the shutter: the page goes, and so does its job.
+                queuedRefinements.remove(page.id)
+                pageRows.withLock { persistence.discardPage(page.id) }
+                state.update {
+                    it.copy(
+                        capturing = false,
+                        session = it.session?.withoutPage(page.id),
+                        focusedPageId = null,
+                        unsettledPageIds = it.unsettledPageIds - page.id,
+                        lastErrorKey = if (modeFailed) CAPTURE_FAILED else it.lastErrorKey,
+                    )
+                }
+                return
+            }
+            keepDraftView()
+            // Before the job is queued: the filter is read and written back, and the worker must not write the crop meanwhile.
+            val defaultFilter = state.value.defaultFilterId
+            if (mode.info.sourceMode == SourceMode.DOCUMENT && defaultFilter != FilterIds.AUTO) {
+                contextFor(withPage, mode).setFilter(page.id, defaultFilter)
+            }
+            state.update { it.copy(capturing = false) }
+        } finally {
+            // A page in the tray as unsettled always has its job queued, even when a step above failed: Done waits for it.
+            if (queuedRefinements[page.id] === job) refinements.trySend(job)
+        }
+    }
+
+    /** Queues [job] for the settling worker and marks its page as unsettled in the tray. */
+    private fun queueRefinement(job: Refinement) {
+        queuedRefinements[job.pageId] = job
+        state.update { it.copy(unsettledPageIds = it.unsettledPageIds + job.pageId) }
+        refinements.trySend(job)
+    }
+
+    /**
+     * Settles one page kept at the shutter, if it is still this job's to settle (a page deleted, discarded or taken again meanwhile is
+     * not). Whatever goes wrong, the page keeps the outline it was kept with, says so on the tray, and the worker goes on with the next
+     * page: a worker that ended would leave Done waiting for ever.
+     */
+    private suspend fun settleBehind(job: Refinement) {
+        if (queuedRefinements[job.pageId] !== job) return
+        try {
+            settle(job)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            app.openscanner.core.common.OsLog.w("Camera", "page not settled: ${failure::class.simpleName}")
+            if (queuedRefinements[job.pageId] === job) notePageProblem(job.pageId, PAGE_NOT_FINISHED)
+        } catch (tooLarge: OutOfMemoryError) {
+            // A still too large to decode is one page that keeps its outline, not the end of the worker.
+            app.openscanner.core.common.OsLog.w("Camera", "page not settled: out of memory")
+            if (queuedRefinements[job.pageId] === job) notePageProblem(job.pageId, PAGE_NOT_FINISHED)
+        } finally {
+            if (queuedRefinements[job.pageId] === job) {
+                queuedRefinements.remove(job.pageId)
+                state.update { it.copy(unsettledPageIds = it.unsettledPageIds - job.pageId) }
+            }
+        }
+    }
+
+    /**
+     * The chain a page kept whole at the shutter goes through, run behind it: the still read back from its file and decoded upright
+     * ([decodeStill], which applies the EXIF turn), the outline found in it and checked ([outlineInStill]), the outline written to the
+     * page, the crop check when it is due, and the quality check that makes the tray's picture.
+     */
+    private suspend fun settle(job: Refinement) {
+        val mode = modes.byId(job.modeId)
+        val bytes = persistence.readOriginal(job.path)
+        val still = bytes?.let { decodeStill(it) }
+        // With no still, the outline is the viewfinder's, as at the shutter: the outline the page was kept with.
+        val outline = outlineInStill(still, job.live, job.viewport, mode)
+        val quad = outline?.quad ?: job.provisional
+        // A page deleted while its still was looked at keeps nothing of it.
+        if (queuedRefinements[job.pageId] !== job) return
+        val written = persistence.settleOutline(job.documentId, job.pageId, job.provisional, quad)
+        if (written.errorOrNull() == OsError.NotFound) return
+        when {
+            // The page stays with the outline it was kept with, and its note stays too, so a reopened draft tries again.
+            !written.isSuccess -> notePageProblem(job.pageId, PAGE_NOT_SAVED)
+            still == null -> notePageProblem(job.pageId, PAGE_UNREADABLE)
+        }
+        if (job.ask || outline?.doubtful == true) {
+            val check = CropCheck(job.pageId, job.path, quad, doubtful = outline?.doubtful == true)
+            val answer = askCrop(check, freeShutter = false) {
+                queuedRefinements[job.pageId] === job && state.value.session?.pages?.any { it.id == job.pageId } == true
+            }
+            when (answer) {
+                null -> {
+                    return
+                }
+
+                is CropDecision.Keep -> {
+                    if (answer.quad != quad) {
+                        persistence.setCrop(job.pageId, answer.quad).errorOrNull()?.let { error ->
+                            state.update { it.copy(lastErrorKey = error.messageKey) }
+                        }
+                    }
+                }
+
+                CropDecision.Retake -> {
+                    retakeBehind(job)
+                    return
+                }
+            }
+        }
+        checkQuality(job.pageId)
+    }
+
+    /**
+     * A shot checked behind the shutter is to be taken again. The last page of the tray goes, as a shot checked at the shutter does, and
+     * the next shot takes its place at the end. A page with later pages after it stays until a new shot replaces it in place, as the
+     * tray's own retake does: the order of the pages is the order the person laid them out in.
+     */
+    private suspend fun retakeBehind(job: Refinement) {
+        checkRetakes += 1
+        pageRows.withLock {
+            val pages = state.value.session?.pages ?: return
+            if (pages.none { it.id == job.pageId }) return
+            if (pages.last().id == job.pageId) {
+                persistence.discardPage(job.pageId)
+                // A shot taken again is not a page already taken: the lane forgets its picture.
+                if (job.fingerprinted) forgetLastRequests.incrementAndGet()
+                state.update {
+                    it.copy(
+                        session = it.session?.withoutPage(job.pageId),
+                        focusedPageId = it.focusedPageId.takeIf { focused -> focused != job.pageId },
+                        pageProblems = it.pageProblems - job.pageId,
+                        quality = it.quality - job.pageId,
+                    )
+                }
+            } else {
+                // Its picture is not the lane's last one, so the lane forgets them all, or the page put back would be skipped as a repeat.
+                if (job.fingerprinted) forgetAllRequested.set(true)
+                state.update { it.copy(pendingRetake = job.pageId, focusedPageId = job.pageId) }
+            }
+        }
+        keepDraftView()
+    }
+
+    private fun notePageProblem(pageId: PageId, key: String) {
+        state.update { it.copy(pageProblems = it.pageProblems + (pageId to key)) }
     }
 
     /** The still, upright and grey at [StillOutline.DECODE_EDGE], for finding the page in it; null when it cannot be read. */
@@ -1858,6 +2344,8 @@ class CameraViewModel(
         forgetLastRequests.incrementAndGet()
         repository.deletePages(listOf(pageId))
         trayTrash[item.id] = captured to index
+        // A page deleted before its outline was settled is not settled now; its job waits with the Undo, which queues it again.
+        queuedRefinements.remove(pageId)?.let { trashedRefinements[item.id] = it }
         val token = ++trashToken
         // The session as it is now, not as it was before the trash was written: a page kept meanwhile stays in the tray.
         state.update {
@@ -1865,21 +2353,29 @@ class CameraViewModel(
                 session = it.session?.withoutPage(pageId),
                 focusedPageId = it.focusedPageId.takeIf { focused -> focused != pageId },
                 trashedPage = TrashedPage(item.id, token),
+                unsettledPageIds = it.unsettledPageIds - pageId,
+                pageProblems = it.pageProblems - pageId,
             )
         }
+        keepDraftView()
     }
 
     private suspend fun deletePage(pageId: PageId) {
         if (state.value.session == null) return
         // The page may be scanned again, so it is no longer one already taken; the lane, which owns the guard, forgets it.
         forgetLastRequests.incrementAndGet()
+        // A page still being settled is not settled now: its job is dropped with it, and so are its files.
+        queuedRefinements.remove(pageId)
         persistence.discardPage(pageId)
         state.update {
             it.copy(
                 session = it.session?.withoutPage(pageId),
                 focusedPageId = it.focusedPageId.takeIf { focused -> focused != pageId },
+                unsettledPageIds = it.unsettledPageIds - pageId,
+                pageProblems = it.pageProblems - pageId,
             )
         }
+        keepDraftView()
     }
 
     private suspend fun movePage(pageId: PageId, delta: Int) {
@@ -1899,10 +2395,26 @@ class CameraViewModel(
      * The mode runs first, so a composed or split document is complete before the library sees it.
      */
     private suspend fun finish() {
-        val session = state.value.session ?: return
+        val pressed = state.value.session ?: return
         // A second press while the join or split is still running would finish the same pages twice.
-        if (session.isEmpty || state.value.busy) return
+        if (pressed.isEmpty || state.value.busy) return
         state.update { it.copy(busy = true) }
+        // The pages kept at the shutter whose outline is still being found are finished first (R01a-003): Done shows the camera busy
+        // until they are, and never finishes over one. A crop check one of them asks for is answered meanwhile; a shot it sends back to
+        // be taken again stops the finish, so the person can take it.
+        if (state.value.unsettledPageIds.isNotEmpty()) {
+            val retakes = checkRetakes
+            state.first { it.unsettledPageIds.isEmpty() }
+            if (checkRetakes != retakes) {
+                state.update { it.copy(busy = false) }
+                return
+            }
+        }
+        val session = state.value.session
+        if (session == null || session.isEmpty) {
+            state.update { it.copy(busy = false) }
+            return
+        }
         val mode = modes.byId(state.value.activeModeId)
         mode.onSessionFinished(contextFor(session, mode))
         var current = state.value.session ?: session
@@ -1910,6 +2422,14 @@ class CameraViewModel(
         var blankItems: List<TrashItemId> = emptyList()
         if (state.value.duplexPhase == DuplexPhase.BACKS) {
             val merged = mergeDuplex(current, mode)
+            merged.failedKey?.let { key ->
+                // The blank backs stayed in the stack, so it is not finished over a message the screen would not show: the person
+                // presses Done again, and the stack is then saved as it is (its two-sided pass is over).
+                state.update { it.copy(busy = false, lastErrorKey = key) }
+                // The pass is over (its backs are on the stack now): the view says so, so a process killed here does not restore it.
+                keepDraftView()
+                return
+            }
             current = merged.session
             blanks = merged.dropped
             blankItems = merged.trashed
@@ -1951,6 +2471,7 @@ class CameraViewModel(
                 finishedIdPhotoPageId = if (mode.opensIdPhotoMaker) current.pages.lastOrNull()?.id else null,
                 finishNotice = FinishNotice(
                     documents = split?.size ?: 1,
+                    onePerPage = split != null && state.value.multiDocument,
                     droppedBlanks = blanks,
                     droppedBlankItems = blankItems,
                     glareReduction = glareReduction.also { glareReduction = null },
@@ -1958,6 +2479,8 @@ class CameraViewModel(
                 ),
             )
         }
+        // The document is out of the camera's hands: its pass and choices are no longer a draft's to keep.
+        dropDraftView(session.documentId)
     }
 
     /**
@@ -1982,8 +2505,20 @@ class CameraViewModel(
         val trashed = trash?.takeIf { gone.isNotEmpty() }
             ?.addPages(gone) { page -> String.format(pageTitleTemplate, title, page.index + 1) }
             ?: emptyList()
-        val removed = if (gone.isEmpty()) emptyList() else actions.deletePages(gone.map { it.id }).getOrNull().orEmpty()
+        val deletion = if (gone.isEmpty()) null else actions.deletePages(gone.map { it.id })
         val byId = session.pages.associateBy { it.id }
+        val failure = deletion?.errorOrNull()
+        if (failure != null) {
+            // The blanks were not dropped, so they stay in the document and the session, and the Trash rows written for them come
+            // back out. A row whose page is still in the document is only removed (its files are kept); a page a partly failed
+            // delete did take out is put back in the same step. The document, the session and Trash then agree.
+            trashed.forEach { trash?.putBack(it.id) }
+            val kept = (before + merged).mapNotNull { byId[it] }
+            val next = session.copy(pages = kept)
+            state.update { it.copy(session = next, duplexPhase = DuplexPhase.OFF, frontPageIds = emptyList()) }
+            return DuplexMerge(next, emptyList(), emptyList(), failedKey = failure.messageKey)
+        }
+        val removed = deletion?.getOrNull().orEmpty()
         val pages = (before + merged).filter { it !in blank }.mapNotNull { byId[it] }
         val next = session.copy(pages = pages)
         state.update { it.copy(session = next, duplexPhase = DuplexPhase.OFF, frontPageIds = emptyList()) }
@@ -1991,7 +2526,13 @@ class CameraViewModel(
     }
 
     /** What a two-sided stack's merge left out: the session, the blank backs taken out, and their Trash rows, if any. */
-    private data class DuplexMerge(val session: CaptureSession, val dropped: List<Page>, val trashed: List<TrashItemId>)
+    private data class DuplexMerge(
+        val session: CaptureSession,
+        val dropped: List<Page>,
+        val trashed: List<TrashItemId>,
+        /** The message key when the blank backs could not be dropped; the stack is then not finished (see [finish]). */
+        val failedKey: String? = null,
+    )
 
     /** True when a back has almost nothing printed on it: ink on under 0.3% of the page, measured on the page and not the desk. */
     private suspend fun isBlank(context: CaptureContext, pageId: PageId): Boolean = recoverUnlessCancelled(false) {
@@ -2102,13 +2643,17 @@ class CameraViewModel(
                 return
             }
             evidence?.end(session.documentId)
+            // The draft's unsettled pages went with it; their notes stay with their files, so a Put back settles them on the next visit.
+            queuedRefinements.clear()
             state.update {
                 it.copy(
                     busy = false,
                     session = null,
                     discarded = DiscardedScan(pages = added.size, documentId = session.documentId),
+                    unsettledPageIds = emptySet(),
                 )
             }
+            dropDraftView(session.documentId)
             return
         }
         val trash = trash
@@ -2122,14 +2667,18 @@ class CameraViewModel(
             repository.deletePages(added.map { it.id })
             items.map { it.id }
         }
+        added.forEach { queuedRefinements.remove(it.id) }
+        val addedIds = added.mapTo(HashSet()) { it.id }
         state.update {
             it.copy(
                 busy = false,
                 session = session.copy(pages = session.pages.filter { it.id in baseline }),
                 focusedPageId = null,
                 discarded = DiscardedScan(pages = added.size, itemIds = itemIds),
+                unsettledPageIds = it.unsettledPageIds - addedIds,
             )
         }
+        dropDraftView(session.documentId)
     }
 
     /** The surface a mode is allowed to touch. */
@@ -2300,7 +2849,12 @@ class CameraViewModel(
         if (session != null && session.isEmpty && !state.value.resumedDraft && state.value.finishedDocumentId == null) {
             val documentId = session.documentId
             evidence?.end(documentId)
-            leaveScope.launch { persistence.discardSession(documentId) }
+            // With the safe handler: a storage failure here is reported and the app goes on, rather than an uncaught exception
+            // in a scope that has no handler, which ends the process.
+            leaveScope.launchSafely("CameraViewModel.onCleared") { persistence.discardSession(documentId) }
+            draftViews?.let { store ->
+                leaveScope.launchSafely("CameraViewModel.onCleared.view") { withContext(Dispatchers.IO) { store.remove(documentId) } }
+            }
         }
     }
 }
@@ -2340,6 +2894,18 @@ private const val ACTION_FAILED = "action_failed"
 /** [FinishNotice.glareReduction] when the shots could not be combined. */
 internal const val GLARE_NOT_COMBINED = -1f
 
+/** What went wrong with a page finished behind the shutter (R01a-003), as the tray says it: its picture could not be read. */
+internal const val PAGE_UNREADABLE = "page_unreadable"
+
+/** The outline found for a page behind the shutter could not be written: the page keeps the one it was kept with. */
+internal const val PAGE_NOT_SAVED = "page_not_saved"
+
+/** Something else stopped a page being finished behind the shutter: the page keeps the outline it was kept with. */
+internal const val PAGE_NOT_FINISHED = "page_not_finished"
+
+/** The message key for a two-sided pass that could not be kept across the app closing (R01a-013); the screen maps it to its text. */
+internal const val TWO_SIDES_NOT_KEPT = "two_sides_not_kept"
+
 /** A barcode outline is four corners, so eight fractions. */
 private const val CORNER_FLOATS = 8
 
@@ -2358,6 +2924,27 @@ private fun TextGrabOutcome.toState(): TextGrabState = when (this) {
     TextGrabOutcome.Unavailable -> TextGrabState.Unavailable
     is TextGrabOutcome.Failed -> TextGrabState.Failed(reasonKey)
 }
+
+/** One page kept at the shutter whose outline is still to be settled behind it (R01a-003): what the settling worker needs. */
+private data class Refinement(
+    val pageId: PageId,
+    val documentId: DocumentId,
+    /** The page's original on disk: a queued shot is this file, never a decoded picture. */
+    val path: String,
+    val viewport: StillGeometry.FractionRect,
+    /** The outline the page was kept with: the viewfinder's at the shutter, or what the viewfinder showed. */
+    val provisional: Quad,
+    val live: Quad?,
+    val modeId: String,
+    /** Whether the person asked to see each shot on its crop when this one was taken. */
+    val ask: Boolean,
+    /** Whether the lane remembered the shot's picture as a page already taken (continuous, hands-free). */
+    val fingerprinted: Boolean,
+)
+
+/** An upright rectangle kept as a quad (an [UnsettledOutline]'s viewport), as the rectangle it is. */
+private fun Quad.asRect(): StillGeometry.FractionRect =
+    StillGeometry.FractionRect(left = topLeft.x, top = topLeft.y, right = bottomRight.x, bottom = bottomRight.y)
 
 /** How far, as a fraction of the picture, a corner found in the still may be from the viewfinder's and still be the same page. */
 private const val STILL_OUTLINE_AGREEMENT = 0.08f

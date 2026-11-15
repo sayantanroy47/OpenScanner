@@ -489,6 +489,89 @@ class AnnotateSessionTest {
     }
 
     @Test
+    fun one_eraser_drag_over_two_annotations_is_one_undo_step() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(0, PdfPoint(100f, 100f), PdfPoint(200f, 180f))
+        h.session.stroke(0, PdfPoint(100f, 200f), PdfPoint(200f, 280f))
+        h.session.tool(AnnotateTool.ERASER)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(150f, 120f), 1f, stylus = true))
+        h.session.onAction(AnnotateAction.Drag(0, PdfPoint(150f, 150f), 1f))
+        h.session.onAction(AnnotateAction.Drag(0, PdfPoint(150f, 240f), 1f))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(150f, 240f)))
+        runCurrent()
+        assertThat(h.document.on(0)).isEmpty()
+
+        // One undo brings back both rectangles, the eraser's step; the next undo removes the second rectangle, which was drawn before it.
+        h.session.onAction(AnnotateAction.Undo)
+        runCurrent()
+        assertThat(h.document.on(0)).hasSize(2)
+        h.session.onAction(AnnotateAction.Undo)
+        runCurrent()
+        assertThat(h.document.on(0)).hasSize(1)
+    }
+
+    @Test
+    fun the_open_comments_list_stays_in_page_order_as_each_page_changes() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.onAction(AnnotateAction.ShowList(true))
+        h.session.tool(AnnotateTool.RECTANGLE)
+        h.session.stroke(1, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(50f, 50f))
+        runCurrent()
+        assertThat(h.session.state.value.listed.map { it.page }).containsExactly(0, 1).inOrder()
+    }
+
+    @Test
+    fun an_import_that_cannot_write_one_annotation_says_so_and_keeps_the_rest() = runTest {
+        val h = harness()
+        h.session.on()
+        val rectangle = PdfAnnotation(id = 0, page = 0, kind = AnnotationKind.RECTANGLE, rect = PdfRect(10f, 10f, 50f, 50f))
+        // A picture stamp whose picture is not in the file has neither its picture nor a standard name: it cannot be written.
+        val picture = PdfAnnotation(id = 0, page = 0, kind = AnnotationKind.STAMP, rect = PdfRect(10f, 10f, 50f, 50f))
+        h.session.onAction(AnnotateAction.Import(listOf(rectangle, picture)))
+        runCurrent()
+        assertThat(h.document.on(0)).hasSize(1)
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORTED_PARTLY)
+    }
+
+    @Test
+    fun restoring_the_kept_copy_makes_the_document_hold_exactly_it_and_one_undo_takes_it_back() = runTest {
+        // The file holds A and B. The copy has A moved and a new C; B was deleted and not saved, so the restore deletes it again.
+        val a = PdfAnnotation(id = 10, page = 0, kind = AnnotationKind.RECTANGLE, rect = PdfRect(10f, 10f, 50f, 50f))
+        val b = PdfAnnotation(id = 11, page = 0, kind = AnnotationKind.RECTANGLE, rect = PdfRect(60f, 60f, 90f, 90f))
+        val document = FakeAnnotations(pages = mutableMapOf(0 to mutableListOf(a, b)))
+        document.nextId = 30
+        val h = harness(document)
+        h.session.on()
+        val moved = a.copy(rect = PdfRect(20f, 20f, 60f, 60f))
+        val fresh = PdfAnnotation(id = 20, page = 0, kind = AnnotationKind.RECTANGLE, rect = PdfRect(70f, 70f, 80f, 80f))
+
+        h.session.onAction(AnnotateAction.RestoreKept(listOf(moved, fresh)))
+        runCurrent()
+        assertThat(h.document.on(0).map { it.rect.left }).containsExactly(20f, 70f).inOrder()
+
+        h.session.onAction(AnnotateAction.Undo)
+        runCurrent()
+        assertThat(h.document.on(0).map { it.rect.left }).containsExactly(10f, 60f).inOrder()
+    }
+
+    @Test
+    fun restoring_a_picture_stamp_whose_picture_was_lost_says_so() = runTest {
+        val document = FakeAnnotations()
+        val h = harness(document)
+        h.session.on()
+        val lost = PdfAnnotation(id = 20, page = 0, kind = AnnotationKind.STAMP, rect = PdfRect(10f, 10f, 50f, 50f))
+
+        h.session.onAction(AnnotateAction.RestoreKept(listOf(lost)))
+        runCurrent()
+        assertThat(h.document.on(0)).isEmpty()
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORTED_PARTLY)
+    }
+
+    @Test
     fun delete_removes_the_selected_annotation() = runTest {
         val h = harness()
         h.session.on()
@@ -1579,7 +1662,8 @@ class AnnotateSessionTest {
         runCurrent()
         assertThat(h.document.all().map { it.page }).containsExactly(0, 1).inOrder()
         assertThat(h.document.on(0).single().inReplyTo).isEqualTo(0)
-        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORTED)
+        // The annotation on page 9 was skipped, so the import is said to be partial rather than complete (AnnotateSession.importAll).
+        assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORTED_PARTLY)
         assertThat(h.session.state.value.work).isNull()
         h.session.onAction(AnnotateAction.Undo)
         runCurrent()

@@ -95,7 +95,19 @@ class FinancialReadViewModel(
 
     /** Opens the document list again, so another document can be read. */
     fun chooseAnother() {
-        mutableState.update { it.copy(choosing = true, read = null, filed = null, problem = null, pages = emptyList(), pageIndex = 0) }
+        // A read still running (Read again, then Choose another) is cancelled, so it cannot land on the list and put it away (R11b-013).
+        readJob?.cancel()
+        mutableState.update {
+            it.copy(
+                choosing = true,
+                read = null,
+                filed = null,
+                problem = null,
+                pages = emptyList(),
+                pageIndex = 0,
+                reading = false,
+            )
+        }
     }
 
     /** Puts another page of the document on the desk; an index past the last page keeps the nearest one. */

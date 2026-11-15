@@ -65,9 +65,15 @@ interface CardDao {
     )
     fun observeShelf(sourceModes: List<String>): Flow<List<DocumentEntity>>
 
-    /** Marks a card sensitive or not. */
-    @Query("UPDATE document SET sensitive = :sensitive, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun setSensitive(id: String, sensitive: Boolean, updatedAt: Long)
+    /**
+     * Marks a live card sensitive or not. Returns the rows changed: a card trashed or purged meanwhile changes nothing, and the caller
+     * must report that rather than a saved flag (R14a-015).
+     */
+    @Query(
+        "UPDATE document SET sensitive = :sensitive, updatedAt = :updatedAt " +
+            "WHERE id = :id AND trashedAt IS NULL AND isDraft = 0",
+    )
+    suspend fun setSensitive(id: String, sensitive: Boolean, updatedAt: Long): Int
 
     /** Live documents by id, in no particular order: a kit export or a Home tile reads several at once. */
     @Query("SELECT * FROM document WHERE id IN (:ids) AND trashedAt IS NULL AND isDraft = 0")
@@ -93,6 +99,10 @@ interface NoteDao {
 
     @Update
     suspend fun update(note: NoteEntity)
+
+    /** Every note id, kept or deleted: the startup sweep keeps a voice-note file only while its note row is here (R14a-017). */
+    @Query("SELECT id FROM document_note")
+    suspend fun allIds(): List<String>
 
     /** Hides a note and keeps its row and recording, so the undo can bring it back (schema 21). */
     @Query("UPDATE document_note SET deletedAt = :deletedAt WHERE id = :id")
@@ -225,6 +235,16 @@ interface PersonDao {
     @Query("UPDATE document_person SET expiresAt = :expiresAt WHERE documentId = :documentId AND personId = :personId")
     suspend fun setExpiry(documentId: String, personId: String, expiresAt: Long?)
 
+    /**
+     * Links [links] and, when [expiresAt] is given, sets that expiry on every one of them (new links and ones already there), in one
+     * transaction (R14b-C11): a death between the links and the expiries would leave some documents linked with no expiry.
+     */
+    @Transaction
+    suspend fun assignWithExpiry(links: List<DocumentPersonEntity>, expiresAt: Long?) {
+        assign(links)
+        if (expiresAt != null) links.forEach { setExpiry(it.documentId, it.personId, expiresAt) }
+    }
+
     @Query("SELECT * FROM document_person WHERE documentId IN (:documentIds)")
     suspend fun assignmentsOf(documentIds: List<String>): List<DocumentPersonEntity>
 
@@ -278,6 +298,17 @@ interface KitDao {
     @Update
     suspend fun update(kit: KitEntity)
 
+    /**
+     * Renames one kit in place: the name, its sort key ([sortKey] is `NameSortKey.of(name)`) and the change time only, so a size cap
+     * or a template written meanwhile is not put back to what the row held when it was read (R14a-016). Returns the rows changed.
+     */
+    @Query("UPDATE kit SET name = :name, sortKey = :sortKey, updatedAt = :now WHERE id = :id")
+    suspend fun rename(id: String, name: String, sortKey: String, now: Long): Int
+
+    /** Sets or clears one kit's default size cap in place (null for no cap). Returns the rows changed. */
+    @Query("UPDATE kit SET sizeCapBytes = :sizeCapBytes, updatedAt = :now WHERE id = :id")
+    suspend fun setSizeCap(id: String, sizeCapBytes: Long?, now: Long): Int
+
     @Query("DELETE FROM kit WHERE id = :id")
     suspend fun delete(id: String)
 
@@ -330,4 +361,51 @@ interface HomeTileDao {
 
     @Query("SELECT COALESCE(MAX(position), -1) FROM home_tile")
     suspend fun maxPosition(): Int
+
+    @Query("UPDATE home_tile SET position = position + 1 WHERE position >= :position")
+    suspend fun shiftFrom(position: Int)
+
+    @Query("UPDATE home_tile SET position = position - 1 WHERE position > :position")
+    suspend fun closeGapAfter(position: Int)
+
+    /**
+     * Adds [tile] at the end of Home, after the highest position, in one transaction. The position [tile] carries is ignored, so two pins
+     * at once cannot read the same maximum and write the same position (R14a-019).
+     */
+    @Transaction
+    suspend fun pinAtEnd(tile: HomeTileEntity) {
+        insert(tile.copy(position = maxPosition() + 1))
+    }
+
+    /**
+     * Adds [tile] at [position] (clamped to the Home order), moving the tiles at and after it one place down, in one transaction.
+     */
+    @Transaction
+    suspend fun pinAt(tile: HomeTileEntity, position: Int) {
+        val at = position.coerceIn(0, maxPosition() + 1)
+        shiftFrom(at)
+        insert(tile.copy(position = at))
+    }
+
+    /** Removes the tile for [kind] and [targetId] and closes the gap it leaves, in one transaction. A tile not there changes nothing. */
+    @Transaction
+    suspend fun unpin(kind: String, targetId: String) {
+        val gone = find(kind, targetId) ?: return
+        delete(kind, targetId)
+        closeGapAfter(gone.position)
+    }
+
+    /**
+     * Moves the tile for [kind] and [targetId] to [position] in the Home order, and renumbers every tile to 0, 1, 2, ... in one transaction,
+     * so no two tiles share a position after a move that fails part-way (R14a-019).
+     */
+    @Transaction
+    suspend fun move(kind: String, targetId: String, position: Int) {
+        val ordered = all().toMutableList()
+        val index = ordered.indexOfFirst { it.kind == kind && it.targetId == targetId }
+        if (index < 0) return
+        val tile = ordered.removeAt(index)
+        ordered.add(position.coerceIn(0, ordered.size), tile)
+        ordered.forEachIndexed { i, row -> if (row.position != i) update(row.copy(position = i)) }
+    }
 }

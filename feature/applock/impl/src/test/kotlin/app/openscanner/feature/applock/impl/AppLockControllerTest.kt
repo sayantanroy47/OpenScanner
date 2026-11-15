@@ -273,6 +273,23 @@ class AppLockControllerTest {
     }
 
     @Test
+    fun `the wait left is reported after a restart, and none is reported without one`() = runBlocking {
+        boot()
+        enableLock()
+        lock.lockNow()
+        assertEquals(0L, lock.remainingWaitMillis())
+        repeat(5) { lock.verifyPin(newPin) }
+        clock.advance(10_000)
+        fixture.restart()
+        boot()
+        // R12b-005: the lock screen opened after the restart counts down the 20 s that are left, the same wait a PIN check applies.
+        assertEquals(20_000L, lock.remainingWaitMillis())
+        assertEquals(PinCheck.BackingOff(waitMillis = 20_000L), lock.verifyPin(pin))
+        clock.advance(20_000)
+        assertEquals(0L, lock.remainingWaitMillis())
+    }
+
+    @Test
     fun `a right PIN resets the count of wrong ones`() = runBlocking {
         boot()
         enableLock()

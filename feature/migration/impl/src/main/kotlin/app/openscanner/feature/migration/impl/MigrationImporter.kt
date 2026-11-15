@@ -77,6 +77,7 @@ class MigrationImporter(
     private val dispatchers: AppDispatchers,
     private val store: MigrationStore = MigrationStore(File(context.filesDir, "migration")),
     private val labels: ResourceMigrationLabels = ResourceMigrationLabels(context),
+    private val imported: ImportedSources = ImportedSources(File(context.filesDir, ImportedSources.DIR)),
 ) {
     /** Runs (or resumes) the migration [jobId]. [onProgress] is told `(files done, files in all)` after each batch. Null when the job is gone. */
     suspend fun run(jobId: String, onProgress: suspend (done: Int, total: Int) -> Unit): MigrationOutcome? =
@@ -115,7 +116,14 @@ class MigrationImporter(
         withContext(NonCancellable) {
             // Documents still under their working title get the real one back, so the library keeps no tag (A11b-022).
             store.read(jobId)?.let { manifest ->
-                for (item in manifest.plan.items) restoreTitle(item, item.documentIds.map(::DocumentId))
+                for (item in manifest.plan.items) {
+                    // A document a killed batch made before the manifest was saved is not recorded, but still carries the working title.
+                    val unrecorded = item.workingTitle?.takeIf { item.state == ItemState.RUNNING }?.let { working ->
+                        val kind = if (item.kind == ItemKind.PDF) DocumentKind.PDF else DocumentKind.SCAN
+                        findImported(manifest, kind, working)?.let { listOf(it.id) }
+                    }.orEmpty()
+                    restoreTitle(item, item.documentIds.map(::DocumentId) + unrecorded)
+                }
             }
             runCatching { store.delete(jobId) }
         }
@@ -162,7 +170,10 @@ class MigrationImporter(
     ): MigrationManifest {
         val working = workingTitleOf(item)
         if (item.state == ItemState.RUNNING) {
-            val earlier = findImported(manifest, DocumentKind.PDF, working)
+            // A document a stopped worker recorded before it put the real title back is found by its id; one it made and did not
+            // record still carries the working title.
+            val earlier = item.documentIds.firstOrNull()?.let { repository.document(DocumentId(it)) }
+                ?: findImported(manifest, DocumentKind.PDF, working)
             if (earlier != null) {
                 val done = item.copy(
                     state = ItemState.DONE,
@@ -270,9 +281,15 @@ class MigrationImporter(
         for (id in documents) {
             repository.setCreatedAt(id, createdAt)
         }
+        // Recorded as RUNNING before the real title goes back: a worker stopped after the rename finds its document by id, since the
+        // working title it would search for is gone and the file would be imported a second time.
+        val recorded = save(manifest, item.copy(state = ItemState.RUNNING))
         restoreTitle(item, documents)
         if (folder != null && documents.isNotEmpty()) repository.moveToFolder(documents, folder)
-        val saved = save(manifest, item.copy(state = ItemState.DONE))
+        val saved = save(recorded, item.copy(state = ItemState.DONE))
+        // The files this item brought in are recorded, so the same source imported again leaves them out (R12b-013). A file that
+        // could not be read made nothing, so it stays importable.
+        imported.record(importedFingerprints(item, documents))
         onProgress(MigrationLedger.filesDone(saved), total)
         return saved
     }
@@ -388,6 +405,16 @@ class MigrationImporter(
     }
 
     companion object {
+        /**
+         * The fingerprints of the files [item] brought into the library: none when it made no document, and never one of the files
+         * it lists as failed (R12b-013).
+         */
+        internal fun importedFingerprints(item: MigrationItem, documents: List<DocumentId>): List<String> {
+            if (documents.isEmpty()) return emptyList()
+            val failed = item.failed.toSet()
+            return item.files.filter { it.name !in failed }.mapNotNull { it.fingerprint }
+        }
+
         /** Pictures per import request. A batch is what a killed worker repeats, so it stays small. */
         const val BATCH = 25
 

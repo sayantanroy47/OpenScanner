@@ -131,9 +131,29 @@ class MuPdfDocumentTest {
             list
         }
 
+        /** The cookie each display list was recorded under, by page. */
+        val listCookies = mutableListOf<Pair<Int, Long>>()
+
+        /** When set, a recording reports itself stopped (0), as a cancelled recording does. */
+        var stopRecordings = false
+
+        override fun displayListCancellable(handle: Long, index: Int, cookie: Long): Long = call {
+            listCookies += index to cookie
+            if (stopRecordings) return@call 0L
+            if (!listsAvailable) return@call 0L
+            val list = nextList++
+            listsMade += index to list
+            list
+        }
+
         override fun dropDisplayList(handle: Long, list: Long) {
             call { dropped += list }
         }
+
+        /** The size every list reports, as the native measure would; 0 (unknown) by default. */
+        var listBytes = 0L
+
+        override fun displayListBytes(handle: Long, list: Long): Long = listBytes
 
         override fun newCookie(): Long = call { nextCookie++ }
 
@@ -330,6 +350,22 @@ class MuPdfDocumentTest {
     }
 
     @Test
+    fun a_display_list_is_recorded_under_the_render_cookie_and_a_stopped_one_is_not_kept() = runBlocking {
+        val native = FakeNative()
+        val document = open(native)
+        document.renderTile(request(0))
+        // The recording is stoppable by the render's own cookie, so a cancelled render stops it (R05-013).
+        assertThat(native.listCookies.single().second).isNotEqualTo(0L)
+        native.stopRecordings = true
+        assertThat(document.renderTile(request(1))).isNull()
+        native.stopRecordings = false
+        // The stopped recording was not kept: the next tile of the page records the list again.
+        assertThat(document.renderTile(request(1))).isNotNull()
+        assertThat(native.listsMade.count { it.first == 1 }).isEqualTo(1)
+        document.close()
+    }
+
+    @Test
     fun display_lists_beyond_the_budget_are_dropped_least_recently_used_first() = runBlocking {
         val native = FakeNative(pages = 20)
         val document = open(native)
@@ -339,6 +375,30 @@ class MuPdfDocumentTest {
         // Drawing an old page again records its list again.
         document.renderTile(request(0))
         assertThat(native.listsMade.count { it.first == 0 }).isEqualTo(2)
+        document.close()
+    }
+
+    @Test
+    fun heavy_display_lists_are_budgeted_by_their_bytes() = runBlocking {
+        val native = FakeNative(pages = 6)
+        // Each list holds a quarter of the byte budget, so four are kept, not sixteen (R06b-012).
+        native.listBytes = MuPdfDocument.DISPLAY_LIST_BUDGET_BYTES / 4
+        val document = open(native)
+        for (page in 0 until 6) document.renderTile(request(page))
+        assertThat(native.dropped).hasSize(2)
+        document.close()
+    }
+
+    @Test
+    fun a_list_larger_than_the_whole_budget_is_still_kept_while_it_is_drawn() = runBlocking {
+        val native = FakeNative(pages = 2)
+        native.listBytes = MuPdfDocument.DISPLAY_LIST_BUDGET_BYTES * 3
+        val document = open(native)
+        assertThat(document.renderTile(request(0))).isNotNull()
+        assertThat(document.renderTile(request(0))).isNotNull()
+        // Recorded once and not dropped: the oversized list was kept rather than freed under the tile.
+        assertThat(native.listsMade.count { it.first == 0 }).isEqualTo(1)
+        assertThat(native.dropped).isEmpty()
         document.close()
     }
 

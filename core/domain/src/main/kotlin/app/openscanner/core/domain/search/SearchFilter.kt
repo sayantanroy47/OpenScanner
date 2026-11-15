@@ -65,8 +65,11 @@ sealed interface SearchFilter {
 
     /**
      * Has none of [term] in its title or its text: "without IKEA", "not IKEA", "-IKEA" (A9d-018). The word is matched as the search
-     * folds text (no capitals, no accents) and anywhere inside a word, so "ikea" also leaves out "IKEAs". A subject whose text was
-     * never read is left out, as an amount filter leaves it out.
+     * folds text (no capitals, no accents), and counts only where a word starts with it ([WordText.startsAWord]), so "ikea" also leaves out
+     * "IKEAs" but "rent" leaves out "rental", not "current". A subject whose text was never read is left out, as an amount filter leaves it out.
+     *
+     * [SearchSubject.foundWords] holds the excluded words that start a word of the title or text; the rule is applied where it is read
+     * (NaturalSearch), so this only checks membership.
      */
     data class Exclude(
         val term: String,
@@ -111,6 +114,20 @@ object WordText {
 
     /** [text] lower-cased, with its accents taken off. */
     fun fold(text: String): String = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
+
+    /**
+     * True when [term] starts a word of [folded] (both folded by [fold]): it is at the start of the text, or follows a character that is
+     * neither a letter nor a digit. "rent" starts "rent", "rents" and "rental", not "current" or "parent" (A9d-018).
+     */
+    fun startsAWord(folded: String, term: String): Boolean {
+        if (term.isEmpty()) return false
+        var at = folded.indexOf(term)
+        while (at >= 0) {
+            if (at == 0 || !folded[at - 1].isLetterOrDigit()) return true
+            at = folded.indexOf(term, at + 1)
+        }
+        return false
+    }
 }
 
 /** Reads and reads back money: the amounts a person types, and the amounts printed on a page. */
@@ -152,16 +169,36 @@ object MoneyText {
     private val COUNT_WORD = """(?i:(?:pages?|items?|copies|days?|years?|months?|documents?)\b)"""
 
     /**
-     * A currency-signed number, a number with thousands marks, or a number with a one- or two-digit decimal part. The last two are not
-     * part of a longer dotted run, so a date such as "24.10.2025" or a version such as "1.2.3" is not read as the amount "24.10".
+     * A number grouped in threes by spaces, as French and Czech write thousands ("1 200", "1 200,50"). The separator is any space
+     * separator (`\p{Zs}`: a space, a no-break space, a narrow no-break space). Read only beside a currency sign or code, or after a
+     * total word, so a phone number or a code of digits is not money.
+     */
+    private val SPACE_GROUPED = """\d{1,3}(?:\p{Zs}\d{3})+(?:[.,]\d{1,2})?"""
+
+    /** The currency codes written beside an amount ("EUR 1 200", "1 200 EUR"). */
+    private val CURRENCY_CODE = """(?:EUR|USD|GBP|INR|CHF)"""
+
+    /**
+     * A currency-signed number, a whole number written before its currency sign ("500 €"), a number with thousands marks, or a number with
+     * a one- or two-digit decimal part. The last two are not part of a longer dotted run, so a date such as "24.10.2025" or a version such as
+     * "1.2.3" is not read as the amount "24.10".
      *
      * The fourth form is a whole number that comes straight after a total word ("TOTAL 500", "Amount: 500"). It is not read when it is
      * a year (1900 to 2099), when it is part of a date or a code ("TOTAL 24.10.2025", "TOTAL 2025-01"), or when a count word follows it.
      */
     private val AMOUNT_IN_TEXT = Regex(
-        """[\$£€¥]\s?\d[\d.,]*""" +
+        // A space-grouped number in front of a sign or code: "€ 1 200,50", "EUR 1 200".
+        """(?:[\$£€¥]\s?|\b""" + CURRENCY_CODE + """\s?)""" + SPACE_GROUPED + """(?![\d]|[.,]\d)""" +
+            """|[\$£€¥]\s?\d[\d.,]*""" +
             """|(?<![\d.,])\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?(?![\d]|[.,]\d)""" +
             """|(?<![\d.,])\d+[.,]\d{1,2}(?![\d]|[.,]\d)""" +
+            // A space-grouped number after which a sign or code follows: "1 200,50 €", "1 200 EUR".
+            """|(?<![\d.,])""" + SPACE_GROUPED + """(?![\d]|[.,]\d)(?=\s?(?:[\$£€¥]|""" + CURRENCY_CODE + """\b))""" +
+            // A whole number in front of a currency sign ("500 €", "Paid 1200€"): without this the amount is not read at all.
+            """|(?<![\d.,])\d+(?=\s?[\$£€¥])""" +
+            // A space-grouped number straight after a total word: "TOTAL 1 200,50".
+            """|""" + TOTAL_WORD + """[:=]?[ \t]*(?<![\d.,])""" + SPACE_GROUPED + """(?![\d]|[.,]\d)(?![ \t]*""" +
+            COUNT_WORD + ")" +
             """|""" +
             TOTAL_WORD +
             """[:=]?[ \t]*(?!(?:19|20)\d\d(?!\d))(?<![\d.,])\d+(?![\d]|[.,/\-:]\d)(?![ \t]*""" +

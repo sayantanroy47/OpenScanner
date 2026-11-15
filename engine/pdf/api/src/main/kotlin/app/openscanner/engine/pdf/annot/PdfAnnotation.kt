@@ -88,11 +88,54 @@ enum class ReviewStatus(val pdfState: String) {
     }
 }
 
-/** A file carried by a [AnnotationKind.FILE_ATTACHMENT]: its name, its media type and its bytes. */
-class PdfAttachment(val name: String, val mimeType: String, val bytes: ByteArray) {
+/**
+ * A file carried by a [AnnotationKind.FILE_ATTACHMENT]: its name, its media type and its bytes.
+ *
+ * An attachment made in the app holds its bytes. One read from a file is [deferred]: listing a page reads only its name and type, and
+ * the bytes (a voice comment's audio, often megabytes) are read from the document the first time [bytes] is asked for, so drawing a
+ * page with five voice comments no longer copies all their audio into the heap (R05-017, R06b-010). A caller on a coroutine prefers
+ * [PdfAnnotationDocument.attachmentBytes], which reads them without blocking its thread.
+ */
+class PdfAttachment private constructor(
+    val name: String,
+    val mimeType: String,
+    loaded: ByteArray?,
+    private val loader: (() -> ByteArray?)?,
+) {
+    /** An attachment that holds its [bytes]. */
+    constructor(name: String, mimeType: String, bytes: ByteArray) : this(name, mimeType, bytes, null) {
+        require(bytes.isNotEmpty()) { "An attachment has bytes" }
+    }
+
     init {
         require(name.isNotBlank()) { "An attachment has a name" }
-        require(bytes.isNotEmpty()) { "An attachment has bytes" }
+    }
+
+    @Volatile
+    private var held: ByteArray? = loaded
+
+    /**
+     * The file's bytes. A [deferred] attachment reads them on first use and keeps them; it gives an empty array when they cannot be
+     * read (the document was closed, or the file holds none), and tries again on the next use.
+     */
+    val bytes: ByteArray
+        get() {
+            held?.let { return it }
+            synchronized(this) {
+                held?.let { return it }
+                val read = runCatching { loader?.invoke() }.getOrNull()
+                if (read == null || read.isEmpty()) return ByteArray(0)
+                held = read
+                return read
+            }
+        }
+
+    /** True when [bytes] are in memory, so asking for them reads nothing. */
+    val isLoaded: Boolean get() = held != null
+
+    companion object {
+        /** An attachment whose bytes [load] reads when they are first asked for; [load] gives null when they cannot be read. */
+        fun deferred(name: String, mimeType: String, load: () -> ByteArray?): PdfAttachment = PdfAttachment(name, mimeType, null, load)
     }
 }
 

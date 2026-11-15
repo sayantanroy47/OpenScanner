@@ -46,6 +46,8 @@ data class PlannedFile(
     val name: String,
     val locator: String,
     val sizeBytes: Long,
+    /** What names the source file across imports ([ImportedSources]); null for a plan made before it was kept. */
+    val fingerprint: String? = null,
 )
 
 /**
@@ -102,6 +104,8 @@ data class ScannedFile(
     val sizeBytes: Long,
     val modifiedMillis: Long,
     val format: ImportFormat,
+    /** The file's [ImportedSources] fingerprint, so a second import of the same source leaves it out (R12b-013). */
+    val fingerprint: String? = null,
 )
 
 /** The counts a summary screen shows (FR-LIB-018). */
@@ -114,6 +118,8 @@ data class MigrationSummary(
     val skipped: Int,
     /** Every app a name was recognised from, in the order first seen; several when no one app leads ([app] is then unknown). */
     val apps: List<ScanApp> = emptyList(),
+    /** Files of this source an earlier import already brought in, left out of the counts above (R12b-013). */
+    val alreadyImported: Int = 0,
 )
 
 /**
@@ -188,7 +194,7 @@ object MigrationPlanner {
             title = titleOf(parsed, date, zone, labels),
             app = parsed.app.name,
             createdAtMillis = date,
-            files = listOf(PlannedFile(file.name, file.locator, file.sizeBytes)),
+            files = listOf(PlannedFile(file.name, file.locator, file.sizeBytes, file.fingerprint)),
         )
     }
 
@@ -209,7 +215,7 @@ object MigrationPlanner {
             title = titleOf(parsed, date, zone, labels),
             app = parsed.app.name,
             createdAtMillis = date,
-            files = group.map { PlannedFile(it.name, it.locator, it.sizeBytes) },
+            files = group.map { PlannedFile(it.name, it.locator, it.sizeBytes, it.fingerprint) },
         )
     }
 
@@ -226,9 +232,13 @@ object MigrationPlanner {
      * no date, because a name without one (a camera's `IMG_0001`) is never taken as a page of a scan.
      */
     internal fun scanStamp(name: String, zone: ZoneId): String? {
-        if (ScanNameParser.parse(name, zone).datedAtMillis == null) return null
+        val date = ScanNameParser.parse(name, zone).datedAtMillis ?: return null
         val stem = name.substringBeforeLast('.', name)
-        return stem.replace(pageCounter, "").trim().lowercase().takeIf { it.isNotEmpty() }
+        // The counter goes only when what is left still records the same date: "Scan 2025-10-12" ends in a day, which the counter
+        // pattern would take for one, and every day of a month would then share one stamp.
+        val withoutCounter = stem.replace(pageCounter, "")
+        val kept = if (ScanNameParser.parse(withoutCounter, zone).datedAtMillis == date) withoutCounter else stem
+        return kept.trim().lowercase().takeIf { it.isNotEmpty() }
     }
 
     /** A page counter at the end of a stem: ` (2)`, or a separator and a number such as `_001`. A dot does not count, so a time is kept. */
@@ -247,8 +257,8 @@ object MigrationPlanner {
     }
 }
 
-/** The summary of a plan, as the summary screen shows it. */
-fun MigrationPlan.summary(): MigrationSummary = MigrationSummary(
+/** The summary of a plan, as the summary screen shows it. [alreadyImported] is what [withoutImported] left out. */
+fun MigrationPlan.summary(alreadyImported: Int = 0): MigrationSummary = MigrationSummary(
     app = ScanApp.valueOf(app),
     pdfDocuments = items.count { it.kind == ItemKind.PDF },
     scannedDocuments = items.count { it.kind == ItemKind.PICTURES },
@@ -256,6 +266,7 @@ fun MigrationPlan.summary(): MigrationSummary = MigrationSummary(
     bytes = items.sumOf { item -> item.files.sumOf { it.sizeBytes } },
     skipped = skipped.size,
     apps = items.map { it.app }.filter { it != ScanApp.UNKNOWN.name }.distinct().map { ScanApp.valueOf(it) },
+    alreadyImported = alreadyImported,
 )
 
 /**

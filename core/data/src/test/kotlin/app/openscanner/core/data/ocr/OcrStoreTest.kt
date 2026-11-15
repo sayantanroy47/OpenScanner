@@ -47,6 +47,37 @@ class OcrStoreTest {
         text = text,
     )
 
+    /**
+     * The index is written before the OCR row (R14b). A save whose indexing fails must leave no row, so the page is read again; a row with
+     * no words would stop the backfill from ever reading it.
+     */
+    @Test
+    fun a_failed_index_leaves_no_ocr_row_so_the_page_is_read_again() = runTest {
+        val (_, pageId) = page("Invoice")
+        val failing = OcrStore(
+            db.ocrResults,
+            db.search,
+            db.pages,
+            db.documents,
+            dispatchers,
+            onIndexed = { _, _, _ -> throw java.io.IOException("no space left on device") },
+        )
+
+        val result = failing.save(
+            pageId = pageId,
+            engine = "e",
+            engineVersion = "1",
+            languageTag = "en",
+            resultPath = "/x/ocr.json",
+            meanConfidence = 0.9f,
+            userEdited = false,
+            text = "total due 40 euro",
+        )
+
+        assertThat(result.isSuccess).isFalse()
+        assertThat(db.ocrResults.forPage(pageId)).isNull()
+    }
+
     @Test
     fun saving_the_text_of_a_page_records_it_and_indexes_it_with_the_title_of_its_document() = runTest {
         val (documentId, pageId) = page("Invoice")

@@ -164,6 +164,37 @@ class KitViewModelTest {
     }
 
     @Test
+    fun an_export_that_leaves_a_line_out_names_it_until_it_is_dismissed() = screen { vm ->
+        document("doc-passport", "Passport", pages = 2)
+        kitStore.seedItem(line(0, "Passport photo", "doc-passport"))
+        kitStore.seedItem(
+            KitItemEntity(
+                id = "item-1",
+                kitId = KIT,
+                label = "Visa form",
+                templateKey = null,
+                documentId = null,
+                position = 1,
+                capBytes = null,
+            ),
+        )
+        vm.state.first { it.loaded }
+
+        vm.onAction(KitAction.Export)
+        val made = vm.state.first { it.export != null || it.failed }
+
+        // The file is written without the empty line, and the person is told which line it is missing.
+        assertThat(made.export!!.included).isEqualTo(1)
+        assertThat(made.skipped).containsExactly("Visa form")
+        // Handing the file to the share sheet does not make the notice go: the file is still short of that line.
+        vm.onAction(KitAction.ExportHandled)
+        assertThat(vm.state.first { it.export == null }.skipped).containsExactly("Visa form")
+
+        vm.onAction(KitAction.DismissError)
+        assertThat(vm.state.first { it.skipped.isEmpty() }.skipped).isEmpty()
+    }
+
+    @Test
     fun an_empty_kit_fails_the_export_and_names_no_file() = screen { vm ->
         vm.state.first { it.loaded }
 

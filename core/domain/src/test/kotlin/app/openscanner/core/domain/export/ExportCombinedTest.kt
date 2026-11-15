@@ -138,6 +138,23 @@ class ExportCombinedTest {
         assertThat(File(artifact.path).listFiles()!!.map { it.name }).containsExactly("Lease.pdf", "Receipt.pdf")
     }
 
+    @Test
+    fun a_set_of_page_folders_names_each_page_after_its_document_once() = runTest {
+        store.seed(documents = listOf(doc("memo", title = "Memo", pageCount = 2), doc("note", title = "Note", pageCount = 1)))
+        val pages = PageSource { document, _, _ ->
+            List(document.pageCount) { ExportPage(it, ByteArray(16) { 7 }, 10, 10) }
+        }
+        val pipeline = ExportDocument(ExporterRegistry(listOf(JpegExporter(dispatchers))), temp.store, pages, dispatchers)
+        val memo = SharedDocument(repository.document(DocumentId("memo"))!!, 2)
+        val note = SharedDocument(repository.document(DocumentId("note"))!!, 1)
+
+        val artifact = pipeline.exportSeparate(listOf(memo, note), ExportSpec(ExportFormat.JPG)).getOrThrow()
+
+        // Was "Memo - Memo_001.jpg": the title twice, which a long title took past the 255 bytes a file name may have.
+        assertThat(File(artifact.path).listFiles()!!.map { it.name })
+            .containsExactly("Memo_001.jpg", "Memo_002.jpg", "Note_001.jpg")
+    }
+
     /**
      * Reads each file's page count from its size (2 000 bytes a page), records every assembly, and refuses a file whose first byte is
      * [protectedContent] the way a real editor refuses a password-protected one.

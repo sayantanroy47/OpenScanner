@@ -70,8 +70,18 @@ class DocumentNamingStage(
 
     private suspend fun name(documentId: DocumentId, pages: List<ExtractionPage>, mayRename: Boolean): Boolean {
         val document = documents.document(documentId) ?: return false
-        val extraction = MetadataExtractor.extract(pages, locale(), today())
-        fields.replace(documentId, extraction.fields.values)
+        val read = MetadataExtractor.extract(pages, locale(), today())
+        // A value the person accepted or corrected is settled at SETTLED_CONFIDENCE, which no reading of the text reaches. A new
+        // reading of the same text (every processing run, e.g. after a page is turned) must not overwrite it, so the settled rows
+        // are kept and are the values naming uses.
+        val settled = fields.get(documentId).filter { it.confidence >= SETTLED_CONFIDENCE }
+        val settledByField = settled.associateBy { it.field }
+        fields.replace(documentId, settled + read.fields.values.filter { it.field !in settledByField })
+        val extraction = Extraction(
+            fields = read.fields + settledByField,
+            ungrounded = read.ungrounded,
+            firstLine = read.firstLine,
+        )
         val chosen = policy()
         if (!chosen.enabled || document.titleLocked || !mayRename) {
             clearNameSuggestion(documentId)
@@ -145,3 +155,6 @@ class DocumentNamingStage(
         suggestions?.replacePending(documentId, SuggestionKinds.NAME, emptyList())
     }
 }
+
+/** The confidence a value the person accepted or corrected is kept at; the same as SuggestionActions.SETTLED_CONFIDENCE. */
+private const val SETTLED_CONFIDENCE = 1f

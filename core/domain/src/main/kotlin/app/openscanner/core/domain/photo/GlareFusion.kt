@@ -81,6 +81,18 @@ object GlareFusion {
         return count.toFloat() / (image.width * image.height)
     }
 
+    /**
+     * [shot] at the size [fuse] works at: no more than [MAX_PIXELS], the same shape. A caller that brings each shot to this size as soon
+     * as it is decoded, and lets the full-size one go, holds one full-size picture at a time instead of every shot at full size while
+     * the fusion runs (R02-014); [fuse] then uses the shots as they are.
+     */
+    fun working(shot: PixelImage): PixelImage {
+        val pixels = shot.width.toLong() * shot.height
+        if (pixels <= MAX_PIXELS) return shot
+        val shrink = kotlin.math.sqrt(MAX_PIXELS.toDouble() / pixels)
+        return resize(shot, max(1, (shot.width * shrink).toInt()), max(1, (shot.height * shrink).toInt()))
+    }
+
     /** Combines [shots] (at least two, of the same picture, the first being the one to keep where it is clean). */
     fun fuse(shots: List<PixelImage>): Result {
         if (shots.size < 2) return Result.Refused(Failure.NOT_ENOUGH_SHOTS)
@@ -102,17 +114,22 @@ object GlareFusion {
         val hard = images.map(::glareMask)
         val reach = max(1, min(w, h) / GROW_DIVISOR)
         // Every shot's soft mask is kept for the whole fusion, so each is held as one byte a pixel: a float plane per shot was four
-        // times that, and four shots at the cap added up to the heap a phone does not have.
-        val soft = hard.map { feather(it, w, h, reach) }
+        // times that, and four shots at the cap added up to the heap a phone does not have. The working planes of the feathering
+        // are made once and used for every shot (R02-014): three 24 MB planes a shot were allocated and dropped in turn.
+        val scratch = FeatherScratch(w * h)
+        val soft = hard.map { feather(it, w, h, reach, scratch) }
 
         val shifts = ArrayList<Pair<Int, Int>>()
         shifts += 0 to 0
-        // The reference's full-size plane is the same for every shot it is matched with: made once, when first needed.
-        val referenceFull = lazy(LazyThreadSafetyMode.NONE) { fullSize(images[0], hard[0]) }
+        // The reference's full-size plane is the same for every shot it is matched with: made once, when first needed, and let go
+        // as soon as the last shot is matched, before the fusion's own buffers are made.
+        var referenceFull: Small? = null
+        val reference = { referenceFull ?: fullSize(images[0], hard[0]).also { referenceFull = it } }
         for (i in 1 until images.size) {
-            shifts += register(images[0], hard[0], referenceFull, images[i], hard[i])
+            shifts += register(images[0], hard[0], reference, images[i], hard[i])
                 ?: return Result.Refused(Failure.DO_NOT_MATCH)
         }
+        referenceFull = null
         val gains = (1 until images.size).map { i -> gain(images[0], hard[0], images[i], hard[i], shifts[i]) }
 
         val out = ByteArray(w * h * 3)
@@ -183,10 +200,17 @@ object GlareFusion {
     /** A soft mask's value at [index], 0 to 1. */
     private fun ByteArray.weight(index: Int): Float = (this[index].toInt() and 0xFF) / 255f
 
+    /** The working planes of [feather], made once per fusion and reused for each shot. */
+    private class FeatherScratch(size: Int) {
+        val across = IntArray(size)
+        val grown = BooleanArray(size)
+        val rows = FloatArray(size)
+    }
+
     /** The hard mask grown by [reach] pixels and feathered over the same distance, as a weight 0 to 1, one byte a pixel. */
-    private fun feather(hard: BooleanArray, w: Int, h: Int, reach: Int): ByteArray {
+    private fun feather(hard: BooleanArray, w: Int, h: Int, reach: Int, scratch: FeatherScratch): ByteArray {
         // Grow: a pixel is in when any pixel within `reach` is glare (two separable passes of a running count).
-        val across = IntArray(w * h)
+        val across = scratch.across
         for (y in 0 until h) {
             var count = 0
             for (x in -reach until w) {
@@ -197,7 +221,7 @@ object GlareFusion {
                 if (x >= 0) across[y * w + x] = count
             }
         }
-        val grown = BooleanArray(w * h)
+        val grown = scratch.grown
         for (x in 0 until w) {
             var count = 0
             for (y in -reach until h) {
@@ -208,9 +232,9 @@ object GlareFusion {
                 if (y >= 0) grown[y * w + x] = count > 0
             }
         }
-        // Feather: a box average of the grown mask over the same reach.
-        val soft = FloatArray(w * h)
-        val rows = FloatArray(w * h)
+        // Feather: a box average of the grown mask over the same reach, written straight into the byte mask: no float plane is kept.
+        val soft = ByteArray(w * h)
+        val rows = scratch.rows
         for (y in 0 until h) {
             var sum = 0f
             for (x in -reach until w) {
@@ -228,12 +252,15 @@ object GlareFusion {
                 if (add < h) sum += rows[add * w + x]
                 val drop = y - reach - 1
                 if (drop >= 0) sum -= rows[drop * w + x]
-                if (y >= 0) soft[y * w + x] = (sum / (2 * reach + 1)).coerceIn(0f, 1f)
+                if (y >= 0) {
+                    val at = y * w + x
+                    // The feathered edge never gives back what the hard mask already covers.
+                    val weight = if (hard[at]) 1f else (sum / (2 * reach + 1)).coerceIn(0f, 1f)
+                    soft[at] = (weight * 255f).roundToInt().toByte()
+                }
             }
         }
-        // The feathered edge never gives back what the hard mask already covers.
-        for (i in soft.indices) if (hard[i]) soft[i] = 1f
-        return ByteArray(w * h) { (soft[it] * 255f).roundToInt().toByte() }
+        return soft
     }
 
     // ---- registration -------------------------------------------------------------------------------------------------
@@ -285,7 +312,10 @@ object GlareFusion {
         for (i in grey.indices) if (ok[i]) square += (grey[i] - mean) * (grey[i] - mean)
         val spread = kotlin.math.sqrt(square / n).coerceAtLeast(1.0)
         val scale = (SPREAD / spread).toFloat()
-        return FloatArray(grey.size) { (grey[it] - mean.toFloat()) * scale }
+        // In place: a second full-size float plane per shot was 24 MB at the cap for nothing (R02-014).
+        val offset = mean.toFloat()
+        for (i in grey.indices) grey[i] = (grey[i] - offset) * scale
+        return grey
     }
 
     private fun fullSize(image: PixelImage, hard: BooleanArray): Small {
@@ -304,7 +334,7 @@ object GlareFusion {
         reference: PixelImage,
         referenceHard: BooleanArray,
         /** [reference]'s full-size plane, shared between the shots so it is built once per fusion rather than once per shot. */
-        referenceFull: Lazy<Small>,
+        referenceFull: () -> Small,
         other: PixelImage,
         otherHard: BooleanArray,
     ): Pair<Int, Int>? {
@@ -333,7 +363,7 @@ object GlareFusion {
         costs.sort()
         if (best > costs[costs.size / 2] * VALLEY) return null
         // Refine at full size around the coarse answer, on a grid of every few pixels.
-        val full = referenceFull.value
+        val full = referenceFull()
         val fullOther = fullSize(other, otherHard)
         var fx = bx * scale
         var fy = by * scale

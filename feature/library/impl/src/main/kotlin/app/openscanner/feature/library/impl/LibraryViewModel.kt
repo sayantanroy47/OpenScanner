@@ -493,6 +493,9 @@ class LibraryViewModel(
                     val document = repository.document(action.id)
                     // A trash that failed is not offered for Undo: the snackbar would restore a document that never left the library.
                     val trashed = actions.trash(action.id).isSuccess
+                    // A chosen document that went to Trash is no longer chosen: a bulk action would otherwise reach it from the selection,
+                    // since a card's own Trash works while documents are chosen.
+                    if (trashed) selection.update { it.copy(selected = it.selected - action.id) }
                     lastTrashed.value = if (trashed) listOfNotNull(document) else emptyList()
                     if (!trashed) notify(NoticeKind.FAILED, 0, undo = null)
                 }
@@ -594,6 +597,9 @@ class LibraryViewModel(
                 }
 
                 is LibraryAction.ChangeSort -> {
+                    // The order decides which documents the window shows, so a chosen document it moves out of the window is not left
+                    // chosen where the screen cannot show it (as a filter change does).
+                    selection.update { it.copy(selected = emptyList(), choosing = false) }
                     nav.update { it.copy(sort = action.sort) }
                     viewSettings.update { it.copy(sortKey = action.sort.key.name, descending = action.sort.descending) }
                 }
@@ -622,7 +628,8 @@ class LibraryViewModel(
                 is LibraryAction.TagSelection -> tagSelection(action.add, action.remove)
 
                 is LibraryAction.CreateTag -> {
-                    organize.createTag(action.name)
+                    // The picker's field is cleared as soon as Add is tapped, so a tag that could not be made is said here, not left silent.
+                    if (!organize.createTag(action.name).isSuccess) notify(NoticeKind.FAILED, 0, undo = null)
                 }
 
                 is LibraryAction.MoveSelection -> moveSelection(action.folder)

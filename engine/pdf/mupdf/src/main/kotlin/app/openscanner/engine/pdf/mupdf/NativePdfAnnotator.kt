@@ -23,6 +23,15 @@ internal object NativePdfAnnotator {
      */
     @JvmStatic external fun annotations(handle: Long, index: Int): Array<Any?>
 
+    /**
+     * [annotations] with the bytes of every file attachment left empty (its name and media type are still there), so a page listed for
+     * display does not copy its voice comments' audio into the heap (R05-014). [attachmentOf] reads one when it is needed.
+     */
+    @JvmStatic external fun annotationsWithoutAttachments(handle: Long, index: Int): Array<Any?>
+
+    /** The bytes of the file attachment annotation [id] on page [index]; an empty array when it carries none, null when it cannot be read. */
+    @JvmStatic external fun attachmentOf(handle: Long, index: Int, id: Int): ByteArray?
+
     /** A new annotation of [type] (a pdf subtype number) on page [index]; its object number, or 0 when MuPDF refuses. */
     @JvmStatic external fun create(handle: Long, index: Int, type: Int): Int
 

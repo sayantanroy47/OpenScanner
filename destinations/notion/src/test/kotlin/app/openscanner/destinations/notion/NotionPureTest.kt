@@ -81,6 +81,15 @@ class NotionBlocksTest {
     }
 
     @Test
+    fun aLongTextIsCutSoTheRequestStaysUnderNotionsLimit() {
+        // A 500,000-character text, as one long line and as many lines: the blocks together stay under Notion's 500 KB request body.
+        val oneLine = NotionBlocks.textBlocks("a".repeat(500_000), slots = 97)
+        val manyLines = NotionBlocks.textBlocks(List(5_000) { "line $it " + "b".repeat(90) }.joinToString("\n"), slots = 97)
+        assertThat(oneLine.sumOf { it.toString().length }).isLessThan(500_000)
+        assertThat(manyLines.sumOf { it.toString().length }).isLessThan(500_000)
+    }
+
+    @Test
     fun factsLineNamesOnlyWhatIsKnown() {
         assertThat(NotionBlocks.factsLine("id_card", 2, listOf("tax", "home")))
             .isEqualTo("Type: id card · 2 pages · Tags: tax, home")

@@ -5,15 +5,17 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.UprightBitmap
+import app.openscanner.core.domain.convert.withResolution
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.PaperPreset
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.math.roundToInt
 
 /**
  * One JPEG per page (FR-SND-001).
@@ -21,7 +23,7 @@ import java.util.zip.ZipOutputStream
  * A multi-page JPG export is a folder of files, so the artifact this returns is the directory and the
  * share sheet hands out every file in it. The bytes are the pages' own JPEGs: re-encoding an
  * already-compressed scan would only lose quality, which is why `quality` is ignored here rather
- * than silently applied.
+ * than silently applied. Only the resolution in the JFIF header is filled in ([printDpi]), so the page prints at its size.
  */
 class JpegExporter(
     private val dispatchers: AppDispatchers,
@@ -33,6 +35,8 @@ class JpegExporter(
             out.fd.sync()
         }
     },
+    /** The paper a page that names none is printed on, which its resolution is worked out from (see [printDpi]). */
+    private val regionPaper: () -> PaperPreset = RegionPaper::default,
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.JPG
 
@@ -51,9 +55,11 @@ class JpegExporter(
 
         // The folder is written beside its destination and renamed into place, so a write that fails part-way leaves no
         // folder of some of the pages (M1 1.11-08).
+        val paper = regionPaper()
         AtomicDirectory.write(directory) { staging ->
             pages.forEachIndexed { position, page ->
-                writeFile(File(staging, "${stem}_${(position + 1).toString().padStart(3, '0')}.jpg"), page.jpeg)
+                val bytes = withResolution(page.jpeg, printDpi(page, spec, paper))
+                writeFile(File(staging, "${stem}_${(position + 1).toString().padStart(3, '0')}.jpg"), bytes)
             }
         }
         val total = directory.listFiles().orEmpty().sumOf { it.length() }
@@ -74,6 +80,8 @@ class JpegExporter(
  */
 class PngExporter(
     private val dispatchers: AppDispatchers,
+    /** The paper a page that names none is printed on, which its resolution is worked out from (see [printDpi]). */
+    private val regionPaper: () -> PaperPreset = RegionPaper::default,
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.PNG
 
@@ -93,21 +101,26 @@ class PngExporter(
         // Written beside its destination and renamed into place, as a JPG folder is: a failure part-way leaves no folder of some pages.
         // The fill is not a suspend block, so the export's own context is taken here and checked before each page is decoded.
         val export = currentCoroutineContext()
+        val paper = regionPaper()
         AtomicDirectory.write(directory) { staging ->
             pages.forEachIndexed { position, page ->
                 export.ensureActive()
                 val bitmap = UprightBitmap.decode(page.jpeg) ?: throw ExportException("export_decode_failed")
-                try {
+                val png = try {
                     bitmap.setHasAlpha(false)
-                    FileOutputStream(File(staging, "${stem}_${(position + 1).toString().padStart(3, '0')}.png")).use { out ->
-                        if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, PNG_IGNORED_QUALITY, out)) {
+                    java.io.ByteArrayOutputStream().use { buffer ->
+                        if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, PNG_IGNORED_QUALITY, buffer)) {
                             throw ExportException("export_encode_failed")
                         }
-                        out.flush()
-                        out.fd.sync()
+                        buffer.toByteArray()
                     }
                 } finally {
                     bitmap.recycle()
+                }
+                FileOutputStream(File(staging, "${stem}_${(position + 1).toString().padStart(3, '0')}.png")).use { out ->
+                    out.write(withResolution(png, printDpi(page, spec, paper)))
+                    out.flush()
+                    out.fd.sync()
                 }
             }
         }
@@ -132,10 +145,12 @@ class PngExporter(
  *
  * `STORED` rather than `DEFLATED`, because JPEG data does not compress: deflating it spends CPU and
  * battery for a fraction of a percent. The ZIP's own container overhead is what the entry headers
- * cost, and a stored entry is also what makes the archive's contents byte-identical to the pages.
+ * cost, and a stored entry keeps the archive's pictures the pages' own, with only their resolution filled in ([printDpi]).
  */
 class ZipExporter(
     private val dispatchers: AppDispatchers,
+    /** The paper a page that names none is printed on, which its resolution is worked out from (see [printDpi]). */
+    private val regionPaper: () -> PaperPreset = RegionPaper::default,
 ) : Exporter {
     override val format: ExportFormat = ExportFormat.ZIP
 
@@ -151,19 +166,25 @@ class ZipExporter(
             FilenameTemplate.resolve(spec.filename ?: FilenameTemplate.DEFAULT, document, pages.size),
         )
 
+        val paper = regionPaper()
         AtomicFile.write(target) { temp ->
             FileOutputStream(temp).use { fileOut ->
                 ZipOutputStream(fileOut).use { zip ->
-                    zip.setLevel(Deflater.NO_COMPRESSION)
                     pages.forEachIndexed { position, page ->
                         val name = "${stem}_${(position + 1).toString().padStart(3, '0')}.jpg"
+                        val bytes = withResolution(page.jpeg, printDpi(page, spec, paper))
                         val entry = ZipEntry(name).apply {
                             // A fixed timestamp keeps the archive deterministic for the same input, which
                             // is what the export cache and the reproducibility check rely on.
                             time = DETERMINISTIC_TIME
+                            // Stored as it is: deflate at level 0 still wrapped each 64 KB in a block header and a data descriptor.
+                            method = ZipEntry.STORED
+                            size = bytes.size.toLong()
+                            compressedSize = bytes.size.toLong()
+                            crc = java.util.zip.CRC32().apply { update(bytes) }.value
                         }
                         zip.putNextEntry(entry)
-                        zip.write(page.jpeg)
+                        zip.write(bytes)
                         zip.closeEntry()
                     }
                     // Synced inside: closing the zip closes the file under it, and syncing a closed file threw
@@ -187,6 +208,23 @@ class ZipExporter(
         const val DETERMINISTIC_TIME = 1_577_836_800_000L
     }
 }
+
+/**
+ * The resolution a page's picture prints at, in dots per inch: its pixels over the paper its PDF page is (see [pageSizeInPoints]), so
+ * an A4 scan saved as a JPG or PNG prints as A4 rather than at the viewer's guess of 72 or 96 DPI, which makes it three or four times
+ * too large. The picture fits inside the paper, so the larger of the two axes' resolutions is the one it is printed at. 0 when the
+ * page has no size, and then the picture is written as it is.
+ */
+internal fun printDpi(page: ExportPage, spec: ExportSpec, regionPaper: PaperPreset): Int {
+    if (page.widthPx <= 0 || page.heightPx <= 0) return 0
+    val (widthPt, heightPt) = pageSizeInPoints(page, spec.pageSize, regionPaper)
+    if (widthPt <= 0f || heightPt <= 0f) return 0
+    val across = page.widthPx / (widthPt / POINTS_PER_INCH)
+    val down = page.heightPx / (heightPt / POINTS_PER_INCH)
+    return maxOf(across, down).roundToInt()
+}
+
+private const val POINTS_PER_INCH = 72f
 
 /**
  * A JPEG written a band of rows at a time (M1 1.11-12); `JpegStreamWriter` in production. An interface because the encoder is
@@ -220,6 +258,8 @@ interface BandWriter : java.io.Closeable {
  */
 class LongImageExporter(
     private val dispatchers: AppDispatchers,
+    /** The paper a page that names none is printed on, which the picture's resolution is worked out from (see [printDpi]). */
+    private val regionPaper: () -> PaperPreset = RegionPaper::default,
     /** The banded encoder; null keeps the whole-bitmap path and its page limit. */
     private val banded: BandedJpeg? = null,
 ) : Exporter {
@@ -276,6 +316,7 @@ class LongImageExporter(
                     out.flush()
                     out.fd.sync()
                 }
+                markResolution(temp, longImageDpi(pages, spec, 1.0))
             }
         } finally {
             // The stitched picture is the largest allocation of the export: it is freed whether or not the file was written.
@@ -362,6 +403,7 @@ class LongImageExporter(
                 }
                 if (!writer.finish()) throw ExportException("export_encode_failed")
             }
+            markResolution(temp, longImageDpi(pages, spec, scale))
         }
         val stem = FilenameTemplate.sanitise(
             FilenameTemplate.resolve(spec.filename ?: FilenameTemplate.DEFAULT, document, pages.size),
@@ -375,6 +417,29 @@ class LongImageExporter(
         )
     }
 
+    /**
+     * The resolution the long image prints at: the widest page's own ([printDpi]), times the scale the pages were drawn at, so the strip
+     * prints at the width of the pages it is made of.
+     */
+    private fun longImageDpi(pages: List<ExportPage>, spec: ExportSpec, scale: Double): Int {
+        val widest = pages.maxBy { it.widthPx }
+        return (printDpi(widest, spec, regionPaper()) * scale).roundToInt()
+    }
+
+    /** Writes [dpi] into the JFIF header of the JPEG [file], in place; a file with no JFIF header, or one already marked, is left. */
+    private fun markResolution(file: File, dpi: Int) {
+        if (dpi <= 0) return
+        java.io.RandomAccessFile(file, "rw").use { raf ->
+            val head = ByteArray(JFIF_HEAD_BYTES)
+            if (raf.length() < head.size) return
+            raf.readFully(head)
+            val marked = withResolution(head, dpi)
+            if (marked.contentEquals(head)) return
+            raf.seek(0)
+            raf.write(marked)
+        }
+    }
+
     private fun decode(jpeg: ByteArray, maxEdge: Int = 0): android.graphics.Bitmap =
         app.openscanner.core.common.UprightBitmap.decode(jpeg, maxEdge)
             ?: throw ExportException("export_decode_failed")
@@ -386,6 +451,9 @@ class LongImageExporter(
          * out-of-memory kill.
          */
         const val MAX_PAGES = 25
+
+        /** Enough of a JPEG's start to hold its JFIF header and its density fields. */
+        const val JFIF_HEAD_BYTES = 20
         const val GAP_PX = 8
 
         /** 64 megapixels is a 256 MB bitmap: the most a phone can be asked for with any confidence. */

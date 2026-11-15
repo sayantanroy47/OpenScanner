@@ -36,8 +36,10 @@ class RoomVersionStore(
     override suspend fun delete(versionId: String): Unit = withContext(dispatchers.io) { dao.delete(versionId) }
 
     override suspend fun documentIds(): List<String> = withContext(dispatchers.io) {
-        dao.all().map { it.documentId }.distinct()
+        dao.documentIds()
     }
+
+    override suspend fun totalBytes(): Long = withContext(dispatchers.io) { dao.totalBytes() }
 
     private fun VersionEntity.toRecord(): VersionRecord = VersionRecord(
         id = id,

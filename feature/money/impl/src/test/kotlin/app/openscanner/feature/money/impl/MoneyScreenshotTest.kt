@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.money.impl
 
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
 import kotlinx.coroutines.flow.flowOf
@@ -124,7 +125,7 @@ class MoneyScreenshotTest(
     fun reportWithTotalsAndTheReceiptsSwitch() {
         val fixture = LedgerFixture(today)
         runBlocking { fixture.add(LocalDate.of(2026, 10, 2), 1250, vendor = "Rail") }
-        val viewModel = ReportViewModel(fixture.expenses, FakeMoneyUseCases(), today = { today })
+        val viewModel = ReportViewModel(fixture.expenses, FakeMoneyUseCases(), handle = SavedStateHandle(), today = { today })
         screenshot.setContent { ReportScreen(viewModel = viewModel, onBack = {}) }
         screenshot.capture("money_report_totals")
     }
@@ -171,6 +172,7 @@ class MoneyScreenshotTest(
             ),
             documentList = flowOf(emptyList()),
             actions = FakeMoneyUseCases(),
+            handle = SavedStateHandle(),
         )
         screenshot.setContent { WarrantyEditorScreen(viewModel = viewModel, onDone = {}) }
         screenshot.capture("money_warranty_new")

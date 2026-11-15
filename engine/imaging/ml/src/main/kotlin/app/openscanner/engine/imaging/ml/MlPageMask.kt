@@ -28,7 +28,7 @@ class PageMaskAnswer(
 )
 
 /**
- * The page-mask model (S4, `page_mask_v1`): the whole picture squashed to [SIZE] x [SIZE] grayscale in, a [MASK] x [MASK] page mask,
+ * The page-mask model (S4, now `page_mask_v2`, S8): the whole picture squashed to [SIZE] x [SIZE] grayscale in, a [MASK] x [MASK] page mask,
  * a corner head and a presence logit out. It only looks at stills, never at the preview ([MlStillJudge]).
  *
  * Opened on first use; a file that fails its hash, or [MAX_TRANSIENT_FAILURES] failed runs in a row, turn it off for the rest of
@@ -121,7 +121,12 @@ object MlStillJudge {
     /** Which outline won, for the timing log and the tests. */
     enum class Pick { MASK, HEAD, REGRESSOR, NONE }
 
-    class Judged(val detection: Detection, val pick: Pick)
+    /**
+     * [spread]: the largest distance, as a fraction of the picture, from the chosen outline's corners to those of any other outline
+     * that took part (S8). When the mask's fit, its corner head and page_corners_v3 point at the same page they agree to a pixel or
+     * two; when they do not, the still is one the first look was unsure of. 0 with only one outline.
+     */
+    class Judged(val detection: Detection, val pick: Pick, val spread: Float = 0f)
 
     /** The judged outline for a [width] x [height] picture from [mask] and the regressor's [regressor] answer. */
     fun pick(mask: PageMaskAnswer, regressor: Detection, width: Int, height: Int): Judged {
@@ -148,19 +153,28 @@ object MlStillJudge {
             }
         }
         val confidence = maxOf(mask.presence, if (regressor.isUsable) regressor.confidence else 0f)
-        return Judged(Detection(best.second, confidence, DetectionSource.ML), best.first)
+        val spread = candidates.filter { it !== best }.maxOfOrNull { (_, other) ->
+            best.second.points.zip(other.points).maxOf { (a, b) -> kotlin.math.hypot(a.x - b.x, a.y - b.y) }
+        } ?: 0f
+        return Judged(Detection(best.second, confidence, DetectionSource.ML), best.first, spread)
     }
 
     private fun Point.clamped() = Point(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
 }
 
-/** The page-mask model the still path ships with (docs/models.md; trained by `tools/train/page_mask/segtrain.py`). */
+/**
+ * The page-mask model the still path ships with (docs/models.md; trained by `tools/train/page_mask/segtrain.py`).
+ *
+ * page_mask_v2 (S8, round 4) replaced v1: the same network 1.25 times as wide, trained 40,000 steps with light, contrast, blur and
+ * noise added on the GPU, on the same credited photographs. It judges both looks at a still (the first and the re-detection on the
+ * crop, `StillOutline`), which v1 did not gain from. 3.53 MB (v1 2.32 MB), about twice v1's time per run.
+ */
 object PageMaskModel {
-    const val ASSET_PATH = "models/detector/page_mask_v1.onnx"
+    const val ASSET_PATH = "models/detector/page_mask_v2.onnx"
 
     /** The hash of the shipped file; `MlPageMaskTest` fails if the asset and this value disagree. */
     val SPEC = ModelSpec(
-        id = "page_mask_v1",
-        sha256 = "6d7c8dfd0a4647a2478f4f621db93f64cb78bc1344562e8e4d5a1c8e6381c020",
+        id = "page_mask_v2",
+        sha256 = "28bddde88dbd9096917f9a06241332d0c9a44c3bd49871fd910c5b3c5f6af9c9",
     )
 }

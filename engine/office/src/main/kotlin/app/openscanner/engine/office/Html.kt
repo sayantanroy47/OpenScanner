@@ -69,7 +69,7 @@ object HtmlWriter {
                 BlockKind.FIGURE -> {
                     val picture = page.pictures[blockIndex]
                     if (picture != null) {
-                        val src = "data:image/png;base64," + Base64.getEncoder().encodeToString(picture.png)
+                        val src = "data:" + picture.mimeType + ";base64," + Base64.getEncoder().encodeToString(picture.png)
                         val alt = OfficeText.plainText(block).ifEmpty { "Figure" }
                         out.append("<figure><img src=\"").append(Xml.text(src)).append("\" alt=\"")
                             .append(Xml.text(alt)).append("\"></figure>\n")

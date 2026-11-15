@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,14 +79,14 @@ fun RecipeRunContent(
             return@Column
         }
         if (run != null) {
-            Column(
+            // Lazy: a batch of hundreds of documents composes only the rows on screen, and each progress update does not recompose them all.
+            LazyColumn(
                 Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 8.dp),
             ) {
-                ProgressSummary(run = run)
-                run.items.forEach { item -> ItemRow(item = item) }
+                item(key = "summary") { ProgressSummary(run = run) }
+                items(run.items, key = { it.documentId }) { item -> ItemRow(item = item) }
             }
         }
     }

@@ -112,11 +112,19 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         compression: PdfCompression?,
+    ): OsResult<Long> = predictCompression(documentId, password, info, compression, onProgress = null)
+
+    override suspend fun predictCompression(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression?,
+        onProgress: PageProgress?,
     ): OsResult<Long> = withContext(dispatchers.io) {
         val title = titleOf(documentId) ?: return@withContext missing()
         val source = sourceOf(documentId, password, info) ?: return@withContext missingFor<Long>(documentId)
         try {
-            OsResult.success(predictor.predict(source, title, compression))
+            OsResult.success(predictor.predict(source, title, compression, onProgress))
         } catch (error: SizePredictionException) {
             fail<Long>(REASON_PREDICTION)
         }
@@ -230,7 +238,15 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         compression: PdfCompression,
-    ): OsResult<Unit> = withContext(dispatchers.io) { runCompressInPlace(documentId, password, info, compression) }
+    ): OsResult<Unit> = compressInPlace(documentId, password, info, compression, onProgress = null)
+
+    override suspend fun compressInPlace(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression,
+        onProgress: PageProgress?,
+    ): OsResult<Unit> = withContext(dispatchers.io) { runCompressInPlace(documentId, password, info, compression, onProgress) }
 
     // ---------------------------------------------------------------- the work
 
@@ -244,7 +260,15 @@ class PdfToolActions(
         val own = ownOnly(pages, documentId)
         if (!PagePlan.isValid(info.pageCount, own)) return fail(REASON_EDIT_INVALID)
         val file = repository.pdfFile(documentId) ?: return missingFor(documentId)
-        return PdfFileLocks.of(file).withLock { editPagesLocked(documentId, file, password, info, own, pages, onProgress) }
+        return PdfFileLocks.of(file).withLock {
+            // Another screen may have saved the file since this one read it, so the page numbers are checked against the file as it is now.
+            val now = when (val opened = editor.inspect(file.absolutePath, password)) {
+                is PdfOpenResult.Opened -> opened.info
+                else -> return@withLock fail<Unit>(openFailure(opened))
+            }
+            if (!PagePlan.isValid(now.pageCount, own)) return@withLock fail<Unit>(REASON_EDIT_INVALID)
+            editPagesLocked(documentId, file, password, now, own, pages, onProgress)
+        }
     }
 
     /** The page edit itself, run under the file's lock: no other write of the file runs while it is saved. */
@@ -359,9 +383,10 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         compression: PdfCompression,
+        onProgress: PageProgress?,
     ): OsResult<Unit> {
         val file = repository.pdfFile(documentId) ?: return missingFor(documentId)
-        return PdfFileLocks.of(file).withLock { compressInPlaceLocked(documentId, file, password, info, compression) }
+        return PdfFileLocks.of(file).withLock { compressInPlaceLocked(documentId, file, password, info, compression, onProgress) }
     }
 
     private suspend fun compressInPlaceLocked(
@@ -370,6 +395,7 @@ class PdfToolActions(
         password: String?,
         info: PdfInfo,
         compression: PdfCompression,
+        onProgress: PageProgress?,
     ): OsResult<Unit> {
         val title = titleOf(documentId) ?: return missing()
         if (info.encrypted) return fail(REASON_ENCRYPTED_REWRITE)
@@ -381,10 +407,18 @@ class PdfToolActions(
             sources = listOf(PdfSource(file.absolutePath, password, allPageList(info))),
             bookmarks = info.bookmarks,
             compression = compression,
+            onPage = onProgress,
         )
-        return when (val written = editor.assemble(assembly)) {
-            is PdfWriteResult.Written -> replaceWhole(documentId, work, info.pageCount)
-            is PdfWriteResult.Failed -> fail(written.reasonKey)
+        onProgress?.invoke(0, info.pageCount)
+        return try {
+            when (val written = editor.assemble(assembly)) {
+                is PdfWriteResult.Written -> replaceWhole(documentId, work, info.pageCount)
+                is PdfWriteResult.Failed -> fail(written.reasonKey)
+            }
+        } finally {
+            // The original is replaced only by a whole copy (replaceWhole moves it, so nothing is left here then). A copy that was
+            // stopped or failed is removed, and the original is as it was.
+            work.delete()
         }
     }
 
@@ -451,7 +485,19 @@ class PdfToolActions(
         if (decided.errorOrNull() != null) return fail(reasonOf(decided))
         var measured = 0
         val plan = try {
-            SplitPlanner.plan(mode, info) { page ->
+            SplitPlanner.plan(
+                mode,
+                info,
+                // Two pages measured as one file: its fixed part is counted once, which is how a part's size is estimated (SplitPlanner).
+                pairBytes = { first, second ->
+                    val pair = PdfSource(
+                        file.absolutePath,
+                        password,
+                        listOf(PdfSourcePage(first, info.pages[first].rotation), PdfSourcePage(second, info.pages[second].rotation)),
+                    )
+                    predictor.predict(pair, title, compression = null)
+                },
+            ) { page ->
                 val single = PdfSource(file.absolutePath, password, listOf(PdfSourcePage(page, info.pages[page].rotation)))
                 predictor.predict(single, title, compression = null).also {
                     // A split by size measures every page before it writes anything, so the pages measured count as progress.

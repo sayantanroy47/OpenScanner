@@ -4,6 +4,7 @@ package app.openscanner.feature.idphoto.impl
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.idphoto.IdPhotoExporter
+import app.openscanner.core.domain.idphoto.IdPhotoGeometry
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
 import app.openscanner.core.domain.imaging.PageRenderer
 import app.openscanner.core.domain.imaging.PipelineStep
@@ -18,10 +19,12 @@ import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.imaging.PixelCodec
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.engine.imaging.PixelImage
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -100,7 +103,7 @@ class IdPhotoViewModelTest {
 
     private suspend fun viewModel(): IdPhotoViewModel {
         val (document, id) = page()
-        return IdPhotoViewModel(document, id, maker)
+        return IdPhotoViewModel(document, id, SavedStateHandle(), maker)
     }
 
     @Test
@@ -129,12 +132,48 @@ class IdPhotoViewModelTest {
         assertThat(vm.uiState.value.centreY).isEqualTo(0f)
 
         repeat(40) { vm.onAction(IdPhotoAction.Zoom(2f)) }
-        assertThat(vm.uiState.value.zoom).isAtMost(8f)
+        // Forty doublings reach the ceiling, which is the geometry's limit (raised from 8 for faces framed from their box), and stop there.
+        assertThat(vm.uiState.value.zoom).isWithin(1e-3f).of(IdPhotoGeometry.MAX_ZOOM)
 
         vm.onAction(IdPhotoAction.SelectPreset("canada_passport"))
         assertThat(vm.uiState.value.preset!!.id).isEqualTo("canada_passport")
         vm.onAction(IdPhotoAction.SelectPreset("no_such_preset"))
         assertThat(vm.uiState.value.preset!!.id).isEqualTo("canada_passport")
+    }
+
+    @Test
+    fun the_frame_draws_the_chosen_background_before_make() = runTest {
+        val vm = viewModel()
+
+        vm.onAction(IdPhotoAction.SetBackground(BackgroundOption.WHITE))
+        // The preview is made off the main thread, so the test waits for it to reach the state (R11b-007).
+        val shown = vm.uiState.first { it.framePreview?.background == BackgroundOption.WHITE }.framePreview!!
+
+        assertThat(shown.presetId).isEqualTo(vm.uiState.value.presetId)
+        assertThat(shown.image.width).isAtMost(1024)
+    }
+
+    @Test
+    fun the_preset_background_sheet_and_placement_come_back_with_the_handle_after_a_process_death() = runTest {
+        val (document, id) = page()
+        val handle = SavedStateHandle()
+        val first = IdPhotoViewModel(document, id, handle, maker)
+        first.onAction(IdPhotoAction.SelectPreset("canada_passport"))
+        first.onAction(IdPhotoAction.SetBackground(BackgroundOption.LIGHT_BLUE))
+        first.onAction(IdPhotoAction.SetSheet(SheetOption.A4))
+        first.onAction(IdPhotoAction.Zoom(2f))
+        first.onAction(IdPhotoAction.Move(0.1f, 0f))
+        val kept = first.uiState.value
+
+        // A new ViewModel on the same handle is what the process death leaves behind: the choices come back, and the placement too.
+        val after = IdPhotoViewModel(document, id, handle, maker)
+        val restored = after.uiState.value
+        assertThat(restored.presetId).isEqualTo("canada_passport")
+        assertThat(restored.background).isEqualTo(BackgroundOption.LIGHT_BLUE)
+        assertThat(restored.sheet).isEqualTo(SheetOption.A4)
+        assertThat(restored.zoom).isEqualTo(kept.zoom)
+        assertThat(restored.centreX).isEqualTo(kept.centreX)
+        assertThat(restored.centreY).isEqualTo(kept.centreY)
     }
 
     @Test
@@ -209,7 +248,7 @@ class IdPhotoViewModelTest {
             temp.store,
             dispatchers,
         )
-        val vm = IdPhotoViewModel(document, id, broken)
+        val vm = IdPhotoViewModel(document, id, SavedStateHandle(), broken)
         vm.onAction(IdPhotoAction.SelectPreset("canada_passport"))
 
         vm.onAction(IdPhotoAction.Make)
@@ -224,7 +263,7 @@ class IdPhotoViewModelTest {
     @Test
     fun a_page_that_cannot_be_read_says_so() = runTest {
         val document = repository.create(title = "Gone", isDraft = false)
-        val vm = IdPhotoViewModel(document.id, Ids.page(), maker)
+        val vm = IdPhotoViewModel(document.id, Ids.page(), SavedStateHandle(), maker)
 
         assertThat(vm.uiState.value.loading).isFalse()
         assertThat(vm.uiState.value.message).isEqualTo(IdPhotoMessage.COULD_NOT_READ)

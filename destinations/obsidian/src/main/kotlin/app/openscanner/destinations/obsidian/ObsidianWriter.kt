@@ -2,9 +2,11 @@
 package app.openscanner.destinations.obsidian
 
 import app.openscanner.feature.sendto.api.ConflictPolicy
+import app.openscanner.feature.sendto.api.FolderUnavailableException
 import app.openscanner.feature.sendto.api.ReasonKeys
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
+import app.openscanner.feature.sendto.api.isOutOfSpace
 import java.io.IOException
 import java.io.OutputStream
 import kotlin.time.Instant
@@ -37,8 +39,12 @@ internal object ObsidianWriter {
         } catch (permission: SecurityException) {
             // The grant on the vault was revoked, or never given: the person has to choose the folder again.
             UploadResult.Failed(ReasonKeys.FOLDER_PERMISSION_LOST)
+        } catch (gone: FolderUnavailableException) {
+            // The vault's folder is no longer there (an SD card removed, its root gone): the person chooses it again.
+            UploadResult.Failed(ReasonKeys.FOLDER_GONE)
         } catch (io: IOException) {
-            UploadResult.Retry(ReasonKeys.FOLDER_WRITE_FAILED)
+            // A full phone is not cured by trying again: the person frees space and sends again.
+            if (isOutOfSpace(io)) UploadResult.Failed(ReasonKeys.FOLDER_STORAGE_FULL) else UploadResult.Retry(ReasonKeys.FOLDER_WRITE_FAILED)
         }
     }
 
@@ -223,7 +229,12 @@ internal object ObsidianWriter {
     }
 
     /** The name a Replace's new copy has while the old file is still there: a hidden name that no other file takes. */
-    private fun temporaryNameOf(name: String): String = ".$name.partial"
+    private fun temporaryNameOf(name: String): String {
+        // The extension stays last: a document provider adds the MIME type's extension to a name that does not end in it, so ".x.pdf.partial"
+        // would be stored as ".x.pdf.partial.pdf" and never found again by its name.
+        val dot = name.lastIndexOf('.')
+        return if (dot > 0) ".${name.substring(0, dot)}.partial${name.substring(dot)}" else ".$name.partial"
+    }
 
     private sealed interface Written {
         class Named(val name: String) : Written

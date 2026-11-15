@@ -37,7 +37,7 @@ object StorageClassifier {
         // A scratch file a crash left behind keeps the name of the file it was making, so it is checked first.
         name.endsWith(".tmp") -> Kind.OTHER
         name.startsWith("original.") -> Kind.ORIGINAL
-        name.startsWith("render_") || isThumbName(name) -> Kind.CACHE
+        isRenderName(name) || isThumbName(name) -> Kind.CACHE
         name == "ocr.json" || name == "table.json" -> Kind.TEXT
         else -> Kind.OTHER
     }
@@ -73,7 +73,17 @@ object StorageClassifier {
     }
 
     /** Whether a file is one the render cache wrote, and so one the manager may clear: a render, not a thumbnail. */
-    fun isRenderCache(file: File): Boolean = file.isFile && file.name.startsWith("render_")
+    fun isRenderCache(file: File): Boolean = file.isFile && isRenderName(file.name)
+
+    /**
+     * A render the cache keeps by name: a full render (`render_…`) or a partial one, which is kept under its own name so that no cache
+     * lookup matches it (`partial-render_…`). A scratch file of a render still being written (`….tmp`) is not one: deleting it fails
+     * the write that owns it, and that write is not the cache's to end.
+     */
+    fun isRenderName(name: String): Boolean =
+        !name.endsWith(".tmp") && (name.startsWith("render_") || name.startsWith(PARTIAL_RENDER_PREFIX))
+
+    private const val PARTIAL_RENDER_PREFIX = "partial-render_"
 
     /** Pages are `pages/{pageId}/{file}`, which is three segments. */
     private const val PAGE_FILE_DEPTH = 3

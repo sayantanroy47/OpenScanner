@@ -6,9 +6,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.DEFAULT_ARGS_KEY
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
+import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import dev.zacsweers.metrox.viewmodel.MetroViewModelFactory
@@ -95,7 +101,31 @@ inline fun <reified VM : ViewModel> osViewModel(key: String? = null): VM = metro
 inline fun <reified VM : ViewModel> osAssistedViewModel(
     extras: CreationExtras,
     key: String? = null,
-): VM = assistedMetroViewModel<VM>(extras = extras, key = key)
+): VM = assistedMetroViewModel<VM>(extras = withSavedStateOwner(extras), key = key)
+
+/**
+ * [extras] with the saved-state owner of the entry being shown added, so an assisted ViewModel can ask for a saved-state handle
+ * (`extras.createSavedStateHandle()`).
+ *
+ * A screen builds its own [CreationExtras] to carry its runtime argument, and those replace the defaults the entry would have
+ * supplied: the saved-state registry owner and the ViewModel store owner were not in them. The first ViewModels to keep their
+ * state across process death (Review, Page organise, Merge, ID photo) then failed on their first use, on a device only, with
+ * "CreationExtras must have a value by SAVED_STATE_REGISTRY_OWNER_KEY": a unit test hands the handle in directly and never
+ * walks this path. The owner comes from the navigation entry (`rememberViewModelStoreNavEntryDecorator`), or from the activity
+ * where a screen is shown outside one. Keys the screen set itself are kept.
+ */
+@Composable
+fun withSavedStateOwner(extras: CreationExtras): CreationExtras {
+    val owner = LocalViewModelStoreOwner.current
+    val defaults = (owner as? HasDefaultViewModelProviderFactory)?.defaultViewModelCreationExtras ?: return extras
+    return remember(extras, owner) {
+        MutableCreationExtras(extras).apply {
+            if (extras[SAVED_STATE_REGISTRY_OWNER_KEY] == null) defaults[SAVED_STATE_REGISTRY_OWNER_KEY]?.let { set(SAVED_STATE_REGISTRY_OWNER_KEY, it) }
+            if (extras[VIEW_MODEL_STORE_OWNER_KEY] == null) defaults[VIEW_MODEL_STORE_OWNER_KEY]?.let { set(VIEW_MODEL_STORE_OWNER_KEY, it) }
+            if (extras[DEFAULT_ARGS_KEY] == null) defaults[DEFAULT_ARGS_KEY]?.let { set(DEFAULT_ARGS_KEY, it) }
+        }
+    }
+}
 
 /**
  * A ViewModel this screen builds itself, for the dependencies a graph cannot hold.

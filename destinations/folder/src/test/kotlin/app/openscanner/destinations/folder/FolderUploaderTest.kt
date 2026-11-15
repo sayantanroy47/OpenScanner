@@ -3,8 +3,10 @@ package app.openscanner.destinations.folder
 
 import app.openscanner.core.common.sha256Hex
 import app.openscanner.feature.sendto.api.ConflictPolicy
+import app.openscanner.feature.sendto.api.FolderUnavailableException
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
+import app.openscanner.feature.sendto.api.isOutOfSpace
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -173,6 +175,45 @@ class FolderUploaderTest {
         val store = MemoryStore().apply { failWrite = IOException("disk went away") }
         val result = uploader(store).upload(request("x".toByteArray()))
         assertEquals(UploadResult.Retry(FolderUploader.REASON_WRITE_FAILED), result)
+    }
+
+    @Test
+    fun `a write that runs out of space on the phone is a failure the person must fix, not a retry`() = runTest {
+        val store = MemoryStore().apply { failWrite = IOException("write failed: ENOSPC (No space left on device)") }
+        val result = uploader(store).upload(request("x".toByteArray()))
+        assertEquals(UploadResult.Failed(FolderUploader.REASON_STORAGE_FULL), result)
+    }
+
+    @Test
+    fun `a full-storage error wrapped in another IO error is still recognised`() {
+        assertTrue(isOutOfSpace(IOException("outer", IOException("No space left on device"))))
+        assertFalse(isOutOfSpace(IOException("disk went away")))
+    }
+
+    @Test
+    fun `the storage-full and folder-gone reasons are the shared keys the Sending list maps`() {
+        assertEquals("folder_storage_full", FolderUploader.REASON_STORAGE_FULL)
+        assertEquals("folder_gone", FolderUploader.REASON_GONE)
+    }
+
+    @Test
+    fun `a folder the provider no longer answers for is a failure the person must fix, not a retry`() = runTest {
+        // A removed SD card: the listing of the chosen folder finds no cursor, which the store reports as the folder being gone.
+        val store = MemoryStore().apply { throwOnList = FolderUnavailableException() }
+        val result = uploader(store).upload(request("x".toByteArray()))
+        assertEquals(UploadResult.Failed(FolderUploader.REASON_GONE), result)
+        assertEquals("nothing is written to a folder that is gone", 0, store.createCalls)
+    }
+
+    @Test
+    fun `a subfolder whose parent is gone is a failure the person must fix, not a retry`() = runTest {
+        val store = MemoryStore()
+        val gone = object : FolderStore by store {
+            override fun directory(name: String): FolderStore? = throw FolderUnavailableException()
+        }
+        val result = FolderUploader(folderUri = { folder }, storeFor = { gone })
+            .upload(request("x".toByteArray(), subfolder = "Invoices"))
+        assertEquals(UploadResult.Failed(FolderUploader.REASON_GONE), result)
     }
 
     @Test

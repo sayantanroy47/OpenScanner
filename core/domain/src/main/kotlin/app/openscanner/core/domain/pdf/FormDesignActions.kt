@@ -20,9 +20,11 @@ import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /** How opening a PDF for form design went. */
 sealed interface FormDesignOpenResult {
@@ -93,10 +95,28 @@ interface FormDesignSession {
     /** Whether a change is waiting to be saved. */
     suspend fun hasUnsavedChanges(): Boolean
 
+    /**
+     * True when the session reopened unsaved changes an earlier session kept, for example before the app was closed by the system
+     * (R11b-012). The designer says so; Save writes them, and leaving without saving drops them.
+     */
+    val restoredDraft: Boolean get() = false
+
+    /** True when an earlier session's unsaved changes were found but dropped, because the file has been changed since. */
+    val droppedDraft: Boolean get() = false
+
+    /**
+     * Keeps the unsaved changes in the working copy now, so a process that is killed does not lose them (R11b-012). The session also
+     * keeps each change as it is made; the designer calls this when the app leaves the screen. False when they could not be kept.
+     */
+    suspend fun keepDraft(): Boolean = false
+
     /** Writes the changes into the file, after a version snapshot. Nothing is written when there are no changes. */
     suspend fun save(): OsResult<Unit>
 
-    /** Releases the document. The session may not be used afterwards. */
+    /**
+     * Releases the document. The session may not be used afterwards. Unsaved changes are dropped with the working copy: closing is
+     * leaving the designer, and the screen asks before it leaves unsaved work.
+     */
     suspend fun close()
 }
 
@@ -122,10 +142,35 @@ class FormDesignActions(
         val file = repository.pdfFile(documentId) ?: return@withContext FormDesignOpenResult.Failed(
             if (stored.kind == DocumentKind.SCAN) PdfToolActions.REASON_NEEDS_COPY else REASON_MISSING,
         )
+        // The designer works on a copy beside the file, which keeps unsaved fields across a process death (R11b-012).
+        val draft = FormDesignDraft(file)
         try {
-            val document = engine.openForDesign(file, password)
-            FormDesignOpenResult.Opened(LiveFormDesignSession(stored.title, documentId, file, document, repository, dispatchers))
+            val start = PdfFileLocks.of(file).withLock {
+                try {
+                    draft.prepare()
+                } catch (error: IOException) {
+                    draft.discard()
+                    return@withContext FormDesignOpenResult.Failed(REASON_UNREADABLE)
+                }
+            }
+            var dropped = start == FormDesignDraft.Start.DROPPED
+            val document = try {
+                engine.openForDesign(draft.copy, password)
+            } catch (error: PdfOpenException) {
+                // A kept copy that no longer opens (cut short as the process died) is replaced by a fresh copy of the file; a password
+                // refusal is the file's own and is passed on as it is.
+                if (start != FormDesignDraft.Start.RESTORED || error.reason != PdfOpenFailure.UNREADABLE) throw error
+                PdfFileLocks.of(file).withLock { draft.fresh() }
+                dropped = true
+                engine.openForDesign(draft.copy, password)
+            }
+            val restored = start == FormDesignDraft.Start.RESTORED && !dropped
+            FormDesignOpenResult.Opened(
+                LiveFormDesignSession(stored.title, documentId, file, draft, document, repository, dispatchers, restored, dropped),
+            )
         } catch (error: PdfOpenException) {
+            // A password the file asks for leaves no copy behind; a kept copy waits for the right password.
+            if (error.reason != PdfOpenFailure.PASSWORD_REQUIRED && error.reason != PdfOpenFailure.WRONG_PASSWORD) draft.discard()
             when (error.reason) {
                 PdfOpenFailure.PASSWORD_REQUIRED -> FormDesignOpenResult.PasswordRequired
                 PdfOpenFailure.WRONG_PASSWORD -> FormDesignOpenResult.WrongPassword
@@ -134,15 +179,46 @@ class FormDesignActions(
         }
     }
 
-    /** The session over one open document: every call is the document's own, and [save] is the only one that writes the file. */
+    /**
+     * The session over one open document: every call is the document's own, and [save] is the only one that writes the file. The
+     * document is the working copy [draft]; each change is kept into the copy as it is made (DT2-028), and [save] puts the copy over
+     * the file.
+     */
     private class LiveFormDesignSession(
         override val title: String,
         private val documentId: DocumentId,
         private val file: File,
+        private val draft: FormDesignDraft,
         private val document: PdfFormDesignDocument,
         private val repository: DocumentRepository,
         private val dispatchers: AppDispatchers,
+        override val restoredDraft: Boolean,
+        override val droppedDraft: Boolean,
     ) : FormDesignSession {
+        /** True while the copy holds changes the file does not: kept from this session, or restored from an earlier one. */
+        @Volatile
+        private var copyAhead = restoredDraft
+
+        /**
+         * Keeps a change into the copy the moment it is made. A keep that waited for a quiet moment, or for the screen to stop, left a field
+         * placed just before a process death out of the copy (DT2-028): the copy is the only place an unsaved field survives.
+         */
+        private suspend fun <T> changed(result: T): T {
+            keepDraft()
+            return result
+        }
+
+        override suspend fun keepDraft(): Boolean = withContext(dispatchers.io) {
+            if (!document.hasUnsavedChanges()) return@withContext true
+            val kept = try {
+                document.save()
+            } catch (error: PdfAnnotationException) {
+                false
+            }
+            if (kept) copyAhead = true
+            kept
+        }
+
         override val pageCount: Int get() = document.pageCount
 
         override suspend fun pageSize(page: Int): PdfSize = document.pageSize(page)
@@ -165,46 +241,59 @@ class FormDesignActions(
 
         override suspend fun calculationOrder(): List<String> = document.calculationOrder()
 
-        override suspend fun createField(page: Int, spec: FormFieldSpec): Int = document.createField(page, spec)
+        override suspend fun createField(page: Int, spec: FormFieldSpec): Int = changed(document.createField(page, spec))
 
         override suspend fun createRadioGroup(page: Int, name: String, tooltip: String, flags: Int, options: List<FormRadioOption>): Int =
-            document.createRadioGroup(page, name, tooltip, flags, options)
+            changed(document.createRadioGroup(page, name, tooltip, flags, options))
 
-        override suspend fun updateField(page: Int, id: Int, spec: FormFieldSpec): Boolean = document.updateField(page, id, spec)
+        override suspend fun updateField(page: Int, id: Int, spec: FormFieldSpec): Boolean = changed(document.updateField(page, id, spec))
 
-        override suspend fun deleteField(page: Int, id: Int): Boolean = document.deleteField(page, id)
+        override suspend fun deleteField(page: Int, id: Int): Boolean = changed(document.deleteField(page, id))
 
-        override suspend fun setTabOrder(page: Int, ids: List<Int>): Boolean = document.setTabOrder(page, ids)
+        override suspend fun setTabOrder(page: Int, ids: List<Int>): Boolean = changed(document.setTabOrder(page, ids))
 
-        override suspend fun setCalculationOrder(ids: List<Int>): Boolean = document.setCalculationOrder(ids)
+        override suspend fun setCalculationOrder(ids: List<Int>): Boolean = changed(document.setCalculationOrder(ids))
 
-        override suspend fun setText(page: Int, id: Int, text: String): Boolean = document.setText(page, id, text)
+        override suspend fun setText(page: Int, id: Int, text: String): Boolean = changed(document.setText(page, id, text))
 
-        override suspend fun setChoice(page: Int, id: Int, values: List<String>): Boolean = document.setChoice(page, id, values)
+        override suspend fun setChoice(page: Int, id: Int, values: List<String>): Boolean = changed(document.setChoice(page, id, values))
 
-        override suspend fun setChecked(page: Int, id: Int, checked: Boolean): Boolean = document.setChecked(page, id, checked)
+        override suspend fun setChecked(page: Int, id: Int, checked: Boolean): Boolean = changed(document.setChecked(page, id, checked))
 
-        override suspend fun hasUnsavedChanges(): Boolean = document.hasUnsavedChanges()
+        override suspend fun hasUnsavedChanges(): Boolean = copyAhead || document.hasUnsavedChanges()
 
         override suspend fun save(): OsResult<Unit> = withContext(dispatchers.io) {
             // The save writes the file in place, so it waits for any other write of the file (see PdfFileLocks).
             PdfFileLocks.of(file).withLock {
-                if (!document.hasUnsavedChanges()) return@withContext OsResult.success(Unit)
+                if (!hasUnsavedChanges()) return@withContext OsResult.success(Unit)
                 if (repository.documentVersions.snapshotPdf(documentId.value, REASON_DESIGN) == null) {
                     return@withContext fail(REASON_SNAPSHOT)
                 }
-                val saved = try {
-                    document.save()
-                } catch (error: PdfAnnotationException) {
+                // The changes go into the working copy first, then the copy is put over the file whole (R11b-012).
+                if (document.hasUnsavedChanges()) {
+                    val saved = try {
+                        document.save()
+                    } catch (error: PdfAnnotationException) {
+                        return@withContext fail(REASON_SAVE)
+                    }
+                    if (!saved) return@withContext fail(REASON_SAVE)
+                }
+                try {
+                    withContext(NonCancellable) { draft.publish() }
+                } catch (error: IOException) {
+                    // The file is as it was; the changes are still in the copy, so a second Save can try again.
+                    copyAhead = true
                     return@withContext fail(REASON_SAVE)
                 }
-                if (!saved) return@withContext fail(REASON_SAVE)
+                copyAhead = false
                 repository.refreshPdfCounts(documentId, document.pageCount)
             }
         }
 
         override suspend fun close() {
             document.close()
+            // Leaving the designer drops what was not saved, with its working copy; Save has put everything else in the file.
+            withContext(dispatchers.io + NonCancellable) { draft.discard() }
         }
     }
 

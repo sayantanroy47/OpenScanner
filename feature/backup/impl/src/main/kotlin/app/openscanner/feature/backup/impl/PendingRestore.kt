@@ -21,6 +21,9 @@ import java.util.Properties
  * no_backup/restore/state.properties                   which step the swap is at
  * no_backup/restore/outcome.properties                 what the last restore came to, for Settings
  * no_backup/restore/trash/                             trees the swap put aside, deleted later off the main thread
+ * no_backup/restore/sealing/                           a format 2 backup's opened signature pictures, until they are sealed
+ *                                                      under this phone's key at start-up ([RestoredSecrets])
+ * files/datastore/settings/<name>.json                 the settings a format 2 backup brings ([BackupArchive.SETTINGS_STORES])
  * ```
  *
  * `no_backup` keeps all of it out of Android's own cloud backup. Every directory is on the app's data volume, so each move is a
@@ -38,6 +41,20 @@ class RestoreLayout(
     val state: File get() = File(restoreRoot, "state.properties")
     val outcome: File get() = File(restoreRoot, "outcome.properties")
     val trash: File get() = File(restoreRoot, "trash")
+
+    /** The staged backup's opened rows to seal again (R12b-010): its signature pictures, and a mark that barcodes need sealing. */
+    val stagedSealed: File get() = File(staging, BackupArchive.FILES_PREFIX + ".backup")
+
+    /** Where [stagedSealed] waits after the swap, until [RestoredSecrets] has sealed it. */
+    val sealing: File get() = File(restoreRoot, "sealing")
+
+    /** The live settings files, and the staged ones a format 2 backup brought. */
+    val settings: File get() = File(filesRoot, BackupArchive.SETTINGS_DIR)
+    val stagedSettings: File get() = File(staging, BackupArchive.FILES_PREFIX + BackupArchive.SETTINGS_DIR)
+
+    /** The settings files the swap replaced, kept with the rollback, and the list of the names it replaced. */
+    val rollbackSettings: File get() = File(rollback, "settings")
+    val replacedSettings: File get() = File(rollback, "settings-replaced.txt")
 
     /** The database and the files SQLite keeps beside it. A WAL left behind would be replayed into the restored database. */
     fun databaseFiles(base: File = database): List<File> =
@@ -168,7 +185,19 @@ class RestoreSwap(private val layout: RestoreLayout) {
         BackupArchive.LIBRARY_DIRS.forEach { dir ->
             move(File(layout.filesRoot, dir), File(File(layout.rollback, "files"), dir))
         }
+        // The settings the backup brings replace these ones; the names are written first, so a put-back also removes a settings file
+        // this phone did not have before (R12b-010). Written whole each run, so a run again after a crash writes the same list.
+        val names = stagedSettingsNames()
+        if (names.isNotEmpty()) {
+            layout.rollback.mkdirs()
+            writeLines(layout.replacedSettings, names)
+            names.forEach { name -> move(File(layout.settings, "$name.json"), File(layout.rollbackSettings, "$name.json")) }
+        }
     }
+
+    /** The settings the staged backup brings: only the stores a backup may carry, whatever else it holds (R12b-010). */
+    private fun stagedSettingsNames(): List<String> =
+        BackupArchive.SETTINGS_STORES.sorted().filter { File(layout.stagedSettings, "$it.json").isFile }
 
     private fun moveNew() {
         // Whatever SQLite left beside the database is from the old one, and would be replayed into the new one.
@@ -184,6 +213,9 @@ class RestoreSwap(private val layout: RestoreLayout) {
                 move(staged, live)
             }
         }
+        stagedSettingsNames().forEach { name -> move(File(layout.stagedSettings, "$name.json"), File(layout.settings, "$name.json")) }
+        // The opened rows wait outside the staging, which is deleted next, until they are sealed under this phone's key.
+        if (layout.stagedSealed.exists()) move(layout.stagedSealed, layout.sealing)
     }
 
     /** Puts the rollback back in place of whatever is live now. */
@@ -201,8 +233,31 @@ class RestoreSwap(private val layout: RestoreLayout) {
                 move(kept, live)
             }
         }
+        // Each settings file the restore replaced goes back; one this phone did not have is removed, so its defaults stand again.
+        readLines(layout.replacedSettings).filter { it in BackupArchive.SETTINGS_STORES }.forEach { name ->
+            val live = File(layout.settings, "$name.json")
+            val kept = File(layout.rollbackSettings, "$name.json")
+            discard(live)
+            if (kept.exists()) move(kept, live)
+        }
         discard(layout.rollback)
     }
+
+    private fun writeLines(target: File, lines: List<String>) {
+        val temporary = File(target.path + ".tmp")
+        temporary.outputStream().use { output ->
+            output.write(lines.joinToString("\n").toByteArray(Charsets.UTF_8))
+            output.flush()
+            output.fd.sync()
+        }
+        if (!temporary.renameTo(target)) {
+            target.delete()
+            if (!temporary.renameTo(target)) throw IOException("Could not write ${target.name}")
+        }
+    }
+
+    private fun readLines(source: File): List<String> =
+        if (source.isFile) source.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
 
     /**
      * Puts [target] out of the way at once, by a rename into the trash. This runs in `Application.onCreate`, on the main thread,
@@ -296,8 +351,15 @@ class RestoreSwap(private val layout: RestoreLayout) {
  * restore ends by restarting the process instead of swapping in place.
  */
 object PendingRestore {
-    /** Swaps a confirmed, staged restore into place, or finishes or rolls back one a crash interrupted. */
-    fun applyIfAny(context: Context): RestoreOutcome = runCatching { swapFor(context).applyIfAny() }.getOrDefault(RestoreOutcome.FAILED)
+    /**
+     * Swaps a confirmed, staged restore into place, or finishes or rolls back one a crash interrupted. Then the opened rows a format 2
+     * backup brought are sealed under this phone's key, before anything else opens the key or the database (R12b-010).
+     */
+    fun applyIfAny(context: Context): RestoreOutcome {
+        val outcome = runCatching { swapFor(context).applyIfAny() }.getOrDefault(RestoreOutcome.FAILED)
+        runCatching { RestoredSecrets.finish(layoutFor(context), outcome, KeystoreSealedContent(context)) }
+        return outcome
+    }
 
     /** Forgets the library a restore replaced. See [confirmStarted], which is what the app calls. */
     fun clearRollback(context: Context) {
@@ -332,4 +394,41 @@ object PendingRestore {
     )
 
     fun swapFor(context: Context): RestoreSwap = RestoreSwap(layoutFor(context))
+}
+
+/**
+ * Seals again, under this phone's Keystore key, what a format 2 backup carried opened (R12b-010): each signature picture goes into
+ * the secret store under its entry's id, and each barcode row's text is sealed for its row. An entry whose picture cannot be sealed
+ * goes, so no signature is listed without its picture. The opened pictures are then deleted.
+ *
+ * Runs at start-up from [PendingRestore.applyIfAny], before the app's secret store, its key or Room is opened, so nothing else writes
+ * the store or the database meanwhile. Run again at a later start when a crash stopped it: putting a picture is idempotent, and a row
+ * already sealed is left as it is. A restore that failed or was rolled back has nothing to seal; its opened pictures are deleted.
+ */
+object RestoredSecrets {
+    fun finish(layout: RestoreLayout, outcome: RestoreOutcome, content: SealedContent) {
+        val sealing = layout.sealing
+        if (!sealing.exists()) return
+        try {
+            if (outcome == RestoreOutcome.FAILED || outcome == RestoreOutcome.ROLLED_BACK || !layout.database.isFile) return
+            val pictures = File(sealing, SIGNATURES).listFiles().orEmpty().filter { it.isFile && it.name.endsWith(PNG) }
+            val sealed = HashSet<String>()
+            for (picture in pictures) {
+                val id = picture.name.removeSuffix(PNG)
+                if (runCatching { content.putSignature(id, picture.readBytes()) }.isSuccess) sealed += id
+            }
+            val without = StagedDatabase.signatureAssetIds(layout.database).filterNot { it in sealed }
+            StagedDatabase.sealRestoredRows(
+                layout.database,
+                isSealed = content::isBarcodeSealed,
+                seal = content::sealBarcode,
+                assetsWithout = without,
+            )
+        } finally {
+            sealing.deleteRecursively()
+        }
+    }
+
+    private const val SIGNATURES = "signatures"
+    private const val PNG = ".png"
 }

@@ -75,7 +75,11 @@ class SignatureRepositoryTest {
         assertThat(repo.picture(added.id)!!.toList()).isEqualTo(png.toList())
         // The file on disk is never the PNG bytes.
         val onDisk = File(directory, "secrets.json").readText()
-        assertThat(onDisk).doesNotContain("PNG")
+        // The picture's own bytes in Base64, not the letters "PNG": the sealed value is random Base64, and one run in a few hundred
+        // spelled PNG by chance and failed (round 4).
+        val plain = java.util.Base64.getEncoder().encodeToString(png)
+        assertThat(onDisk).doesNotContain(plain)
+        assertThat(onDisk).doesNotContain(plain.take(16))
         assertThat(onDisk).contains(SignatureRepository.pictureName(added.id))
     }
 
@@ -202,8 +206,39 @@ class SignatureRepositoryTest {
         stampText = null,
     )
 
+    @Test
+    fun a_refused_entry_row_takes_its_sealed_picture_with_it() = runTest {
+        val repo = repository()
+        dao.failingWrites = 1
+        val refused = runCatching { repo.addAsset("SIGNATURE", "Me", png, 300, 120) }
+        assertThat(refused.isFailure).isTrue()
+        assertThat(repo.library()).isEmpty()
+        assertThat(repo.picture("id-1")).isNull()
+    }
+
+    @Test
+    fun a_clear_refused_once_is_tried_again_so_a_retry_does_not_sign_twice() = runTest {
+        val repo = repository()
+        val added = repo.addAsset("SIGNATURE", "Me", png, 300, 120)
+        val document = DocumentId("d1")
+        repo.savePlacement(placement(id = "p1", documentId = document.value, assetId = added.id))
+        dao.failingWrites = 1
+        repo.clearPlacements(document)
+        assertThat(repo.placements(document)).isEmpty()
+    }
+
     /** A DAO over maps, with the database's cascades: removing an asset removes the placements that use it. */
     private class InMemorySignatureDao : SignatureDao {
+        /** How many of the next writes are refused, as a locked or full database refuses them. */
+        var failingWrites = 0
+
+        private fun refuse() {
+            if (failingWrites > 0) {
+                failingWrites--
+                error("the database refused the write")
+            }
+        }
+
         private val assets = MutableStateFlow<Map<String, SignatureAssetEntity>>(emptyMap())
         private val placements = MutableStateFlow<Map<String, SignaturePlacementEntity>>(emptyMap())
 
@@ -217,6 +252,7 @@ class SignatureRepositoryTest {
         override suspend fun asset(id: String): SignatureAssetEntity? = assets.value[id]
 
         override suspend fun upsertAsset(row: SignatureAssetEntity) {
+            refuse()
             assets.value = assets.value + (row.id to row)
         }
 
@@ -247,6 +283,7 @@ class SignatureRepositoryTest {
         }
 
         override suspend fun clearPlacements(documentId: String) {
+            refuse()
             placements.value = placements.value.filterValues { it.documentId != documentId }
         }
 

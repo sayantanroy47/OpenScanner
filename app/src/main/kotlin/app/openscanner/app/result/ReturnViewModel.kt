@@ -37,6 +37,12 @@ data class ReturnUiState(
 ) {
     val missedCap: Boolean get() = artifact?.missedCap == true
     val canSend: Boolean get() = artifact != null && !estimating && !sending
+
+    /**
+     * Cancel is not offered while the scan is being handed over: a copy that is half written into the caller's output could not be taken
+     * back, and the scan could be trashed for a send that has in fact gone through (R15b-002).
+     */
+    val canCancel: Boolean get() = !sending
 }
 
 /**

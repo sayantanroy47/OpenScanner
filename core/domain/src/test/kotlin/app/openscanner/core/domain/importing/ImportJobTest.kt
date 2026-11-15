@@ -21,6 +21,7 @@ import app.openscanner.engine.imaging.DetectionSource
 import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.imaging.ImportedImage
 import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.RasterizedPage
 import com.google.common.truth.Truth.assertThat
@@ -73,6 +74,10 @@ class ImportJobTest {
 
         override suspend fun pageCount(file: File): Int = file.readBytes().getOrNull(PDF.size)?.toInt() ?: 0
 
+        /** A file named `locked…` is a PDF a password protects: it has no pages to read until a password is given (DT2-022). */
+        override suspend fun openFailure(file: File): PdfOpenFailure? =
+            if (file.name.contains("locked")) PdfOpenFailure.PASSWORD_REQUIRED else null
+
         override suspend fun <T> withPages(file: File, block: suspend (PageRenderer) -> T): T {
             openings += file
             return super.withPages(file, block)
@@ -108,6 +113,26 @@ class ImportJobTest {
 
         assertThat(outcome.pagesImported).isEqualTo(1)
         assertThat(outcome.failed).containsExactly("gone.jpg")
+    }
+
+    @Test
+    fun a_pdf_that_needs_a_password_is_left_out_and_named_as_protected_not_as_damaged() = runTest {
+        val outcome = job().run(
+            ImportRequest(listOf(staged("dt2_locked.pdf", PDF, byteArrayOf(0)), jpeg("a.jpg", "one"))),
+        )
+
+        assertThat(outcome.pagesImported).isEqualTo(1)
+        assertThat(outcome.failed).containsExactly("dt2_locked.pdf")
+        // The screen says why: a protected file is named apart from one that is unreadable.
+        assertThat(outcome.protectedFiles).containsExactly("dt2_locked.pdf")
+    }
+
+    @Test
+    fun a_pdf_with_no_pages_and_no_password_is_left_out_without_the_protected_reason() = runTest {
+        val outcome = job().run(ImportRequest(listOf(staged("broken.pdf", PDF, byteArrayOf(0)))))
+
+        assertThat(outcome.failed).containsExactly("broken.pdf")
+        assertThat(outcome.protectedFiles).isEmpty()
     }
 
     @Test
@@ -182,6 +207,22 @@ class ImportJobTest {
         assertThat(repository.document(id)!!.coverThumbPath).isNotNull()
         // The fake rasterizer draws "<staged name>#<page>"; the cover is page 0.
         assertThat(File(repository.document(id)!!.coverThumbPath!!).readText()).endsWith("#0")
+    }
+
+    @Test
+    fun a_pdf_database_row_a_stopped_run_left_with_no_file_is_made_again_under_its_id() = runTest {
+        // R14a-005: a run stopped during the copy leaves the row, its ledger names the id, and there is no file. The import must make
+        // the file under that id, not report the row as a kept document that cannot be opened.
+        val planned = DocumentId("planned-pdf")
+        repository.create(title = "Contract", kind = DocumentKind.PDF, sourceMode = SourceMode.IMPORT, id = planned)
+        val request = ImportRequest(listOf(pdf("Contract.pdf", 3)))
+        ImportLedger.fileFor(request)!!.writeText("OSIMPORT 1\nO 0 ${planned.value}\n")
+
+        val outcome = job().run(request)
+
+        assertThat(outcome.documents).containsExactly(planned)
+        assertThat(outcome.failed).isEmpty()
+        assertThat(repository.pdfFile(planned)).isNotNull()
     }
 
     @Test
@@ -339,6 +380,132 @@ class ImportJobTest {
     }
 
     @Test
+    fun an_import_stopped_part_way_still_hands_the_pages_it_made_to_the_pipeline() = runTest {
+        // R02-005: the work sheet's Stop (or the system) cancels the run after the first picture is in. That page is in the library
+        // and must be drawn and read like any other, not left with no render until something else touches its document.
+        var calls = 0
+        val stopping = object : ImageImporter {
+            override suspend fun import(file: File, maxLongEdgePx: Int): ImportedImage? {
+                if (++calls == 2) throw kotlinx.coroutines.CancellationException("stopped")
+                return ImportedImage(file.readBytes().drop(JPEG.size).toByteArray(), 80, 60)
+            }
+        }
+        val job = ImportJob(repository, persistence, stopping, documents, requester, dispatchers, { DeviceTier.T1_STANDARD }, { 0L })
+
+        val thrown = runCatching { job.run(ImportRequest(listOf(jpeg("a.jpg", "one"), jpeg("b.jpg", "two")))) }.exceptionOrNull()
+
+        assertThat(thrown).isInstanceOf(kotlinx.coroutines.CancellationException::class.java)
+        assertThat(requested).hasSize(1)
+        assertThat(repository.pages(requested.single())).hasSize(1)
+    }
+
+    /** The ledgers left in the staging folder: none once an import is over. */
+    private fun ledgers(): List<File> = staging.root.listFiles().orEmpty().filter { it.name.endsWith(".ledger") }
+
+    @Test
+    fun an_import_stopped_by_the_system_goes_on_where_it_stopped_when_it_runs_again() = runTest {
+        // R02-011: the first run handles a.jpg and b.jpg (which fails) and is stopped at c.jpg; WorkManager runs it again.
+        var stopAt: String? = "two-c"
+        val stopping = object : ImageImporter {
+            override suspend fun import(file: File, maxLongEdgePx: Int): ImportedImage? {
+                val body = file.readBytes().drop(JPEG.size).toByteArray()
+                if (String(body) == stopAt) {
+                    stopAt = null
+                    throw kotlinx.coroutines.CancellationException("stopped")
+                }
+                return if (body.contentEquals("bad".toByteArray())) null else ImportedImage(body, 80, 60)
+            }
+        }
+        val job = ImportJob(repository, persistence, stopping, documents, requester, dispatchers, { DeviceTier.T1_STANDARD }, { 0L })
+        val a = jpeg("a.jpg", "one-a")
+        val b = jpeg("b.jpg", "bad")
+        val c = jpeg("c.jpg", "two-c")
+        val request = ImportRequest(listOf(a, b, c))
+
+        val stopped = runCatching { job.run(request) }.exceptionOrNull()
+
+        assertThat(stopped).isInstanceOf(kotlinx.coroutines.CancellationException::class.java)
+        // Each handled file went as soon as it was handled; the one still to do, and the ledger, stay for the next run.
+        assertThat(a.file.exists()).isFalse()
+        assertThat(b.file.exists()).isFalse()
+        assertThat(c.file.exists()).isTrue()
+        assertThat(ledgers()).hasSize(1)
+        val first = requested.single()
+
+        val outcome = job.run(request)
+
+        // The same document, with each picture once, and only the file that really failed named.
+        assertThat(outcome.documents).containsExactly(first)
+        assertThat(store.documents.countLive()).isEqualTo(1)
+        assertThat(repository.pages(first).map { File(it.originalPath).readText() }).containsExactly("one-a", "two-c").inOrder()
+        assertThat(outcome.pagesImported).isEqualTo(2)
+        assertThat(outcome.failed).containsExactly("b.jpg")
+        assertThat(outcome.checkPages).hasSize(2)
+        assertThat(c.file.exists()).isFalse()
+        assertThat(ledgers()).isEmpty()
+    }
+
+    @Test
+    fun a_run_killed_after_a_page_was_saved_but_before_it_was_recorded_does_not_add_it_twice() = runTest {
+        // R02-011: the process dies right after the second picture's page row is written (here, in its crop step): nothing after
+        // that runs, no finally included. The run WorkManager starts after the restart must find that page, not add a copy.
+        var looks = 0
+        val dying = object : StillPageDetector {
+            override suspend fun detect(path: String, hints: DetectionHints): Detection? = null
+
+            override suspend fun fillsFrame(path: String): Boolean {
+                if (++looks == 2) throw kotlinx.coroutines.CancellationException("process died")
+                return false
+            }
+        }
+        val request = ImportRequest(listOf(jpeg("a.jpg", "one"), jpeg("b.jpg", "two"), jpeg("c.jpg", "three")))
+
+        runCatching { job(detector = dying).run(request) }
+        val outcome = job(detector = dying).run(request)
+
+        val id = outcome.documents.single()
+        assertThat(repository.pages(id).map { File(it.originalPath).readText() }).containsExactly("one", "two", "three").inOrder()
+        assertThat(outcome.pagesImported).isEqualTo(3)
+        assertThat(outcome.failed).isEmpty()
+        assertThat(store.documents.countLive()).isEqualTo(1)
+        assertThat(ledgers()).isEmpty()
+    }
+
+    @Test
+    fun a_pdf_drawn_into_a_scan_and_stopped_part_way_goes_on_from_the_next_page_in_the_same_scan() = runTest {
+        val file = pdf("Contract.pdf", 3)
+        val request = ImportRequest(listOf(file), pdfs = PdfImportMode.SCAN)
+        // Stopped once the second page is in and recorded: the progress report for it is where the stop lands.
+        val stopped = runCatching {
+            job().run(request) { done, _ -> if (done == 2) throw kotlinx.coroutines.CancellationException("stopped") }
+        }.exceptionOrNull()
+        assertThat(stopped).isInstanceOf(kotlinx.coroutines.CancellationException::class.java)
+
+        val outcome = job().run(request)
+
+        val id = outcome.documents.single()
+        assertThat(repository.pages(id).map { File(it.originalPath).readText() }).containsExactly(
+            "staged-Contract.pdf#0", "staged-Contract.pdf#1", "staged-Contract.pdf#2",
+        ).inOrder()
+        assertThat(outcome.pagesImported).isEqualTo(3)
+        assertThat(file.file.exists()).isFalse()
+    }
+
+    @Test
+    fun an_import_where_every_file_fails_makes_nothing_names_every_file_and_leaves_nothing_behind() = runTest {
+        val files = listOf(jpeg("a.jpg", "bad"), jpeg("b.jpg", "bad"), staged("c.bin", byteArrayOf(1, 2, 3)))
+
+        val outcome = job().run(ImportRequest(files))
+
+        assertThat(outcome.isTotalFailure).isTrue()
+        assertThat(outcome.documents).isEmpty()
+        assertThat(outcome.failed).containsExactly("c.bin", "a.jpg", "b.jpg")
+        assertThat(files.none { it.file.exists() }).isTrue()
+        assertThat(ledgers()).isEmpty()
+        assertThat(requested).isEmpty()
+    }
+
+    @Test
     fun the_staged_copies_are_gone_when_it_is_done_whether_or_not_it_worked() = runTest {
         val good = jpeg("a.jpg")
         val bad = jpeg("b.jpg", "bad")
@@ -426,6 +593,23 @@ class ImportJobTest {
         val page = repository.pages(outcome.documents.single()).single()
         assertThat(page.recipe.quad).isEqualTo(found)
         assertThat(page.cropDoubtful).isTrue()
+    }
+
+    @Test
+    fun a_picture_whose_page_runs_to_its_border_is_kept_whole_and_not_marked() = runTest {
+        // S10: the still chain answers the whole picture, sure of it, when the page runs to the border on every side.
+        val detector = object : StillPageDetector {
+            override suspend fun detect(path: String, hints: DetectionHints): Detection? = error("the import asks for the check")
+
+            override suspend fun detectChecked(path: String) =
+                CheckedDetection(Detection(Quad.FULL, 0.9f, DetectionSource.ML), doubtful = false)
+        }
+
+        val outcome = job(detector = detector).run(ImportRequest(listOf(jpeg("a.jpg"))))
+
+        val page = repository.pages(outcome.documents.single()).single()
+        assertThat(page.recipe.quad).isNull()
+        assertThat(page.cropDoubtful).isFalse()
     }
 
     @Test

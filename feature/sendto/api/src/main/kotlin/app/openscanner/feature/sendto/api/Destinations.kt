@@ -192,11 +192,34 @@ object ReasonKeys {
     const val FOLDER_WRITE_FAILED = "folder_write_failed"
     const val FOLDER_VERIFY_FAILED = "folder_verify_failed"
 
+    /** The phone's storage is full. Not retried: the person frees space and sends again (a full cloud account is `<service>_storage_full`). */
+    const val FOLDER_STORAGE_FULL = "folder_storage_full"
+
+    /**
+     * The folder the person chose is no longer there: its SD card was removed, or its grant was revoked and the provider no longer
+     * answers for it ([FolderUnavailableException]). Not retried: the person chooses the folder again.
+     */
+    const val FOLDER_GONE = "folder_gone"
+
     /** A request the person has not allowed the app to make (the egress consent is off for destinations). */
     const val EGRESS_BLOCKED = "egress_blocked"
 
     /** The organisation's managed configuration, or this build, does not allow the destination ([DestinationPolicy]). */
     const val NOT_ALLOWED = "not_allowed"
+}
+
+/**
+ * A folder the person chose that the device no longer gives access to: a removed SD card, a revoked grant, a root the provider no
+ * longer answers for. A folder store throws it; the writer reports [ReasonKeys.FOLDER_GONE] and does not retry.
+ */
+class FolderUnavailableException(cause: Throwable? = null) : Exception("The folder is no longer available", cause)
+
+/**
+ * Whether [error] is a write that ran out of space on the device. The provider's stream reports ENOSPC as "No space left on device",
+ * and the error may be wrapped, so every cause is read. Shared by the destinations that write to a folder.
+ */
+fun isOutOfSpace(error: Throwable): Boolean = generateSequence(error) { it.cause }.any { cause ->
+    cause.message?.let { it.contains("No space left", ignoreCase = true) || it.contains("ENOSPC") } == true
 }
 
 /** The ids of the destinations this app knows. A destination's [DestinationInfo.id] must be one of these, or be a plug-in's own. */

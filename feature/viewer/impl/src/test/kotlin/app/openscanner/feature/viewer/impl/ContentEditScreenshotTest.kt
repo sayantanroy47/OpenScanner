@@ -61,7 +61,8 @@ class ContentEditScreenshotTest(
             )
             imagesAnswer = PdfReadResult.Read(listOf(picture(0, "Im1", left = 40f, top = 150f, width = 120f, height = 160f)))
         }
-        val viewModel = ContentEditViewModel(id, library, tools, FakeContentEngine(pageCount = 3))
+        val recovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile())
+        val viewModel = ContentEditViewModel(id, library, tools, FakeContentEngine(pageCount = 3), recovery)
         viewModel.onAction(ContentEditAction.SetMode(ContentEditMode.EDIT_TEXT))
         viewModel.onAction(ContentEditAction.Tap(40f, 66f))
         viewModel.onAction(ContentEditAction.SetDraftText("Hello, the contract starts on Monday"))

@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.compose.runtime.saveable.Saver
 import java.io.OutputStream
 
 /**
@@ -43,8 +44,8 @@ internal fun folderOf(documentId: String?): String? {
  * the person would find in their folder, so the file is deleted when the save ends in a failure. Only the file this screen was given
  * is deleted, and a provider that refuses the delete leaves the file as it is.
  */
-internal class SaveDestination(private val resolver: ContentResolver) {
-    private var created: Uri? = null
+internal class SaveDestination(private val resolver: ContentResolver, initial: Uri? = null) {
+    private var created: Uri? = initial
 
     /** The stream the save writes to, for the file the dialog created; null when the provider will not open it. */
     fun open(uri: Uri): OutputStream? {
@@ -62,5 +63,16 @@ internal class SaveDestination(private val resolver: ContentResolver) {
             created?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
         }
         if (phase !is ConvertPhase.Working) created = null
+    }
+
+    companion object {
+        /**
+         * Keeps the file a save created across a rotation. The screen is built again when the device turns, and a destination made again
+         * would not know the file, so a save that then failed would leave its half-written file in the person's folder.
+         */
+        fun saver(resolver: ContentResolver): Saver<SaveDestination, String> = Saver(
+            save = { it.created?.toString().orEmpty() },
+            restore = { text -> SaveDestination(resolver, initial = text.takeIf { it.isNotEmpty() }?.let(Uri::parse)) },
+        )
     }
 }

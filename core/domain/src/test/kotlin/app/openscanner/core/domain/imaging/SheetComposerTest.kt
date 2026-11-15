@@ -121,4 +121,23 @@ class SheetComposerTest {
 
         assertThat(composer.compose(doc, PaperPreset.AUTO, placements(ids))).isNull()
     }
+
+    @Test
+    fun a_card_measured_a_little_off_id_1_fills_its_box() {
+        val box = SheetPlacement(PageId("p"), leftMm = 10f, topMm = 20f, widthMm = 85.6f, heightMm = 53.98f)
+        // 1.62 against ID-1's 1.586: 2 % off, snapped.
+        assertThat(SheetComposer.fitted(box, 1620, 1000).toList()).containsExactly(10f, 20f, 85.6f, 53.98f).inOrder()
+    }
+
+    @Test
+    fun a_page_that_is_not_card_shaped_is_fitted_inside_its_box_at_its_own_shape() {
+        val box = SheetPlacement(PageId("p"), leftMm = 10f, topMm = 20f, widthMm = 85.6f, heightMm = 53.98f)
+        // An A4 page in portrait: as tall as the box, centred across it, never stretched to 85.6 mm wide.
+        val (left, top, width, height) = SheetComposer.fitted(box, 2480, 3508).toList()
+        assertThat(height).isWithin(1e-3f).of(53.98f)
+        assertThat(width).isWithin(1e-2f).of(53.98f * 2480f / 3508f)
+        assertThat(top).isWithin(1e-3f).of(20f)
+        assertThat(left + width / 2).isWithin(1e-3f).of(10f + 85.6f / 2)
+    }
 }
+

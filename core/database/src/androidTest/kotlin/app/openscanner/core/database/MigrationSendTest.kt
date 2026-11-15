@@ -39,7 +39,7 @@ class MigrationSendTest {
     @Test
     fun migrate11To12CreatesTheUploadJobTable() = runTest {
         helper.createDatabase(11).close()
-        val after = helper.runMigrationsAndValidate(12, MIGRATION_11_12)
+        val after = helper.runMigrationsAndValidate(12, listOf(MIGRATION_11_12))
         after.prepare("SELECT COUNT(*) FROM upload_job").use { row ->
             row.step()
             assertEquals(0L, row.getLong(0))
@@ -49,7 +49,7 @@ class MigrationSendTest {
     @Test
     fun migrate11To12RefusesASecondRowForTheSameDocumentAndDestination() = runTest {
         helper.createDatabase(11).close()
-        val after = helper.runMigrationsAndValidate(12, MIGRATION_11_12)
+        val after = helper.runMigrationsAndValidate(12, listOf(MIGRATION_11_12))
         insert(after, documentId = "doc-1", destinationId = "folder")
         try {
             insert(after, documentId = "doc-1", destinationId = "folder")
@@ -62,7 +62,7 @@ class MigrationSendTest {
     @Test
     fun migrate11To12AllowsOneDocumentToGoToSeveralDestinations() = runTest {
         helper.createDatabase(11).close()
-        val after = helper.runMigrationsAndValidate(12, MIGRATION_11_12)
+        val after = helper.runMigrationsAndValidate(12, listOf(MIGRATION_11_12))
         insert(after, documentId = "doc-1", destinationId = "folder")
         insert(after, documentId = "doc-1", destinationId = "drive")
         after.prepare("SELECT COUNT(*) FROM upload_job").use { row ->

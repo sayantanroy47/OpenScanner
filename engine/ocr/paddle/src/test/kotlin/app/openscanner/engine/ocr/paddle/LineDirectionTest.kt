@@ -33,6 +33,35 @@ class LineDirectionTest {
     }
 
     @Test
+    fun a_box_a_little_taller_than_wide_on_an_upright_page_is_read_upright() {
+        // A lone "27" whose box is 30 wide and 40 tall: minAreaRect made the tall side the text's direction (round 4, O1).
+        val box = line(300f, 300f, 0f, 1f, length = 40f, height = 30f)
+        val aligned = LineDirection.aligned(listOf(box), Pt(1f, 0f)).single()
+        assertThat(aligned.u.x).isWithin(1e-6f).of(1f)
+        assertThat(aligned.u.y).isWithin(1e-6f).of(0f)
+        assertThat(aligned.v.y).isWithin(1e-6f).of(1f)
+        assertThat(aligned.length).isWithin(1e-4f).of(30f)
+        assertThat(aligned.height).isWithin(1e-4f).of(40f)
+        // The same four corners, now top-left, top-right, bottom-right, bottom-left of the upright digits.
+        val c = aligned.corners()
+        assertThat(c[0].x).isWithin(1e-3f).of(285f)
+        assertThat(c[0].y).isWithin(1e-3f).of(280f)
+        assertThat(c[2].x).isWithin(1e-3f).of(315f)
+        assertThat(c[2].y).isWithin(1e-3f).of(320f)
+    }
+
+    @Test
+    fun a_tall_box_across_the_page_is_vertical_text_read_from_the_top_down() {
+        // A form's number printed up the margin: 300 tall, 20 wide. Its box guess may point either way along it.
+        for (uy in listOf(1f, -1f)) {
+            val box = line(20f, 500f, 0f, uy, length = 300f, height = 20f)
+            val aligned = LineDirection.aligned(listOf(box), Pt(1f, 0f)).single()
+            assertThat(aligned.u.y).isWithin(1e-6f).of(1f)
+            assertThat(aligned.length).isWithin(1e-4f).of(300f)
+        }
+    }
+
+    @Test
     fun a_turned_line_keeps_its_box_and_runs_the_other_way() {
         val rect = line(100f, 50f, 1f, 0f)
         val turned = rect.reversed()

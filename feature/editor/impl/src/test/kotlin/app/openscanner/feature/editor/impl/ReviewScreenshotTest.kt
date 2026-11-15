@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
@@ -150,7 +151,7 @@ class ReviewScreenshotTest(
         val factory = TestViewModelFactory(
             ReviewViewModel::class to {
                 ReviewViewModel(
-                    documentId, page.id, repository, renderer, PageOperations(repository), { _, _ -> null },
+                    documentId, page.id, SavedStateHandle(), repository, renderer, PageOperations(repository), { _, _ -> null },
                     FilterSwatches(renderer, FakeImageOps(), temp.store, dispatchers),
                     PageQualities(
                         OcrJob(RecognizerRegistry(emptyList()), temp.store, { OsResult.success(Unit) }, dispatchers),

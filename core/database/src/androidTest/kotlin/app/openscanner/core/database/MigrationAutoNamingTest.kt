@@ -45,7 +45,7 @@ class MigrationAutoNamingTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(10, MIGRATION_9_10)
+        val after = helper.runMigrationsAndValidate(10, listOf(MIGRATION_9_10))
 
         after.prepare("SELECT title, titleLocked FROM document WHERE id = 'd1'").use { row ->
             assertEquals(true, row.step())
@@ -70,7 +70,7 @@ class MigrationAutoNamingTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(10, MIGRATION_9_10)
+        val after = helper.runMigrationsAndValidate(10, listOf(MIGRATION_9_10))
         after.execSQL("PRAGMA foreign_keys = ON")
         val insert = "INSERT INTO extracted_field (documentId, pageId, field, value, literal, pageIndex, boxLeft, boxTop, " +
             "boxRight, boxBottom, confidence, extractedAt) VALUES ('d1', 'p1', '%s', '%s', '%s', 0, 0.1, 0.2, 0.4, 0.25, 0.9, 5)"

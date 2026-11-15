@@ -32,6 +32,8 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import java.io.File
+import java.net.URLDecoder
+import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +96,8 @@ data class ContentEditUiState(
     val lines: List<PdfTextLine> = emptyList(),
     val images: List<PdfImageInfo> = emptyList(),
     val mode: ContentEditMode = ContentEditMode.ADD_TEXT,
+    /** True while a page is being read, so the page switcher does not take a second step from a page that is not yet shown. */
+    val pageLoading: Boolean = false,
     /** The line of [lines] the edit is about, in edit-text mode. */
     val selectedLine: Int? = null,
     /** The resource name of the picture the replacement is for, in replace-picture mode. */
@@ -112,7 +116,23 @@ data class ContentEditUiState(
     val errorKey: String? = null,
     /** The character the font has no glyph for, when a save stopped at it. */
     val missingGlyph: String? = null,
-)
+    /** Pictures and redactions that were queued when the editor last closed and could not be kept: they are not in [queued]. 0 when none. */
+    val restoredNotKept: Int = 0,
+) {
+    /**
+     * True when typed text waits that is not in [queued] yet: new text with its place chosen, or a selected line whose text was changed.
+     * It is a change like a queued one: Save takes it in, and leaving asks first (DT5-A5-03).
+     */
+    val hasDraft: Boolean
+        get() = draftText.isNotBlank() && when (mode) {
+            ContentEditMode.ADD_TEXT -> placeX != null && placeY != null
+            ContentEditMode.EDIT_TEXT -> selectedLine?.let { lines.getOrNull(it) }?.let { draftText.trim() != it.text.trim() } == true
+            ContentEditMode.ADD_IMAGE, ContentEditMode.REPLACE_IMAGE, ContentEditMode.REDACT -> false
+        }
+
+    /** The changes leaving would drop: the queued ones and a waiting draft. */
+    val unsavedCount: Int get() = queued.size + if (hasDraft) 1 else 0
+}
 
 sealed interface ContentEditAction {
     data class Unlock(val password: String) : ContentEditAction
@@ -165,6 +185,8 @@ class ContentEditViewModel(
     private val library: ViewerLibrary,
     private val tools: PdfToolApi,
     private val engine: PdfEngine,
+    /** Keeps the text edits waiting to be saved, so that a process killed in the editor does not lose them (R07a-011). */
+    private val recovery: AnnotationRecovery,
 ) : ViewModel() {
     @AssistedFactory
     @ViewModelAssistedFactoryKey(ContentEditViewModel::class)
@@ -208,6 +230,9 @@ class ContentEditViewModel(
         const val REASON_NO_ROOM: String = "content_edit_error_no_room"
         const val REASON_PICTURE: String = "content_edit_error_picture"
 
+        /** The first line of a kept queue: the number of pictures and redactions in it, which are not kept as text. */
+        const val NOT_KEPT_HEADER: String = "notKept\t"
+
         /** The extras the screen passes to the factory: the document it edits. */
         fun documentIdExtras(documentId: DocumentId): CreationExtras =
             MutableCreationExtras().apply { set(DOCUMENT_ID, documentId) }
@@ -241,6 +266,9 @@ class ContentEditViewModel(
     private var password: String? = null
     private var pictures: List<PdfImageInfo> = emptyList()
 
+    /** The file the editor works on, read for its version when the queue is kept. Null until the file is found. */
+    private var sourceFile: File? = null
+
     /** The version the last save kept, which an undo restores. */
     private var snapshotId: String? = null
 
@@ -258,7 +286,17 @@ class ContentEditViewModel(
     fun onAction(action: ContentEditAction) {
         when (action) {
             is ContentEditAction.Unlock -> open(action.password)
-            is ContentEditAction.ShowPage -> viewModelScope.launch { loadPage(action.pageIndex) }
+            is ContentEditAction.ShowPage -> {
+                screen.update { it.copy(pageLoading = true) }
+                viewModelScope.launch {
+                    try {
+                        loadPage(action.pageIndex)
+                    } finally {
+                        screen.update { it.copy(pageLoading = false) }
+                    }
+                }
+            }
+
             is ContentEditAction.Tap -> tap(action.x, action.y)
             is ContentEditAction.SetMode -> setMode(action.mode)
             is ContentEditAction.SetDraftText -> screen.update { it.copy(draftText = action.text) }
@@ -266,15 +304,18 @@ class ContentEditViewModel(
             ContentEditAction.QueueText -> queueText()
             is ContentEditAction.PickImage -> pickImage(action.image)
             ContentEditAction.PictureUnreadable -> reject(REASON_PICTURE)
-            is ContentEditAction.RemoveQueued -> screen.update { s ->
-                s.copy(queued = s.queued.filterIndexed { index, _ -> index != action.index })
+            is ContentEditAction.RemoveQueued -> {
+                screen.update { s ->
+                    s.copy(queued = s.queued.filterIndexed { index, _ -> index != action.index })
+                }
+                keepQueue(screen.value.queued)
             }
 
             is ContentEditAction.DrawRedaction -> drawRedaction(action)
 
             is ContentEditAction.Save -> save(action.fontBytes)
             ContentEditAction.Undo -> undo()
-            ContentEditAction.DismissMessage -> screen.update { it.copy(errorKey = null, missingGlyph = null) }
+            ContentEditAction.DismissMessage -> screen.update { it.copy(errorKey = null, missingGlyph = null, restoredNotKept = 0) }
         }
     }
 
@@ -286,6 +327,7 @@ class ContentEditViewModel(
                 fail(missingReason())
                 return@launch
             }
+            sourceFile = file
             when (val inspected = tools.inspect(documentId, password)) {
                 PdfOpenResult.PasswordRequired -> screen.update { it.copy(status = ContentEditStatus.PASSWORD_REQUIRED) }
                 PdfOpenResult.WrongPassword -> screen.update { it.copy(status = ContentEditStatus.WRONG_PASSWORD) }
@@ -302,22 +344,27 @@ class ContentEditViewModel(
                             pageCount = opened.pageCount,
                         )
                     }
+                    restoreQueue(file)
                     loadPage(0)
                 }
             }
         }
     }
 
-    /** Reopens the reading copy after the file changed, so the page drawn is the saved one. False when the file cannot be opened. */
-    private suspend fun reopen(): Boolean {
-        val file = library.pdfFile(documentId) ?: return false
-        val fresh = openReader(file) ?: return false
+    /**
+     * Reopens the reading copy after the file changed, so the page drawn is the saved one. Null when it is open again; otherwise the
+     * reason the file cannot be read, which says whether it is missing (a scan that has no PDF copy yet, or a deleted file) or unreadable
+     * (R07a-012). The reading copy then stays as it was.
+     */
+    private suspend fun reopen(): String? {
+        val file = library.pdfFile(documentId) ?: return missingReason()
+        val fresh = openReader(file) ?: return PdfToolActions.REASON_UNREADABLE
         val old = document
         document = fresh
         old?.close()
         pictures = pictureList()
         screen.update { it.copy(pageCount = fresh.pageCount) }
-        return true
+        return null
     }
 
     private suspend fun openReader(file: File): PdfDocument? = try {
@@ -352,7 +399,7 @@ class ContentEditViewModel(
         val scale = min(PAGE_SCALE, MAX_PAGE_EDGE_PX / max(max(size.width, size.height), 1f))
         val width = (size.width * scale).roundToInt().coerceAtLeast(1)
         val height = (size.height * scale).roundToInt().coerceAtLeast(1)
-        // A page that cannot be drawn is shown without its picture: its text can still be edited.
+        // A page that cannot be drawn is shown without its picture, and the person is told so: its text can still be edited.
         val tile = try {
             reader.renderTile(TileRequest(page = index, scale = scale, left = 0, top = 0, width = width, height = height))
         } catch (cancelled: CancellationException) {
@@ -381,6 +428,7 @@ class ContentEditViewModel(
                 selectedImage = null,
                 placeX = null,
                 placeY = null,
+                errorKey = if (tile == null) PdfToolActions.REASON_UNREADABLE else it.errorKey,
             )
         }
     }
@@ -503,9 +551,16 @@ class ContentEditViewModel(
 
     private fun queue(edit: PendingEdit) {
         screen.update { it.copy(queued = it.queued + edit, applied = false, errorKey = null, missingGlyph = null) }
+        keepQueue(screen.value.queued)
     }
 
     private fun save(fontBytes: ByteArray) {
+        // Typed text that was not added to the changes yet is saved with them: Save used to stay off with only a draft, and the text
+        // the person typed was lost (DT5-A5-03). A draft that cannot be queued says why and nothing is saved.
+        if (screen.value.hasDraft && !screen.value.busy && screen.value.status == ContentEditStatus.READY) {
+            queueText()
+            if (screen.value.hasDraft) return
+        }
         val s = screen.value
         if (s.busy || s.status != ContentEditStatus.READY || s.queued.isEmpty()) return
         val edits: List<PdfContentEdit> = s.queued.map { it.toEdit(fontBytes) }
@@ -516,16 +571,19 @@ class ContentEditViewModel(
                 is PdfContentResult.Saved -> {
                     // The version kept before the write is what an undo puts back, so it is remembered here, not only checked.
                     snapshotId = outcome.snapshotId
-                    val reopened = reopen()
+                    val failure = reopen()
                     screen.update {
                         it.copy(
                             busy = false,
                             applied = true,
                             canUndo = outcome.snapshotId != null,
                             queued = emptyList(),
-                            errorKey = if (reopened) null else PdfToolActions.REASON_UNREADABLE,
+                            restoredNotKept = 0,
+                            errorKey = failure,
                         )
                     }
+                    // The saved edits are in the file now, so the kept copy of the queue is no longer needed.
+                    keepQueue(emptyList())
                     loadPage(screen.value.pageIndex)
                 }
 
@@ -551,9 +609,9 @@ class ContentEditViewModel(
                 return@launch
             }
             snapshotId = null
-            val reopened = reopen()
+            val failure = reopen()
             screen.update {
-                it.copy(busy = false, applied = false, canUndo = false, errorKey = if (reopened) null else PdfToolActions.REASON_UNREADABLE)
+                it.copy(busy = false, applied = false, canUndo = false, errorKey = failure)
             }
             loadPage(screen.value.pageIndex)
         }
@@ -567,6 +625,44 @@ class ContentEditViewModel(
     private suspend fun missingReason(): String =
         if (library.document(documentId)?.kind == DocumentKind.SCAN) PdfToolActions.REASON_NEEDS_COPY else PdfToolActions.REASON_MISSING
 
+    /** The key the queue is kept under: its own, so it is not the viewer's kept annotations of the same document. */
+    private fun queueKey(): String = "${documentId.value}-content-edit"
+
+    /**
+     * Keeps the text edits of [queued] against the file as it is now, so they come back if the process is killed before a save. A
+     * picture or a redaction cannot be kept as text: it is counted, and the person is told on return that it is not in the queue. An empty
+     * queue keeps nothing and forgets any kept copy.
+     */
+    private fun keepQueue(queued: List<PendingEdit>) {
+        val file = sourceFile ?: return
+        var notKept = 0
+        val lines = ArrayList<String>()
+        for (edit in queued) {
+            val line = QueueCopy.textLine(edit)
+            if (line == null) notKept++ else lines += line
+        }
+        if (lines.isEmpty() && notKept == 0) {
+            recovery.delete(queueKey())
+        } else {
+            recovery.write(queueKey(), fileVersionOf(file), (listOf("$NOT_KEPT_HEADER$notKept") + lines).joinToString("\n"))
+        }
+    }
+
+    /**
+     * Puts back the queue kept for the file as it is now, when there is one, and says how many of its pictures and redactions could not
+     * come back. A copy made against an earlier version of the file is not put back.
+     */
+    private fun restoreQueue(file: File) {
+        val copy = recovery.read(queueKey(), fileVersionOf(file)) ?: return
+        val lines = copy.lines()
+        val header = lines.firstOrNull().orEmpty()
+        val counted = header.removePrefix(NOT_KEPT_HEADER).toIntOrNull()
+        val edits = lines.drop(1).mapNotNull { QueueCopy.parse(it) }
+        val notKept = (counted ?: 0) + (lines.size - 1 - edits.size)
+        if (edits.isEmpty() && notKept == 0) return
+        screen.update { it.copy(queued = edits, restoredNotKept = notKept) }
+    }
+
     private fun fail(reasonKey: String) {
         screen.update { it.copy(status = ContentEditStatus.FAILED, errorKey = reasonKey) }
     }
@@ -574,6 +670,79 @@ class ContentEditViewModel(
     private fun reject(reasonKey: String) {
         screen.update { it.copy(errorKey = reasonKey) }
     }
+}
+
+/**
+ * The text edits of a queue as the recovery store keeps them: one tab-separated line each, the text URL-encoded so no line break or tab
+ * can be inside a field. A picture or a redaction has no line; it is counted instead (R07a-011).
+ */
+internal object QueueCopy {
+    /** [edit] as a line, or null for an edit that is not text. */
+    fun textLine(edit: PendingEdit): String? = when (edit) {
+        is PendingEdit.AddText -> listOf(
+            "text",
+            edit.pageIndex.toString(),
+            edit.sizePt.toString(),
+            edit.x.toString(),
+            edit.y.toString(),
+            encode(edit.text),
+        ).joinToString("\t")
+
+        is PendingEdit.ReplaceRun -> listOf(
+            "run",
+            edit.pageIndex.toString(),
+            edit.x.toString(),
+            edit.y.toString(),
+            encode(edit.line.text),
+            edit.line.left.toString(),
+            edit.line.top.toString(),
+            edit.line.right.toString(),
+            edit.line.bottom.toString(),
+            edit.line.sizePt.toString(),
+            encode(edit.text),
+        ).joinToString("\t")
+
+        is PendingEdit.AddImage, is PendingEdit.ReplaceImage, is PendingEdit.Redact -> null
+    }
+
+    /** The edit [line] was written from, or null when the line is not one this app wrote. */
+    fun parse(line: String): PendingEdit? {
+        val f = line.split('\t')
+        return try {
+            when (f.firstOrNull()) {
+                "text" -> PendingEdit.AddText(
+                    pageIndex = f[1].toInt(),
+                    text = decode(f[5]),
+                    sizePt = f[2].toFloat(),
+                    x = f[3].toFloat(),
+                    y = f[4].toFloat(),
+                )
+
+                "run" -> PendingEdit.ReplaceRun(
+                    pageIndex = f[1].toInt(),
+                    line = PdfTextLine(
+                        text = decode(f[4]),
+                        left = f[5].toFloat(),
+                        top = f[6].toFloat(),
+                        right = f[7].toFloat(),
+                        bottom = f[8].toFloat(),
+                        sizePt = f[9].toFloat(),
+                    ),
+                    text = decode(f[10]),
+                    x = f[2].toFloat(),
+                    y = f[3].toFloat(),
+                )
+
+                else -> null
+            }
+        } catch (damaged: RuntimeException) {
+            null
+        }
+    }
+
+    private fun encode(text: String): String = URLEncoder.encode(text, Charsets.UTF_8.name())
+
+    private fun decode(text: String): String = URLDecoder.decode(text, Charsets.UTF_8.name())
 }
 
 /** The engine edit a queued change becomes, with the font the new text is drawn in. */

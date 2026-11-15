@@ -51,6 +51,11 @@ internal class FakeFormDesignSession(
     /** When set, a field update throws, as a form engine that trips over a file does. */
     var throwOnUpdate = false
     var closed = false
+    override var restoredDraft: Boolean = false
+    override var droppedDraft: Boolean = false
+
+    /** How many times the screen asked for the unsaved changes to be kept in the working copy. */
+    var keeps = 0
     private var dirty = false
     private var nextId = 100
 
@@ -150,6 +155,11 @@ internal class FakeFormDesignSession(
         if (saveResult.isSuccess) dirty = false
         calls += "save"
         return saveResult
+    }
+
+    override suspend fun keepDraft(): Boolean {
+        keeps++
+        return true
     }
 
     override suspend fun close() {

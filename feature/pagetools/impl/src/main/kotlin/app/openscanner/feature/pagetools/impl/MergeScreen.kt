@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.pagetools.impl
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -42,7 +43,7 @@ import app.openscanner.core.domain.pdf.PageSelection
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.WorkbenchJob
-import app.openscanner.core.ui.osViewModel
+import app.openscanner.core.ui.osAssistedViewModel
 
 /**
  * Merges PDF documents into one (FR-PDF-002, R.14a). The documents are the strip on the desk, in the order their pages will follow.
@@ -62,7 +63,7 @@ fun MergeScreen(
     onOpenDocument: (String) -> Unit = {},
     initialDocumentIds: List<DocumentId> = emptyList(),
 ) {
-    val viewModel = osViewModel<MergeViewModel>()
+    val viewModel = osAssistedViewModel<MergeViewModel>(extras = rememberToolExtras())
     val state by viewModel.state.collectAsStateWithLifecycle()
     val defaultTitle = stringResource(R.string.os_feature_pagetools_impl_merge_default_title)
     val startKey = (listOfNotNull(initialDocumentId) + initialDocumentIds).joinToString { it.value }
@@ -117,9 +118,11 @@ private fun MergeContent(
     // The heading counts the pages the merge writes: a typed range takes only its pages, and a locked document has none to count yet.
     val totalPages = state.entries.sumOf { pagesWritten(it) }
 
+    // A merge that is writing is not left: leaving would cancel it part way. Stop ends it.
+    BackHandler(enabled = state.busy) { }
     OsWorkbench(
         title = stringResource(R.string.os_feature_pagetools_impl_merge_title),
-        onBack = onBack,
+        onBack = { if (!state.busy) onBack() },
         // Until there are two documents, the one primary action is to add one: a greyed "Merge 0 documents" told nobody what to do
         // (critique 2026-10-26), and "Merge 1 document" was a dead end (DF1-014).
         primaryLabel = when {
@@ -309,6 +312,10 @@ private fun ColumnScope.MergeAdvanced(state: MergeUiState, onAction: (MergeActio
                 onValueChange = { onAction(MergeAction.SetRange(index, it)) },
                 label = stringResource(R.string.os_feature_pagetools_impl_merge_range),
             )
+            // A range that does not read says so under its own field, which is where the person has to fix it, not only at the top.
+            if (entry.range.isNotBlank()) {
+                (PageRanges.parse(entry.range, entry.pageCount) as? PageSelection.Invalid)?.let { PdfErrorLine(it.reasonKey) }
+            }
             OsSwitchRow(
                 title = stringResource(R.string.os_feature_pagetools_impl_merge_keep_bookmarks),
                 checked = entry.keepBookmarks,

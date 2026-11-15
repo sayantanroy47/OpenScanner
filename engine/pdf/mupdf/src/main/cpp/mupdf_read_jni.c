@@ -264,7 +264,8 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     fz_try(ctx) {
         page = fz_load_page(ctx, r->doc, index);
         fz_stext_options options;
-        memset(&options, 0, sizeof(options));
+        // MuPDF's defaults (mutool's too): text clipped away or outside the page box is not read, as it is not seen.
+        fz_init_stext_options(ctx, &options);
         text = fz_new_stext_page_from_page(ctx, page, &options);
         for (fz_stext_block *block = text->first_block; block; block = block->next) {
             if (block->type != FZ_STEXT_BLOCK_TEXT) continue;
@@ -361,10 +362,34 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     return result;
 }
 
+// fz_new_pixmap_from_page drawn under [cookie] (NULL for none), so another thread's abortCookie stops a long draw part way (R06b-013).
+// An aborted draw throws FZ_ERROR_ABORT: a part-drawn page is never handed out as if it were the page.
+static fz_pixmap *page_pixmap(fz_context *ctx, fz_page *page, fz_matrix ctm, fz_cookie *cookie) {
+    fz_irect bbox = fz_round_rect(fz_transform_rect(fz_bound_page(ctx, page), ctm));
+    fz_pixmap *pix = fz_new_pixmap_with_bbox(ctx, fz_device_rgb(ctx), bbox, NULL, 0);
+    fz_device *dev = NULL;
+    fz_var(dev);
+    fz_try(ctx) {
+        fz_clear_pixmap_with_value(ctx, pix, 0xFF);
+        dev = fz_new_draw_device(ctx, ctm, pix);
+        fz_run_page(ctx, page, dev, fz_identity, cookie);
+        fz_close_device(ctx, dev);
+        if (cookie != NULL && cookie->abort) fz_throw(ctx, FZ_ERROR_ABORT, "the drawing was cancelled");
+    }
+    fz_always(ctx) {
+        fz_drop_device(ctx, dev);
+    }
+    fz_catch(ctx) {
+        fz_drop_pixmap(ctx, pix);
+        fz_rethrow(ctx);
+    }
+    return pix;
+}
+
 // Page `index` drawn at `dpi` (capped so the long side is no more than `maxEdge` pixels) and encoded as a JPEG. Returns
 // Object[]{byte[], int width, int height}, or an empty array when the page cannot be drawn.
 JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_renderJpeg(
-    JNIEnv *env, jclass clazz, jlong handle, jint index, jint dpi, jint maxEdge, jint quality) {
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint dpi, jint maxEdge, jint quality, jlong cookie) {
     (void)clazz;
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     fz_context *ctx = r->ctx;
@@ -391,7 +416,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         float scale = (float)dpi / 72.0f;
         float longest = (pageWidth > pageHeight ? pageWidth : pageHeight) * scale;
         if (maxEdge > 0 && longest > (float)maxEdge) scale *= (float)maxEdge / longest;
-        pixmap = fz_new_pixmap_from_page(ctx, page, fz_scale(scale, scale), fz_device_rgb(ctx), 0);
+        pixmap = page_pixmap(ctx, page, fz_scale(scale, scale), (fz_cookie *)(intptr_t)cookie);
         width = fz_pixmap_width(ctx, pixmap);
         height = fz_pixmap_height(ctx, pixmap);
         encoded = fz_new_buffer_from_pixmap_as_jpeg(ctx, pixmap, fz_default_color_params, quality, 0);
@@ -532,12 +557,105 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     return out;
 }
 
+static void set_element(JNIEnv *env, jobjectArray out, int index, jobject value);
+static jobject box_int(JNIEnv *env, int value);
+
+// The files of the EmbeddedFiles tree without their bytes (R05-014): four objects a file, its name (String, the tree's key, as
+// embeddedFiles names it), its media type (String, empty when the stream has none), its size in bytes (Long: /Params /Size, or
+// -1 when the file does not say) and its index (Integer), which NativePdfReader.attachmentBytes takes to read that one file. An
+// entry with no file stream is left out; the indexes of the others stay their places in the tree. Empty when there is no tree.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_embeddedFileInfo(
+    JNIEnv *env, jclass clazz, jlong handle) {
+    (void)clazz;
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    if (r == NULL || r->doc == NULL) return (*env)->NewObjectArray(env, 0, object_class, NULL);
+    fz_context *ctx = r->ctx;
+    pdf_obj *tree = NULL;
+    int count = 0;
+    fz_var(tree);
+    fz_var(count);
+    fz_try(ctx) {
+        pdf_document *pdoc = pdf_specifics(ctx, r->doc);
+        if (pdoc != NULL) tree = pdf_load_name_tree(ctx, pdoc, PDF_NAME(EmbeddedFiles));
+        if (tree != NULL) count = pdf_dict_len(ctx, tree);
+    }
+    fz_catch(ctx) {
+        remember_error(r);
+        count = 0;
+    }
+    // The entries kept, in tree order, with their values read inside one try each; a damaged entry is left out.
+    int listed = 0;
+    fz_var(listed);
+    int *kept = (int *)calloc((size_t)(count > 0 ? count : 1), sizeof(int));
+    int64_t *sizes = (int64_t *)calloc((size_t)(count > 0 ? count : 1), sizeof(int64_t));
+    char **names = (char **)calloc((size_t)(count > 0 ? count : 1), sizeof(char *));
+    char **media = (char **)calloc((size_t)(count > 0 ? count : 1), sizeof(char *));
+    if (kept == NULL || sizes == NULL || names == NULL || media == NULL) count = 0;
+    for (int i = 0; i < count; i++) {
+        fz_try(ctx) {
+            pdf_obj *key = pdf_dict_get_key(ctx, tree, i);
+            pdf_obj *spec = pdf_dict_get_val(ctx, tree, i);
+            pdf_obj *stream = pdf_dict_get(ctx, pdf_dict_get(ctx, spec, PDF_NAME(EF)), PDF_NAME(F));
+            if (stream != NULL) {
+                const char *name = pdf_is_name(ctx, key) ? pdf_to_name(ctx, key) : pdf_to_text_string(ctx, key);
+                const char *type = pdf_dict_get_name(ctx, stream, PDF_NAME(Subtype));
+                pdf_obj *size = pdf_dict_getp(ctx, stream, "Params/Size");
+                names[listed] = strdup(name != NULL ? name : "");
+                media[listed] = strdup(type != NULL ? type : "");
+                if (names[listed] == NULL || media[listed] == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                sizes[listed] = pdf_is_int(ctx, size) ? pdf_to_int64(ctx, size) : -1;
+                kept[listed] = i;
+                listed++;
+            }
+        }
+        fz_catch(ctx) {
+            fz_report_error(ctx);
+            if (names != NULL) {
+                free(names[listed]);
+                names[listed] = NULL;
+            }
+            if (media != NULL) {
+                free(media[listed]);
+                media[listed] = NULL;
+            }
+        }
+    }
+    if (tree != NULL) pdf_drop_obj(ctx, tree);
+    jobjectArray out = (*env)->NewObjectArray(env, 4 * listed, object_class, NULL);
+    jclass long_class = out != NULL ? (*env)->FindClass(env, "java/lang/Long") : NULL;
+    jmethodID long_of = long_class != NULL ? (*env)->GetStaticMethodID(env, long_class, "valueOf", "(J)Ljava/lang/Long;") : NULL;
+    for (int i = 0; i < listed && long_of != NULL; i++) {
+        if ((*env)->ExceptionCheck(env)) break;  // out of Java memory: no further JNI call is made
+        jstring jname = os_jstring_of(env, names[i]);
+        jstring jmedia = jname != NULL ? os_jstring_of(env, media[i]) : NULL;
+        if (jmedia == NULL) {
+            if (jname != NULL) (*env)->DeleteLocalRef(env, jname);
+            break;
+        }
+        set_element(env, out, 4 * i, jname);
+        set_element(env, out, 4 * i + 1, jmedia);
+        set_element(env, out, 4 * i + 2, (*env)->CallStaticObjectMethod(env, long_class, long_of, (jlong)sizes[i]));
+        set_element(env, out, 4 * i + 3, box_int(env, kept[i]));
+    }
+    if (long_class != NULL) (*env)->DeleteLocalRef(env, long_class);
+    for (int i = 0; i < listed; i++) {
+        free(names[i]);
+        free(media[i]);
+    }
+    free(kept);
+    free(sizes);
+    free(names);
+    free(media);
+    return out;
+}
+
 // Page `index` drawn at `dpi` as raw 8-bit RGB, three bytes a pixel, rows from the top, with no encoding in between. The
 // archival path (lossless PNG, TIFF) reads these pixels: a JPEG of the page would already have lost what it keeps. The long
 // side is capped at `maxEdge` pixels, or not at all when `maxEdge` is 0. Returns Object[]{byte[], int width, int height},
 // or an empty array when the page cannot be drawn.
 JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_renderRgb(
-    JNIEnv *env, jclass clazz, jlong handle, jint index, jint dpi, jint maxEdge) {
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint dpi, jint maxEdge, jlong cookie) {
     (void)clazz;
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     fz_context *ctx = r->ctx;
@@ -562,7 +680,7 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         float longest = (pageWidth > pageHeight ? pageWidth : pageHeight) * scale;
         if (maxEdge > 0 && longest > (float)maxEdge) scale *= (float)maxEdge / longest;
         // alpha 0: the page is drawn over white and comes back as three components a pixel, with no alpha channel.
-        pixmap = fz_new_pixmap_from_page(ctx, page, fz_scale(scale, scale), fz_device_rgb(ctx), 0);
+        pixmap = page_pixmap(ctx, page, fz_scale(scale, scale), (fz_cookie *)(intptr_t)cookie);
         if (fz_pixmap_components(ctx, pixmap) != 3) fz_throw(ctx, FZ_ERROR_GENERIC, "unexpected pixel layout");
         width = fz_pixmap_width(ctx, pixmap);
         height = fz_pixmap_height(ctx, pixmap);
@@ -825,6 +943,189 @@ JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_di
     return (jlong)(intptr_t)list;
 }
 
+// displayList with a cookie (newCookie): the same recording, which abortCookie stops part-way, so a heavy page (a map, a drawing)
+// scrolled past no longer holds the document's actor for its whole recording (R05-013). 0 when the page cannot be read or the
+// recording was stopped: a stopped list is incomplete and is never handed out. A 0 cookie records without one, as displayList does.
+JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_displayListCancellable(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jlong cookie) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    fz_cookie *ck = (fz_cookie *)(intptr_t)cookie;
+    fz_page *page = NULL;
+    fz_display_list *list = NULL;
+    fz_device *dev = NULL;
+    fz_var(page);
+    fz_var(list);
+    fz_var(dev);
+    fz_try(ctx) {
+        page = fz_load_page(ctx, r->doc, index);
+        list = fz_new_display_list(ctx, fz_bound_page(ctx, page));
+        dev = fz_new_list_device(ctx, list);
+        fz_run_page(ctx, page, dev, fz_identity, ck);
+        fz_close_device(ctx, dev);
+        if (ck != NULL && ck->abort) fz_throw(ctx, FZ_ERROR_ABORT, "the recording was cancelled");
+    }
+    fz_always(ctx) {
+        fz_drop_device(ctx, dev);
+        fz_drop_page(ctx, page);
+    }
+    fz_catch(ctx) {
+        remember_error(r);
+        fz_drop_display_list(ctx, list);
+        list = NULL;
+    }
+    return (jlong)(intptr_t)list;
+}
+
+// ---------------------------------------------------------------- display-list size (R06b-012)
+
+// A device that only adds up what a display list holds: its paths, the glyphs of its text, and each distinct image it draws, so the
+// viewer can budget its cache of lists by memory rather than by count. A display list has no public size.
+#define OS_SEEN_IMAGES 64
+#define OS_NODE_BYTES 32
+typedef struct {
+    fz_device super;
+    size_t bytes;
+    fz_image *seen[OS_SEEN_IMAGES];
+    int seen_count;
+} SizeDevice;
+
+static void size_path(SizeDevice *d, const fz_path *path) {
+    d->bytes += OS_NODE_BYTES + (size_t)fz_packed_path_size(path);
+}
+
+static void size_text(SizeDevice *d, const fz_text *text) {
+    d->bytes += OS_NODE_BYTES;
+    for (const fz_text_span *span = text->head; span != NULL; span = span->next) {
+        d->bytes += sizeof(fz_text_span) + (size_t)span->len * sizeof(fz_text_item);
+    }
+}
+
+// An image drawn many times (a tiled pattern) is kept once by the list, so each distinct one is counted once.
+static void size_image(fz_context *ctx, SizeDevice *d, fz_image *image) {
+    d->bytes += OS_NODE_BYTES;
+    for (int i = 0; i < d->seen_count; i++) {
+        if (d->seen[i] == image) return;
+    }
+    if (d->seen_count < OS_SEEN_IMAGES) d->seen[d->seen_count++] = image;
+    d->bytes += fz_image_size(ctx, image);
+}
+
+static void size_fill_path(fz_context *ctx, fz_device *dev, const fz_path *path, int even_odd, fz_matrix ctm, fz_colorspace *cs,
+    const float *color, float alpha, fz_color_params cp) {
+    (void)ctx; (void)even_odd; (void)ctm; (void)cs; (void)color; (void)alpha; (void)cp;
+    size_path((SizeDevice *)dev, path);
+}
+
+static void size_stroke_path(fz_context *ctx, fz_device *dev, const fz_path *path, const fz_stroke_state *stroke, fz_matrix ctm,
+    fz_colorspace *cs, const float *color, float alpha, fz_color_params cp) {
+    (void)ctx; (void)stroke; (void)ctm; (void)cs; (void)color; (void)alpha; (void)cp;
+    size_path((SizeDevice *)dev, path);
+}
+
+static void size_clip_path(fz_context *ctx, fz_device *dev, const fz_path *path, int even_odd, fz_matrix ctm, fz_rect scissor) {
+    (void)ctx; (void)even_odd; (void)ctm; (void)scissor;
+    size_path((SizeDevice *)dev, path);
+}
+
+static void size_clip_stroke_path(fz_context *ctx, fz_device *dev, const fz_path *path, const fz_stroke_state *stroke, fz_matrix ctm,
+    fz_rect scissor) {
+    (void)ctx; (void)stroke; (void)ctm; (void)scissor;
+    size_path((SizeDevice *)dev, path);
+}
+
+static void size_fill_text(fz_context *ctx, fz_device *dev, const fz_text *text, fz_matrix ctm, fz_colorspace *cs, const float *color,
+    float alpha, fz_color_params cp) {
+    (void)ctx; (void)ctm; (void)cs; (void)color; (void)alpha; (void)cp;
+    size_text((SizeDevice *)dev, text);
+}
+
+static void size_stroke_text(fz_context *ctx, fz_device *dev, const fz_text *text, const fz_stroke_state *stroke, fz_matrix ctm,
+    fz_colorspace *cs, const float *color, float alpha, fz_color_params cp) {
+    (void)ctx; (void)stroke; (void)ctm; (void)cs; (void)color; (void)alpha; (void)cp;
+    size_text((SizeDevice *)dev, text);
+}
+
+static void size_clip_text(fz_context *ctx, fz_device *dev, const fz_text *text, fz_matrix ctm, fz_rect scissor) {
+    (void)ctx; (void)ctm; (void)scissor;
+    size_text((SizeDevice *)dev, text);
+}
+
+static void size_clip_stroke_text(fz_context *ctx, fz_device *dev, const fz_text *text, const fz_stroke_state *stroke, fz_matrix ctm,
+    fz_rect scissor) {
+    (void)ctx; (void)stroke; (void)ctm; (void)scissor;
+    size_text((SizeDevice *)dev, text);
+}
+
+static void size_ignore_text(fz_context *ctx, fz_device *dev, const fz_text *text, fz_matrix ctm) {
+    (void)ctx; (void)ctm;
+    size_text((SizeDevice *)dev, text);
+}
+
+static void size_fill_shade(fz_context *ctx, fz_device *dev, fz_shade *shade, fz_matrix ctm, float alpha, fz_color_params cp) {
+    (void)ctx; (void)shade; (void)ctm; (void)alpha; (void)cp;
+    ((SizeDevice *)dev)->bytes += 1024;
+}
+
+static void size_fill_image(fz_context *ctx, fz_device *dev, fz_image *image, fz_matrix ctm, float alpha, fz_color_params cp) {
+    (void)ctm; (void)alpha; (void)cp;
+    size_image(ctx, (SizeDevice *)dev, image);
+}
+
+static void size_fill_image_mask(fz_context *ctx, fz_device *dev, fz_image *image, fz_matrix ctm, fz_colorspace *cs, const float *color,
+    float alpha, fz_color_params cp) {
+    (void)ctm; (void)cs; (void)color; (void)alpha; (void)cp;
+    size_image(ctx, (SizeDevice *)dev, image);
+}
+
+static void size_clip_image_mask(fz_context *ctx, fz_device *dev, fz_image *image, fz_matrix ctm, fz_rect scissor) {
+    (void)ctm; (void)scissor;
+    size_image(ctx, (SizeDevice *)dev, image);
+}
+
+// About how many bytes display list `list` holds: its paths and text, and the images it keeps alive. 0 when it cannot be measured.
+JNIEXPORT jlong JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_displayListBytes(
+    JNIEnv *env, jclass clazz, jlong handle, jlong list) {
+    (void)env;
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    if (r == NULL || list == 0) return 0;
+    fz_context *ctx = r->ctx;
+    SizeDevice *dev = NULL;
+    jlong bytes = 0;
+    fz_var(dev);
+    fz_var(bytes);
+    fz_try(ctx) {
+        dev = fz_new_derived_device(ctx, SizeDevice);
+        dev->super.fill_path = size_fill_path;
+        dev->super.stroke_path = size_stroke_path;
+        dev->super.clip_path = size_clip_path;
+        dev->super.clip_stroke_path = size_clip_stroke_path;
+        dev->super.fill_text = size_fill_text;
+        dev->super.stroke_text = size_stroke_text;
+        dev->super.clip_text = size_clip_text;
+        dev->super.clip_stroke_text = size_clip_stroke_text;
+        dev->super.ignore_text = size_ignore_text;
+        dev->super.fill_shade = size_fill_shade;
+        dev->super.fill_image = size_fill_image;
+        dev->super.fill_image_mask = size_fill_image_mask;
+        dev->super.clip_image_mask = size_clip_image_mask;
+        fz_run_display_list(ctx, (fz_display_list *)(intptr_t)list, &dev->super, fz_identity, fz_infinite_rect, NULL);
+        fz_close_device(ctx, &dev->super);
+        bytes = (jlong)dev->bytes;
+    }
+    fz_always(ctx) {
+        if (dev != NULL) fz_drop_device(ctx, &dev->super);
+    }
+    fz_catch(ctx) {
+        remember_error(r);
+        bytes = 0;
+    }
+    return bytes;
+}
+
 JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_dropDisplayList(
     JNIEnv *env, jclass clazz, jlong handle, jlong list) {
     (void)env;
@@ -994,9 +1295,11 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         page = fz_load_page(ctx, r->doc, index);
         origin = fz_bound_page(ctx, page);
         fz_stext_options options;
-        memset(&options, 0, sizeof(options));
-        // Asks for the picture blocks too; they carry no characters, so the text read is the same without them.
-        options.flags = FZ_STEXT_PRESERVE_IMAGES;
+        // MuPDF's defaults, which leave out text clipped away or outside the page box (FZ_STEXT_CLIP): a cropped page's hidden words
+        // are not found by a search or copied with a selection. Asks for the picture blocks too; they carry no characters, so the
+        // text read is the same without them.
+        fz_init_stext_options(ctx, &options);
+        options.flags |= FZ_STEXT_PRESERVE_IMAGES;
         text = fz_new_stext_page_from_page(ctx, page, &options);
         for (fz_stext_block *block = text->first_block; block; block = block->next) {
             if (block->type == FZ_STEXT_BLOCK_IMAGE) {

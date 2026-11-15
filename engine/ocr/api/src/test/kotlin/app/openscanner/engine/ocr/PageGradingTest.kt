@@ -194,6 +194,16 @@ class PageGradingTest {
         assertThat(tiny.retakeSuggested).isTrue()
     }
 
+    @Test
+    fun a_page_found_to_be_in_an_unread_script_says_another_alphabet_and_suggests_no_retake() {
+        // The recogniser keeps no words of such a page (round 4, O2); the review still offers the page's language.
+        val unread = OcrPageResult.empty("p", "en", "paddleocr", "5").copy(unreadScript = UnreadScript())
+        val report = PageGrading.assess(unread)!!
+
+        assertThat(report.otherScript).isTrue()
+        assertThat(report.retakeSuggested).isFalse()
+    }
+
     /** A confidence that lands near the wanted position in the grade's own range, for a monotonic sweep. */
     private fun confidenceFor(position: Float) = 0.85f + position * 0.14f
 }

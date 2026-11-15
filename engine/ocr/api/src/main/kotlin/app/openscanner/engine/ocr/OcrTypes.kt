@@ -93,6 +93,27 @@ data class OcrLine(
         }
 }
 
+/**
+ * A page found to be in a script the recogniser cannot read (round 4, O2).
+ *
+ * @property script the script it seems to be in, as an ISO 15924 code ([GREEK], [CJK], [HANGUL], [CYRILLIC], [ARABIC],
+ *   [DEVANAGARI]), or [UNKNOWN] when it could not be told reliably.
+ * @property languages the languages the page was asked to be read in: once they change (a language added), the page is read again.
+ */
+data class UnreadScript(val script: String = UNKNOWN, val languages: List<String> = emptyList()) {
+    companion object {
+        const val UNKNOWN = ""
+        const val GREEK = "Grek"
+
+        /** Chinese and Japanese: one pack reads both. */
+        const val CJK = "Hani"
+        const val HANGUL = "Hang"
+        const val CYRILLIC = "Cyrl"
+        const val ARABIC = "Arab"
+        const val DEVANAGARI = "Deva"
+    }
+}
+
 /** A page's recognition result. */
 data class OcrPageResult(
     val pageId: String,
@@ -121,6 +142,12 @@ data class OcrPageResult(
      * back anticlockwise by this much). Not stored: it describes the picture as read, and a later render may already be upright.
      */
     val textTurn: Int = 0,
+    /**
+     * Set when the page is in a script the recogniser that read it does not read (round 4, O2): what it made of the lines was
+     * nonsense, so no line is kept, and a screen says the page needs another language rather than that it has no text. Null for
+     * a page read in a script the recogniser reads, and for a page with no text.
+     */
+    val unreadScript: UnreadScript? = null,
 ) {
     val words: List<OcrWord> get() = lines.flatMap { it.words }
 

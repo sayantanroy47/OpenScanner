@@ -34,11 +34,22 @@ internal class RecognisedLine(
     val tops: CtcBeam.StepTops? = null,
     /** The character of a model class, or null for the blank. */
     val classText: (Int) -> String? = { null },
+    /**
+     * How much ink each column of the line's strip holds ([ColumnInk]), one value per pixel of the strip's width, or null when the
+     * line was not read from a strip. It is what a word's edges are found from ([WordSpan]).
+     */
+    val ink: FloatArray? = null,
+    /** How many pixels of the strip one output step covers; 0 when [ink] is null. */
+    val stepPx: Float = 0f,
 ) {
     val text: String get() = chars.joinToString("") { it.text }
     val confidence: Float get() = if (chars.isEmpty()) 0f else chars.map { it.probability }.average().toFloat()
 
-    fun withSharpness(value: Float?): RecognisedLine = RecognisedLine(chars, contentSteps, value, tops, classText)
+    fun withSharpness(value: Float?): RecognisedLine = RecognisedLine(chars, contentSteps, value, tops, classText, ink, stepPx)
+
+    /** The line with what is known of the strip it was read from: its sharpness, its columns' ink and a step's width on it. */
+    fun onStrip(sharpness: Float?, ink: FloatArray, stepPx: Float): RecognisedLine =
+        RecognisedLine(chars, contentSteps, sharpness, tops, classText, ink, stepPx)
 
     /** The best readings of steps [from]..[to] by beam search, likeliest first; empty when the steps were not kept. */
     fun readings(from: Int, to: Int): List<Pair<String, Float>> =
@@ -85,14 +96,16 @@ internal class CtcRecogniser(
         order.chunked(batchSize).forEach { batch ->
             checkCancelled()
             val strips = batch.map { strip(image, lines[it], widths[it]) }
-            val width = strips.maxOf { it.width }
+            // Never narrower than PaddleOCR's 320: the model was trained on strips padded at least that far, and a batch of short
+            // words read at their own width loses characters at the ends (round 4, O1: FUNSD CER 14.00 -> 13.88 %).
+            val width = maxOf(strips.maxOf { it.width }, MIN_BATCH_WIDTH)
             val decoded = run(strips, width)
             batch.forEachIndexed { slot, index -> results[index] = decoded[slot] }
         }
         return results.map { it ?: RecognisedLine(emptyList(), 0) }
     }
 
-    private class Strip(val width: Int, val planes: FloatArray, val sharpness: Float?)
+    private class Strip(val width: Int, val planes: FloatArray, val sharpness: Float?, val ink: FloatArray)
 
     /** The width of a line's strip: as wide as the line's shape asks, within [MIN_WIDTH] and [MAX_WIDTH]. */
     private fun stripWidth(rect: OrientedRect): Int =
@@ -125,7 +138,7 @@ internal class CtcRecogniser(
                 planes[2 * plane + index] = (sum[0] / n / 255f - 0.5f) / 0.5f
             }
         }
-        return Strip(width, planes, StripSharpness.measure(planes, width, HEIGHT))
+        return Strip(width, planes, StripSharpness.measure(planes, width, HEIGHT), ColumnInk.measure(planes, width, HEIGHT))
     }
 
     private fun run(batch: List<Strip>, width: Int): List<RecognisedLine> {
@@ -155,7 +168,8 @@ internal class CtcRecogniser(
                         // Steps past the strip's own pixels are padding; the model answers blank there, but not reading
                         // them at all also saves a wrong guess from being decoded.
                         val content = min(steps, ceil(steps.toFloat() * strip.width / width).toInt())
-                        decode(flat, n * steps * classes, content, classes).withSharpness(strip.sharpness)
+                        decode(flat, n * steps * classes, content, classes)
+                            .onStrip(strip.sharpness, strip.ink, width.toFloat() / steps)
                     }
                 }
             }
@@ -262,6 +276,9 @@ internal class CtcRecogniser(
         const val HEIGHT = 48
         const val MIN_WIDTH = 16
         const val MAX_WIDTH = 3200
+
+        /** The narrowest a batch is run at: PaddleOCR's `rec_image_shape` width, 48 x 320. */
+        const val MIN_BATCH_WIDTH = 320
         const val DEFAULT_BATCH = 8
         private const val BLANK = 0
         private const val ALTERNATIVES = 3

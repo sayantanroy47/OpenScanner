@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -254,7 +255,17 @@ internal fun TagSheet(
     val everyone = remember(selectedCounts, selectionSize) {
         selectedCounts.filterValues { it == selectionSize }.keys
     }
-    var chosen by remember(everyone) { mutableStateOf(everyone) }
+    // The ticks the person made are kept across rotation and process death (R09b-019). They hold while the selection's own tags are the
+    // ones they were made on; once those change, the ticks start again from what the documents carry, as they always did.
+    var ticksEdited by rememberSaveable { mutableStateOf(false) }
+    var ticksMadeOn by rememberSaveable(stateSaver = TagIdSetSaver) { mutableStateOf<Set<TagId>>(emptySet()) }
+    var ticks by rememberSaveable(stateSaver = TagIdSetSaver) { mutableStateOf<Set<TagId>>(emptySet()) }
+    val chosen: Set<TagId> = ticksShown(ticksEdited, ticksMadeOn, ticks, everyone)
+    fun choose(next: Set<TagId>) {
+        ticksEdited = true
+        ticksMadeOn = everyone
+        ticks = next
+    }
     // Saved, not remembered: a name being typed survives the process being killed in the background (library-organise #26).
     var newName by rememberSaveable { mutableStateOf("") }
     ModalBottomSheet(
@@ -284,7 +295,7 @@ internal fun TagSheet(
                     OsChip(
                         text = tag.name,
                         selected = tag.id in chosen,
-                        onClick = { chosen = if (tag.id in chosen) chosen - tag.id else chosen + tag.id },
+                        onClick = { choose(if (tag.id in chosen) chosen - tag.id else chosen + tag.id) },
                     )
                 }
             }
@@ -320,7 +331,7 @@ internal fun TagSheet(
                                 icon = OsIcons.Delete,
                                 contentDescription = stringResource(R.string.os_feature_library_impl_tag_delete, tag.name),
                                 onClick = {
-                                    chosen = chosen - tag.id
+                                    choose(chosen - tag.id)
                                     onDelete(tag.id)
                                 },
                             )
@@ -341,6 +352,19 @@ internal fun TagSheet(
         }
     }
 }
+
+/**
+ * The ticks the tag picker shows: the person's own ticks while they were made on the selection's current tags ([everyone]), else what
+ * the documents carry. Pure, so the rule is tested without a screen (R09b-019).
+ */
+internal fun ticksShown(edited: Boolean, madeOn: Set<TagId>, ticks: Set<TagId>, everyone: Set<TagId>): Set<TagId> =
+    if (edited && madeOn == everyone) ticks else everyone
+
+/** A set of tag ids, saved as their values, so the ticks in the tag picker survive rotation and process death (R09b-019). */
+private val TagIdSetSaver: Saver<Set<TagId>, List<String>> = Saver(
+    save = { ids -> ids.map { it.value } },
+    restore = { values -> values.map { TagId(it) }.toSet() },
+)
 
 /** One row of the folder picker: a folder and how far down the tree it sits. */
 internal data class FolderRowModel(val folder: Folder, val depth: Int)
@@ -418,7 +442,8 @@ internal fun NameFolderSheet(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var name by remember(initial) { mutableStateOf(initial) }
+    // Saved, not remembered: a folder name being typed survives a rotation, as the tag picker's new name does (library-organise #26).
+    var name by rememberSaveable(initial) { mutableStateOf(initial) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = OsTheme.colors.surfaceRaised,

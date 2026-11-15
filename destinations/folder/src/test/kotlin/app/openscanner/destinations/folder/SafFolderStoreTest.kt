@@ -19,6 +19,7 @@ import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import app.openscanner.feature.sendto.api.FolderUnavailableException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -56,6 +57,7 @@ class SafFolderStoreTest {
     fun setUp() {
         storage = temp.newFolder("folder")
         FakeDocumentsProvider.storage = storage
+        FakeDocumentsProvider.folderGone = false
         context = ApplicationProvider.getApplicationContext()
         // DocumentsProvider.attachInfo refuses to attach unless the provider is exported, grants URI permissions and is
         // protected by MANAGE_DOCUMENTS. The system's own providers declare all three in their manifest, so the test
@@ -138,6 +140,13 @@ class SafFolderStoreTest {
     }
 
     @Test
+    fun `a folder the provider no longer answers for is reported as gone, not taken for an empty folder`() {
+        FakeDocumentsProvider.folderGone = true
+        val failure = runCatching { store.children() }.exceptionOrNull()
+        assertTrue("expected FolderUnavailableException, got $failure", failure is FolderUnavailableException)
+    }
+
+    @Test
     fun `a write that fails leaves no partial file behind`() {
         var failed = false
         try {
@@ -196,7 +205,8 @@ class SafFolderStoreTest {
             return cursor
         }
 
-        override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
+        override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor? {
+            if (folderGone) return null
             val cursor = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
             storage.listFiles()?.sortedBy { it.name }?.forEach { addRow(cursor, it.name) }
             return cursor
@@ -246,6 +256,9 @@ class SafFolderStoreTest {
         companion object {
             /** The directory the provider serves. Set by the test before the provider is created. */
             lateinit var storage: File
+
+            /** When set, the provider answers no cursor for the folder, as one whose storage has been removed does. */
+            var folderGone = false
         }
     }
 

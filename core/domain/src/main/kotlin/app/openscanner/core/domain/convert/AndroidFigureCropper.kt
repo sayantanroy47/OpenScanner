@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream
 
 /**
  * Cuts a figure out of a page picture with the platform's bitmap codec (M5 5.3): the page is decoded, the figure's box is cut from it,
- * and the cut is written as a PNG that the office writers embed. A page that will not decode gives no picture, and the figure's place
+ * and the cut is written as a PNG (a JPEG when it is a photograph) that the office writers embed. A page that will not decode gives no picture, and the figure's place
  * is kept without one.
  */
 class AndroidFigureCropper : FigureCropper {
@@ -35,7 +35,14 @@ class AndroidFigureCropper : FigureCropper {
         try {
             val out = ByteArrayOutputStream()
             if (!picture.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)) return null
-            return OfficePicture(out.toByteArray(), picture.width, picture.height)
+            val png = out.toByteArray()
+            // A photograph cut from a scan is camera grain that PNG cannot squeeze: as a JPEG it is a fraction of the size, as Word and
+            // Lens embed it. Line art and text stay PNG, sharp, where the JPEG would not be much smaller.
+            val lossy = ByteArrayOutputStream()
+            if (picture.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, lossy) && lossy.size() * PHOTO_RATIO < png.size) {
+                return OfficePicture(lossy.toByteArray(), picture.width, picture.height, jpeg = true)
+            }
+            return OfficePicture(png, picture.width, picture.height)
         } finally {
             if (picture !== page) picture.recycle()
         }
@@ -44,5 +51,11 @@ class AndroidFigureCropper : FigureCropper {
     private companion object {
         /** PNG is lossless, so the quality is not used; the platform asks for a value anyway. */
         const val PNG_QUALITY = 100
+
+        /** The quality a photographic figure is kept at. */
+        const val JPEG_QUALITY = 90
+
+        /** A figure is kept as a JPEG when the JPEG is less than a third of the PNG: a photograph, not line art. */
+        const val PHOTO_RATIO = 3
     }
 }

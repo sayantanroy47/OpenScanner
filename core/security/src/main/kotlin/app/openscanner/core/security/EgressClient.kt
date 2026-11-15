@@ -2,7 +2,9 @@
 package app.openscanner.core.security
 
 import app.openscanner.core.common.AppDispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -87,8 +89,11 @@ class EgressClient(
 
         // Updated atomically: requests run on the IO pool, and a plain read-add-write could drop one of two increments at once.
         inFlight.update { it + 1 }
-        // The transfer re-reads consent as it moves, so turning downloads off stops one already running, not only the next.
-        val meter = EgressMeter { approvedNow || consent().allows(purpose) }
+        // The transfer re-reads consent as it moves, so turning downloads off stops one already running, not only the next. A blocking
+        // socket read never reaches a suspension point, so the coroutine's cancellation is checked at the same place (R12a-011): a
+        // cancelled download stops at its next block instead of running to the end of the file.
+        val job = currentCoroutineContext()[Job]
+        val meter = EgressMeter { job?.isActive != false && (approvedNow || consent().allows(purpose)) }
         try {
             val value = try {
                 perform(meter)
@@ -101,6 +106,14 @@ class EgressClient(
                 }
                 throw cancelled
             } catch (throwable: Throwable) {
+                if (job?.isActive == false) {
+                    // Cancelled while a blocking transfer ran: the stop surfaces as an I/O error from the meter. It is reported as the
+                    // cancellation it is, with the bytes already moved written to the ledger.
+                    withContext(NonCancellable) {
+                        noteEachHost(purpose, host, meter, EgressOutcome.FAILED, errorKey = "error_egress_cancelled")
+                    }
+                    throw kotlinx.coroutines.CancellationException("The transfer was cancelled").apply { initCause(throwable) }
+                }
                 runCatching { noteEachHost(purpose, host, meter, EgressOutcome.FAILED, errorKey = "error_egress_failed") }
                 return@withContext EgressResult.Failed(throwable)
             }
@@ -197,7 +210,7 @@ class EgressMeter(
 
     /** Throws when the consent this transfer started under has been withdrawn, so the transfer stops at its next block. */
     fun ensureAllowed() {
-        if (!stillAllowed()) throw java.io.IOException("The transfer stopped: its consent was withdrawn")
+        if (!stillAllowed()) throw java.io.IOException("The transfer stopped: its consent was withdrawn or the request was cancelled")
     }
 
     fun addSent(bytes: Long) {

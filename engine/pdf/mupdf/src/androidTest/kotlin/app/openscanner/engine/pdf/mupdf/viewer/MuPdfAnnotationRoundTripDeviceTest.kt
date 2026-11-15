@@ -85,6 +85,13 @@ class MuPdfAnnotationRoundTripDeviceTest {
         assertTrue("$what: expected $expected but was $actual", abs(expected - actual) < TOLERANCE)
     }
 
+    private fun assertSameRect(expected: PdfRect, actual: PdfRect, what: String) {
+        assertClose(expected.left, actual.left, "$what left")
+        assertClose(expected.top, actual.top, "$what top")
+        assertClose(expected.right, actual.right, "$what right")
+        assertClose(expected.bottom, actual.bottom, "$what bottom")
+    }
+
     @Test
     fun every_kind_survives_an_incremental_save_and_a_fresh_open() = runBlocking {
         val file = File(context.cacheDir, "annotation-round-trip.pdf")
@@ -94,6 +101,9 @@ class MuPdfAnnotationRoundTripDeviceTest {
 
         val document = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val written = everyKind().map { document.add(it) }
+        // What the open document holds before the save: the save and the fresh open must not move any of it.
+        val stated = document.annotations(0)
+        assertEquals("every annotation is on the page before the save", written.size, stated.size)
         assertTrue("the document has changes to save", document.hasUnsavedChanges())
         assertTrue("the save wrote something", document.save())
         document.close()
@@ -108,13 +118,13 @@ class MuPdfAnnotationRoundTripDeviceTest {
         val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val back = reopened.annotations(0)
         assertEquals("every annotation comes back", written.size, back.size)
-        written.zip(back).forEach { (expected, actual) ->
+        written.indices.forEach { i ->
+            val expected = written[i]
+            val actual = back[i]
             assertEquals("kind of ${expected.kind}", expected.kind, actual.kind)
             assertEquals("id of ${expected.kind} is the object number it was written under", expected.id, actual.id)
-            assertClose(expected.rect.left, actual.rect.left, "${expected.kind} left")
-            assertClose(expected.rect.top, actual.rect.top, "${expected.kind} top")
-            assertClose(expected.rect.right, actual.rect.right, "${expected.kind} right")
-            assertClose(expected.rect.bottom, actual.rect.bottom, "${expected.kind} bottom")
+            assertSameRect(stated[i].rect, actual.rect, "${expected.kind} as the open document held it")
+            StoredAnnotationRect.requested(expected)?.let { assertSameRect(it, actual.rect, "${expected.kind} as it was asked for") }
             assertClose(expected.color.red, actual.color.red, "${expected.kind} red")
             assertClose(expected.color.green, actual.color.green, "${expected.kind} green")
             assertClose(expected.color.blue, actual.color.blue, "${expected.kind} blue")

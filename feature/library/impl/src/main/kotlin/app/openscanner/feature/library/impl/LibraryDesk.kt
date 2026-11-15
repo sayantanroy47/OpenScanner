@@ -262,8 +262,9 @@ internal fun DeskCard(
     // card's two times never disagree with "Just" (D3-028).
     val justScanned = when {
         !continueHere && !unfinished -> null
+        // The time it was scanned, not the time it was last edited: an edit made later does not move the scan's time.
         madeToday(document.createdAt, today, zone) ->
-            stringResource(R.string.os_feature_library_impl_just_scanned, deskTime(document.updatedAt, zone))
+            stringResource(R.string.os_feature_library_impl_just_scanned, deskTime(document.createdAt, zone))
         else -> stringResource(R.string.os_feature_library_impl_changed_at, deskDayAndTime(document.updatedAt, zone))
     }
     val differs: String? = when {
@@ -574,4 +575,4 @@ private const val DESK_STACK_ASPECT = 100f / 130f
 private val DISCARD_DISC = Color.White.copy(alpha = 0.92f)
 
 /** The discard control's ink: the light theme's ink, which reads on white paper in either theme. */
-private val DISCARD_INK = Color(0xFF221C14)
+private val DISCARD_INK = app.openscanner.core.designsystem.theme.InkOnWhitePaper

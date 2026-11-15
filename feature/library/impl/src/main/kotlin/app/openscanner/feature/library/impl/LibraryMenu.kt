@@ -281,7 +281,6 @@ private fun OutsideRow(
                 text = stringResource(R.string.os_feature_library_impl_outside_last_opened, opened),
                 style = AppType.pageCounter,
                 color = OsTheme.colors.inkMuted,
-                maxLines = 1,
             )
             Text(
                 text = stringResource(
@@ -293,7 +292,6 @@ private fun OutsideRow(
                 ),
                 style = AppType.pageCounter,
                 color = OsTheme.colors.inkMuted,
-                maxLines = 1,
             )
         }
         OsIconButton(

@@ -9,6 +9,7 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.PrimaryKey
 import androidx.room3.Query
+import androidx.room3.Transaction
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -57,6 +58,17 @@ interface AutomationDao {
 
     @Query("UPDATE automation SET position = :position WHERE id = :id")
     suspend fun setPosition(id: String, position: Int)
+
+    /**
+     * Puts [ids] first, in that order, and the other automations after them in their current order, in one transaction (R14b). A
+     * death half-way through would otherwise leave two automations at one position, and the order they run in would be arbitrary.
+     */
+    @Transaction
+    suspend fun placeFirst(ids: List<String>) {
+        ids.forEachIndexed { index, id -> setPosition(id, index) }
+        val rest = all().map { it.id }.filterNot { it in ids }
+        rest.forEachIndexed { index, id -> setPosition(id, ids.size + index) }
+    }
 
     @Query("DELETE FROM automation WHERE id = :id")
     suspend fun delete(id: String): Int

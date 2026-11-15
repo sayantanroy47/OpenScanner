@@ -22,12 +22,22 @@ import java.io.InputStream
 import java.time.ZoneId
 import java.util.UUID
 
-/** A scan that found something to import: the job it belongs to, the name of the folder or ZIP, and what it holds. */
+/**
+ * A scan that found something to import: the job it belongs to, the name of the folder or ZIP, and what it holds.
+ *
+ * [plan] leaves out the files an earlier import already brought in ([alreadyImported] of them, R12b-013); [everything] is the plan
+ * with them, for "Import these again" (a document deleted since must be importable again). Null when nothing was left out.
+ */
 data class ScanJob(
     val jobId: String,
     val sourceName: String,
     val plan: MigrationPlan,
-)
+    val alreadyImported: Int = 0,
+    val everything: MigrationPlan? = null,
+) {
+    /** The job with the files already imported put back, so they are imported again. */
+    fun includingImported(): ScanJob = everything?.let { copy(plan = it, alreadyImported = 0, everything = null) } ?: this
+}
 
 /** Why a folder or ZIP could not be scanned at all. Some files may still be fine; these say the whole source cannot be taken. */
 enum class ScanProblem {
@@ -68,6 +78,7 @@ class MigrationScanner(
 ) {
     private val store = MigrationStore(File(context.filesDir, "migration"))
     private val labels = ResourceMigrationLabels(context)
+    private val imported = ImportedSources(File(context.filesDir, ImportedSources.DIR))
 
     /** Removes the files of scans that were looked through and abandoned ([MigrationStore.sweepStale]), off the main thread. */
     suspend fun sweepAbandoned(): Unit = withContext(dispatchers.io) { store.sweepStale(System.currentTimeMillis()) }
@@ -134,6 +145,8 @@ class MigrationScanner(
                 sizeBytes = extracted.sizeBytes,
                 modifiedMillis = if (extracted.modifiedMillis > 0) extracted.modifiedMillis else now,
                 format = sniff { extracted.file.inputStream() },
+                // The entry's own path and time, not the extracted copy's, which change with every look (R12b-013).
+                fingerprint = ImportedSources.ofZipEntry(extracted.path, extracted.sizeBytes, extracted.modifiedMillis),
             )
         }
         val extraSkipped = extraction.skipped.map { skipped ->
@@ -150,7 +163,11 @@ class MigrationScanner(
         found(jobId, sourceName, files, extraSkipped)
     }
 
-    /** Builds the plan from what was found, and deletes the job's files when there is nothing to import. */
+    /**
+     * Builds the plan from what was found, and deletes the job's files when there is nothing to import. Files an earlier import
+     * brought in are left out of the plan and counted (R12b-013); a source that holds only those is still found, so the summary
+     * can say so and offer to import them again.
+     */
     private fun found(jobId: String, sourceName: String, files: List<ScannedFile>, extraSkipped: List<SkippedFile>): ScanResult {
         val planned = MigrationPlanner.plan(files, ZoneId.systemDefault(), labels)
         val plan = planned.copy(skipped = planned.skipped + extraSkipped)
@@ -159,7 +176,9 @@ class MigrationScanner(
             store.delete(jobId)
             return ScanResult.Refused(ScanProblem.NOTHING_FOUND)
         }
-        return ScanResult.Found(ScanJob(jobId, sourceName, plan))
+        val fresh = plan.withoutImported(imported.all())
+        if (fresh.alreadyImported == 0) return ScanResult.Found(ScanJob(jobId, sourceName, plan))
+        return ScanResult.Found(ScanJob(jobId, sourceName, fresh.plan, alreadyImported = fresh.alreadyImported, everything = plan))
     }
 
     /**
@@ -213,12 +232,16 @@ class MigrationScanner(
                     continue
                 }
                 val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+                val size = longAt(cursor, 3)
+                val modified = longAt(cursor, 4)
                 out += ScannedFile(
                     folder = folder,
                     name = name,
                     locator = uri.toString(),
-                    sizeBytes = longAt(cursor, 3),
-                    modifiedMillis = longAt(cursor, 4).takeIf { it > 0 } ?: System.currentTimeMillis(),
+                    sizeBytes = size,
+                    modifiedMillis = modified.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                    // The provider's document id, not the tree's URI: the same file picked through a parent folder is the same file.
+                    fingerprint = ImportedSources.ofDocument(treeUri.authority.orEmpty(), documentId, size, modified),
                     // By name, not by opening the file: a cloud provider would download every file before the person has started
                     // (A11b-025). The importer checks the bytes of each file it copies.
                     format = formatByName(name),

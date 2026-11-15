@@ -51,13 +51,18 @@ data class PiiFinding(
     val kind: PiiKind,
     val last4: String,
     val regions: List<RedactRegion>,
+    /**
+     * True when the value is on the page but no box of it was read, so the masked copy cannot paint over it: [regions] then holds
+     * only the boxes that were read (none for a value that has no box at all). The screen must say so; it is never hidden silently.
+     */
+    val unmaskable: Boolean = false,
 )
 
 /**
  * Finds personal data in recognised text and checks each candidate before it is reported (FR-AI-018).
  *
- * The recogniser gives words with boxes, so a finding is reported only when every word it covers has a box: a number the
- * masked copy cannot paint over is not offered as masked. Every kind is accepted only when its published check passes
+ * The recogniser gives words with boxes. A finding whose words have no box is still reported, flagged [PiiFinding.unmaskable]: a number the
+ * masked copy cannot paint over is never dropped, it is shown as being in the copy. Every kind is accepted only when its published check passes
  * (see [PiiValidators]); a bare pattern never reports. Passport zones are found by their check digits, through [MrzFinder]. The one
  * exception is [PiiKind.POSTAL_ADDRESS], which has no check to pass: only shapes a reference number does not share are taken, it
  * loses every overlap to the other kinds, and, like every finding, it is a mask the person can untick (A3-015).
@@ -93,7 +98,7 @@ object PiiDetector {
     private val DMY_OR_MDY = Regex("(?<!\\d)(\\d{1,2})([/.\\-])(\\d{1,2})\\2(\\d{4})(?!\\d)")
     private val YMD = Regex("(?<!\\d)(\\d{4})([/.\\-])(\\d{1,2})\\2(\\d{1,2})(?!\\d)")
     // Letters, not only A-Z: the month of a German, French or Portuguese date carries umlauts and accents (`März`, `février`).
-    private val DAY_MONTH_YEAR = Regex("(?<![\\p{L}\\d])(\\d{1,2})\\s+(\\p{L}{3,12})\\.?,?\\s+(\\d{4})(?!\\d)")
+    private val DAY_MONTH_YEAR = Regex("(?<![\\p{L}\\d])(\\d{1,2})\\.?\\s+(\\p{L}{3,12})\\.?,?\\s+(\\d{4})(?!\\d)")
     private val MONTH_DAY_YEAR = Regex("(?<![\\p{L}\\d])(\\p{L}{3,12})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})(?!\\d)")
     // Postcodes by country, each a shape a reference number does not have. Upper case as the post office writes them.
     /** A British postcode in its written form, outward and inward parts with their space (`SW1A 1AA`, `M1 1AE`). */
@@ -147,13 +152,14 @@ object PiiDetector {
             }
             val streetNear = (lineIndex - 1..lineIndex + 1).any { it in streetLines }
             resolve(spansOf(text, today, aadhaarContext, labelNear, streetNear)).forEach { span ->
-                val region = regionOf(text, span) ?: return@forEach
+                val region = regionOf(text, span)
                 findings += PiiFinding(
                     id = "$pageIndex-${findings.size}",
                     pageIndex = pageIndex,
                     kind = span.kind,
                     last4 = span.last4,
-                    regions = listOf(region),
+                    regions = listOfNotNull(region),
+                    unmaskable = region == null,
                 )
             }
         }
@@ -173,16 +179,16 @@ object PiiDetector {
         if (lineIndexes.size < MIN_ZONE_LINES) return emptySet()
         val zone = MrzFinder.find(page.lines) ?: return emptySet()
         if (!zone.allValid) return emptySet()
-        // The zone is masked whole or not at all: a line the recogniser gave no box for would stay in view, while the finding
-        // said the zone was hidden. Such a zone is not reported, and its lines are searched like any other text.
+        // A line the recogniser gave no box for cannot be painted over: the zone is still reported, flagged unmaskable, with the boxes
+        // that were read. Its lines are not searched again, so nothing of the zone is reported twice.
         val regions = lineIndexes.mapNotNull { regionOfWords(page.lines[it].words) }
-        if (regions.size < lineIndexes.size) return emptySet()
         findings += PiiFinding(
             id = "$pageIndex-${findings.size}",
             pageIndex = pageIndex,
             kind = PiiKind.PASSPORT_ZONE,
             last4 = zone.documentNumber.filter { it.isLetterOrDigit() }.takeLast(4),
             regions = regions,
+            unmaskable = regions.size < lineIndexes.size,
         )
         return lineIndexes.toSet()
     }
@@ -289,10 +295,17 @@ object PiiDetector {
 
     private fun phoneSpans(line: LineText): List<Span> {
         val keyword = PHONE_WORD.containsMatchIn(line.text)
-        return PHONE.findAll(line.text)
-            .filter { match -> !DATE_SHAPED.matches(match.value) && phoneAccepted(match.value, keyword) }
-            .map { Span(PiiKind.PHONE, it.range.first, it.range.last + 1, last4 = digitsOf(it.value).takeLast(4)) }
-            .toList()
+        return PHONE.findAll(line.text).mapNotNull { match ->
+            // A number that runs into a street address stops before the house number, which the address masks as its own finding. The
+            // match is otherwise kept whole: masking a little more than the number is safe, masking less of it is not.
+            val end = EntityFinder.cutBeforeStreet(line.text, match.range.first, match.range.last + 1)
+            val value = line.text.substring(match.range.first, end).trimEnd()
+            if (DATE_SHAPED.matches(value) || !phoneAccepted(value, keyword)) {
+                null
+            } else {
+                Span(PiiKind.PHONE, match.range.first, match.range.first + value.length, last4 = digitsOf(value).takeLast(4))
+            }
+        }.toList()
     }
 
     /**

@@ -156,4 +156,26 @@ class LockViewModelTest {
         vm.onAction(LockAction.ConfirmReset)
         eventually { fixture.lock.state.value == AppLockState.Open }
     }
+
+    @Test
+    fun `a lock screen opened during a running wait counts it down at once`() = runBlocking {
+        val first = lockedScreen()
+        repeat(5) {
+            first.type("000000")
+            first.onAction(LockAction.Submit)
+            eventually { !first.state.value.busy }
+        }
+        // The process dies during the wait; the next lock screen starts fresh (R12b-005).
+        fixture.restart()
+        val lock = fixture.lock
+        lock.start()
+        eventually { lock.state.value is AppLockState.Locked }
+        val vm = LockViewModel(lock, fixture.clock)
+        eventually { vm.state.value.message == PinMessage.Waiting(seconds = 30) }
+        assertFalse(vm.state.value.keysEnabled)
+
+        fixture.clock.advance(30_000)
+        eventually { vm.state.value.message == null }
+        assertTrue(vm.state.value.keysEnabled)
+    }
 }

@@ -73,6 +73,15 @@ class DueReminderNotificationsTest {
     }
 
     @Test
+    fun show_reports_that_the_reminder_was_posted_so_the_worker_can_keep_it_set_when_it_was_not() {
+        val posted = DueReminderNotifications(context).show(
+            ReminderData(id = 11L, kind = "DUE", date = "2026-11-01", literal = "1 Nov 2026"),
+        )
+
+        assertThat(posted).isTrue()
+    }
+
+    @Test
     fun a_tap_on_a_reminder_opens_its_document_not_the_library() {
         DueReminderNotifications(context).show(
             ReminderData(id = 10L, kind = "DUE", date = "2026-11-01", literal = "1 Nov 2026", documentId = "doc-42"),

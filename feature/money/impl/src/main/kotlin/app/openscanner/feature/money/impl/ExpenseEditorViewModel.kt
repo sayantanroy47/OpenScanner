@@ -119,6 +119,8 @@ class ExpenseEditorViewModel(
         // A receipt that already has an entry is opened for editing, so the same receipt is never filed twice.
         val filed = document?.let { expenses.entriesOfDocument(it).firstOrNull() }
         if (filed != null) {
+            // Its amounts are kept as they were filed, as an entry opened by its id keeps them (R11b-011).
+            filled = filledOf(filed.currency, filed.amountMinor, filed.taxMinor)
             mutableState.update { it.copy(loaded = true).withEntry(filed) }
             return
         }
@@ -150,7 +152,8 @@ class ExpenseEditorViewModel(
                     vendor = read?.vendor?.value?.takeIf { it.isNotBlank() }.orEmpty(),
                     date = (readDate ?: today().takeIf { read == null })?.let { MoneyFormat.dateText(it, locale) }.orEmpty(),
                     currency = read?.currency?.value?.uppercase() ?: defaultCurrency,
-                    currencyAssumed = read != null && read.currency == null,
+                    // A new entry in a locale that names no currency is in the fallback currency, and the form says so (R11b-010).
+                    currencyAssumed = if (read == null) !localeHasCurrency(locale) else read.currency == null,
                     prefilled = read != null && (read.vendor != null || read.currency != null || readDate != null),
                 )
             }
@@ -321,6 +324,9 @@ class ExpenseEditorViewModel(
         prefilled = prefilled,
     )
 }
+
+/** Whether [locale] names a currency of its own. A locale with no region, or a region with no currency, has none (A12c-213). */
+fun localeHasCurrency(locale: Locale): Boolean = runCatching { Currency.getInstance(locale) }.isSuccess
 
 /**
  * The currency of a locale's region, as its ISO code. A locale with no region, or a region with no currency of its own, has none to give, so

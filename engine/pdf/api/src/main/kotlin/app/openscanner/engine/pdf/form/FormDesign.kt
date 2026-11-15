@@ -116,7 +116,7 @@ data class FormFieldSpec(
                 comb = field.comb,
                 editableChoice = field.editableChoice,
                 multiSelect = field.multiSelect,
-                defaultValue = "",
+                defaultValue = field.defaultValue,
                 maxLength = field.maxLength,
                 options = field.options,
                 onState = field.onState.orEmpty(),

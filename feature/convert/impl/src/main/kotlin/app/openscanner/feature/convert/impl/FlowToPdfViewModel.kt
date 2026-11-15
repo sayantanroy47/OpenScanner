@@ -198,6 +198,8 @@ class FlowToPdfViewModel
                         }
                     }
                 } catch (failure: ConversionException) {
+                    // A PDF half made before the failure is removed from the workspace: nothing reads it again.
+                    withContext(NonCancellable + dispatchers.io) { destination.delete() }
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
                 } catch (cancelled: CancellationException) {
                     // Stopped before the PDF was queued: a PDF that was already in place is removed, and the source stays chosen.
@@ -206,9 +208,11 @@ class FlowToPdfViewModel
                     throw cancelled
                 } catch (memory: OutOfMemoryError) {
                     // A comic or a page set too large for memory is too large to convert; an Error is not an Exception, so it is named here.
+                    withContext(NonCancellable + dispatchers.io) { destination.delete() }
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.ARCHIVE_TOO_LARGE)) }
                 } catch (unexpected: Exception) {
                     // Anything else must not leave the screen on Working: it is reported as a failed write.
+                    withContext(NonCancellable + dispatchers.io) { destination.delete() }
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.WRITE_FAILED)) }
                 }
             }

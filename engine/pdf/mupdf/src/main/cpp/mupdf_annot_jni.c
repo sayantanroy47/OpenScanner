@@ -19,6 +19,7 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
+#include "incremental_save.h"
 #include "jni_text.h"
 #include "mupdf_reader.h"
 
@@ -68,6 +69,8 @@ typedef struct {
     fz_page *page;
     pdf_page *pdf;
     fz_point origin;
+    // Set by annotationsWithoutAttachments: a file attachment's bytes are not read (attachmentOf reads one on demand).
+    int skip_attachment_bytes;
 } AnnotPage;
 
 // What one annotation reads as. Built inside a try block, turned into Java values after it.
@@ -219,10 +222,69 @@ static pdf_annot *annot_find(fz_context *ctx, AnnotPage *p, int id) {
     return NULL;
 }
 
+// MuPDF makes no pdf_annot for a link: pdf_load_annots leaves /Link entries out of the page's annotation list (a link is an
+// fz_link to it), so pdf_first_annot never meets one. A link the app made could then be neither stated, listed nor removed: the
+// link tool's every write failed with "annotation N is not on page P" (DU1). A link is handled through its dictionary instead.
+
+static int is_link_entry(fz_context *ctx, pdf_obj *entry) {
+    return pdf_name_eq(ctx, pdf_dict_get(ctx, entry, PDF_NAME(Subtype)), PDF_NAME(Link));
+}
+
+// The link with object number `id` on the page, as the page's /Annots holds it (a reference), or NULL.
+static pdf_obj *link_find(fz_context *ctx, AnnotPage *p, int id) {
+    pdf_obj *annots = pdf_dict_get(ctx, p->pdf->obj, PDF_NAME(Annots));
+    int n = pdf_array_len(ctx, annots), i;
+    if (id <= 0) return NULL;
+    for (i = 0; i < n; i++) {
+        pdf_obj *entry = pdf_array_get(ctx, annots, i);
+        if (pdf_to_num(ctx, entry) == id && is_link_entry(ctx, entry)) return entry;
+    }
+    return NULL;
+}
+
+// A link's rectangle in page space, from its /Rect in default user space.
+static fz_rect link_rect_of(fz_context *ctx, AnnotPage *p, pdf_obj *link) {
+    fz_matrix ctm;
+    pdf_page_transform(ctx, p->pdf, NULL, &ctm);
+    return fz_transform_rect(pdf_dict_get_rect(ctx, link, PDF_NAME(Rect)), ctm);
+}
+
+static void link_rect_set(fz_context *ctx, AnnotPage *p, pdf_obj *link, fz_rect rect) {
+    fz_matrix ctm;
+    pdf_page_transform(ctx, p->pdf, NULL, &ctm);
+    pdf_dict_put_rect(ctx, link, PDF_NAME(Rect), fz_transform_rect(rect, fz_invert_matrix(ctm)));
+}
+
+// States the geometry part of a write to a link (apply's part for one): its rectangle, its colour (/C, the colour of the border
+// review_apply gives it), its contents, and the modification date.
+static void link_apply(fz_context *ctx, AnnotPage *p, pdf_obj *link, const AnnotWrite *w) {
+    int i;
+    if (w->type != (int)PDF_ANNOT_LINK) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation type does not match the write");
+    link_rect_set(ctx, p, link, rect_to_page(p, w->rect));
+    if (w->ncolor == 1 || w->ncolor == 3 || w->ncolor == 4) {
+        pdf_obj *color = pdf_dict_put_array(ctx, link, PDF_NAME(C), w->ncolor);
+        for (i = 0; i < w->ncolor; i++) pdf_array_push_real(ctx, color, w->color[i]);
+    } else {
+        pdf_dict_del(ctx, link, PDF_NAME(C));
+    }
+    if (w->contents != NULL && w->contents[0] != '\0') {
+        pdf_dict_put_text_string(ctx, link, PDF_NAME(Contents), w->contents);
+    } else {
+        pdf_dict_del(ctx, link, PDF_NAME(Contents));
+    }
+    pdf_dict_put_date(ctx, link, PDF_NAME(M), (int64_t)time(NULL));
+}
+
+// The annotations the page lists: every /Annots entry but popups and form fields, links included.
 static int annot_count(fz_context *ctx, AnnotPage *p) {
-    int count = 0;
-    pdf_annot *annot;
-    for (annot = pdf_first_annot(ctx, p->pdf); annot != NULL; annot = pdf_next_annot(ctx, annot)) count++;
+    pdf_obj *annots = pdf_dict_get(ctx, p->pdf->obj, PDF_NAME(Annots));
+    int n = pdf_array_len(ctx, annots), i, count = 0;
+    for (i = 0; i < n; i++) {
+        pdf_obj *subtype = pdf_dict_get(ctx, pdf_array_get(ctx, annots, i), PDF_NAME(Subtype));
+        if (!pdf_is_dict(ctx, pdf_array_get(ctx, annots, i))) continue;
+        if (pdf_name_eq(ctx, subtype, PDF_NAME(Popup)) || pdf_name_eq(ctx, subtype, PDF_NAME(Widget))) continue;
+        count++;
+    }
     return count;
 }
 
@@ -301,6 +363,50 @@ static void annot_rect_set(fz_context *ctx, AnnotPage *p, pdf_annot *annot, fz_r
 }
 
 // Reads every property the annotation's subtype carries into `v`, in page-local points. Throws if MuPDF cannot read it.
+// Reads a link's target into `v`: the address of a URI action, or the page of a GoTo action's destination (-1 for none).
+static void link_target_read(fz_context *ctx, AnnotPage *p, pdf_obj *obj, AnnotValues *v) {
+    pdf_obj *action = pdf_dict_gets(ctx, obj, "A");
+    const char *text;
+    v->link_page = -1;
+    if (action != NULL && pdf_is_dict(ctx, action)) {
+        pdf_obj *uri = pdf_dict_gets(ctx, action, "URI");
+        pdf_obj *dest = pdf_dict_gets(ctx, action, "D");
+        if (uri != NULL) {
+            text = pdf_to_text_string(ctx, uri);
+            v->link_uri = strdup(text ? text : "");
+            if (v->link_uri == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        }
+        if (dest != NULL && pdf_is_array(ctx, dest)) {
+            pdf_obj *page = pdf_array_get(ctx, dest, 0);
+            if (page != NULL) v->link_page = pdf_lookup_page_number(ctx, p->doc, page);
+        }
+    }
+}
+
+// Reads a link (link_find) into `v`: its rectangle, colour (/C), contents and target. A link has no author, review state or
+// appearance of its own.
+static void link_read(fz_context *ctx, AnnotPage *p, pdf_obj *link, AnnotValues *v) {
+    pdf_obj *color = pdf_dict_get(ctx, link, PDF_NAME(C));
+    const char *text;
+    int n = pdf_array_len(ctx, color), i;
+
+    memset(v, 0, sizeof(*v));
+    v->id = pdf_to_num(ctx, link);
+    v->type = (int)PDF_ANNOT_LINK;
+    v->link_page = -1;
+    rect_to_local(p, link_rect_of(ctx, p, link), v->rect);
+    v->opacity = 1.0f;
+    if (n == 1 || n == 3 || n == 4) {
+        for (i = 0; i < n; i++) v->color[i] = pdf_array_get_real(ctx, color, i);
+        v->ncolor = n;
+    }
+    text = pdf_dict_get_text_string(ctx, link, PDF_NAME(Contents));
+    v->contents = strdup(text ? text : "");
+    v->author = strdup("");
+    if (v->contents == NULL || v->author == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+    link_target_read(ctx, p, link, v);
+}
+
 // Reads the review values of `annot` into `v`: the line start, the cloud, the callout, the author, the reply and its state, the
 // link's target, the stamp's name and the file a voice comment carries (FR-ANN-007 to FR-ANN-013). Each value is read on its own,
 // and the caller keeps the annotation when one cannot be read, so an odd property never hides the annotation itself.
@@ -351,22 +457,7 @@ static void annot_read_review(fz_context *ctx, AnnotPage *p, pdf_annot *annot, A
         }
     }
 
-    if (type == PDF_ANNOT_LINK) {
-        pdf_obj *action = pdf_dict_gets(ctx, obj, "A");
-        if (action != NULL && pdf_is_dict(ctx, action)) {
-            pdf_obj *uri = pdf_dict_gets(ctx, action, "URI");
-            pdf_obj *dest = pdf_dict_gets(ctx, action, "D");
-            if (uri != NULL) {
-                text = pdf_to_text_string(ctx, uri);
-                v->link_uri = strdup(text ? text : "");
-                if (v->link_uri == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
-            }
-            if (dest != NULL && pdf_is_array(ctx, dest)) {
-                pdf_obj *page = pdf_array_get(ctx, dest, 0);
-                if (page != NULL) v->link_page = pdf_lookup_page_number(ctx, p->doc, page);
-            }
-        }
-    }
+    if (type == PDF_ANNOT_LINK) link_target_read(ctx, p, obj, v);
 
     if (type == PDF_ANNOT_STAMP) {
         text = pdf_annot_icon_name(ctx, annot);
@@ -386,12 +477,14 @@ static void annot_read_review(fz_context *ctx, AnnotPage *p, pdf_annot *annot, A
             pdf_get_filespec_params(ctx, fs, &params);
             v->attachment_name = strdup(params.filename ? params.filename : "");
             v->attachment_type = strdup(params.mimetype ? params.mimetype : "");
-            contents = pdf_load_embedded_file_contents(ctx, fs);
-            size = fz_buffer_storage(ctx, contents, &data);
-            v->attachment_bytes = (unsigned char *)malloc(size > 0 ? size : (size_t)1);
-            if (v->attachment_bytes == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
-            if (size > 0) memcpy(v->attachment_bytes, data, size);
-            v->attachment_length = (int)size;
+            if (!p->skip_attachment_bytes) {
+                contents = pdf_load_embedded_file_contents(ctx, fs);
+                size = fz_buffer_storage(ctx, contents, &data);
+                v->attachment_bytes = (unsigned char *)malloc(size > 0 ? size : (size_t)1);
+                if (v->attachment_bytes == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+                if (size > 0) memcpy(v->attachment_bytes, data, size);
+                v->attachment_length = (int)size;
+            }
         }
         fz_always(ctx) {
             fz_drop_buffer(ctx, contents);
@@ -690,6 +783,9 @@ static void annot_apply(fz_context *ctx, AnnotPage *p, pdf_annot *annot, const A
 // A Java byte array holding `length` bytes of `data`, stored at `index` of `out`.
 static void store_bytes(JNIEnv *env, jobjectArray out, int index, const void *data, size_t length) {
     jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
+    // Out of Java memory (a voice comment's attachment of hundreds of megabytes): the exception is pending, and ART aborts the process
+    // on a region write to a NULL array, so the slot is left null (R05-008).
+    if (bytes == NULL) return;
     if (length > 0) (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)data);
     (*env)->SetObjectArrayElement(env, out, index, bytes);
     (*env)->DeleteLocalRef(env, bytes);
@@ -715,12 +811,12 @@ static void annot_store(JNIEnv *env, const AnnotValues *v, jobjectArray out, int
     (*env)->DeleteLocalRef(env, value);
 
     floats = (*env)->NewFloatArray(env, 4);
-    (*env)->SetFloatArrayRegion(env, floats, 0, 4, v->rect);
+    if (floats != NULL) (*env)->SetFloatArrayRegion(env, floats, 0, 4, v->rect);
     (*env)->SetObjectArrayElement(env, out, base + ANNOT_RECT, floats);
     (*env)->DeleteLocalRef(env, floats);
 
     floats = (*env)->NewFloatArray(env, v->ncolor);
-    if (v->ncolor > 0) (*env)->SetFloatArrayRegion(env, floats, 0, v->ncolor, v->color);
+    if (floats != NULL && v->ncolor > 0) (*env)->SetFloatArrayRegion(env, floats, 0, v->ncolor, v->color);
     (*env)->SetObjectArrayElement(env, out, base + ANNOT_COLOR, floats);
     (*env)->DeleteLocalRef(env, floats);
 
@@ -730,22 +826,22 @@ static void annot_store(JNIEnv *env, const AnnotValues *v, jobjectArray out, int
 
     length = strlen(v->contents);
     bytes = (*env)->NewByteArray(env, (jsize)length);
-    if (length > 0) (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)v->contents);
+    if (bytes != NULL && length > 0) (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)v->contents);
     (*env)->SetObjectArrayElement(env, out, base + ANNOT_CONTENTS, bytes);
     (*env)->DeleteLocalRef(env, bytes);
 
     floats = (*env)->NewFloatArray(env, 8 * v->nquads);
-    if (v->nquads > 0) (*env)->SetFloatArrayRegion(env, floats, 0, 8 * v->nquads, v->quads);
+    if (floats != NULL && v->nquads > 0) (*env)->SetFloatArrayRegion(env, floats, 0, 8 * v->nquads, v->quads);
     (*env)->SetObjectArrayElement(env, out, base + ANNOT_QUADS, floats);
     (*env)->DeleteLocalRef(env, floats);
 
     floats = (*env)->NewFloatArray(env, 2 * v->npoints);
-    if (v->npoints > 0) (*env)->SetFloatArrayRegion(env, floats, 0, 2 * v->npoints, v->points);
+    if (floats != NULL && v->npoints > 0) (*env)->SetFloatArrayRegion(env, floats, 0, 2 * v->npoints, v->points);
     (*env)->SetObjectArrayElement(env, out, base + ANNOT_POINTS, floats);
     (*env)->DeleteLocalRef(env, floats);
 
     ints = (*env)->NewIntArray(env, v->nstrokes);
-    if (v->nstrokes > 0) (*env)->SetIntArrayRegion(env, ints, 0, v->nstrokes, v->strokes);
+    if (ints != NULL && v->nstrokes > 0) (*env)->SetIntArrayRegion(env, ints, 0, v->nstrokes, v->strokes);
     (*env)->SetObjectArrayElement(env, out, base + ANNOT_STROKES, ints);
     (*env)->DeleteLocalRef(env, ints);
 
@@ -754,7 +850,7 @@ static void annot_store(JNIEnv *env, const AnnotValues *v, jobjectArray out, int
     (*env)->DeleteLocalRef(env, value);
 
     floats = (*env)->NewFloatArray(env, v->ninterior);
-    if (v->ninterior > 0) (*env)->SetFloatArrayRegion(env, floats, 0, v->ninterior, v->interior);
+    if (floats != NULL && v->ninterior > 0) (*env)->SetFloatArrayRegion(env, floats, 0, v->ninterior, v->interior);
     (*env)->SetObjectArrayElement(env, out, base + ANNOT_INTERIOR, floats);
     (*env)->DeleteLocalRef(env, floats);
 
@@ -775,7 +871,7 @@ static void annot_store(JNIEnv *env, const AnnotValues *v, jobjectArray out, int
     (*env)->DeleteLocalRef(env, value);
 
     floats = (*env)->NewFloatArray(env, 2 * v->ncallout);
-    if (v->ncallout > 0) (*env)->SetFloatArrayRegion(env, floats, 0, 2 * v->ncallout, v->callout);
+    if (floats != NULL && v->ncallout > 0) (*env)->SetFloatArrayRegion(env, floats, 0, 2 * v->ncallout, v->callout);
     (*env)->SetObjectArrayElement(env, out, base + ANNOT_CALLOUT, floats);
     (*env)->DeleteLocalRef(env, floats);
 
@@ -813,11 +909,68 @@ static void annot_store(JNIEnv *env, const AnnotValues *v, jobjectArray out, int
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+static jobjectArray annotations_of(JNIEnv *env, jlong handle, jint index, int with_attachment_bytes);
+
 // Every annotation on page `index`, ANNOT_STRIDE objects each, in the order the page lists them. An annotation that MuPDF
 // cannot read leaves its slots null, and the Kotlin side skips it; it is never written, so it is not lost.
 JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_annotations(
     JNIEnv *env, jclass clazz, jlong handle, jint index) {
     (void)clazz;
+    return annotations_of(env, handle, index, 1);
+}
+
+// The same list, with ANNOT_ATTACHMENT_BYTES left empty for every file attachment (its name and media type are still read): a
+// voice comment's audio is no longer copied into the Java heap each time a page is listed (R05-014). attachmentOf reads one.
+JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_annotationsWithoutAttachments(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    return annotations_of(env, handle, index, 0);
+}
+
+// The bytes of the file attachment annotation `id` on page `index`; an empty array when it carries none, null when it is not on
+// the page or cannot be read (the reason in lastError).
+JNIEXPORT jbyteArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_attachmentOf(
+    JNIEnv *env, jclass clazz, jlong handle, jint index, jint id) {
+    (void)clazz;
+    PdfReader *r = (PdfReader *)(intptr_t)handle;
+    fz_context *ctx = r->ctx;
+    AnnotPage p;
+    fz_buffer *contents = NULL;
+    jbyteArray result = NULL;
+    int failed = 0;
+
+    memset(&p, 0, sizeof(p));
+    fz_var(contents);
+    fz_var(result);
+    fz_var(failed);
+    fz_try(ctx) {
+        pdf_annot *annot;
+        annot_page_open(ctx, r, index, &p);
+        annot = annot_find(ctx, &p, id);
+        if (annot == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
+        unsigned char *data = NULL;
+        size_t size = 0;
+        if (pdf_annot_type(ctx, annot) == PDF_ANNOT_FILE_ATTACHMENT && pdf_annot_has_filespec(ctx, annot)) {
+            contents = pdf_load_embedded_file_contents(ctx, pdf_annot_filespec(ctx, annot));
+            size = fz_buffer_storage(ctx, contents, &data);
+        }
+        if (size > (size_t)INT32_MAX) fz_throw(ctx, FZ_ERROR_LIMIT, "the attachment is too large for one array");
+        result = (*env)->NewByteArray(env, (jsize)size);
+        // Out of Java memory the exception is pending and NULL is returned; no region write is made to a NULL array.
+        if (result != NULL && size > 0) (*env)->SetByteArrayRegion(env, result, 0, (jsize)size, (const jbyte *)data);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, contents);
+        annot_page_close(ctx, &p);
+    }
+    fz_catch(ctx) {
+        annot_remember_error(r);
+        failed = 1;
+    }
+    return failed ? NULL : result;
+}
+
+static jobjectArray annotations_of(JNIEnv *env, jlong handle, jint index, int with_attachment_bytes) {
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     fz_context *ctx = r->ctx;
     AnnotPage p;
@@ -827,18 +980,32 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAn
     jobjectArray result;
 
     memset(&p, 0, sizeof(p));
+    p.skip_attachment_bytes = with_attachment_bytes ? 0 : 1;
     fz_var(values);
     fz_var(count);
     fz_try(ctx) {
-        int i = 0;
-        pdf_annot *annot;
+        int i = 0, entry, entries;
+        pdf_obj *annots;
         annot_page_open(ctx, r, index, &p);
         count = annot_count(ctx, &p);
         values = (AnnotValues *)calloc((size_t)(count > 0 ? count : 1), sizeof(AnnotValues));
         if (values == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
-        for (annot = pdf_first_annot(ctx, p.pdf); annot != NULL && i < count; annot = pdf_next_annot(ctx, annot)) {
+        // In the order of the page's /Annots, as annot_count counts them: links (link_read) among the others.
+        annots = pdf_dict_get(ctx, p.pdf->obj, PDF_NAME(Annots));
+        entries = pdf_array_len(ctx, annots);
+        for (entry = 0; entry < entries && i < count; entry++) {
+            pdf_obj *item = pdf_array_get(ctx, annots, entry);
+            pdf_obj *subtype = pdf_dict_get(ctx, item, PDF_NAME(Subtype));
+            if (!pdf_is_dict(ctx, item)) continue;
+            if (pdf_name_eq(ctx, subtype, PDF_NAME(Popup)) || pdf_name_eq(ctx, subtype, PDF_NAME(Widget))) continue;
             fz_try(ctx) {
-                annot_read(ctx, &p, annot, &values[i]);
+                if (is_link_entry(ctx, item)) {
+                    link_read(ctx, &p, item, &values[i]);
+                } else {
+                    // A direct (unnumbered) entry has no id the app could name it by, and is left out, as before.
+                    pdf_annot *annot = pdf_to_num(ctx, item) > 0 ? annot_find(ctx, &p, pdf_to_num(ctx, item)) : NULL;
+                    if (annot != NULL) annot_read(ctx, &p, annot, &values[i]);
+                }
             }
             fz_catch(ctx) {
                 fz_report_error(ctx);
@@ -893,9 +1060,11 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnotator_
         if (!is_creatable(type)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "this annotation type is not created by the app");
         annot_page_open(ctx, r, index, &p);
         annot = pdf_create_annot(ctx, p.pdf, (enum pdf_annot_type)type);
-        // A new comment is dated when it is made (A7b-X01); its later writes move the modification date (annot_apply).
+        // A new comment is dated when it is made (A7b-X01); its later writes move the modification date (annot_apply). Only a
+        // markup annotation has a /CreationDate (PDF 32000 12.5.6.2): MuPDF throws for any other subtype, which made every new
+        // link fail to be created (DU1). pdf_annot_has_author answers for exactly the markup subtypes.
         int64_t now = (int64_t)time(NULL);
-        pdf_set_annot_creation_date(ctx, annot, now);
+        if (pdf_annot_has_author(ctx, annot)) pdf_set_annot_creation_date(ctx, annot, now);
         pdf_set_annot_modification_date(ctx, annot, now);
         id = pdf_to_num(ctx, pdf_annot_obj(ctx, annot));
     }
@@ -965,8 +1134,13 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
 
         annot_page_open(ctx, r, index, &p);
         annot = annot_find(ctx, &p, id);
-        if (annot == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
-        annot_apply(ctx, &p, annot, &w);
+        if (annot != NULL) {
+            annot_apply(ctx, &p, annot, &w);
+        } else {
+            pdf_obj *link = link_find(ctx, &p, id);
+            if (link == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
+            link_apply(ctx, &p, link, &w);
+        }
         pdf_update_page(ctx, p.pdf);
         ok = JNI_TRUE;
     }
@@ -994,6 +1168,38 @@ static void review_write_free(ReviewWrite *w) {
     free(w->attachment_type);
     free(w->attachment_bytes);
     memset(w, 0, sizeof(*w));
+}
+
+// The review part of a write to a link (its dictionary, link_find): its target, a URI or a page, and its border.
+static void link_review_apply(fz_context *ctx, pdf_document *doc, pdf_obj *obj, const ReviewWrite *w) {
+    if (w->link_uri != NULL && w->link_uri[0] != '\0') {
+        pdf_obj *action = pdf_new_dict(ctx, doc, 2);
+        pdf_dict_puts_drop(ctx, action, "S", pdf_new_name(ctx, "URI"));
+        pdf_dict_puts_drop(ctx, action, "URI", pdf_new_string(ctx, w->link_uri, strlen(w->link_uri)));
+        pdf_dict_puts_drop(ctx, obj, "A", action);
+    } else if (w->link_page >= 0) {
+        pdf_obj *page = pdf_lookup_page_obj(ctx, doc, w->link_page);
+        pdf_obj *dest;
+        pdf_obj *action;
+        if (page == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "page %d is not in the document", w->link_page);
+        dest = pdf_new_array(ctx, doc, 2);
+        action = pdf_new_dict(ctx, doc, 2);
+        pdf_array_push(ctx, dest, page);
+        pdf_array_push_drop(ctx, dest, pdf_new_name(ctx, "Fit"));
+        pdf_dict_puts_drop(ctx, action, "S", pdf_new_name(ctx, "GoTo"));
+        pdf_dict_puts_drop(ctx, action, "D", dest);
+        pdf_dict_puts_drop(ctx, obj, "A", action);
+    }
+
+    {
+        // A link has no appearance of its own, so its box is drawn from its border: a one point rule in the link's colour, which
+        // PDF readers draw round the link's rectangle. /Border is [horizontal radius, vertical radius, width].
+        pdf_obj *border = pdf_new_array(ctx, doc, 3);
+        pdf_array_push_drop(ctx, border, pdf_new_int(ctx, 0));
+        pdf_array_push_drop(ctx, border, pdf_new_int(ctx, 0));
+        pdf_array_push_drop(ctx, border, pdf_new_int(ctx, 1));
+        pdf_dict_puts_drop(ctx, obj, "Border", border);
+    }
 }
 
 // Applies the review part of a write to `annot`, after apply has set the rest. Only the properties the subtype carries are set,
@@ -1051,34 +1257,7 @@ static void review_apply(fz_context *ctx, AnnotPage *p, pdf_document *doc, pdf_a
         pdf_dict_dels(ctx, obj, "StateModel");
     }
 
-    if (type == PDF_ANNOT_LINK && w->link_uri != NULL && w->link_uri[0] != '\0') {
-        pdf_obj *action = pdf_new_dict(ctx, doc, 2);
-        pdf_dict_puts_drop(ctx, action, "S", pdf_new_name(ctx, "URI"));
-        pdf_dict_puts_drop(ctx, action, "URI", pdf_new_string(ctx, w->link_uri, strlen(w->link_uri)));
-        pdf_dict_puts_drop(ctx, obj, "A", action);
-    } else if (type == PDF_ANNOT_LINK && w->link_page >= 0) {
-        pdf_obj *page = pdf_lookup_page_obj(ctx, doc, w->link_page);
-        pdf_obj *dest;
-        pdf_obj *action;
-        if (page == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "page %d is not in the document", w->link_page);
-        dest = pdf_new_array(ctx, doc, 2);
-        action = pdf_new_dict(ctx, doc, 2);
-        pdf_array_push(ctx, dest, page);
-        pdf_array_push_drop(ctx, dest, pdf_new_name(ctx, "Fit"));
-        pdf_dict_puts_drop(ctx, action, "S", pdf_new_name(ctx, "GoTo"));
-        pdf_dict_puts_drop(ctx, action, "D", dest);
-        pdf_dict_puts_drop(ctx, obj, "A", action);
-    }
-
-    if (type == PDF_ANNOT_LINK) {
-        // A link has no appearance of its own, so its box is drawn from its border: a one point rule in the link's colour, which
-        // PDF readers draw round the link's rectangle. /Border is [horizontal radius, vertical radius, width].
-        pdf_obj *border = pdf_new_array(ctx, doc, 3);
-        pdf_array_push_drop(ctx, border, pdf_new_int(ctx, 0));
-        pdf_array_push_drop(ctx, border, pdf_new_int(ctx, 0));
-        pdf_array_push_drop(ctx, border, pdf_new_int(ctx, 1));
-        pdf_dict_puts_drop(ctx, obj, "Border", border);
-    }
+    if (type == PDF_ANNOT_LINK) link_review_apply(ctx, doc, obj, w);
 
     if (type == PDF_ANNOT_STAMP && w->stamp_name != NULL && w->stamp_name[0] != '\0') {
         pdf_set_annot_icon_name(ctx, annot, w->stamp_name);
@@ -1086,7 +1265,9 @@ static void review_apply(fz_context *ctx, AnnotPage *p, pdf_document *doc, pdf_a
 
     if (type == PDF_ANNOT_FILE_ATTACHMENT) {
         pdf_set_annot_icon_name(ctx, annot, "Paperclip");
-        if (w->attachment_bytes != NULL && w->attachment_length > 0 && !pdf_annot_has_filespec(ctx, annot)) {
+        // Whether the annotation already carries a file is whether it has an /FS entry. pdf_annot_has_filespec answers whether
+        // the subtype may have one, which a file attachment always may, so the audio was never embedded at all (DU1).
+        if (w->attachment_bytes != NULL && w->attachment_length > 0 && pdf_dict_get(ctx, obj, PDF_NAME(FS)) == NULL) {
             fz_buffer *contents = fz_new_buffer_from_copied_data(ctx, w->attachment_bytes, (size_t)w->attachment_length);
             pdf_obj *fs = NULL;
             fz_var(fs);
@@ -1111,9 +1292,9 @@ static void review_apply(fz_context *ctx, AnnotPage *p, pdf_document *doc, pdf_a
 // Throws the refusals review_apply makes, before anything is changed: the annotation's type, a reply to an object the file does not
 // have, and a link to a page the file does not have. The caller runs it before the geometry is stated, so a review that would be
 // refused leaves the annotation where it was (A7b-X02). It changes nothing.
-static void review_check(fz_context *ctx, pdf_document *doc, pdf_annot *annot, int type, int in_reply_to, const char *link_uri,
+static void review_check(fz_context *ctx, pdf_document *doc, int actual, int type, int in_reply_to, const char *link_uri,
     int link_page) {
-    if ((int)pdf_annot_type(ctx, annot) != type) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation type does not match the review write");
+    if (actual != type) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation type does not match the review write");
     if (in_reply_to > 0 && in_reply_to >= pdf_xref_len(ctx, doc)) {
         fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not in the document", in_reply_to);
     }
@@ -1162,11 +1343,17 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
         }
         annot_page_open(ctx, r, index, &p);
         annot = annot_find(ctx, &p, id);
-        if (annot == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
-        if ((int)pdf_annot_type(ctx, annot) != type) {
-            fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation type does not match the review write");
+        if (annot != NULL) {
+            if ((int)pdf_annot_type(ctx, annot) != type) {
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation type does not match the review write");
+            }
+            review_apply(ctx, &p, p.doc, annot, &w);
+        } else {
+            pdf_obj *link = link_find(ctx, &p, id);
+            if (link == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
+            if (type != (int)PDF_ANNOT_LINK) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation type does not match the review write");
+            link_review_apply(ctx, p.doc, link, &w);
         }
-        review_apply(ctx, &p, p.doc, annot, &w);
         pdf_update_page(ctx, p.pdf);
         ok = JNI_TRUE;
     }
@@ -1199,11 +1386,18 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
     fz_var(ok);
     fz_try(ctx) {
         pdf_annot *annot;
+        int actual;
         if (link == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
         annot_page_open(ctx, r, index, &p);
         annot = annot_find(ctx, &p, id);
-        if (annot == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
-        review_check(ctx, p.doc, annot, type, inReplyTo, link, linkPage);
+        if (annot != NULL) {
+            actual = (int)pdf_annot_type(ctx, annot);
+        } else if (link_find(ctx, &p, id) != NULL) {
+            actual = (int)PDF_ANNOT_LINK;
+        } else {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
+        }
+        review_check(ctx, p.doc, actual, type, inReplyTo, link, linkPage);
         ok = JNI_TRUE;
     }
     fz_always(ctx) {
@@ -1233,8 +1427,24 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
         pdf_annot *annot;
         annot_page_open(ctx, r, index, &p);
         annot = annot_find(ctx, &p, id);
-        if (annot == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
-        pdf_delete_annot(ctx, p.pdf, annot);
+        if (annot != NULL) {
+            pdf_delete_annot(ctx, p.pdf, annot);
+        } else {
+            // A link (link_find) is taken out of the page's /Annots; the page's copy of the array is written, as MuPDF's own
+            // delete does, so an array another page shares keeps its entries.
+            pdf_obj *annots = pdf_dict_get(ctx, p.pdf->obj, PDF_NAME(Annots));
+            int n = pdf_array_len(ctx, annots), i, at = -1;
+            for (i = 0; i < n && at < 0; i++) {
+                pdf_obj *entry = pdf_array_get(ctx, annots, i);
+                if (id > 0 && pdf_to_num(ctx, entry) == id && is_link_entry(ctx, entry)) at = i;
+            }
+            if (at < 0) fz_throw(ctx, FZ_ERROR_ARGUMENT, "annotation %d is not on page %d", id, index);
+            if (pdf_is_indirect(ctx, annots)) {
+                annots = pdf_copy_array(ctx, annots);
+                pdf_dict_put_drop(ctx, p.pdf->obj, PDF_NAME(Annots), annots);
+            }
+            pdf_array_delete(ctx, annots, at);
+        }
         ok = JNI_TRUE;
     }
     fz_always(ctx) {
@@ -1337,6 +1547,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAnnota
         } else {
             opts.do_incremental = 1;
             pdf_save_document(ctx, doc, file, &opts);
+            os_after_incremental_save(ctx, doc);
             ok = JNI_TRUE;
         }
     }
@@ -1432,7 +1643,8 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAn
         bounds = fz_bound_page(ctx, page);
         origin.x = bounds.x0;
         origin.y = bounds.y0;
-        memset(&options, 0, sizeof(options));
+        // MuPDF's defaults, as the reader's pageText uses, so a markup is made on the same characters a search finds.
+        fz_init_stext_options(ctx, &options);
         text = fz_new_stext_page_from_page(ctx, page, &options);
         {
             fz_stext_block *block;
@@ -1468,7 +1680,8 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfAn
     if (result != NULL) {
         jintArray codes = (*env)->NewIntArray(env, buffer.count);
         jfloatArray quads = (*env)->NewFloatArray(env, 8 * buffer.count);
-        if (buffer.count > 0) {
+        // Out of Java memory either array is NULL with the exception pending, and a region write to it would abort the process.
+        if (buffer.count > 0 && codes != NULL && quads != NULL) {
             (*env)->SetIntArrayRegion(env, codes, 0, buffer.count, buffer.codes);
             (*env)->SetFloatArrayRegion(env, quads, 0, 8 * buffer.count, buffer.quads);
         }

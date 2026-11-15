@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +45,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsProgressBar
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -193,11 +193,11 @@ internal fun ImportContent(
                             modifier = Modifier.padding(horizontal = 20.dp),
                         )
                         Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { state.done.toFloat() / state.total },
-                            color = OsTheme.colors.accent,
-                            trackColor = OsTheme.colors.outline,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        // The app's own bar. Material's draws a dot at the far end of its track, which at "0 of 1 page" read as a
+                        // bar that was already full (round 4).
+                        OsProgressBar(
+                            fraction = if (state.total > 0) state.done.toFloat() / state.total else 0f,
+                            modifier = Modifier.padding(horizontal = 20.dp),
                         )
                     }
                 }
@@ -245,7 +245,9 @@ internal fun ImportContent(
                 ImportPhase.FAILED -> {
                     Status(stringResource(R.string.os_feature_library_impl_import_failed))
                     if (state.phoneFull) PhoneFull()
-                    state.outcome?.failed?.takeIf { it.isNotEmpty() }?.let { Failures(it) }
+                    state.outcome?.let { outcome ->
+                        outcome.failed.takeIf { it.isNotEmpty() }?.let { Failures(it, outcome.protectedFiles.toSet()) }
+                    }
                     OsTextButton(
                         text = stringResource(R.string.os_feature_library_impl_import_close),
                         onClick = onBack,
@@ -348,7 +350,7 @@ private fun Done(state: ImportUiState, onBack: () -> Unit, onOpenDocument: (Docu
         ),
     )
     if (state.phoneFull) PhoneFull()
-    if (outcome.failed.isNotEmpty()) Failures(outcome.failed)
+    if (outcome.failed.isNotEmpty()) Failures(outcome.failed, outcome.protectedFiles.toSet())
     val openable = state.openable
     if (openable != null) {
         OsPrimaryButton(
@@ -414,9 +416,12 @@ private fun PhoneFull() {
     )
 }
 
-/** What could not be brought in, by name, so the person knows which file to look at. */
+/**
+ * What could not be brought in, by name, so the person knows which file to look at. A file a password protects says why it was left out,
+ * and that the tools which open it ask for the password (DT2-022); the import does not ask for one.
+ */
 @Composable
-private fun Failures(names: List<String>) {
+private fun Failures(names: List<String>, protectedNames: Set<String>) {
     Text(
         text = stringResource(R.string.os_feature_library_impl_import_left_out),
         color = OsTheme.colors.error,
@@ -430,6 +435,14 @@ private fun Failures(names: List<String>) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
+        if (name in protectedNames) {
+            Text(
+                text = stringResource(R.string.os_feature_library_impl_import_protected),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+            )
+        }
     }
     if (names.size > MAX_NAMES_SHOWN) {
         Text(
@@ -466,6 +479,8 @@ private fun ImportCropCheck(check: ImportCheck, onAction: (ImportAction) -> Unit
                 check.failed -> R.string.os_feature_library_impl_import_check_failed
                 // No outline to show (none found, or one with no page's shape, which the import never offers: S7) says so plainly,
                 // even when the import also marked the crop doubtful.
+                // A scan or a page that fills the picture is kept whole without doubt (PageBorder): say that, not that nothing was found.
+                check.found == null && !check.doubtful -> R.string.os_feature_library_impl_import_check_is_page
                 check.found == null -> R.string.os_feature_library_impl_import_check_none
                 check.doubtful -> R.string.os_feature_library_impl_import_check_doubtful
                 else -> null

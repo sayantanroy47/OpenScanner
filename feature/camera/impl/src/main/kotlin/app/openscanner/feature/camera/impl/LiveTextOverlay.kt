@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -31,23 +32,30 @@ internal fun LiveTextOverlay(lines: List<LiveTextLine>, onPick: (LiveTextLine) -
     val outline = OsTheme.colors.accent
     BoxWithConstraints(modifier.fillMaxSize()) {
         for (line in lines) {
-            val left = maxWidth * line.left - PAD
-            val top = maxHeight * line.top - PAD
             val width = maxWidth * (line.right - line.left) + PAD * 2
             val height = maxHeight * (line.bottom - line.top) + PAD * 2
+            // The touch target is at least 48 dp square, centred on the line, so a short line of small print is still easy to hit;
+            // the outline itself stays the line's own size.
+            val hitWidth = maxOf(width, MIN_TOUCH)
+            val hitHeight = maxOf(height, MIN_TOUCH)
+            val centreX = maxWidth * ((line.left + line.right) / 2f)
+            val centreY = maxHeight * ((line.top + line.bottom) / 2f)
             Box(
                 Modifier
-                    .offset(left, top)
-                    .size(width, height)
-                    .border(1.5.dp, outline, RoundedCornerShape(6.dp))
+                    .offset(centreX - hitWidth / 2f, centreY - hitHeight / 2f)
+                    .size(hitWidth, hitHeight)
                     .semantics {
                         role = Role.Button
                         contentDescription = line.text
                     }
                     .clickable { onPick(line) },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(width, height).border(1.5.dp, outline, RoundedCornerShape(6.dp)))
+            }
         }
     }
 }
 
 private val PAD = 3.dp
+private val MIN_TOUCH = 48.dp

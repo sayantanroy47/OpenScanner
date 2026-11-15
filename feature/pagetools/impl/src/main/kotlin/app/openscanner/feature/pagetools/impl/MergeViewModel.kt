@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.pagetools.impl
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.pdf.MergeRequest
 import app.openscanner.core.domain.pdf.PageRanges
@@ -13,13 +16,18 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfOpenResult
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
-import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
-import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 
@@ -106,14 +114,27 @@ sealed interface MergeAction {
  * Merges several PDF documents into one (FR-PDF-002). The order of the list is the order of the pages; each document can give a
  * page range, and keeps its bookmarks, and the whole can carry one bookmark per file.
  */
-@ViewModelKey
-@Inject
-@ContributesIntoMap(AppScope::class, binding<ViewModel>())
+@AssistedInject
 class MergeViewModel(
+    /**
+     * The merge's list, kept across a process death (R10b-008): the documents, their order, ranges, bookmark choices and the output title.
+     * Passwords are never kept; a document that was unlocked needs its password again.
+     */
+    @Assisted private val handle: SavedStateHandle,
     private val tools: PdfToolApi,
     /** The documents the picker offers, and the PDF copy a scan joins the merge through (A6-017). */
     private val library: PdfLibrary,
 ) : ViewModel() {
+    /** The factory the app's ViewModel factory calls, with the saved state handle the screen's extras carry. */
+    @AssistedFactory
+    @ViewModelAssistedFactoryKey(MergeViewModel::class)
+    @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
+    fun interface Factory : ViewModelAssistedFactory {
+        override fun create(extras: CreationExtras): MergeViewModel = create(extras.createSavedStateHandle())
+
+        fun create(@Assisted handle: SavedStateHandle): MergeViewModel
+    }
+
     private val screen = MutableStateFlow(MergeUiState())
 
     /** The write running now, so Stop can cancel it. */
@@ -128,10 +149,68 @@ class MergeViewModel(
     /** The documents being added now, so a second tap on a document adds it once. */
     private val adding = HashSet<DocumentId>()
 
+    /** Whether the list was kept in the saved state before this model was made: then the route's documents are not added again. */
+    private val restored = handle.contains(KEY_ENTRIES)
+
     init {
+        restoreList()
+        // Every change to the list is kept, so the next process death finds it (R10b-008).
+        viewModelScope.launchSafely("MergeViewModel.keep") {
+            screen.map { Triple(it.entries.map { entry -> encodeEntry(entry) }, it.outputTitle, it.bookmarkEachFile) }
+                .distinctUntilChanged()
+                .collect { (entries, output, bookmarks) ->
+                    handle[KEY_ENTRIES] = ArrayList(entries)
+                    handle[KEY_OUTPUT] = output
+                    handle[KEY_BOOKMARKS] = bookmarks
+                }
+        }
         viewModelScope.launchSafely("MergeViewModel.init") {
             library.pickable().collect { documents -> screen.update { it.copy(library = documents) } }
         }
+    }
+
+    /** The list the saved state kept, put back on the desk. A document that was unlocked comes back locked: its password is not kept. */
+    private fun restoreList() {
+        if (!restored) return
+        val entries = handle.get<List<String>>(KEY_ENTRIES).orEmpty().mapNotNull { decodeEntry(it) }
+        screen.update {
+            it.copy(
+                entries = entries,
+                outputTitle = handle.get<String>(KEY_OUTPUT).orEmpty(),
+                bookmarkEachFile = handle.get<Boolean>(KEY_BOOKMARKS) ?: it.bookmarkEachFile,
+            )
+        }
+    }
+
+    /** One entry as the saved state holds it: its fields, joined by the field separator; the password is left out. */
+    private fun encodeEntry(entry: MergeEntry): String = listOf(
+        entry.documentId.value,
+        entry.title,
+        entry.pageCount.toString(),
+        if (entry.locked || entry.password != null) "1" else "0",
+        entry.range,
+        if (entry.keepBookmarks) "1" else "0",
+        entry.thumbPath.orEmpty(),
+        entry.scanId?.value.orEmpty(),
+    ).joinToString(FIELD_SEPARATOR)
+
+    /** The entry a saved record reads as, or null when the record does not read. A document that needed a password is locked again. */
+    private fun decodeEntry(text: String): MergeEntry? {
+        val fields = text.split(FIELD_SEPARATOR)
+        if (fields.size != ENTRY_FIELDS) return null
+        val pageCount = fields[2].toIntOrNull() ?: return null
+        val needsPassword = fields[3] == "1"
+        return MergeEntry(
+            documentId = DocumentId(fields[0]),
+            title = fields[1],
+            pageCount = if (needsPassword) 0 else pageCount,
+            locked = needsPassword,
+            password = null,
+            range = fields[4],
+            keepBookmarks = fields[5] == "1",
+            thumbPath = fields[6].ifEmpty { null },
+            scanId = fields[7].ifEmpty { null }?.let { DocumentId(it) },
+        )
     }
 
     fun onAction(action: MergeAction) {
@@ -161,7 +240,8 @@ class MergeViewModel(
         started = true
         defaultTitle = action.defaultTitle
         if (screen.value.outputTitle.isEmpty()) screen.update { it.copy(outputTitle = action.defaultTitle) }
-        addAll(listOfNotNull(action.initialDocumentId) + action.documentIds)
+        // A list kept before a process death is the one the person left: the documents the route named are not added again.
+        if (!restored) addAll(listOfNotNull(action.initialDocumentId) + action.documentIds)
     }
 
     private fun add(documentId: DocumentId) = addAll(listOf(documentId))
@@ -311,6 +391,17 @@ class MergeViewModel(
     }
 
     companion object {
+        /** The saved-state keys of the list: its entries, the output title and the bookmark switch (R10b-008). */
+        const val KEY_ENTRIES = "merge.entries"
+        const val KEY_OUTPUT = "merge.output"
+        const val KEY_BOOKMARKS = "merge.bookmarkEachFile"
+
+        /** The separator of the fields of one saved entry; it is never part of an id, a title or a range. */
+        private const val FIELD_SEPARATOR = "\u001F"
+
+        /** The fields of one saved entry: document, title, pages, needs-password, range, keep-bookmarks, cover path, scan. */
+        private const val ENTRY_FIELDS = 8
+
         const val REASON_WRONG_PASSWORD = "pdf_wrong_password"
         const val REASON_PASSWORD_REQUIRED = "pdf_password_required"
         const val REASON_MISSING = "pdf_missing"

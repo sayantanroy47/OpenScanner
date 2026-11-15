@@ -71,7 +71,14 @@ class ScheduledBackup(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: BackupException) {
-            fail(if (failure.error == BackupError.NO_SPACE) BackupReasons.NO_SPACE else BackupReasons.WRITE_FAILED)
+            when {
+                // The library changed while it was read (R12b-011): a later try makes a whole backup, so it is tried again under the
+                // backoff, and named only once the tries are spent.
+                failure.error == BackupError.LIBRARY_CHANGED && attempt + 1 < MAX_ATTEMPTS -> BackupRun.Retry
+                failure.error == BackupError.LIBRARY_CHANGED -> fail(BackupReasons.LIBRARY_CHANGED)
+                failure.error == BackupError.NO_SPACE -> fail(BackupReasons.NO_SPACE)
+                else -> fail(BackupReasons.WRITE_FAILED)
+            }
         } catch (_: SecurityException) {
             fail(BackupReasons.FOLDER_LOST)
         } catch (_: IOException) {
@@ -86,8 +93,23 @@ class ScheduledBackup(
 
     private suspend fun toFolder(folder: BackupFolder, passphrase: String, progress: (Long, Long) -> Unit): BackupRun {
         if (!folder.isWritable()) return fail(BackupReasons.FOLDER_LOST)
+        // A backup this app was writing when its process was killed is not a backup: it was written under a partial name, and it goes
+        // now (R12b-012). Only the app's own partial names are touched.
+        folder.list().filter { BackupRetention.isPartialName(it.name) }.forEach { folder.delete(it.id) }
         val now = System.currentTimeMillis()
-        val (id, output) = folder.create(BackupRetention.fileName(now)) ?: return fail(BackupReasons.WRITE_FAILED)
+        val finalName = BackupRetention.fileName(now)
+        // Written under a name that is not a backup's, and renamed once the file is whole and checked, so a killed write never leaves
+        // a file that looks like a backup. A provider that cannot rename gets the final name from the start, as before: a killed
+        // write there leaves a file the restore reports as incomplete.
+        var (id, output) = folder.create(BackupRetention.partialName(finalName)) ?: return fail(BackupReasons.WRITE_FAILED)
+        val renamable = folder.supportsRename(id)
+        if (!renamable) {
+            runCatching { output.close() }
+            folder.delete(id)
+            val plain = folder.create(finalName) ?: return fail(BackupReasons.WRITE_FAILED)
+            id = plain.first
+            output = plain.second
+        }
         val manifest = try {
             maker.write(output, passphrase.toCharArray(), progress)
         } catch (failure: Throwable) {
@@ -106,6 +128,13 @@ class ScheduledBackup(
         } catch (failure: Throwable) {
             folder.delete(id)
             throw failure
+        }
+        if (renamable) {
+            // Refused after all: the checked backup keeps a partial name, which the next run would delete, so it is not counted as made.
+            id = folder.rename(id, finalName) ?: run {
+                folder.delete(id)
+                return fail(BackupReasons.WRITE_FAILED)
+            }
         }
         BackupRetention.toDelete(folder.list()).forEach { folder.delete(it.id) }
         store.recordSuccess(System.currentTimeMillis(), manifest.totalBytes, manifest.documents)

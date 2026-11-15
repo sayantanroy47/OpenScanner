@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.extract
 
 import app.openscanner.core.domain.correspondent.Iban
+import java.time.LocalDate
 import java.util.Locale
 
 /**
@@ -95,27 +96,15 @@ object ScanTextExtractor {
     // ---- date of birth ---------------------------------------------------------------------------------------------
 
     private fun dateOfBirth(lines: List<String>): String? {
+        val today = LocalDate.now()
         for (line in lines) {
             val label = DOB_LABEL.matchEntire(line) ?: continue
-            val date = DATE_VALUE.find(label.groupValues[1]) ?: continue
-            if (isPlausibleDate(date.value)) return date.value
+            // The date reader knows the month names of the languages the app reads (`12. März 1990`, `12 de enero de 1990`), and it
+            // refuses a date that does not exist; a date of birth is never in the future.
+            val date = DateParser.find(label.groupValues[1], Locale.UK, today).firstOrNull() ?: continue
+            if (!date.date.isAfter(today)) return date.literal
         }
         return null
-    }
-
-    /** A numeric date needs a day up to 31 and a month up to 12 in one of its two orders; a written one needs a month name. */
-    private fun isPlausibleDate(text: String): Boolean {
-        val numeric = NUMERIC_DATE.matchEntire(text)
-        if (numeric != null) {
-            val parts = numeric.groupValues.drop(1).map { it.toInt() }
-            // A year first (2026-10-18) puts the month and the day second and third.
-            val iso = numeric.groupValues[1].length == 4
-            val first = if (iso) parts[1] else parts[0]
-            val second = if (iso) parts[2] else parts[1]
-            return (first in 1..31 && second in 1..12) || (first in 1..12 && second in 1..31)
-        }
-        val month = MONTH_NAME.find(text)?.value?.lowercase(Locale.ROOT)?.take(3)
-        return month != null && month in MONTHS
     }
 
     // ---- postcode --------------------------------------------------------------------------------------------------
@@ -190,12 +179,6 @@ object ScanTextExtractor {
     private val DOB_LABEL = Regex(
         """(?iu)^.*?\b(?:date\s+of\s+birth|birth\s*date|date\s+born|born\s+on|d\.?\s?o\.?\s?b\.?|born)\b\s*[:\-]?\s*(.*)$""",
     )
-    private val DATE_VALUE = Regex(
-        """(?iu)\b(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{1,2}\s+[a-z]{3,9}\.?,?\s+\d{4}|[a-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})\b""",
-    )
-    private val NUMERIC_DATE = Regex("""(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,4})""")
-    private val MONTH_NAME = Regex("""(?iu)[a-z]{3,9}""")
-    private val MONTHS = setOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
     private val POSTCODE_LABEL = Regex(
         """(?iu)^.*?\b(?:post\s*code|postal\s+code|zip(?:\s+code)?|pin\s*code)\b\s*[:\-]?\s*(.+)$""",

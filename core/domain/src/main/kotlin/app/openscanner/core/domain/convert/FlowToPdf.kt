@@ -90,13 +90,25 @@ class FlowToPdf(
     /**
      * Writes [source] to [destination] as a PDF and returns what was made. Throws [ConversionException] when the source cannot be read,
      * is too large, or (for a web page) cannot be fetched.
+     *
+     * [title] is the document title the PDF carries when its outline is written. Null leaves it empty: the destination is a workspace
+     * file named by a random id, and that id was the title a viewer showed for every converted book.
+     *
+     * [onProgress] is told `(steps done, steps)`: a book counts one step a chapter it reads, any other source one step for reading it, and
+     * then every page written is a step. A cancelled conversion stops between chapters and between pages.
      */
     suspend fun convert(
         source: FlowSource,
         layout: FlowLayout,
         destination: File,
+        title: String? = null,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): FlowConversion {
-        val (content, picturesSkipped) = contentOf(source, layout)
+        val progress = Progress(onProgress)
+        val (content, picturesSkipped) = contentOf(source, layout, progress)
+        // Reading is done: every step but the writing of the pages.
+        progress.reach(progress.total - 1)
+        currentCoroutineContext().ensureActive()
         return withContext(dispatchers.default) {
             val context = currentCoroutineContext()
             destination.absoluteFile.parentFile?.mkdirs()
@@ -107,7 +119,13 @@ class FlowToPdf(
                 val result = partial.outputStream().use { file ->
                     val out = CancellableOutput(file, context)
                     try {
-                        FlowPdfWriter(layout, typefaces).writeWithMarks(content.text, out, content.marks)
+                        FlowPdfWriter(layout, typefaces).writeWithMarks(
+                            content.text,
+                            out,
+                            content.marks,
+                            onPage = { page, pages -> progress.writing(page, pages) },
+                            checkCancelled = { context.ensureActive() },
+                        )
                     } catch (memory: OutOfMemoryError) {
                         throw ConversionException(ConversionFailure.ARCHIVE_TOO_LARGE, memory)
                     }
@@ -122,7 +140,8 @@ class FlowToPdf(
                 partial.delete()
                 throw failure
             }
-            if (written.marks.isNotEmpty()) writeOutline(destination, written)
+            if (written.marks.isNotEmpty()) writeOutline(destination, written, title.orEmpty())
+            progress.reach(progress.total)
             FlowConversion(destination.absolutePath, written.pageCount, picturesSkipped)
         }
     }
@@ -147,12 +166,12 @@ class FlowToPdf(
      * Writes the bookmarks of [written] into [file], the PDF just made, through the editor's bookmark writer. The editor writes a copy beside
      * [file] and the copy replaces [file] only when it is whole, so a failure leaves [file] as it was: a valid PDF without its outline.
      */
-    private suspend fun writeOutline(file: File, written: FlowWritten) {
+    private suspend fun writeOutline(file: File, written: FlowWritten, title: String) {
         val copy = File(file.parentFile, "${file.name}.outline")
         try {
             val assembly = PdfAssembly(
                 destination = copy.absolutePath,
-                title = file.nameWithoutExtension,
+                title = title,
                 sources = listOf(PdfSource(file.absolutePath, null, List(written.pageCount) { PdfSourcePage(it, 0) })),
                 bookmarks = written.marks.map { PdfBookmark(it.title, it.pageIndex, it.depth) },
             )
@@ -172,7 +191,8 @@ class FlowToPdf(
      * The styled text of [source], with its pictures placed and its outline marks, and how many of a web page's pictures were left out
      * because they are on another site. Failures are the caller's [ConversionException]s.
      */
-    private suspend fun contentOf(source: FlowSource, layout: FlowLayout): Pair<FlowContent, Int> = withContext(dispatchers.io) {
+    private suspend fun contentOf(source: FlowSource, layout: FlowLayout, progress: Progress): Pair<FlowContent, Int> = withContext(dispatchers.io) {
+        val context = currentCoroutineContext()
         val maxWidth = layout.contentWidthPt
         val maxHeight = layout.contentHeightPt * PICTURE_HEIGHT_SHARE / 100
         val dataPictures = PictureLookup { src -> pictureFromDataUri(src, maxWidth, maxHeight) }
@@ -184,10 +204,10 @@ class FlowToPdf(
                 is FlowSource.Epub -> {
                     // An EPUB is a zip, so its size is checked here as well: its entries are read whole and the book is not refused elsewhere.
                     checkSize(source.file)
-                    epubContent(source.file, maxWidth, maxHeight) to 0
+                    epubContent(source.file, maxWidth, maxHeight, context, progress) to 0
                 }
                 is FlowSource.Fb2 -> Fb2.toFlow(Fb2.parse(readBounded(source.file)), maxWidth, maxHeight) to 0
-                is FlowSource.Mobi -> mobiContent(source.file, maxWidth, maxHeight) to 0
+                is FlowSource.Mobi -> mobiContent(source.file, maxWidth, maxHeight, context, progress) to 0
                 is FlowSource.Web -> webContent(source.url, maxWidth, maxHeight)
             }
         } catch (failure: ConversionException) {
@@ -206,12 +226,16 @@ class FlowToPdf(
      * Every chapter, in reading order, each with its pictures taken from the archive. A chapter's mark is its contents entry's title and
      * depth when the book's contents name its file, else its first heading, else its number; the chapter's text starts at the mark.
      */
-    private fun epubContent(file: File, maxWidth: Int, maxHeight: Int): FlowContent {
+    private fun epubContent(file: File, maxWidth: Int, maxHeight: Int, context: CoroutineContext, progress: Progress): FlowContent {
         val out = SpannableStringBuilder()
         val marks = ArrayList<FlowMark>()
         EpubBook.open(file).use { book: EpubBook ->
             val contentsByPath: Map<String, EpubNavPoint> = book.navigation.distinctBy { it.path }.associateBy { it.path }
-            book.chapters.forEachIndexed { index, chapter ->
+            val chapters = book.chapters
+            progress.total = chapters.size + 1
+            chapters.forEachIndexed { index, chapter ->
+                context.ensureActive()
+                if (index > 0) progress.step()
                 val entry = contentsByPath[chapter.path]
                 val title = entry?.title?.takeIf { it.isNotEmpty() } ?: HtmlFlow.firstHeading(chapter.html) ?: chapterTitle(index + 1)
                 marks += FlowMark(title, offset = out.length, depth = entry?.depth ?: 0)
@@ -226,17 +250,50 @@ class FlowToPdf(
      * Every chapter of a MOBI book, in reading order, each with its pictures taken from the book's own records. A chapter's mark is its
      * first heading, else its number: the book's own contents are not read.
      */
-    private fun mobiContent(file: File, maxWidth: Int, maxHeight: Int): FlowContent {
+    private fun mobiContent(file: File, maxWidth: Int, maxHeight: Int, context: CoroutineContext, progress: Progress): FlowContent {
         val book = MobiBook.open(readBounded(file))
         val pictures = PictureLookup { src -> book.pictureBytes(src)?.let { decodePicture(it, maxWidth, maxHeight) } }
         val out = SpannableStringBuilder()
         val marks = ArrayList<FlowMark>()
-        book.chapters.forEachIndexed { index, chapter ->
+        val chapters = book.chapters
+        progress.total = chapters.size + 1
+        chapters.forEachIndexed { index, chapter ->
+            context.ensureActive()
+            if (index > 0) progress.step()
             marks += FlowMark(HtmlFlow.firstHeading(chapter) ?: chapterTitle(index + 1), offset = out.length, depth = 0)
             out.append(HtmlFlow.toSpans(chapter, pictures))
             out.append("\n\n")
         }
         return FlowContent(out, marks)
+    }
+
+    /**
+     * The progress of one conversion, in steps: a book's chapters and the writing of its pages, or reading and writing. It only goes
+     * forward and never past [total], and each new step is reported once.
+     */
+    private class Progress(private val report: (done: Int, total: Int) -> Unit) {
+        var total = 2
+        private var done = 0
+
+        /** The steps before the pages are written, fixed when the first page is: a book's chapters, or the one reading step. */
+        private var before = -1
+
+        fun step() = reach(done + 1)
+
+        /** Page [page] of [pages] is written: the writing step becomes one step a page. */
+        fun writing(page: Int, pages: Int) {
+            if (pages <= 0) return
+            if (before < 0) before = (total - 1).coerceAtLeast(0)
+            total = before + pages
+            reach(before + page)
+        }
+
+        fun reach(value: Int) {
+            val next = value.coerceIn(0, total)
+            if (next <= done) return
+            done = next
+            report(done, total)
+        }
     }
 
     /**

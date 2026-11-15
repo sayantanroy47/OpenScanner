@@ -109,7 +109,8 @@ internal fun actionsFor(content: BarcodeContent): List<BarcodeAction> {
 /**
  * An iCalendar time (`20261008T140000Z`, `20261008T140000`, `20261008`) as epoch milliseconds, or null when it is none of
  * those. A time with a trailing `Z` is UTC; one without is the person's own time zone, which is what a "floating" time
- * means; a bare date is the start of that day, for an all-day event.
+ * means; a bare date is an all-day date, which is UTC midnight of that day (the calendar's own form of an all-day event,
+ * whatever the zone of the code or the phone).
  */
 internal object IcalTime {
     /**
@@ -123,7 +124,7 @@ internal object IcalTime {
         return runCatching {
             when {
                 value.length == DATE_LENGTH && value.all { it.isDigit() } -> {
-                    date(value).atStartOfDay(zone).toInstant()
+                    date(value).atStartOfDay(ZoneOffset.UTC).toInstant()
                 }
 
                 value.length in DATETIME_LENGTH..UTC_DATETIME_LENGTH && value[DATE_LENGTH] == 'T' -> {
@@ -154,6 +155,18 @@ internal object IcalTime {
     }
 
     /**
+     * The begin and end of an all-day event, both as UTC midnight, which is the form the calendar stores all-day events in. The end
+     * is exclusive, as an iCalendar DTEND date is: the midnight the day after the last day. Without an end, the event is one day.
+     * Null when the start is not a bare date.
+     */
+    fun allDayRange(start: String?, end: String?): Pair<Long, Long>? {
+        if (!isAllDay(start)) return null
+        val begin = parse(start) ?: return null
+        val last = parse(end)?.takeIf { it > begin } ?: (begin + DAY_MILLIS)
+        return begin to last
+    }
+
+    /**
      * The time as a person reads it: the date and time in the person's own zone and language, or the date alone for an
      * all-day event. The code's text is kept when it is not an iCalendar time, so nothing is shown that was not in the code.
      * [sourceZone] is the zone the code wrote the time in (its `TZID`), the person's own when it named none.
@@ -161,8 +174,10 @@ internal object IcalTime {
     fun display(text: String?, zone: ZoneId = ZoneId.systemDefault(), sourceZone: ZoneId = zone): String? {
         val value = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val millis = parse(value, sourceZone) ?: return value
-        val local = java.time.Instant.ofEpochMilli(millis).atZone(zone)
-        val format = if (isAllDay(value)) {
+        // An all-day date is shown from its UTC midnight, so it reads as the same calendar day in any zone.
+        val allDay = isAllDay(value)
+        val local = java.time.Instant.ofEpochMilli(millis).atZone(if (allDay) ZoneOffset.UTC else zone)
+        val format = if (allDay) {
             DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
         } else {
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
@@ -177,6 +192,7 @@ internal object IcalTime {
     )
 
     private const val DATE_LENGTH = 8
+    private const val DAY_MILLIS = 86_400_000L
     private const val TIME_HOUR = 9
     private const val DATETIME_LENGTH = 15
     private const val UTC_DATETIME_LENGTH = 16

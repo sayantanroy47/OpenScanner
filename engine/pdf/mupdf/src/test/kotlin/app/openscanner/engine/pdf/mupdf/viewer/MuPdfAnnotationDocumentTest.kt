@@ -122,6 +122,22 @@ class MuPdfAnnotationDocumentTest {
             return pages[index].orEmpty().flatMap { rawOf(it).asList() }.toTypedArray()
         }
 
+        /** When set, the listing without attachment bytes leaves them out, as the native one does. */
+        var withoutBytes = false
+        val attachmentReads = mutableListOf<Int>()
+
+        override fun annotationsWithoutAttachments(handle: Long, index: Int): Array<Any?> {
+            if (!withoutBytes) return annotations(handle, index)
+            threads += Thread.currentThread()
+            return pages[index].orEmpty().flatMap { write -> rawOf(write).also { it[24] = ByteArray(0) }.asList() }.toTypedArray()
+        }
+
+        override fun attachmentOf(handle: Long, index: Int, id: Int): ByteArray? {
+            threads += Thread.currentThread()
+            attachmentReads += id
+            return pages[index]?.firstOrNull { it.id == id }?.review?.attachmentBytes
+        }
+
         override fun create(handle: Long, index: Int, type: Int): Int {
             threads += Thread.currentThread()
             if (refuseCreate) return 0
@@ -242,6 +258,36 @@ class MuPdfAnnotationDocumentTest {
         rect = PdfRect(10f, 10f, 34f, 34f),
         contents = text,
     )
+
+    @Test
+    fun a_voice_comment_is_listed_without_its_audio_and_keeps_it_after_removal() = runBlocking<Unit> {
+        val reader = FakeReader()
+        val annots = FakeAnnots()
+        val document = open(reader, annots)
+        val voice = PdfAnnotation(
+            id = 0,
+            page = 0,
+            kind = AnnotationKind.FILE_ATTACHMENT,
+            rect = PdfRect(10f, 10f, 34f, 34f),
+            attachment = app.openscanner.engine.pdf.annot.PdfAttachment("voice.m4a", "audio/mp4", byteArrayOf(4, 5, 6)),
+        )
+        document.add(voice)
+        annots.withoutBytes = true
+
+        val listed = document.annotations(0).single()
+        // Listing read no audio (R05-017).
+        assertThat(annots.attachmentReads).isEmpty()
+        assertThat(listed.attachment?.isLoaded).isFalse()
+        assertThat(document.attachmentBytes(listed)?.toList()).containsExactly(4.toByte(), 5.toByte(), 6.toByte()).inOrder()
+
+        // Removed, the annotation the caller holds still has its audio, read from this thread through the actor.
+        val again = document.annotations(0).single()
+        assertThat(document.remove(0, again.id)).isTrue()
+        assertThat(again.attachment?.bytes?.toList()).containsExactly(4.toByte(), 5.toByte(), 6.toByte()).inOrder()
+        // Every native call ran on the actor.
+        assertThat(annots.threads).hasSize(1)
+        document.close()
+    }
 
     @Test
     fun the_annotations_of_a_page_are_read_from_the_native_side() = runBlocking<Unit> {

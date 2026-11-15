@@ -3,6 +3,8 @@ package app.openscanner.core.data.form
 
 import app.openscanner.core.security.secrets.SecretStore
 import app.openscanner.core.security.secrets.SecretTamperedException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -50,7 +52,9 @@ class FillProfileRepository(
      * Replaces the recent values of [fieldName] with [entries]. The number of fields kept is capped, so a long-lived install does not grow
      * the store without limit: the field that was used longest ago is forgotten first.
      */
-    suspend fun saveRecentEntries(fieldName: String, entries: List<String>) {
+    suspend fun saveRecentEntries(fieldName: String, entries: List<String>) = recentWrites.withLock {
+        // Read, change and write back as one step: two fields saved together would each read the other's old map, and the later write
+        // would drop the other field's values.
         val map = LinkedHashMap(recentMap())
         map.remove(fieldName)
         val clean = entries.filter { it.isNotBlank() }.take(MAX_ENTRIES_PER_FIELD)
@@ -62,6 +66,9 @@ class FillProfileRepository(
             secrets.put(RECENT_NAME, Json.encodeToString(recentSerializer, map).encodeToByteArray())
         }
     }
+
+    /** Serialises [saveRecentEntries]; the store holds one map for every field, so each write must start from the last one. */
+    private val recentWrites = Mutex()
 
     private suspend fun recentMap(): Map<String, List<String>> = read(RECENT_NAME, recentSerializer) ?: emptyMap()
 

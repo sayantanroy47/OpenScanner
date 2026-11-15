@@ -57,9 +57,19 @@ internal fun firstLineOfRows(pages: List<PageOcrTextRow>): String? {
 private fun firstTrustworthyLineOf(text: String): String? {
     for (raw in text.lineSequence()) {
         val line = raw.trim().replace(WHITESPACE, " ")
-        if (line.isNotEmpty() && isTrustworthyLine(line)) return line.take(FIRST_LINE_CHARS)
+        if (line.isNotEmpty() && isTrustworthyLine(line)) return takeWholeCharacters(line, FIRST_LINE_CHARS)
     }
     return null
+}
+
+/**
+ * The first [count] UTF-16 units of [text], without ending inside a surrogate pair: a character outside the Basic Multilingual Plane
+ * (an emoji, a rare Han character) cut in half draws as a box on the card.
+ */
+internal fun takeWholeCharacters(text: String, count: Int): String {
+    if (text.length <= count) return text
+    val end = if (Character.isHighSurrogate(text[count - 1])) count - 1 else count
+    return text.substring(0, end)
 }
 
 /**

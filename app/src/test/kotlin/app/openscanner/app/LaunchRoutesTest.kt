@@ -5,9 +5,12 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import app.openscanner.core.navigation.CameraRoute
+import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
+import app.openscanner.core.navigation.LibraryRoute
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -114,5 +117,45 @@ class LaunchRoutesTest {
         val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
 
         assertThat(LaunchRoutes.needsContentCheck(intent)).isFalse()
+    }
+
+    @Test
+    fun a_camera_for_a_trashed_document_opens_a_new_scan() {
+        val route = CameraRoute(documentId = "trashed-1", modeId = "receipt")
+
+        val opened = runBlocking { LaunchRoutes.openableRoute(route) { false } }
+
+        assertThat(opened).isEqualTo(CameraRoute(documentId = null, modeId = "receipt"))
+    }
+
+    @Test
+    fun a_camera_for_a_live_document_keeps_it() {
+        val route = CameraRoute(documentId = "live-1")
+
+        val opened = runBlocking { LaunchRoutes.openableRoute(route) { true } }
+
+        assertThat(opened).isEqualTo(route)
+    }
+
+    @Test
+    fun a_camera_with_no_document_is_not_checked() {
+        var asked = false
+
+        val opened = runBlocking {
+            LaunchRoutes.openableRoute(CameraRoute(modeId = "book")) {
+                asked = true
+                true
+            }
+        }
+
+        assertThat(asked).isFalse()
+        assertThat(opened).isEqualTo(CameraRoute(modeId = "book"))
+    }
+
+    @Test
+    fun a_document_route_for_a_purged_document_goes_to_the_library() {
+        val opened = runBlocking { LaunchRoutes.openableRoute(DocumentRoute("gone-1")) { false } }
+
+        assertThat(opened).isEqualTo(LibraryRoute)
     }
 }

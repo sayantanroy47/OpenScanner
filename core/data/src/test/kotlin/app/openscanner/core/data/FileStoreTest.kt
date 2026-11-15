@@ -117,6 +117,18 @@ class FileStoreTest {
     }
 
     @Test
+    fun `a share copy older than a day is swept at startup and a fresh one is kept`() = runTest {
+        val store = store()
+        store.writeShared("old-invoice.csv", byteArrayOf(1))
+        store.writeShared("fresh-invoice.csv", byteArrayOf(2))
+        store.sharedFile("old-invoice.csv").setLastModified(System.currentTimeMillis() - 25L * 60 * 60 * 1000)
+
+        assertThat(store.sweepTempFiles()).isEqualTo(1)
+        assertThat(store.sharedFile("old-invoice.csv").exists()).isFalse()
+        assertThat(store.sharedFile("fresh-invoice.csv").readBytes()).isEqualTo(byteArrayOf(2))
+    }
+
+    @Test
     fun `clearing exports removes old export folders and reports the bytes freed`() = runTest {
         val store = store()
         val exportRoot = store.exportFile("probe", "pdf").parentFile!!
@@ -271,6 +283,44 @@ class FileStoreTest {
         assertThat(original.exists()).isTrue()
         assertThat(render.exists()).isFalse()
         assertThat(store.thumbFile(documentId, pageId).exists()).isFalse()
+    }
+
+    @Test
+    fun `pruning renders keeps a render still being written and removes the superseded partial`() = runTest {
+        val store = store()
+        val documentId = DocumentId("d11")
+        val pageId = PageId("p11")
+        val current = store.renderFile(documentId, pageId, "current")
+        store.writeAtomically(current, byteArrayOf(1))
+        val old = store.renderFile(documentId, pageId, "old")
+        store.writeAtomically(old, byteArrayOf(2))
+        // Another recipe's render is being written right now: its scratch file is named after its target and must survive the prune.
+        val inFlight = File(current.parentFile, "render_next.jpg.abcd1234.tmp").apply { writeBytes(byteArrayOf(3)) }
+        val partial = File(current.parentFile, "partial-render_old2.jpg").apply { writeBytes(byteArrayOf(4)) }
+
+        store.pruneRenders(documentId, pageId, keep = current)
+
+        assertThat(current.exists()).isTrue()
+        assertThat(old.exists()).isFalse()
+        assertThat(inFlight.exists()).isTrue()
+        assertThat(partial.exists()).isFalse()
+    }
+
+    @Test
+    fun `moving a pdf into place leaves the target whole and no source`() = runTest {
+        val store = store()
+        val documentId = DocumentId("d12")
+        val source = File(store.documentDir(documentId), "original.pdf.work").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+        val target = store.pdfOriginal(documentId)
+
+        val size = store.adoptPdf(source, target, keepSource = false).getOrThrow()
+
+        assertThat(size).isEqualTo(3L)
+        assertThat(target.readBytes()).isEqualTo(byteArrayOf(1, 2, 3))
+        assertThat(source.exists()).isFalse()
     }
 
     @Test

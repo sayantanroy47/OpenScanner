@@ -497,9 +497,30 @@ object BarcodeContentParser {
         return out.toString()
     }
 
-    /** vCard escapes: `\n` is a line break, and `\,` `\;` `\\` are the characters themselves. */
-    private fun unescapeVcard(text: String): String =
-        text.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+    /**
+     * vCard escapes: `\n` is a line break, and `\,` `\;` `\\` are the characters themselves. One pass, so an escaped backslash
+     * followed by `n` (`\\n`) is a backslash and an `n`, not a line break.
+     */
+    private fun unescapeVcard(text: String): String {
+        val out = StringBuilder()
+        var index = 0
+        while (index < text.length) {
+            val c = text[index]
+            val next = text.getOrNull(index + 1)
+            if (c == '\\' && next != null) {
+                when (next) {
+                    'n', 'N' -> out.append('\n')
+                    ',', ';', '\\' -> out.append(next)
+                    else -> out.append(c).append(next)
+                }
+                index += 2
+            } else {
+                out.append(c)
+                index++
+            }
+        }
+        return out.toString()
+    }
 
     /**
      * `%41` to `A`; a malformed escape is left as it is. In a query string (`?subject=a+b`) a `+` is a space, but in a

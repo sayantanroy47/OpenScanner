@@ -41,6 +41,7 @@ class TimelineEntries(
                 viewModel = viewModel,
                 onBack = { navigator.back() },
                 onOpenDocument = { documentId -> navigator.goTo(DocumentRoute(documentId)) },
+                onRetry = { viewModel.retry() },
             )
         }
     }

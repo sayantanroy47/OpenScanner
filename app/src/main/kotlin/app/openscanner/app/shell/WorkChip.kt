@@ -88,6 +88,21 @@ internal fun failedChipShows(dockShown: Boolean, cameraOrReview: Boolean, unackn
     !dockShown && !cameraOrReview && unacknowledged > 0
 
 /**
+ * The ledger's items with the failures the person has dismissed taken out: the work chip counts these, and the sheet lists these. A job
+ * that is still running or waiting is never taken out. Without this, a failure dismissed on the failed row stayed on the dock's chip
+ * ("1 failed") on every other screen, and nothing on the dock could clear it (DT2-029).
+ */
+internal fun itemsNotDismissed(items: List<WorkItem>, dismissed: Set<String>): List<WorkItem> =
+    items.filterNot { it.state is WorkState.Failed && it.key in dismissed }
+
+/**
+ * Whether the failed row has been shown for its normal message time and is now out of the way (DT2-029). It is not dismissed: the failure
+ * stays on the chip and the sheet until the person deals with it. The row comes back only when a different set of failures arrives.
+ */
+internal fun failedRowExpiredFor(unacknowledged: Set<String>, expiredFor: Set<String>): Boolean =
+    unacknowledged.isNotEmpty() && unacknowledged == expiredFor
+
+/**
  * The chip a failure shows on a screen with no dock (a document, a viewer), in [FailedRow] (A13a-022): a red "N failed" that opens the
  * work sheet, and a close control that acknowledges the failures it shows. Each failure stays on the sheet until it is dealt with.
  */
@@ -249,10 +264,15 @@ internal fun WorkSheet(
      * cancel a Stop or a Send now that is still under way. The app's process scope outlives the sheet.
      */
     actionScope: CoroutineScope,
+    /** The failures the person has dismissed: they are not listed. */
+    dismissed: Set<String>,
+    /** Dismisses one failure by its ledger key (DT2-029); the failure is taken off the sheet and the chip count. */
+    onDismissFailure: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     // Read here, not passed in: the sheet is opened from either chip, and the shell does not need the items for that.
-    val items: List<WorkItem> by ledger.items.collectAsState(initial = emptyList())
+    val allItems: List<WorkItem> by ledger.items.collectAsState(initial = emptyList())
+    val items = itemsNotDismissed(allItems, dismissed)
     OsBottomSheet(
         onDismiss = onDismiss,
         title = stringResource(R.string.os_app_work_sheet_title),
@@ -270,6 +290,7 @@ internal fun WorkSheet(
             WorkRow(
                 item = item,
                 onAction = { action -> actionScope.launch { ledger.perform(item, action) } },
+                onDismiss = if (item.state is WorkState.Failed) ({ onDismissFailure(item.key) }) else null,
             )
         }
     }
@@ -280,6 +301,8 @@ internal fun WorkSheet(
 private fun WorkRow(
     item: WorkItem,
     onAction: (WorkAction) -> Unit,
+    /** Set for a failed job: the person is done with the failure, so it leaves the sheet and the chip (DT2-029). */
+    onDismiss: (() -> Unit)?,
 ) {
     val failed = item.state is WorkState.Failed
     val tone = if (failed) OsTheme.colors.error else OsTheme.colors.ink
@@ -326,6 +349,12 @@ private fun WorkRow(
             OsTextButton(
                 text = stringResource(actionLabel(action)),
                 onClick = { onAction(action) },
+            )
+        }
+        onDismiss?.let {
+            OsTextButton(
+                text = stringResource(R.string.os_app_work_action_dismiss),
+                onClick = it,
             )
         }
     }

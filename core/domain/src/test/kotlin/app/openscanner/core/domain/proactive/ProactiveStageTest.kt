@@ -93,6 +93,18 @@ class ProactiveStageTest {
     }
 
     @Test
+    fun a_reference_on_a_page_not_read_this_time_is_kept_because_that_reading_did_not_see_it() {
+        texts[page0.id] = read("Invoice INV-1042")
+        texts[page1.id] = read("Policy No. 7712390")
+        runStage()
+
+        texts.remove(page1.id)
+        runStage()
+
+        assertThat(runBlocking { store.referencesOf(doc) }).containsExactly("7712390", "INV1042")
+    }
+
+    @Test
     fun running_it_again_on_the_same_text_changes_nothing() {
         texts[page0.id] = read("Payment due 17.10.2026")
         images[page0.id] = white

@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
@@ -56,6 +57,7 @@ import app.openscanner.core.domain.proactive.ReminderPlan
 import app.openscanner.core.domain.proactive.UserConfirmation
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.core.ui.rememberPendingDelete
 import app.openscanner.feature.document.impl.DocumentViewModel
 import app.openscanner.feature.document.impl.R
 import app.openscanner.feature.document.impl.ShareFiles
@@ -125,7 +127,6 @@ internal fun ProactiveSection(
         ProactiveNotice.REMINDER_TAKEN_BACK -> stringResource(R.string.os_feature_document_impl_proactive_notice_taken_back)
         ProactiveNotice.REMINDER_TOO_LATE -> stringResource(R.string.os_feature_document_impl_proactive_notice_too_late)
         ProactiveNotice.LINKED -> stringResource(R.string.os_feature_document_impl_proactive_notice_linked)
-        ProactiveNotice.UNLINKED -> stringResource(R.string.os_feature_document_impl_proactive_notice_unlinked)
         null -> null
     }
     LaunchedEffect(state.notice) {
@@ -159,9 +160,47 @@ internal fun ProactiveSection(
     // A reminder is a notification, and from Android 13 a notification is shown only once the person has allowed them. The request
     // is made here, when a reminder is set (the confirm tap), the way the other runtime permissions of the app are asked for.
     val askForNotifications = rememberNotificationRequest()
+    // "Not a date" and "Not an action" hide a line for good, so each offers an Undo that puts it back (the same undo the other
+    // removals of the app use).
+    val dismissal = rememberPendingDelete()
+    val dismissedDate = stringResource(R.string.os_feature_document_impl_proactive_dismissed_date)
+    val dismissedAction = stringResource(R.string.os_feature_document_impl_proactive_dismissed_action)
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    val unlinkedMessage = stringResource(R.string.os_feature_document_impl_proactive_notice_unlinked)
+    // The Undo of an unlink is offered once per unlink: the serial is kept across a turn of the phone.
+    var offeredUnlink by rememberSaveable { mutableStateOf(0L) }
+    LaunchedEffect(state.unlinked?.serial) {
+        val unlink = state.unlinked ?: return@LaunchedEffect
+        if (unlink.serial != offeredUnlink) {
+            offeredUnlink = unlink.serial
+            dismissal.offer(
+                message = unlinkedMessage,
+                undoLabel = undoLabel,
+                onCommit = {},
+                onUndo = { onAction(ProactiveAction.RestoreLinks(unlink.links)) },
+            )
+        }
+    }
     val onActionAsking: (ProactiveAction) -> Unit = { action ->
         if (action is ProactiveAction.ConfirmReminder || action is ProactiveAction.ConfirmActionReminder) askForNotifications()
         onAction(action)
+        when (action) {
+            is ProactiveAction.DismissDue -> dismissal.offer(
+                message = dismissedDate,
+                undoLabel = undoLabel,
+                onCommit = {},
+                onUndo = { onAction(ProactiveAction.RestoreDue(action.due)) },
+            )
+
+            is ProactiveAction.DismissAction -> dismissal.offer(
+                message = dismissedAction,
+                undoLabel = undoLabel,
+                onCommit = {},
+                onUndo = { onAction(ProactiveAction.RestoreAction(action.action)) },
+            )
+
+            else -> Unit
+        }
     }
 
     Column(modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -423,7 +462,7 @@ private fun EntitiesBlock(
     onCopy: (String) -> Unit,
 ) {
     // The first MAX_ENTITIES are listed at first; the rest are one tap away, so none of the text's dates or amounts is lost.
-    var showAll by remember { mutableStateOf(false) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     if (entities.isEmpty()) return
     OsSectionHeader(text = stringResource(R.string.os_feature_document_impl_proactive_text_title))
     val calendarTitle = stringResource(R.string.os_feature_document_impl_proactive_event_from_text)
@@ -587,8 +626,9 @@ private fun LinksBlock(
  */
 @Composable
 private fun LinkPicker(state: ProactiveUiState, onAction: (ProactiveAction) -> Unit) {
-    var kind by remember { mutableStateOf(LinkKind.RELATED) }
-    var showAll by remember { mutableStateOf(false) }
+    // Saved, so a turn of the phone keeps the kind the person chose and the full list they opened.
+    var kind by rememberSaveable { mutableStateOf(LinkKind.RELATED) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     WarningLine(stringResource(R.string.os_feature_document_impl_proactive_link_as))
     Row(
         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),

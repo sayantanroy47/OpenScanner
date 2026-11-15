@@ -117,6 +117,15 @@ class MigrationPlannerTest {
     }
 
     @Test
+    fun aDayInADateOnlyNameIsNotAPageCounter() {
+        // "Scan 2025-10-12" ends in a day; the day must not be read as a page counter, or two days of a month become one scan.
+        val plan = plan(file("", "Scan 2025-10-12.jpg"), file("", "Scan 2025-10-13.jpg"))
+        assertThat(plan.items).hasSize(2)
+        assertThat(MigrationPlanner.scanStamp("Scan 2025-10-12 (2).jpg", zone))
+            .isEqualTo(MigrationPlanner.scanStamp("Scan 2025-10-12.jpg", zone))
+    }
+
+    @Test
     fun aSingleRootPictureIsTitledByItsOwnName() {
         val plan = plan(file("", "CamScanner 10-12-2025 14.32.jpg"))
         val item = plan.items.single()

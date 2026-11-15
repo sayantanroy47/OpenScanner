@@ -94,7 +94,8 @@ class ArchivalImages(
             indices.forEachIndexed { position, index ->
                 val page = colourPage(pages, index, options.dpi)
                 // An archival master records its resolution (FADGI and the Library of Congress ask for it), so it prints at size.
-                val bytes = withResolution(page.pngBytes(), options.dpi)
+                // At the resolution it was drawn at, which is less than asked for when the page is too large for the long-side cap.
+                val bytes = withResolution(page.pngBytes(), drawnDpi(pages, index, options.dpi, COLOUR_LONG_EDGE_PX, page))
                 val out = sink.create(nameOf(baseName, index), ArchivalFormat.PNG.mimeType)
                     ?: throw ConversionException(ConversionFailure.WRITE_FAILED)
                 out.use { it.write(bytes) }
@@ -167,7 +168,7 @@ class ArchivalImages(
         pictures.withRgbPages(file) { pages ->
             block { index ->
                 val page = colourPage(pages, index, options.dpi)
-                TiffRgbPage(page.width, page.height, options.dpi, page.rgb)
+                TiffRgbPage(page.width, page.height, drawnDpi(pages, index, options.dpi, COLOUR_LONG_EDGE_PX, page), page.rgb)
             }
         }
     } else {
@@ -185,7 +186,7 @@ class ArchivalImages(
             maxOf(page.width, page.height),
         )
         if (bits.widthPx <= 0 || bits.heightPx <= 0) throw ConversionException(ConversionFailure.RENDER_FAILED)
-        return TiffBilevelPage(bits.widthPx, bits.heightPx, options.dpi, bits.bits)
+        return TiffBilevelPage(bits.widthPx, bits.heightPx, drawnDpi(pages, index, options.dpi, COLOUR_LONG_EDGE_PX, page), bits.bits)
     }
 
     private fun nameOf(baseName: String, index: Int): String {

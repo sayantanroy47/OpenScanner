@@ -31,10 +31,43 @@ interface FolderSink {
      * nothing. Returns false when a file could not be given its name: the save then counts as failed, not as done.
      */
     fun commit(): Boolean = true
+
+    /**
+     * Removes this app's own partial files that an earlier save left behind when it was killed: those named by [partialNameOf] and last
+     * changed more than [PARTIAL_STALE_MILLIS] before [nowMillis]. Called at the start of each save. A sink with no folder does nothing.
+     */
+    fun sweepStalePartials(nowMillis: Long) = Unit
 }
 
 /** Saves an export into a [FolderSink]. */
 object FolderSaver {
+    /** A partial file is hidden and carries this suffix until its save is whole; see [partialNameOf]. */
+    const val PARTIAL_SUFFIX = ".partial"
+
+    /** A partial file older than this was left by a save that did not finish, so it is removed by the next save to the folder. */
+    const val PARTIAL_STALE_MILLIS = 60L * 60L * 1000L
+
+    /** The name a file is first written under in the folder: the file's own name, hidden, with [PARTIAL_SUFFIX]. */
+    fun partialNameOf(name: String): String = ".$name$PARTIAL_SUFFIX"
+
+    /**
+     * True for a name [partialNameOf] writes: a dot, then a name that is not empty or a dot segment, then [PARTIAL_SUFFIX]. Names with a
+     * path separator are not ours. Pure, so it is tested on the JVM.
+     */
+    fun isPartialName(name: String): Boolean {
+        if (name.length <= PARTIAL_SUFFIX.length + 1) return false
+        if (!name.startsWith('.') || !name.endsWith(PARTIAL_SUFFIX)) return false
+        val inner = name.substring(1, name.length - PARTIAL_SUFFIX.length)
+        return inner.isNotBlank() && inner != "." && inner != ".." && '/' !in inner && '\\' !in inner
+    }
+
+    /**
+     * True when [name] is one of this app's partial files and was last changed more than [PARTIAL_STALE_MILLIS] before [nowMillis]. A file
+     * with no recorded time (0) is kept: its age is not known.
+     */
+    fun isStalePartial(name: String, lastModifiedMillis: Long, nowMillis: Long): Boolean =
+        isPartialName(name) && lastModifiedMillis > 0L && nowMillis - lastModifiedMillis > PARTIAL_STALE_MILLIS
+
     /**
      * Writes every file of [artifact] into [sink] and returns how many were written, or null when one could not be.
      *
@@ -42,6 +75,7 @@ object FolderSaver {
      * page, and every page is written - the first page standing in for the lot was what saving did before this.
      */
     fun save(artifact: ExportArtifact, sink: FolderSink): Int? {
+        sink.sweepStalePartials(System.currentTimeMillis())
         val source = File(artifact.path)
         val files = if (source.isDirectory) {
             source.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
@@ -81,12 +115,45 @@ object FolderSaver {
 /** A folder the person picked through the system's folder picker, written to through the document provider. */
 class SafFolderSink(
     private val resolver: ContentResolver,
-    treeUri: Uri,
+    private val treeUri: Uri,
 ) : FolderSink {
     private val parent: Uri = DocumentsContract.buildDocumentUriUsingTree(
         treeUri,
         DocumentsContract.getTreeDocumentId(treeUri),
     )
+
+    /**
+     * Removes the partial files of earlier saves that were killed and are older than an hour (see [FolderSaver.isStalePartial]). Only the
+     * folder's own children are read, and a file the provider refuses to delete is left alone. A provider that cannot list the folder is
+     * not an error for the save.
+     */
+    override fun sweepStalePartials(nowMillis: Long) {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
+        val stale = mutableListOf<String>()
+        runCatching {
+            resolver.query(
+                children,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(1).orEmpty()
+                    val modified = if (cursor.isNull(2)) 0L else cursor.getLong(2)
+                    if (FolderSaver.isStalePartial(name, modified, nowMillis)) stale += cursor.getString(0)
+                }
+            }
+        }
+        // The listing is closed before anything is deleted, so no provider cursor is open while the provider changes the folder.
+        for (id in stale) {
+            runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(treeUri, id)) }
+        }
+    }
 
     /** The documents this sink made and has not yet named, with the name each is to have. */
     private val made = mutableListOf<Pair<Uri, String>>()
@@ -99,7 +166,7 @@ class SafFolderSink(
 
     /** Each file is written under a hidden temporary name, and [commit] gives it its own name once the save is whole. */
     override fun create(name: String, mimeType: String): OutputStream? {
-        val document = DocumentsContract.createDocument(resolver, parent, mimeType, ".$name.partial") ?: return null
+        val document = DocumentsContract.createDocument(resolver, parent, mimeType, FolderSaver.partialNameOf(name)) ?: return null
         made += document to name
         return resolver.openOutputStream(document)
     }

@@ -2,9 +2,11 @@
 package app.openscanner.destinations.folder
 
 import app.openscanner.feature.sendto.api.ConflictPolicy
+import app.openscanner.feature.sendto.api.FolderUnavailableException
 import app.openscanner.feature.sendto.api.ReasonKeys
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
+import app.openscanner.feature.sendto.api.isOutOfSpace
 import java.io.IOException
 
 /**
@@ -89,8 +91,12 @@ class FolderUploader(
         } catch (permission: SecurityException) {
             // The grant on the folder was revoked, or never given: the person has to choose the folder again.
             UploadResult.Failed(REASON_PERMISSION_LOST)
+        } catch (gone: FolderUnavailableException) {
+            // The folder is no longer there (an SD card removed, its root gone): trying again finds nothing, so the person chooses it again.
+            UploadResult.Failed(REASON_GONE)
         } catch (io: IOException) {
-            UploadResult.Retry(REASON_WRITE_FAILED)
+            // A full phone is not cured by trying again: the person frees space and sends again, as with a full cloud account.
+            if (isOutOfSpace(io)) UploadResult.Failed(REASON_STORAGE_FULL) else UploadResult.Retry(REASON_WRITE_FAILED)
         }
     }
 
@@ -174,5 +180,11 @@ class FolderUploader(
         const val REASON_PERMISSION_LOST = ReasonKeys.FOLDER_PERMISSION_LOST
         const val REASON_WRITE_FAILED = ReasonKeys.FOLDER_WRITE_FAILED
         const val REASON_VERIFY_FAILED = ReasonKeys.FOLDER_VERIFY_FAILED
+
+        /** The phone's storage is full. Not retried: it needs the person to free space. The Sending list words it for the phone. */
+        const val REASON_STORAGE_FULL = ReasonKeys.FOLDER_STORAGE_FULL
+
+        /** The folder is gone (see [FolderUnavailableException]). Not retried: the person chooses the folder again. */
+        const val REASON_GONE = ReasonKeys.FOLDER_GONE
     }
 }

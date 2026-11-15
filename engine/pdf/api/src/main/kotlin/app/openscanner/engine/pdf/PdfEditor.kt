@@ -26,7 +26,8 @@ interface PdfEditor {
 
     /**
      * Keeps only [pages] of the file at [path], in that order and turned to each page's rotation, and saves the change into
-     * the file. Only the changed parts of the file are appended to it, so the older bytes are untouched.
+     * the file. The file is written again whole, in one revision, so a page that was removed cannot be brought back from the
+     * file's older bytes; it replaces the old file only once it is complete.
      *
      * Returns [PdfInPlaceResult.NeedsRewrite] when the file's page tree cannot be edited in place; the caller then writes a
      * new file with [assemble] instead. The file is left as it was in that case.
@@ -56,7 +57,11 @@ data class PdfInfo(
     val permissions: PdfPermissions,
 )
 
-/** One page as the editor sees it: its size in points, measured in the crop box, and its effective rotation (0, 90, 180, 270). */
+/**
+ * One page as the editor sees it: its size in points **as shown**, measured in the crop box with the page's own /Rotate (and
+ * /UserUnit) already applied, and its effective rotation (0, 90, 180, 270). A portrait page stored 612 x 792 with /Rotate 90 is
+ * 792 x 612 here with rotation 90. Callers must not swap the sides for [rotation] again.
+ */
 data class PdfPageInfo(val widthPt: Float, val heightPt: Float, val rotation: Int)
 
 /** A bookmark: its title, the page it opens (zero-based, -1 when it names a page the file does not have), and its depth. */

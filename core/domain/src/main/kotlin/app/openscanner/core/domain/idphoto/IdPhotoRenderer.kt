@@ -56,6 +56,21 @@ object IdPhotoRenderer {
     }
 
     /**
+     * [source] as the frame shows it for [background] (R11b-007): the picture at most [previewEdge] on its longest edge, with the wall
+     * replaced when a colour is asked for. The frame draws this, so the person sees the background before Make. It is an approximation of
+     * the made photo, which replaces the wall of the cut itself. Where the wall cannot be replaced, the picture is returned as it is, which is
+     * what Make then produces too.
+     */
+    fun preview(source: PixelImage, background: BackgroundChoice, previewEdge: Int = PREVIEW_EDGE): PixelImage {
+        val small = capLongEdge(source, previewEdge)
+        if (background !is BackgroundChoice.Colour) return small
+        return when (val replaced = BackgroundReplacer.replace(small, background.rgb)) {
+            is BackgroundReplacer.Result.Replaced -> replaced.image
+            is BackgroundReplacer.Result.Refused -> small
+        }
+    }
+
+    /**
      * [picture] cut down by whole-block averaging until its longest edge is at most [maxEdge] (A12c-316). A picture within the limit is
      * returned as it is. The block is the smallest whole number that brings the edge within the limit, so the averaging stays exact, and
      * the picture the screen shows and the crop it cuts are both made from the copy this returns.
@@ -213,4 +228,7 @@ object IdPhotoRenderer {
     private const val HALF = 0.5f
     private const val LANCZOS_A = 3.0
     private const val MAX_LEVEL = 255
+
+    /** The longest edge of the picture the frame previews a background on: the screen's frame is about this wide, and a wall search on it is quick. */
+    private const val PREVIEW_EDGE = 1024
 }

@@ -21,6 +21,9 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -75,9 +78,6 @@ sealed interface NotesAction {
     /** Deletes a note, and its recording with it once the undo window has passed. The change can be undone. */
     data class DeleteNote(val note: NoteId) : NotesAction
 
-    /** Takes back the last edit or delete. */
-    data object UndoLastChange : NotesAction
-
     /** The undo has been offered and the snackbar has gone; the change is now final. */
     data object DismissChange : NotesAction
 
@@ -109,6 +109,9 @@ class NotesViewModel(
 
         fun create(@Assisted documentId: DocumentId): NotesViewModel
     }
+
+    /** Saves a recording left behind by the screen. Not tied to [viewModelScope]: see [keepLeftRecording]. */
+    private val keeping = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val failed = MutableStateFlow(false)
     private val added = MutableStateFlow(0)
@@ -194,15 +197,6 @@ class NotesViewModel(
                     if (done.isSuccess) lastChange.value = NotesChange.Deleted(action.note)
                 }
 
-                NotesAction.UndoLastChange -> {
-                    when (val change = lastChange.value) {
-                        is NotesChange.Edited -> failed.value = !notes.editText(change.note, change.previous).isSuccess
-                        is NotesChange.Deleted -> failed.value = !notes.restore(change.note).isSuccess
-                        null -> Unit
-                    }
-                    lastChange.value = null
-                }
-
                 NotesAction.DismissChange -> lastChange.value = null
 
                 is NotesAction.AddVoice -> {
@@ -223,6 +217,43 @@ class NotesViewModel(
                 NotesAction.DismissError -> failed.value = false
             }
         }
+    }
+
+    /**
+     * Keeps a recording the screen was making when the person left it (R09c-008): stopped on the way out, it is saved as a note rather
+     * than thrown away. It runs on [keeping], which is not cancelled with the view model: the save is still under way when the screen
+     * and its view model are cleared. Only the screen's Cancel discards a recording. A save that fails leaves the recording in the cache,
+     * as an explicit Stop does.
+     */
+    fun keepLeftRecording(source: File, durationMs: Long) {
+        keeping.launch {
+            try {
+                if (notes.addVoice(documentId, source, durationMs).isSuccess) source.delete()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Exception) {
+                Unit
+            }
+        }
+    }
+
+    /**
+     * Takes back [change], which is the snackbar's Undo. A plain suspend call rather than an action on [viewModelScope]: an action
+     * launched there does nothing once the screen has closed, so an Undo tapped after leaving the notes would silently fail.
+     */
+    suspend fun undoChange(change: NotesChange): Boolean {
+        val restored = try {
+            when (change) {
+                is NotesChange.Edited -> notes.editText(change.note, change.previous).isSuccess
+                is NotesChange.Deleted -> notes.restore(change.note).isSuccess
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            false
+        }
+        failed.value = !restored
+        return restored
     }
 
     companion object {

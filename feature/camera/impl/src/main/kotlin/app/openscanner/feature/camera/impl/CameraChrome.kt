@@ -28,6 +28,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -256,6 +258,8 @@ internal fun CameraBottomSheet(
                     thumbnails = thumbnails,
                     focusedPageId = state.focusedPageId,
                     quality = state.quality,
+                    unsettled = state.unsettledPageIds,
+                    problems = state.pageProblems,
                     onAction = onAction,
                 )
             }
@@ -294,7 +298,8 @@ internal fun CameraBottomSheet(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     PageStack(
                         pages = pages,
-                        thumbnail = pages.lastOrNull()?.let { thumbnails[it.id] },
+                        thumbnail = pages.lastOrNull()?.let { trayPicture(it, thumbnails) },
+                        working = pages.lastOrNull()?.id?.let { it in state.unsettledPageIds } == true,
                         onClick = { trayOpen = !trayOpen },
                         modifier = Modifier.onGloballyPositioned { onTrayBounds(it.boundsInWindow()) },
                     )
@@ -453,17 +458,26 @@ private fun ShutterButton(state: CameraUiState, readyToCapture: () -> Boolean, o
     val label = stringResource(R.string.os_feature_camera_impl_capture)
     Box(contentAlignment = Alignment.Center) {
         AutoCaptureRing(progress = countdown, size = SHUTTER_RING)
-        val busy = state.capturing || state.busy
+        // A shot being taken and written, a press waiting for it, or the session being finished (DT2-015): the orb dims and a ring
+        // turns round it, so a press in that moment is seen to be held (one is queued) rather than lost without a sign.
+        val busy = state.capturing || state.busy || state.shotQueued
         val busyLabel = stringResource(R.string.os_feature_camera_impl_state_busy)
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(SHUTTER_RING - 8.dp),
+                color = CameraChrome.ink,
+                strokeWidth = 3.dp,
+            )
+        }
         OrbShutter(
             onClick = onClick,
             contentDescription = label,
             size = SHUTTER_ORB,
-            // The orb keeps its shape while a shot is taken or the session is being joined; the ViewModel refuses the shot.
             busy = busy,
             ringColor = CameraChrome.ink,
             modifier = Modifier
                 .osSharedElement(SharedKeys.SCAN_ORB)
+                .alpha(if (busy) SHUTTER_BUSY_ALPHA else 1f)
                 .semantics { if (busy) stateDescription = busyLabel },
         )
     }
@@ -500,6 +514,8 @@ private fun PageStack(
     thumbnail: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** True while the last page is still being finished behind the shutter (R01a-003). */
+    working: Boolean = false,
 ) {
     if (pages.isEmpty()) {
         Spacer(modifier.size(width = STACK_WIDTH, height = STACK_HEIGHT))
@@ -517,6 +533,7 @@ private fun PageStack(
             modifier = Modifier.size(width = STACK_WIDTH, height = STACK_HEIGHT),
         ) {
             PageThumbnail(path = thumbnail, contentDescription = null, modifier = Modifier.matchParentSize())
+            if (working) WorkingMark(Modifier.align(Alignment.BottomEnd))
         }
         Text(
             text = pages.size.toString(),
@@ -541,6 +558,8 @@ private fun PageTray(
     focusedPageId: PageId?,
     quality: Map<PageId, Int>,
     onAction: (CameraAction) -> Unit,
+    unsettled: Set<PageId> = emptySet(),
+    problems: Map<PageId, String> = emptyMap(),
 ) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -548,14 +567,17 @@ private fun PageTray(
     ) {
         // Indexed: looking each page's place up with indexOf made a long tray quadratic on every recomposition.
         itemsIndexed(items = pages, key = { _, page -> page.id.value }) { index, page ->
+            val problem = problems[page.id]
             TrayThumbnail(
                 page = page,
-                thumbnail = thumbnails[page.id],
+                thumbnail = trayPicture(page, thumbnails),
                 index = index,
                 total = pages.size,
                 focused = page.id == focusedPageId,
-                needsRetake = (quality[page.id] ?: 0) != 0,
+                needsRetake = (quality[page.id] ?: 0) != 0 || problem != null,
                 onAction = onAction,
+                working = page.id in unsettled,
+                problem = problem,
             )
         }
     }
@@ -570,8 +592,14 @@ private fun TrayThumbnail(
     focused: Boolean,
     needsRetake: Boolean,
     onAction: (CameraAction) -> Unit,
+    /** True while the page is still being finished behind the shutter (R01a-003): a quiet mark, never a gate. */
+    working: Boolean = false,
+    /** What went wrong while the page was being finished, as a [pageProblemText] key; null when nothing did. */
+    problem: String? = null,
 ) {
     val label = stringResource(R.string.os_feature_camera_impl_cd_tray_thumbnail, index + 1)
+    val workingLabel = stringResource(R.string.os_feature_camera_impl_page_working)
+    val problemText = problem?.let { pageProblemText(it) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
@@ -585,13 +613,29 @@ private fun TrayThumbnail(
                 .clickable(role = Role.Button) {
                     onAction(CameraAction.FocusPage(if (focused) null else page.id))
                 }
-                .semantics { contentDescription = label },
+                .semantics {
+                    contentDescription = label
+                    when {
+                        problemText != null -> stateDescription = problemText
+                        working -> stateDescription = workingLabel
+                    }
+                },
         ) {
             // The page lifts from here onto the Review stack (R.11): the Review draws it under the same key.
             PageThumbnail(
                 path = thumbnail,
                 contentDescription = null,
                 modifier = Modifier.matchParentSize().osSharedElement(reviewPageSharedKey(page.id.value)),
+            )
+            if (working) WorkingMark(Modifier.align(Alignment.BottomEnd))
+        }
+        if (problemText != null) {
+            Text(
+                text = problemText,
+                color = OsTheme.colors.onGlass,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 4,
+                modifier = Modifier.width(PROBLEM_TEXT_WIDTH).padding(top = 4.dp),
             )
         }
         if (needsRetake) {
@@ -648,6 +692,45 @@ private fun TrayThumbnail(
         }
     }
 }
+
+/**
+ * The picture the tray shows for a page: its thumbnail once the quality check has made it, and until then its original, which the
+ * image loader decodes small for the size it is drawn at. A page kept at the shutter is in the tray at once (R01a-003), so it has a
+ * picture from the moment it is taken rather than a blank sheet until its outline is settled.
+ */
+internal fun trayPicture(page: CapturedPage, thumbnails: Map<PageId, String>): String? =
+    thumbnails[page.id] ?: page.originalPath.takeIf { it.isNotEmpty() }
+
+/** The quiet mark on a page still being finished behind the shutter: a small ring in the corner, under the page's own label. */
+@Composable
+private fun WorkingMark(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .padding(4.dp)
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(CameraChrome.ink.copy(alpha = WORKING_MARK_ALPHA)),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(12.dp),
+            color = CameraChrome.onInk,
+            strokeWidth = 2.dp,
+        )
+    }
+}
+
+/** What the tray says about a page that could not be finished behind the shutter. */
+@Composable
+private fun pageProblemText(key: String): String = when (key) {
+    PAGE_UNREADABLE -> stringResource(R.string.os_feature_camera_impl_page_unreadable)
+    PAGE_NOT_SAVED -> stringResource(R.string.os_feature_camera_impl_page_not_saved)
+    else -> stringResource(R.string.os_feature_camera_impl_page_not_finished)
+}
+
+private const val WORKING_MARK_ALPHA = 0.72f
+private const val SHUTTER_BUSY_ALPHA = 0.55f
+private val PROBLEM_TEXT_WIDTH = 112.dp
 
 private val SHEET_RADIUS = 28.dp
 

@@ -187,6 +187,20 @@ class EvidenceServiceTest {
     }
 
     @Test
+    fun an_export_after_the_first_page_was_taken_out_still_checks_out_with_only_that_page_missing() = runTest {
+        val doc = document(DocumentType.EVIDENCE, 3)
+        service.sealIfNeeded(doc.id)
+        repository.deletePage(repository.pages(doc.id)[0].id)
+        val target = File(temp.filesDir, "out/gap.zip").absolutePath
+        val artifact = EvidenceZipExporter(service, dispatchers)
+            .export(doc, exportPages(doc), ExportSpec(ExportFormat.EVIDENCE), target)
+
+        val verdict = File(artifact.path).inputStream().use { service.verifyExport(it) }!!
+
+        assertThat(verdict.problems).containsExactly(EvidenceProblem.PageMissing("pages/page-001.jpg"))
+    }
+
+    @Test
     fun the_note_taken_at_capture_goes_into_the_signed_record() = runTest {
         val doc = document(DocumentType.EVIDENCE, 1)
         val place = EvidenceManifest.LocationInfo(51.5007, -0.1246, 12f, "2026-10-09T09:41:05Z")

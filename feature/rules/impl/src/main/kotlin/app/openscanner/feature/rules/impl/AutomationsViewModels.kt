@@ -417,14 +417,18 @@ class AutomationEditorViewModel(
 
     private var started = false
 
-    /** Opens automation [id], or a new one for null. Calling it again does nothing, so a recomposition never resets the draft. */
-    fun start(id: String?, runByHand: Boolean) {
+    /**
+     * Opens automation [id], or a new one for null. Calling it again does nothing, so a recomposition never resets the draft. [kept] is
+     * the draft the screen kept in its saved state before a process death (R13b), which is opened in place of the stored one.
+     */
+    fun start(id: String?, runByHand: Boolean, kept: String? = null) {
         if (started) return
         started = true
         viewModelScope.launchSafely("rules.open") {
             attempt {
                 val automation = id?.let { store.automation(AutomationId(it)) }
-                val draft = automation?.let(AutomationDraft::of)
+                val draft = kept?.let { draftFromKept(it, id) }
+                    ?: automation?.let(AutomationDraft::of)
                     ?: AutomationDraft.blank(if (runByHand) AutomationTrigger.Manual else AutomationTrigger.Finished)
                 state.value = state.value.copy(
                     loaded = true,

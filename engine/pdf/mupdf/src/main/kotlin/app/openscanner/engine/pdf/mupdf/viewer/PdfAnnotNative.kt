@@ -15,6 +15,15 @@ import app.openscanner.engine.pdf.mupdf.NativePdfAnnotator
 internal interface PdfAnnotNative {
     fun annotations(handle: Long, index: Int): Array<Any?>
 
+    /**
+     * As [annotations], with each file attachment's bytes left empty (its name and type still read), so a listing does not copy every
+     * voice comment's audio (R05-017). A fake keeps the full listing.
+     */
+    fun annotationsWithoutAttachments(handle: Long, index: Int): Array<Any?> = annotations(handle, index)
+
+    /** The bytes of file attachment [id] on page [index]; empty when it carries none, null when it cannot be read. */
+    fun attachmentOf(handle: Long, index: Int, id: Int): ByteArray? = null
+
     fun create(handle: Long, index: Int, type: Int): Int
 
     fun apply(handle: Long, index: Int, write: NativeAnnotationWrite): Boolean
@@ -34,6 +43,11 @@ internal interface PdfAnnotNative {
 /** The production seam: every call goes straight to the JNI surface. */
 internal object JniPdfAnnotNative : PdfAnnotNative {
     override fun annotations(handle: Long, index: Int): Array<Any?> = NativePdfAnnotator.annotations(handle, index)
+
+    override fun annotationsWithoutAttachments(handle: Long, index: Int): Array<Any?> =
+        NativePdfAnnotator.annotationsWithoutAttachments(handle, index)
+
+    override fun attachmentOf(handle: Long, index: Int, id: Int): ByteArray? = NativePdfAnnotator.attachmentOf(handle, index, id)
 
     override fun create(handle: Long, index: Int, type: Int): Int = NativePdfAnnotator.create(handle, index, type)
 

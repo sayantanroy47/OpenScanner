@@ -11,6 +11,9 @@ import app.openscanner.engine.pdf.forms.FieldProposal
 import app.openscanner.engine.pdf.forms.FormDesignRules
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
+import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -124,8 +127,12 @@ data class FieldDraft(
             )
         }
 
-        /** The draft of a field the designer is about to make, with the tool's kind and flags. */
-        fun new(tool: DesignTool, page: Int, rect: PdfRect, name: String): FieldDraft {
+        /**
+         * The draft of a field the designer is about to make, with the tool's kind and flags. [dayFirst] writes a date field's scripts in day,
+         * month, year order (R11a-008); the caller passes [FormDesignerModel.dayFirst] for the person's locale, and the default keeps the
+         * month-first scripts every field has always had.
+         */
+        fun new(tool: DesignTool, page: Int, rect: PdfRect, name: String, dayFirst: Boolean = false): FieldDraft {
             val kind = requireNotNull(tool.kind) { "The select tool makes no field" }
             return FieldDraft(
                 id = 0,
@@ -135,8 +142,8 @@ data class FieldDraft(
                 rect = rect,
                 name = name,
                 multiline = tool.multiline,
-                keystroke = if (tool.date) FormDesignerModel.DATE_KEYSTROKE_SCRIPT else "",
-                format = if (tool.date) FormDesignerModel.DATE_FORMAT_SCRIPT else "",
+                keystroke = if (tool.date) FormDesignerModel.dateKeystrokeScript(dayFirst) else "",
+                format = if (tool.date) FormDesignerModel.dateFormatScript(dayFirst) else "",
                 onState = if (kind == FormDesignKind.CHECKBOX) FormDesignRules.DEFAULT_ON_STATE else "",
             )
         }
@@ -156,6 +163,23 @@ object FormDesignerModel {
      */
     const val DATE_KEYSTROKE_SCRIPT: String = "AFDate_KeystrokeEx(\"mm/dd/yyyy\");"
     const val DATE_FORMAT_SCRIPT: String = "AFDate_FormatEx(\"mm/dd/yyyy\");"
+    const val DAY_FIRST_KEYSTROKE_SCRIPT: String = "AFDate_KeystrokeEx(\"dd/mm/yyyy\");"
+    const val DAY_FIRST_FORMAT_SCRIPT: String = "AFDate_FormatEx(\"dd/mm/yyyy\");"
+
+    fun dateKeystrokeScript(dayFirst: Boolean): String = if (dayFirst) DAY_FIRST_KEYSTROKE_SCRIPT else DATE_KEYSTROKE_SCRIPT
+
+    fun dateFormatScript(dayFirst: Boolean): String = if (dayFirst) DAY_FIRST_FORMAT_SCRIPT else DATE_FORMAT_SCRIPT
+
+    /**
+     * Whether the locale writes a numeric date day first: the order of the day and month letters in the locale's short date pattern. A
+     * locale whose pattern has no day (or has the month first) is month first, which is the default the scripts have always had.
+     */
+    fun dayFirst(locale: Locale = Locale.getDefault()): Boolean {
+        val pattern = (DateFormat.getDateInstance(DateFormat.SHORT, locale) as? SimpleDateFormat)?.toPattern() ?: return false
+        val day = pattern.indexOf('d')
+        val month = pattern.indexOf('M')
+        return day >= 0 && (month < 0 || day < month)
+    }
 
     /** A drag shorter than this, in points, is a tap. */
     const val MIN_DRAG_PT: Float = 6f

@@ -143,6 +143,38 @@ class FlowPdfWriterTest {
     }
 
     @Test
+    fun the_caller_is_told_each_page_in_order_with_the_total() {
+        val told = mutableListOf<Pair<Int, Int>>()
+
+        val written = FlowPdfWriter(FlowLayout(), typefaces)
+            .writeWithMarks(paragraphs(300), ByteArrayOutputStream(), emptyList(), onPage = { done, total -> told += done to total })
+
+        assertThat(told.map { it.first }).containsExactlyElementsIn((1..written.pageCount).toList()).inOrder()
+        assertThat(told.map { it.second }.toSet()).containsExactly(written.pageCount)
+    }
+
+    @Test
+    fun a_cancelled_check_stops_the_drawing_before_the_next_page_and_writes_nothing() {
+        val out = ByteArrayOutputStream()
+        val stop = IllegalStateException("cancelled")
+        var pagesChecked = 0
+
+        val thrown = runCatching {
+            FlowPdfWriter(FlowLayout(), typefaces).writeWithMarks(
+                paragraphs(300),
+                out,
+                emptyList(),
+                checkCancelled = { if (++pagesChecked > 2) throw stop },
+            )
+        }.exceptionOrNull()
+
+        // Without the check the loop ran to the last page, and a cancelled book still took the whole time (R04a-011).
+        assertThat(thrown).isSameInstanceAs(stop)
+        assertThat(pagesChecked).isEqualTo(3)
+        assertThat(out.size()).isEqualTo(0)
+    }
+
+    @Test
     fun a_font_size_outside_the_range_the_app_offers_is_refused() {
         val refused = runCatching { FlowLayout(fontSizePt = 2f) }.exceptionOrNull()
 

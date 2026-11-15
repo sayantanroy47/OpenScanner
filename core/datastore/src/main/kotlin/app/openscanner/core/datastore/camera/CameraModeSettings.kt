@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.datastore.camera
 
+import app.openscanner.core.datastore.ValidatedSettings
 import kotlinx.serialization.Serializable
 
 /**
@@ -21,7 +22,25 @@ data class CameraModeSettings(
     val modeUses: Map<String, Int> = emptyMap(),
     /** True once the person has held a mode to pin it, which is when the one-time "hold a mode" hint stops. */
     val pinHintSeen: Boolean = false,
-) {
+) : ValidatedSettings<CameraModeSettings> {
+    /**
+     * The carousel with no repeated mode, no blank id, and [DEFAULT_MODE] on it, at most as many modes as the first-run carousel
+     * (R12a-004). A restored file can hold a repeat or drop Document, which the carousel must never do; use counts below zero are
+     * read as zero.
+     */
+    override fun validated(): CameraModeSettings {
+        val distinct = pinnedModes.filter { it.isNotBlank() }.distinct()
+        val size = DEFAULT_PINNED.size
+        val carousel = when {
+            distinct.isEmpty() -> DEFAULT_PINNED
+            DEFAULT_MODE in distinct -> distinct.take(size).let { kept ->
+                if (DEFAULT_MODE in kept) kept else kept.dropLast(1) + DEFAULT_MODE
+            }
+            else -> distinct.take(size - 1) + DEFAULT_MODE
+        }
+        return copy(pinnedModes = carousel, modeUses = modeUses.mapValues { it.value.coerceAtLeast(0) })
+    }
+
     /** The same settings with [modeId] counted as chosen once more. */
     fun usedMode(modeId: String): CameraModeSettings =
         copy(modeUses = modeUses + (modeId to (modeUses[modeId] ?: 0) + 1))

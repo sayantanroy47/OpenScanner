@@ -103,6 +103,11 @@ class FakeRuleDocuments(
     val trashed: MutableSet<DocumentId> = mutableSetOf()
     val writes: MutableList<String> = mutableListOf()
 
+    /** The tags that exist, as [liveTags] reports them: a test takes one away to make it deleted. Null means every tag exists. */
+    var existingTags: Set<TagId>? = null
+
+    override suspend fun liveTags(): Set<TagId>? = existingTags
+
     override suspend fun facts(id: DocumentId): DocumentFacts? = docs[id]?.takeUnless { id in trashed }
 
     override suspend fun liveDocuments(): List<DocumentId> = docs.keys.filterNot { it in trashed }

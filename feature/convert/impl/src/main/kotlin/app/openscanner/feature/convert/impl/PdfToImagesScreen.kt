@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +29,7 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.convert.PdfToImagesOptions
 import app.openscanner.core.domain.convert.PictureFormat
 import app.openscanner.core.ui.LocalDragOutSource
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.core.ui.rememberWorkbenchSheetState
@@ -70,21 +74,36 @@ fun PdfToImagesContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val undoHost = LocalUndoHost.current
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onAction(PdfToImagesAction.Picked(uri))
     }
-    // A ZIP that fails to save is removed again, the same as a document (a folder of pictures is not one file to remove).
-    val zipDestination = remember(resolver) { SaveDestination(resolver) }
+    // A ZIP that fails to save is removed again, the same as a document (a folder of pictures is not one file to remove). Kept across a
+    // rotation, so a ZIP that fails after one is still removed.
+    val zipDestination = rememberSaveable(resolver, saver = SaveDestination.saver(resolver)) { SaveDestination(resolver) }
     LaunchedEffect(state.phase) { zipDestination.onPhase(state.phase) }
+    // The name the system gave the ZIP, for the Done card: the system may have changed it (DF1-023).
+    var savedZipName by rememberSaveable { mutableStateOf<String?>(null) }
     // The ZIP is created by name and written through the stream the provider opens for it.
     val zipSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
-            zipDestination.open(uri)?.let { onAction(PdfToImagesAction.SaveZip(it)) }
+            val stream = zipDestination.open(uri)
+            if (stream == null) {
+                // The provider would not open the file the dialog made: the person is told, rather than the tap doing nothing.
+                undoHost?.show(context.getString(R.string.os_feature_convert_impl_failure_write))
+            } else {
+                savedZipName = SavedFile.of(resolver, uri)?.name
+                onAction(PdfToImagesAction.SaveZip(stream))
+            }
         }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) onAction(PdfToImagesAction.SaveFolder(FolderPictureSink(resolver, tree)))
+        if (tree != null) {
+            savedZipName = null
+            onAction(PdfToImagesAction.SaveFolder(FolderPictureSink(resolver, tree)))
+        }
     }
 
     val working = state.phase == ConvertPhase.Working
@@ -141,13 +160,14 @@ fun PdfToImagesContent(
         job = convertJob(
             phase = state.phase,
             workingTitle = stringResource(R.string.os_feature_convert_impl_pdf_working),
-            doneTitle = stringResource(
-                if (state.stopped) R.string.os_feature_convert_impl_pdf_stopped_title else R.string.os_feature_convert_impl_pdf_done_title,
-            ),
-            doneWhere = if (state.stopped) {
-                stringResource(R.string.os_feature_convert_impl_pdf_stopped_where, state.saved)
-            } else {
-                pluralStringResource(R.plurals.os_feature_convert_impl_pdf_saved, state.saved, state.saved)
+            doneTitle = when {
+                state.stopped -> stringResource(R.string.os_feature_convert_impl_pdf_stopped_title)
+                else -> savedZipName ?: stringResource(R.string.os_feature_convert_impl_pdf_done_title)
+            },
+            doneWhere = when {
+                state.stopped && options.asZip -> stringResource(R.string.os_feature_convert_impl_pdf_stopped_where, state.saved)
+                state.stopped -> pluralStringResource(R.plurals.os_feature_convert_impl_pdf_stopped_folder, state.saved, state.saved)
+                else -> pluralStringResource(R.plurals.os_feature_convert_impl_pdf_saved, state.saved, state.saved)
             },
             fraction = progressFraction(state.progressDone, state.progressTotal),
             count = progressCount(state.progressDone, state.progressTotal),
@@ -157,9 +177,9 @@ fun PdfToImagesContent(
                 onBack()
             },
             onTryAgain = startSave,
-            // A ZIP keeps the pages written before a stop, so the person can end it early with a finished archive (A5-018). The stop is
-            // the workbench's own, beside the progress, where every other converter offers it.
-            onStop = if (options.asZip) ({ onAction(PdfToImagesAction.StopZip) }) else null,
+            // A ZIP keeps the pages written before a stop, so the person can end it early with a finished archive (A5-018). A folder keeps
+            // the pictures written before the stop too. The stop is the workbench's own, beside the progress, where every other converter offers it.
+            onStop = if (options.asZip) ({ onAction(PdfToImagesAction.StopZip) }) else ({ onAction(PdfToImagesAction.Stop) }),
         ),
         sheetState = rememberWorkbenchSheetState(),
         advancedInside = listOf(

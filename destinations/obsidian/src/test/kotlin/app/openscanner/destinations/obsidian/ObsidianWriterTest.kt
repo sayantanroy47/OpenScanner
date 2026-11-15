@@ -2,6 +2,7 @@
 package app.openscanner.destinations.obsidian
 
 import app.openscanner.feature.sendto.api.ConflictPolicy
+import app.openscanner.feature.sendto.api.FolderUnavailableException
 import app.openscanner.feature.sendto.api.ReasonKeys
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
@@ -11,6 +12,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import kotlin.time.Instant
 
@@ -26,7 +28,14 @@ internal class MemoryObsidianStore : ObsidianStore {
     var refuseCreate = false
     var refuseRename = false
 
+    /** When set, a write throws it: an IO error such as a full phone. */
+    var failCreate: Throwable? = null
+
+    /** When set, the vault's folder is gone (a removed SD card): listing it says so, as the Storage Access Framework store does. */
+    var vaultGone = false
+
     override fun listAll(parent: String): List<ObsidianFile> = nodes
+        .also { if (vaultGone) throw FolderUnavailableException() }
         .filter { (_, node) -> !node.folder && node.parent == parent }
         .map { (id, node) -> ObsidianFile(id, node.name, (node.bytes?.size ?: 0).toLong()) }
 
@@ -53,6 +62,7 @@ internal class MemoryObsidianStore : ObsidianStore {
 
     override fun create(parent: String, name: String, mimeType: String, write: (OutputStream) -> Unit): ObsidianFile? {
         if (refuseCreate) return null
+        failCreate?.let { throw it }
         val buffer = ByteArrayOutputStream()
         write(buffer)
         val id = "n${++next}"
@@ -117,6 +127,20 @@ class ObsidianWriterTest {
     )
 
     private fun text(path: String): String = String(store.read(path)!!, Charsets.UTF_8)
+
+    @Test
+    fun aCopyLeftUnderTheTemporaryNameIsTakenOverOnRetry() {
+        val bytes = ByteArray(300) { (it % 7).toByte() }
+        val folder = store.folder(store.root, "OpenScanner")
+        val attachments = store.folder(folder, "attachments")
+        // A write killed after its copy was whole and checked, before the rename: the copy keeps the temporary name the writer gives it.
+        store.create(attachments, ".Invoice.partial.pdf", "application/pdf") { it.write(bytes) }
+
+        val result = ObsidianWriter.write(store, request(file("Invoice.pdf", bytes)), document())
+
+        assertThat(result).isEqualTo(UploadResult.Stored(remoteId = "OpenScanner/Invoice.md", remoteSize = 300L))
+        assertThat(store.paths()).containsExactly("OpenScanner/Invoice.md", "OpenScanner/attachments/Invoice.pdf")
+    }
 
     @Test
     fun writesTheFileAndTheNoteUnderOpenScanner() {
@@ -259,5 +283,33 @@ class ObsidianWriterTest {
         assertThat(note).contains("type: \"unknown\"\n")
         assertThat(note).contains("source: OpenScanner\n")
         assertThat(note).contains("![[attachments/Invoice.pdf]]")
+    }
+
+    @Test
+    fun aFullPhoneIsAFailureThePersonMustFixNotARetry() {
+        store.failCreate = IOException("write failed: ENOSPC (No space left on device)")
+
+        val result = ObsidianWriter.write(store, request(file("scan.pdf", ByteArray(40))), document())
+
+        assertThat(result).isEqualTo(UploadResult.Failed(ReasonKeys.FOLDER_STORAGE_FULL))
+        assertThat(store.paths()).isEmpty()
+    }
+
+    @Test
+    fun anOtherIoErrorIsStillRetried() {
+        store.failCreate = IOException("disk went away")
+
+        val result = ObsidianWriter.write(store, request(file("scan.pdf", ByteArray(40))), document())
+
+        assertThat(result).isEqualTo(UploadResult.Retry(ReasonKeys.FOLDER_WRITE_FAILED))
+    }
+
+    @Test
+    fun aVaultThatIsGoneIsAFailureThePersonMustFixNotARetry() {
+        store.vaultGone = true
+
+        val result = ObsidianWriter.write(store, request(file("scan.pdf", ByteArray(40))), document())
+
+        assertThat(result).isEqualTo(UploadResult.Failed(ReasonKeys.FOLDER_GONE))
     }
 }

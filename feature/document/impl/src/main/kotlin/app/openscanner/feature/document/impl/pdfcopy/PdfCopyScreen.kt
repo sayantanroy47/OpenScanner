@@ -55,6 +55,7 @@ fun PdfCopyScreen(
         state = state,
         onMake = { viewModel.makeCopy(copyTitle) },
         onBack = onBack,
+        onRetryLoad = viewModel::retryLoad,
         modifier = modifier,
     )
 }
@@ -66,6 +67,7 @@ fun PdfCopyContent(
     onMake: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetryLoad: () -> Unit = {},
 ) {
     val colors = OsTheme.colors
     // The system back gesture and key leave the screen too, and that would end the view model (and the copy being written with it):
@@ -84,6 +86,16 @@ fun PdfCopyContent(
                 reason = stringResource(R.string.os_feature_document_impl_pdf_copy_gone_reason),
                 fixLabel = stringResource(R.string.os_feature_document_impl_pdf_copy_back),
                 onFix = onBack,
+                modifier = body,
+            )
+
+            state.loadFailed -> OsFailure(
+                title = stringResource(R.string.os_feature_document_impl_pdf_copy_load_failed_title),
+                reason = stringResource(R.string.os_feature_document_impl_pdf_copy_load_failed_reason),
+                fixLabel = stringResource(R.string.os_feature_document_impl_pdf_copy_try_again),
+                onFix = onRetryLoad,
+                otherWayLabel = stringResource(R.string.os_feature_document_impl_pdf_copy_back),
+                onOtherWay = onBack,
                 modifier = body,
             )
 

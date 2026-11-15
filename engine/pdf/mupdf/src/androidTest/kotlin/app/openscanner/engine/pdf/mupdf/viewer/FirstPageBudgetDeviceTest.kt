@@ -48,7 +48,7 @@ class FirstPageBudgetDeviceTest {
         document.close()
 
         assertNotNull(tile)
-        assertTrue("First page took $elapsedMillis ms", elapsedMillis < FIRST_PAGE_BUDGET_MS)
+        assertTrue(elapsedMillis < FIRST_PAGE_BUDGET_MS, "First page took $elapsedMillis ms")
     }
 
     private companion object {

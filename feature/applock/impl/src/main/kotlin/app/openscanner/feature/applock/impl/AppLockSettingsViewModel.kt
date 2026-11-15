@@ -249,7 +249,7 @@ class AppLockSettingsViewModel(
             saved -> open(SettingsPanel.None)
             // A change is refused when the check that allowed it has run out. The person proves the old PIN again; they are not told
             // that the PIN cannot be read, which is not the case.
-            choice.forChange -> open(SettingsPanel.Verify(SensitiveChange.ChangePin))
+            choice.forChange -> open(SettingsPanel.Verify(SensitiveChange.ChangePin, message = PinMessage.CheckExpired))
             else -> panel.value = choice.copy(first = null, entry = "", message = PinMessage.Unavailable)
         }
     }

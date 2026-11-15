@@ -161,6 +161,16 @@ class RuleRepositoryTest {
         assertThat(repository.entries(3).map { it.documentId.value }).containsExactly("d3", "d2").inOrder()
     }
 
+    @Test
+    fun `an entry whose stored actions or changes do not read is left out, not shown or applied as empty`() = runBlocking {
+        repository.append(entry(documentId = "d1", eventKey = "a", at = 1))
+        log.insert(RuleLogEntity(ruleId = "r", ruleName = "r", documentId = "dx", documentTitle = "t", eventKey = "x", status = "HELD", at = 2, changes = "[]", planned = "[{\"kind\":\"from-the-future\"}]"))
+        log.insert(RuleLogEntity(ruleId = "r", ruleName = "r", documentId = "dy", documentTitle = "t", eventKey = "y", status = "APPLIED", at = 3, changes = "not json", planned = "[]"))
+
+        assertThat(repository.entries(10).map { it.documentId.value }).containsExactly("d1")
+        Unit
+    }
+
     private fun entry(documentId: String, eventKey: String, at: Long = 0) = RuleLogEntry(
         id = 0,
         ruleId = RuleId("r"),

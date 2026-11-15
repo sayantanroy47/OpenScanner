@@ -99,12 +99,35 @@ interface SearchDao {
      * looked for, used only to cut the excerpt around its first occurrence: trigram tokens are three characters wide, so
      * FTS5's own `snippet()` would bracket one trigram rather than the whole match.
      */
+    @Transaction
+    suspend fun searchSubstring(
+        match: String,
+        needle: String,
+        limit: Int,
+        filtered: Boolean,
+        docIds: List<String>,
+    ): List<ScanHitRow> {
+        val spellings = caseSpellings(needle)
+        return searchSubstringSpelled(match, limit, filtered, docIds, spellings[0], spellings[1], spellings[2], spellings[3])
+    }
+
+    /**
+     * The query behind [searchSubstring], given four spellings of the needle from [caseSpellings]. The index matches any case; the excerpt
+     * and the title flag must agree with it. SQLite's `lower()` folds ASCII only, so `É` and `é` never met through it. The excerpt starts at
+     * the earliest spelling that hits (the text is also lower-cased with ASCII folding against [v1]), and at the page's start when none does.
+     */
     @SkipQueryVerification
     @Query(
         """
         SELECT p.pageId AS pageId, p.documentId AS documentId, p.title AS title,
-               substr(p.text, MAX(instr(lower(p.text), lower(:needle)) - 32, 1), 96) AS excerpt,
-               instr(lower(p.title), lower(:needle)) > 0 AS titleMatched,
+               substr(p.text, MAX(COALESCE(NULLIF(MIN(
+                   COALESCE(NULLIF(instr(lower(p.text), :v1), 0), 2147483647),
+                   COALESCE(NULLIF(instr(p.text, :v1), 0), 2147483647),
+                   COALESCE(NULLIF(instr(p.text, :v2), 0), 2147483647),
+                   COALESCE(NULLIF(instr(p.text, :v3), 0), 2147483647),
+                   COALESCE(NULLIF(instr(p.text, :v4), 0), 2147483647)), 2147483647), 32) - 32, 1), 96) AS excerpt,
+               (instr(lower(p.title), :v1) > 0 OR instr(p.title, :v1) > 0 OR instr(p.title, :v2) > 0
+                OR instr(p.title, :v3) > 0 OR instr(p.title, :v4) > 0) AS titleMatched,
                p.updatedAt AS updatedAt
         FROM (SELECT page_text_tri.rowid AS id FROM page_text_tri JOIN page_text pt ON pt.id = page_text_tri.rowid
               WHERE page_text_tri MATCH :match AND (:filtered = 0 OR pt.documentId IN (:docIds))
@@ -113,12 +136,15 @@ interface SearchDao {
         ORDER BY top.id DESC
         """,
     )
-    suspend fun searchSubstring(
+    suspend fun searchSubstringSpelled(
         match: String,
-        needle: String,
         limit: Int,
         filtered: Boolean,
         docIds: List<String>,
+        v1: String,
+        v2: String,
+        v3: String,
+        v4: String,
     ): List<ScanHitRow>
 
     /**
@@ -128,20 +154,44 @@ interface SearchDao {
      * word is the only query this serves, and its cost is measured on a 10,000-page library (`SearchDaoDeviceTest`).
      * The excerpt is cut in SQL so the page's whole text is not carried across for a result list.
      */
+    @Transaction
+    suspend fun scanShort(
+        query: String,
+        scanned: Int,
+        limit: Int,
+        filtered: Boolean,
+        docIds: List<String>,
+    ): List<ScanHitRow> {
+        val spellings = caseSpellings(query)
+        return scanShortSpelled(spellings[0], spellings[1], spellings[2], spellings[3], scanned, limit, filtered, docIds)
+    }
+
+    /**
+     * The query behind [scanShort], given four spellings from [caseSpellings]. A one- or two-character query has every case of each
+     * character among them, so a match is any of the spellings in the text or its title. The excerpt starts at the earliest one.
+     */
     @Query(
         """
         SELECT pageId, documentId, title,
-               substr(text, MAX(instr(lower(text), lower(:query)) - 32, 1), 96) AS excerpt,
-               instr(lower(title), lower(:query)) > 0 AS titleMatched,
+               substr(text, MAX(COALESCE(NULLIF(MIN(
+                   COALESCE(NULLIF(instr(text, :v1), 0), 2147483647),
+                   COALESCE(NULLIF(instr(text, :v2), 0), 2147483647),
+                   COALESCE(NULLIF(instr(text, :v3), 0), 2147483647),
+                   COALESCE(NULLIF(instr(text, :v4), 0), 2147483647)), 2147483647), 32) - 32, 1), 96) AS excerpt,
+               (instr(title, :v1) > 0 OR instr(title, :v2) > 0 OR instr(title, :v3) > 0 OR instr(title, :v4) > 0) AS titleMatched,
                updatedAt
         FROM (SELECT * FROM page_text ORDER BY updatedAt DESC LIMIT :scanned)
-        WHERE (instr(lower(text), lower(:query)) > 0 OR instr(lower(title), lower(:query)) > 0)
+        WHERE (instr(text, :v1) > 0 OR instr(text, :v2) > 0 OR instr(text, :v3) > 0 OR instr(text, :v4) > 0
+               OR instr(title, :v1) > 0 OR instr(title, :v2) > 0 OR instr(title, :v3) > 0 OR instr(title, :v4) > 0)
           AND (:filtered = 0 OR documentId IN (:docIds))
         LIMIT :limit
         """,
     )
-    suspend fun scanShort(
-        query: String,
+    suspend fun scanShortSpelled(
+        v1: String,
+        v2: String,
+        v3: String,
+        v4: String,
         scanned: Int,
         limit: Int,
         filtered: Boolean,
@@ -224,6 +274,22 @@ class ScanHitRow(
     val titleMatched: Boolean,
     val updatedAt: Long,
 )
+
+/**
+ * Exactly four spellings of [query] for the excerpt and the scan to match, padded with [query] as typed. A query of two characters or fewer
+ * gets every combination of its characters in lower and upper case (`ж` and `Ж`, `и` and `И`), which covers every case SQLite's `instr` cannot
+ * fold. A longer query gets its lower case, upper case, title case and as typed.
+ */
+internal fun caseSpellings(query: String): List<String> {
+    val spellings = if (query.length <= 2) {
+        query.fold(listOf("")) { prefixes, ch ->
+            prefixes.flatMap { prefix -> listOf(ch.lowercaseChar(), ch.uppercaseChar()).distinct().map { prefix + it } }
+        }
+    } else {
+        listOf(query.lowercase(), query.uppercase(), query.lowercase().replaceFirstChar { it.uppercaseChar() }, query)
+    }
+    return (spellings.distinct() + List(4) { query }).take(4)
+}
 
 /** A page whose recognised text is on disk but not yet in the index. */
 class UnindexedRow(

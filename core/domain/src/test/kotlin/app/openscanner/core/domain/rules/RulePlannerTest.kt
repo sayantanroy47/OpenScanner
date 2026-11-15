@@ -116,6 +116,23 @@ class RulePlannerTest {
     }
 
     @Test
+    fun `a tag deleted since the rule was saved is not planned, and the tags that still exist are`() {
+        // R13a-011: the dry run listed a deleted tag as added, while the run skipped it and logged it anyway.
+        val gone = TagId("t-gone")
+
+        val step = plan(RuleAction.AddTags(listOf(gone, TAX)), Facts.doc(), context.copy(liveTags = setOf(TAX)))
+
+        assertThat(step).isEqualTo(PlannedStep.AddTags(listOf(TAX)))
+    }
+
+    @Test
+    fun `a rule whose only tag was deleted changes nothing`() {
+        val step = plan(RuleAction.AddTags(listOf(TagId("t-gone"))), Facts.doc(), context.copy(liveTags = emptySet()))
+
+        assertThat(step).isInstanceOf(PlannedStep.Unchanged::class.java)
+    }
+
+    @Test
     fun `adding a tag the document already has changes nothing`() {
         val step = plan(RuleAction.AddTags(listOf(TAX)), Facts.doc(tags = setOf(TAX)))
         assertThat(step).isInstanceOf(PlannedStep.Unchanged::class.java)

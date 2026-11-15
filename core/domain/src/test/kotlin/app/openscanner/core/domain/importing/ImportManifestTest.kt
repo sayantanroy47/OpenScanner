@@ -30,7 +30,9 @@ class ImportManifestTest {
         assertThat(read.names).asList().containsExactly("a.pdf", "b.jpg").inOrder()
         assertThat(read.unreadable).containsExactly("gone.pdf")
         assertThat(read.hashes!!).asList().containsExactly("aa11", "").inOrder()
-        assertThat(manifest.exists()).isFalse()
+        // Kept for a run the system stops and runs again (R02-011): the worker deletes it once the import is over.
+        assertThat(manifest.exists()).isTrue()
+        assertThat(ImportManifest.read(manifest)!!.names).asList().containsExactly("a.pdf", "b.jpg").inOrder()
     }
 
     @Test

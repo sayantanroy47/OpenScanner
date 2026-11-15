@@ -11,6 +11,8 @@ import app.openscanner.engine.pdf.structure.OutlineLinks
 import app.openscanner.engine.pdf.structure.PageLabelRange
 import app.openscanner.engine.pdf.structure.PageLabelStyle
 import app.openscanner.engine.pdf.structure.PageLabels
+import app.openscanner.engine.pdf.viewer.PdfOpenException
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfSize
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -25,16 +27,33 @@ private const val EDIT_FONT = "OSF1"
  * font is made in the document the first time text is added to it.
  */
 class MuPdfEditEngine(private val dispatchers: AppDispatchers) : PdfEditEngine {
-    override suspend fun open(file: File): PdfEditor = withContext(dispatchers.io) {
+    override suspend fun open(file: File): PdfEditor = open(file, null)
+
+    /**
+     * A file that needs a password is refused until [password] opens it (R10c-011): read without the key, its strings and streams would
+     * be garbage, and an incremental save would write new objects under the wrong key. The password is used once and not kept.
+     */
+    override suspend fun open(file: File, password: String?): PdfEditor = withContext(dispatchers.io) {
         val handle = NativePdfStructure.open(file.absolutePath)
         if (handle == 0L) throw PdfEditException("the PDF editor could not start")
+        if (NativePdfStructure.needsPassword(handle)) {
+            val given = password.orEmpty()
+            if (given.isEmpty()) {
+                NativePdfStructure.close(handle)
+                throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
+            }
+            if (!NativePdfStructure.authenticate(handle, given)) {
+                NativePdfStructure.close(handle)
+                throw PdfOpenException(PdfOpenFailure.WRONG_PASSWORD)
+            }
+        }
         val pages = NativePdfStructure.pageCount(handle)
         if (pages < 0) {
             val message = NativePdfStructure.lastError(handle)
             NativePdfStructure.close(handle)
             throw PdfEditException(message)
         }
-        MuPdfStructureEditor(dispatchers, handle, pages)
+        MuPdfStructureEditor(dispatchers, handle, pages, NativePdfStructure.encrypted(handle))
     }
 }
 
@@ -46,6 +65,7 @@ class MuPdfStructureEditor internal constructor(
     private val dispatchers: AppDispatchers,
     private var handle: Long,
     override val pageCount: Int,
+    override val encrypted: Boolean = false,
 ) : PdfEditor {
     private var fontMade = false
 

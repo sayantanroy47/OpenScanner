@@ -40,7 +40,16 @@ internal interface PdfNative {
 
     fun displayList(handle: Long, index: Int): Long
 
+    /**
+     * The display list of [index] recorded under [cookie], which [abortCookie] stops part-way; 0 when it was stopped or cannot be read.
+     * A fake that cannot be stopped uses the plain recording.
+     */
+    fun displayListCancellable(handle: Long, index: Int, cookie: Long): Long = displayList(handle, index)
+
     fun dropDisplayList(handle: Long, list: Long)
+
+    /** About how many bytes [list] holds, for the cache budget (R06b-012); 0 when unknown, which a fake keeps. */
+    fun displayListBytes(handle: Long, list: Long): Long = 0L
 
     fun newCookie(): Long
 
@@ -90,7 +99,12 @@ internal object JniPdfNative : PdfNative {
 
     override fun displayList(handle: Long, index: Int): Long = NativePdfReader.displayList(handle, index)
 
+    override fun displayListCancellable(handle: Long, index: Int, cookie: Long): Long =
+        NativePdfReader.displayListCancellable(handle, index, cookie)
+
     override fun dropDisplayList(handle: Long, list: Long) = NativePdfReader.dropDisplayList(handle, list)
+
+    override fun displayListBytes(handle: Long, list: Long): Long = NativePdfReader.displayListBytes(handle, list)
 
     override fun newCookie(): Long = NativePdfReader.newCookie()
 

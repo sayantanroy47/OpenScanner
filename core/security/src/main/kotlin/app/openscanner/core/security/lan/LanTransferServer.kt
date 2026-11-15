@@ -278,8 +278,12 @@ class LanTransferServer internal constructor(
     }
 
     private fun shutDown() {
-        listeners.toList().forEach { runCatching { it.socket.close() } }
-        active.toList().forEach { runCatching { it.close() } }
+        // A synchronized collection guards each call, not a walk over it: the copies are taken under the collection's own lock, or a
+        // connection that ends on another thread while this copies fails the stop with a NoSuchElementException.
+        val listening = synchronized(listeners) { listeners.toList() }
+        val open = synchronized(active) { active.toList() }
+        listening.forEach { runCatching { it.socket.close() } }
+        open.forEach { runCatching { it.close() } }
         sessions.clear()
         pool.shutdown()
         ticker.shutdownNow()

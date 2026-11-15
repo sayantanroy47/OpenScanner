@@ -184,11 +184,11 @@ internal object PdfAnnotationCodec {
      * The annotations in [raw] (the native `annotations` array) for page [page]. An entry whose id or kind is missing, or
      * which the app does not write, is left out.
      */
-    fun decode(raw: Array<Any?>, page: Int): List<PdfAnnotation> {
+    fun decode(raw: Array<Any?>, page: Int, deferred: ((id: Int) -> () -> ByteArray?)? = null): List<PdfAnnotation> {
         val out = ArrayList<PdfAnnotation>()
         var at = 0
         while (at + STRIDE <= raw.size) {
-            decodeOne(raw, at, page)?.let { out += it }
+            decodeOne(raw, at, page, deferred)?.let { out += it }
             at += STRIDE
         }
         return out
@@ -202,7 +202,7 @@ internal object PdfAnnotationCodec {
         return PdfTextQuads(codes, quads)
     }
 
-    private fun decodeOne(raw: Array<Any?>, at: Int, page: Int): PdfAnnotation? {
+    private fun decodeOne(raw: Array<Any?>, at: Int, page: Int, deferred: ((id: Int) -> () -> ByteArray?)?): PdfAnnotation? {
         val id = (raw[at + ID] as? Int)?.takeIf { it != 0 } ?: return null
         val kind = AnnotationKind.fromPdfType(raw[at + TYPE] as? Int ?: return null) ?: return null
         val box = raw[at + RECT] as? FloatArray ?: return null
@@ -239,6 +239,7 @@ internal object PdfAnnotationCodec {
                 name = utf8(raw[at + ATTACHMENT_NAME] as? ByteArray),
                 type = utf8(raw[at + ATTACHMENT_TYPE] as? ByteArray),
                 bytes = raw[at + ATTACHMENT_BYTES] as? ByteArray,
+                load = if (kind == AnnotationKind.FILE_ATTACHMENT) deferred?.invoke(id) else null,
             ),
             dashed = kind.hasBorder && raw[at + DASHED] as? Int == 1,
         )
@@ -255,12 +256,15 @@ internal object PdfAnnotationCodec {
     private fun utf8(bytes: ByteArray?): String = bytes?.toString(Charsets.UTF_8).orEmpty()
 
     /**
-     * The file a file attachment carries, when it has a name and bytes. A comment whose audio the native side did not read keeps its
-     * place and text, and has no attachment.
+     * The file a file attachment carries, when it has a name and bytes. A listing made without the bytes ([load] given) carries a
+     * [PdfAttachment.deferred] that reads them when they are first asked for. Otherwise a comment whose audio the native side did not
+     * read keeps its place and text, and has no attachment.
      */
-    private fun attachmentOf(name: String, type: String, bytes: ByteArray?): PdfAttachment? {
-        if (bytes == null || bytes.isEmpty() || name.isBlank()) return null
-        return PdfAttachment(name = name, mimeType = type, bytes = bytes)
+    private fun attachmentOf(name: String, type: String, bytes: ByteArray?, load: (() -> ByteArray?)?): PdfAttachment? {
+        if (name.isBlank()) return null
+        if (bytes != null && bytes.isNotEmpty()) return PdfAttachment(name = name, mimeType = type, bytes = bytes)
+        if (load != null) return PdfAttachment.deferred(name = name, mimeType = type, load = load)
+        return null
     }
 
     /** A colour from the native components: none, gray (1), RGB (3) or CMYK (4). Null when there is no usable colour. */

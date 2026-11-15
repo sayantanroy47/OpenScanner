@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.money
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -67,7 +68,7 @@ class WarrantyRepository(
             createdAt = existing?.createdAt ?: stamp,
             updatedAt = stamp,
         )
-        runCatching {
+        catchingUnlessCancelled {
             if (existing == null) warranties.insert(warranty.toEntity()) else warranties.update(warranty.toEntity())
         }.fold({ OsResult.success(warranty) }, { OsResult.failure(OsError.Failed("error_warranty_save", it)) })
     }
@@ -75,13 +76,13 @@ class WarrantyRepository(
     /** Removes a warranty and returns the row it had, for an undo. */
     suspend fun delete(id: WarrantyId): OsResult<Warranty> = withContext(dispatchers.io) {
         val row = warranties.byId(id.value)?.toDomain() ?: return@withContext OsResult.failure(OsError.NotFound)
-        runCatching { warranties.delete(id.value) }
+        catchingUnlessCancelled { warranties.delete(id.value) }
             .fold({ OsResult.success(row) }, { OsResult.failure(OsError.Failed("error_warranty_delete", it)) })
     }
 
     /** Puts back a warranty that [delete] removed, exactly as it was. */
     suspend fun restore(warranty: Warranty): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { warranties.insert(warranty.toEntity()) }
+        catchingUnlessCancelled { warranties.insert(warranty.toEntity()) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_warranty_restore", it)) })
     }
 

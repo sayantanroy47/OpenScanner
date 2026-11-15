@@ -34,6 +34,9 @@ enum class LibraryExportPhase {
 
     /** The export stopped without a result. */
     FAILED,
+
+    /** The person stopped the export; what it had written into the folder was removed (R12b-014). */
+    STOPPED,
 }
 
 data class LibraryExportUiState(
@@ -43,6 +46,8 @@ data class LibraryExportUiState(
     val done: Int = 0,
     val total: Int = 0,
     val outcome: LibraryExportOutcome? = null,
+    /** Stop was pressed and the export has not ended yet. */
+    val stopping: Boolean = false,
 )
 
 sealed interface LibraryExportAction {
@@ -54,6 +59,9 @@ sealed interface LibraryExportAction {
 
     /** Starts again from the choice of folder. */
     data object Reset : LibraryExportAction
+
+    /** Stops the running export; what it wrote into the folder is removed (R12b-014). */
+    data object Stop : LibraryExportAction
 }
 
 /** The library export screen's state (FR-LIB-019). The export is queued in the background, so it outlives the screen. */
@@ -96,9 +104,19 @@ class LibraryExportViewModel(
             LibraryExportAction.Start -> start()
             LibraryExportAction.Reset -> {
                 following?.cancel()
-                mutable.update { it.copy(phase = LibraryExportPhase.CHOOSE, folder = null, outcome = null, done = 0, total = 0) }
+                mutable.update {
+                    it.copy(phase = LibraryExportPhase.CHOOSE, folder = null, outcome = null, done = 0, total = 0, stopping = false)
+                }
             }
+            LibraryExportAction.Stop -> stop()
         }
+    }
+
+    /** Cancels the export's work. The watch then reports it as cancelled, which the screen shows as stopped. */
+    private fun stop() {
+        if (mutable.value.phase != LibraryExportPhase.RUNNING || mutable.value.stopping) return
+        mutable.update { it.copy(stopping = true) }
+        scheduler.cancelExport()
     }
 
     private fun start() {
@@ -123,8 +141,9 @@ class LibraryExportViewModel(
         when (progress) {
             WorkProgress.Queued -> copy(phase = LibraryExportPhase.RUNNING)
             is WorkProgress.Running -> copy(phase = LibraryExportPhase.RUNNING, done = progress.done, total = progress.total)
-            is WorkProgress.Finished -> copy(phase = LibraryExportPhase.DONE, outcome = progress.outcome)
-            WorkProgress.Failed -> copy(phase = LibraryExportPhase.FAILED)
+            is WorkProgress.Finished -> copy(phase = LibraryExportPhase.DONE, outcome = progress.outcome, stopping = false)
+            WorkProgress.Failed -> copy(phase = LibraryExportPhase.FAILED, stopping = false)
+            WorkProgress.Cancelled -> copy(phase = LibraryExportPhase.STOPPED, stopping = false)
             // An export never stops for a reason it resumes from; if it reports one, it is a failure on the screen.
             is WorkProgress.Stopped -> copy(phase = LibraryExportPhase.FAILED)
         }

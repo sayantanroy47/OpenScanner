@@ -19,6 +19,9 @@ import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.FolderId
 import app.openscanner.engine.ocr.OcrText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -51,15 +54,35 @@ class LibraryExporter(
 ) {
     /** Exports the library into the folder [tree] names. [onProgress] is told `(documents done, documents in all)`. */
     suspend fun export(tree: Uri, onProgress: suspend (Int, Int) -> Unit): LibraryExportOutcome = withContext(dispatchers.io) {
-        val resolver = context.contentResolver
         val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        // Everything this export makes at the top of the folder, so a stopped export takes it away again (R12b-014). Nothing the
+        // folder held before is in it.
+        val created = ArrayList<Uri>()
+        try {
+            exportInto(root, created, onProgress)
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) { removeAll(created) }
+            throw cancelled
+        }
+    }
+
+    /** The export proper; every entry it makes at the top of [root] is added to [created]. */
+    private suspend fun exportInto(
+        root: Uri,
+        created: MutableList<Uri>,
+        onProgress: suspend (Int, Int) -> Unit,
+    ): LibraryExportOutcome {
+        val resolver = context.contentResolver
         val documents = repository.observeLive().first().filterNot { it.isTrashed }
-        val json = createFile(root, "library.json", "application/json")
-            ?.let { resolver.openOutputStream(it) } ?: error("library.json could not be created")
-        val csv = createFile(root, "library.csv", "text/csv")?.let { resolver.openOutputStream(it) }
-            ?: error("library.csv could not be created")
+        val jsonUri = createFile(root, "library.json", "application/json")?.also { created += it }
+        val json = jsonUri?.let { resolver.openOutputStream(it) } ?: error("library.json could not be created")
+        val csvUri = createFile(root, "library.csv", "text/csv")?.also { created += it }
+        val csv = csvUri?.let { resolver.openOutputStream(it) } ?: run {
+            json.close()
+            error("library.csv could not be created")
+        }
         val exportedOn = Clock.System.now().toString()
-        writeText(root, "README.txt", "text/plain", readme(documents.size, exportedOn))
+        writeText(root, "README.txt", "text/plain", readme(documents.size, exportedOn), created)
 
         val names = UniqueNames()
         val failed = ArrayList<String>()
@@ -71,7 +94,9 @@ class LibraryExporter(
                 jsonOut.write("[\n")
                 csvOut.write(LibraryCsv.HEADER + "\r\n")
                 documents.forEachIndexed { index, document ->
-                    val record = writeDocument(root, document, names)
+                    // The copies below block and swallow cancellation, so a stop is honoured between documents, not only at the next suspension.
+                    currentCoroutineContext().ensureActive()
+                    val record = writeDocument(root, document, names, created)
                     if (record == null) {
                         failed += document.title
                     } else {
@@ -86,28 +111,47 @@ class LibraryExporter(
             }
         }
         OsLog.i("Export", "library: $written documents written, ${failed.size} left out")
-        LibraryExportOutcome(documents = written, skipped = failed.size, names = failed.take(MAX_NAMES))
+        return LibraryExportOutcome(documents = written, skipped = failed.size, names = failed.take(MAX_NAMES))
+    }
+
+    /** Removes what a stopped export made, newest first (a document's folder goes with what it holds), where the provider allows it. */
+    private fun removeAll(created: List<Uri>) {
+        var left = 0
+        for (uri in created.asReversed()) {
+            if (runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false) != true) left++
+        }
+        OsLog.i("Export", "library export stopped: ${created.size - left} entries removed, $left left in the folder")
     }
 
     /**
      * Writes one document's folder and returns its record. A document is in the export whole or not at all: when any part of it
      * cannot be written, or making it throws, its folder is removed and null is returned, so the export names it and the rest carry on.
      */
-    private suspend fun writeDocument(root: Uri, document: Document, names: UniqueNames): LibraryRecord? {
+    private suspend fun writeDocument(
+        root: Uri,
+        document: Document,
+        names: UniqueNames,
+        created: MutableList<Uri>,
+    ): LibraryRecord? {
         val shortId = document.id.value.take(SHORT_ID)
         val base = SafeFileNames.clean(document.title, fallback = DEFAULT_TITLE)
         val folderName = names.unique(SafeFileNames.clean("$base ($shortId)"))
         val dir = createDirectory(root, folderName) ?: return null
+        created += dir
         val record = try {
             writeParts(dir, document, base)
         } catch (cancelled: CancellationException) {
             removeFolder(dir)
+            created.remove(dir)
             throw cancelled
         } catch (failure: Exception) {
             OsLog.w("Export", "a document was left out: ${failure::class.simpleName}")
             null
         }
-        if (record == null) removeFolder(dir)
+        if (record == null) {
+            removeFolder(dir)
+            created.remove(dir)
+        }
         return record
     }
 
@@ -182,8 +226,9 @@ class LibraryExporter(
         }.getOrDefault(false)
     }
 
-    private fun writeText(parent: Uri, name: String, mime: String, text: String): Boolean {
+    private fun writeText(parent: Uri, name: String, mime: String, text: String, created: MutableList<Uri>? = null): Boolean {
         val uri = createFile(parent, name, mime) ?: return false
+        created?.add(uri)
         return runCatching {
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(text.toByteArray(StandardCharsets.UTF_8))

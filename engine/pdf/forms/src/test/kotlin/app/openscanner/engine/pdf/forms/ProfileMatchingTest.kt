@@ -186,4 +186,14 @@ class ProfileMatchingTest {
         assertThat(matches("Bank name")).isEmpty()
         assertThat(matches("PIN number")).isEmpty()
     }
+
+    @Test
+    fun `an E-mail address field is offered the email first, and a mail address the postal address`() {
+        // "E-mail" splits into e and mail: it is the email, not the postal address that "address" alone would give.
+        assertThat(matches("E-mail address")).containsExactly(ProfileField.EMAIL)
+        assertThat(matches("EmailAddress")).containsExactly(ProfileField.EMAIL)
+        assertThat(ProfileMatching.suggest(FieldHint(name = "E-mail address")).first().field).isEqualTo(ProfileField.EMAIL)
+        assertThat(matches("Mailing address")).containsExactly(ProfileField.ADDRESS)
+        assertThat(matches("Mail address")).containsExactly(ProfileField.ADDRESS)
+    }
 }

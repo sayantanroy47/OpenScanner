@@ -96,6 +96,18 @@ interface PdfToolApi {
         compression: PdfCompression?,
     ): OsResult<Long>
 
+    /**
+     * [predictCompression], reporting the measurement to [onProgress] (R10b-011): the files it writes to measure, counted as they are written,
+     * and the last call is total of total. Cancelling the caller stops it before the next file is written. A fake keeps this default.
+     */
+    suspend fun predictCompression(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression?,
+        onProgress: PageProgress?,
+    ): OsResult<Long> = predictCompression(documentId, password, info, compression)
+
     /** The best compression setting whose predicted size is under [targetBytes] (FR-PDF-004). */
     suspend fun fitToTarget(documentId: DocumentId, password: String?, info: PdfInfo, targetBytes: Long): OsResult<CompressFit>
 
@@ -137,6 +149,18 @@ interface PdfToolApi {
      * because a rewrite would drop its protection.
      */
     suspend fun compressInPlace(documentId: DocumentId, password: String?, info: PdfInfo, compression: PdfCompression): OsResult<Unit>
+
+    /**
+     * [compressInPlace], reporting the pages written to [onProgress] (R10b-011). Stopped before the copy is whole, the file is left as it was:
+     * the copy is written beside it and only then replaces it. A fake keeps this default.
+     */
+    suspend fun compressInPlace(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression,
+        onProgress: PageProgress?,
+    ): OsResult<Unit> = compressInPlace(documentId, password, info, compression)
 
     /** Writes a compressed copy as a new document (FR-PDF-004). */
     suspend fun compress(

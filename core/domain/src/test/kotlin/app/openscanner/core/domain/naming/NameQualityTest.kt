@@ -116,4 +116,13 @@ class NameQualityTest {
         assertThat(NamingTemplate.isUsableFirstLine("Dear tenant")).isTrue()
         assertThat(NamingTemplate.render("{firstline}", NamingFacts(firstLine = "Dear tenant"), Locale.UK)).isEqualTo("Dear tenant")
     }
+
+    @Test
+    fun `german compounds that triple a consonant are words, and a tripled vowel still is not`() {
+        assertThat(NameQuality.isWordLike("Schifffahrt")).isTrue()
+        assertThat(NameQuality.isWordLike("Brennnessel")).isTrue()
+        assertThat(NameQuality.isWordLike("Schwimmmeister")).isTrue()
+        assertThat(NameQuality.isWordLike("Baaadf")).isFalse()
+        assertThat(NamingTemplate.isUsableFirstLine("Schifffahrt GmbH")).isTrue()
+    }
 }

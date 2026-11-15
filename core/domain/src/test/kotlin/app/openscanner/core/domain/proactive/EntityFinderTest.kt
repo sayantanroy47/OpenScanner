@@ -199,6 +199,12 @@ class EntityFinderTest {
     }
 
     @Test
+    fun a_total_written_without_thousands_separators_is_an_amount() {
+        assertThat(only("TOTAL 1250.00", EntityKind.AMOUNT).text).isEqualTo("1250.00")
+        assertThat(only("Total 1,250.00", EntityKind.AMOUNT).text).isEqualTo("1,250.00")
+    }
+
+    @Test
     fun a_receipt_sum_is_an_amount_and_its_line_prices_are_not() {
         val amounts = find("Brot Vollkorn   2,49\nSUMME   14,56\nBar  20,00").filter { it.kind == EntityKind.AMOUNT }
 

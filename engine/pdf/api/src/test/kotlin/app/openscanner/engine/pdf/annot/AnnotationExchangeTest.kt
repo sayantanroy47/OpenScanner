@@ -95,7 +95,6 @@ class AnnotationExchangeTest {
         val written = everyKind()
         val text = XfdfCodec.write(written, heights)
         val read = XfdfCodec.read(text, heights)
-        // A voice comment's audio is not in the exchange, so its attachment comes back empty; every other field is the same.
         assertThat(read).isEqualTo(written)
     }
 
@@ -377,18 +376,82 @@ class AnnotationExchangeTest {
     }
 
     @Test
-    fun a_file_attachment_has_no_audio_in_the_exchange_but_keeps_its_place_and_text() {
+    fun a_file_attachment_keeps_its_audio_name_and_type_in_xfdf_and_fdf() {
         val voice = annotation(3, AnnotationKind.FILE_ATTACHMENT).copy(
             attachment = PdfAttachment("voice.m4a", "audio/mp4", byteArrayOf(1, 2, 3)),
             contents = "Please revise",
         )
-        val back = XfdfCodec.read(XfdfCodec.write(listOf(voice), heights), heights).single()
-        assertThat(back.attachment).isNull()
-        assertThat(back.contents).isEqualTo("Please revise")
-        assertThat(back.rect).isEqualTo(voice.rect)
-        val fdf = FdfCodec.read(FdfCodec.write(listOf(voice), heights), heights).single()
-        assertThat(fdf.attachment).isNull()
-        assertThat(fdf.contents).isEqualTo("Please revise")
+        for (back in listOf(
+            XfdfCodec.read(XfdfCodec.write(listOf(voice), heights), heights).single(),
+            FdfCodec.read(FdfCodec.write(listOf(voice), heights), heights).single(),
+        )) {
+            assertThat(back.attachment?.name).isEqualTo("voice.m4a")
+            assertThat(back.attachment?.mimeType).isEqualTo("audio/mp4")
+            assertThat(back.attachment?.bytes?.toList()).containsExactly(1.toByte(), 2.toByte(), 3.toByte()).inOrder()
+            assertThat(back.contents).isEqualTo("Please revise")
+            assertThat(back.rect).isEqualTo(voice.rect)
+        }
+    }
+
+    @Test
+    fun a_stamp_picture_is_carried_by_xfdf_and_fdf() {
+        val stamp = annotation(13, AnnotationKind.STAMP, rect = PdfRect(300f, 50f, 420f, 90f)).copy(
+            stampName = "Approved",
+            image = PdfImage(byteArrayOf(-1, -40, -1, -39, 7), 1.5f),
+        )
+        for (back in listOf(
+            XfdfCodec.read(XfdfCodec.write(listOf(stamp), heights), heights).single(),
+            FdfCodec.read(FdfCodec.write(listOf(stamp), heights), heights).single(),
+        )) {
+            assertThat(back.image?.jpeg?.toList()).isEqualTo(stamp.image?.jpeg?.toList())
+            assertThat(back.image?.aspect).isEqualTo(1.5f)
+            assertThat(back.stampName).isEqualTo("Approved")
+        }
+    }
+
+    @Test
+    fun a_picture_or_audio_that_is_not_base64_is_dropped_and_the_annotation_is_kept() {
+        val xfdf = "<?xml version=\"1.0\"?><xfdf xmlns=\"http://ns.adobe.com/xfdf/\"><annots>" +
+            "<stamp page=\"0\" rect=\"1,1,20,20\" icon=\"Approved\"><image aspect=\"x\">!!!</image>" +
+            "<embedded-file>%%%</embedded-file></stamp></annots></xfdf>"
+        val read = XfdfCodec.read(xfdf, heights).single()
+        assertThat(read.kind).isEqualTo(AnnotationKind.STAMP)
+        assertThat(read.stampName).isEqualTo("Approved")
+        assertThat(read.image).isNull()
+        assertThat(read.attachment).isNull()
+    }
+
+    @Test
+    fun xfdf_survives_control_characters_and_line_breaks_in_attributes_and_text() {
+        val note = annotation(1, AnnotationKind.NOTE).copy(
+            author = "Asha\u000C\tRao\nJr",
+            linkUri = "https://x.test/a\nb",
+            contents = "page\u0001 two",
+        )
+        val read = XfdfCodec.read(XfdfCodec.write(listOf(note), heights), heights).single()
+        assertThat(read.author).isEqualTo("Asha\tRao\nJr")
+        assertThat(read.linkUri).isEqualTo("https://x.test/a\nb")
+        assertThat(read.contents).isEqualTo("page two")
+    }
+
+    @Test
+    fun xfdf_with_a_byte_order_mark_is_read() {
+        val written = XfdfCodec.write(listOf(annotation(1, AnnotationKind.NOTE).copy(contents = "hi")), heights)
+        assertThat(XfdfCodec.read("\uFEFF" + written, heights).single().contents).isEqualTo("hi")
+    }
+
+    @Test
+    fun fdf_resolves_many_indirect_annotations_by_their_object_number() {
+        val count = 2_000
+        val refs = (1..count).joinToString(" ") { "${it + 1} 0 R" }
+        val objects = (1..count).joinToString("") { n ->
+            "${n + 1} 0 obj\n<< /Subtype /Text /Rect [1 1 2 2] /Contents ($n) /NM ($n) >>\nendobj\n"
+        }
+        val fdf = "%FDF-1.2\n1 0 obj\n<< /FDF << /Annots [ $refs ] >> >>\nendobj\n$objects%%EOF\n"
+            .toByteArray(Charsets.ISO_8859_1)
+        val read = FdfCodec.read(fdf, heights)
+        assertThat(read.map { it.id }).isEqualTo((1..count).toList())
+        assertThat(read.map { it.contents }).isEqualTo((1..count).map { it.toString() })
     }
 
     @Test

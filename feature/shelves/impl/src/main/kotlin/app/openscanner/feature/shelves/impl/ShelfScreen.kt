@@ -2,12 +2,11 @@
 package app.openscanner.feature.shelves.impl
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
@@ -107,9 +106,13 @@ internal fun ShelfContent(
                     CardRow(card = card, onClick = { onOpenCard(card.id) })
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(16.dp)) {
+            // Wraps, as the kits screen's chips do: side by side in one row, a large font squeezes each label until it breaks mid-word.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OsChip(text = stringResource(R.string.os_feature_shelves_impl_people_link), onClick = onOpenPeople)
-                Spacer(Modifier.width(8.dp))
                 OsChip(text = stringResource(R.string.os_feature_shelves_impl_kits_link), onClick = onOpenKits)
             }
         }

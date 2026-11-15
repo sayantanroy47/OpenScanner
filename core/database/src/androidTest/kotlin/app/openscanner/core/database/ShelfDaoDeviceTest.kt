@@ -6,6 +6,7 @@ import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.openscanner.core.model.NameSortKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -89,6 +90,50 @@ class ShelfDaoDeviceTest {
 
         database.cardDao().setSensitive("c1", sensitive = false, updatedAt = 3)
         assertEquals(false, database.cardDao().observeShelf(listOf("barcode")).first().single().sensitive)
+    }
+
+    @Test
+    fun setSensitiveReportsNothingChangedForATrashedCard() = runTest {
+        insertDocument("c1", "Card", sourceMode = "barcode", trashedAt = 5)
+        insertDocument("c2", "Live card", sourceMode = "barcode")
+
+        assertEquals(0, database.cardDao().setSensitive("c1", sensitive = true, updatedAt = 2))
+        assertEquals(1, database.cardDao().setSensitive("c2", sensitive = true, updatedAt = 2))
+    }
+
+    @Test
+    fun renamingAKitKeepsItsSizeCap() = runTest {
+        database.kitDao().insert(KitEntity("k2", "Visa", template = null, sizeCapBytes = 100, createdAt = 1, updatedAt = 1))
+        database.kitDao().setSizeCap("k2", 200L, now = 2)
+
+        assertEquals(1, database.kitDao().rename("k2", "Passport", NameSortKey.of("Passport"), now = 3))
+
+        val kit = database.kitDao().byId("k2")
+        assertEquals("Passport", kit?.name)
+        assertEquals(200L, kit?.sizeCapBytes)
+    }
+
+    @Test
+    fun homeTilePositionsStayDistinctThroughPinsAndMoves() = runTest {
+        val tiles = database.homeTileDao()
+        tiles.pinAtEnd(HomeTileEntity("h1", "shelf", "cards", position = 99))
+        tiles.pinAtEnd(HomeTileEntity("h2", "folder", "f1", position = 99))
+        tiles.pinAt(HomeTileEntity("h3", "kit", "k1", position = 0), position = 0)
+        tiles.move("folder", "f1", 0)
+        tiles.unpin("kit", "k1")
+
+        assertEquals(listOf("h2", "h1"), tiles.all().map { it.id })
+        assertEquals(listOf(0, 1), tiles.all().map { it.position })
+    }
+
+    @Test
+    fun everyNoteIdIsListedIncludingDeletedOnes() = runTest {
+        insertDocument("d1", "Doc")
+        database.noteDao().insert(NoteEntity("n1", "d1", "TEXT", "hello", null, null, createdAt = 1, updatedAt = 1))
+        database.noteDao().insert(NoteEntity("n2", "d1", "VOICE", null, "notes/n2.m4a", 900, createdAt = 2, updatedAt = 2))
+        database.noteDao().markDeleted("n2", deletedAt = 3)
+
+        assertEquals(setOf("n1", "n2"), database.noteDao().allIds().toSet())
     }
 
     @Test

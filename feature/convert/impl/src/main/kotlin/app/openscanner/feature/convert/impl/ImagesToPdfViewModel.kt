@@ -219,6 +219,8 @@ class ImagesToPdfViewModel
                         }
                     }
                 } catch (failure: ConversionException) {
+                    // A PDF half made before the failure is removed from the workspace, as it is for a stop: nothing reads it again.
+                    withContext(NonCancellable + dispatchers.io) { pdf.delete() }
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
                 } catch (cancelled: CancellationException) {
                     // Stopped (or the screen closed) before the PDF was queued: the half-made file is removed, and the pictures stay.
@@ -226,9 +228,11 @@ class ImagesToPdfViewModel
                     state.update { if (it.phase == ConvertPhase.Working) it.copy(phase = ConvertPhase.Cancelled) else it }
                     throw cancelled
                 } catch (memory: OutOfMemoryError) {
+                    withContext(NonCancellable + dispatchers.io) { pdf.delete() }
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.ARCHIVE_TOO_LARGE)) }
                 } catch (unexpected: Exception) {
                     // Anything else must not leave the screen on Working: it is reported as a failed write.
+                    withContext(NonCancellable + dispatchers.io) { pdf.delete() }
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.WRITE_FAILED)) }
                 }
             }

@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +37,7 @@ import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsListRow
+import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsLoadingGate
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSkeletonPageStack
@@ -54,6 +59,7 @@ import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.rememberWorkbenchSheetState
 import app.openscanner.engine.pdf.searchable.SearchableMode
 import app.openscanner.engine.pdf.structure.OutlineEntry
+import app.openscanner.engine.pdf.structure.PageLabelRange
 import app.openscanner.engine.pdf.structure.PageLabelStyle
 import app.openscanner.engine.pdf.structure.PageLabels
 
@@ -77,6 +83,23 @@ fun PdfStructureScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Bookmarks edited and not saved are not lost to a leave by mistake: the person is asked first (A5-015).
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
+    // The unsaved bookmarks and label ranges are kept as text here too, so a process death does not lose them (R4). The saved text
+    // is read once, on the first composition, and put back into the ViewModel; then the text follows the ViewModel's unsaved edits.
+    var bookmarkDraft by rememberSaveable { mutableStateOf("") }
+    var labelDraft by rememberSaveable { mutableStateOf("") }
+    val restoredBookmarks = remember { bookmarkDraft }
+    val restoredLabels = remember { labelDraft }
+    LaunchedEffect(Unit) {
+        val bookmarks = decodeBookmarkDraft(restoredBookmarks)
+        val labels = decodeLabelDraft(restoredLabels)
+        if (bookmarks != null || labels != null) viewModel.onAction(PdfStructureAction.RestoreDraft(bookmarks, labels))
+    }
+    LaunchedEffect(state.bookmarks, state.bookmarksDirty) {
+        bookmarkDraft = if (state.bookmarksDirty) encodeBookmarkDraft(state.bookmarks) else ""
+    }
+    LaunchedEffect(state.labelRanges, state.labelsDirty) {
+        labelDraft = if (state.labelsDirty) encodeLabelDraft(state.labelRanges) else ""
+    }
     PdfStructureContent(
         state = state,
         onAction = viewModel::onAction,
@@ -165,6 +188,15 @@ fun PdfStructureContent(
             )
         }
 
+        // A protected file asks for its password here, as Split and Protect do (R10c-011), instead of a dead end.
+        state.passwordRequired -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
+            StructurePasswordGate(
+                wrong = state.wrongPassword,
+                onOpen = { onAction(PdfStructureAction.Unlock(it)) },
+                modifier = contentModifier,
+            )
+        }
+
         state.unreadable -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
             OsEmptyState(
                 title = stringResource(R.string.os_feature_pdfstructure_impl_unreadable_title),
@@ -203,7 +235,12 @@ fun PdfStructureContent(
                     PdfStructureSection.LABELS -> onAction(PdfStructureAction.SaveLabels)
                 }
             }
-            val job = jobFor(state = state, onAction = onAction, onRetry = onPrimary)
+            val job = jobFor(
+                state = state,
+                onAction = onAction,
+                onRetry = onPrimary,
+                onStop = { onAction(PdfStructureAction.StopSearchable) },
+            )
 
             val optionsBlock: @Composable ColumnScope.() -> Unit = {
                 OsListRow(
@@ -293,7 +330,8 @@ fun PdfStructureContent(
                                         startPage = (startText.toIntOrNull() ?: 0) - 1,
                                         style = style,
                                         prefix = prefix,
-                                        firstNumber = firstText.toIntOrNull() ?: 1,
+                                        // An empty or unreadable number is 0, which the screen names as a number that is not 1 or more (R4).
+                                        firstNumber = firstText.toIntOrNull() ?: 0,
                                     ),
                                 )
                             },
@@ -369,6 +407,7 @@ private fun jobFor(
     state: PdfStructureUiState,
     onAction: (PdfStructureAction) -> Unit,
     onRetry: () -> Unit,
+    onStop: () -> Unit,
 ): WorkbenchJob {
     val progress = state.progress
     val searchable = state.searchable
@@ -378,6 +417,8 @@ private fun jobFor(
             title = stringResource(R.string.os_feature_pdfstructure_impl_working_reading),
             fraction = progressFraction(done = progress.first, total = progress.second),
             count = osPageOf(progress.first + 1, progress.second),
+            // A long read can be stopped at any page; the file is not replaced until every page is read (R4: there was no Stop).
+            onStop = onStop,
         )
 
         state.section == PdfStructureSection.SEARCHABLE && searchable is SearchableResult.Done -> WorkbenchJob.Done(
@@ -397,6 +438,43 @@ private fun jobFor(
         )
 
         else -> WorkbenchJob.Ready
+    }
+}
+
+/**
+ * The form for a password-protected file (R10c-011): its password, typed once and held only while this screen is open. A wrong one
+ * says so, and the field is emptied for the next try. The field is not saveable, so the password never goes into saved state.
+ */
+@Composable
+private fun StructurePasswordGate(wrong: Boolean, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    var password by remember { mutableStateOf("") }
+    Column(
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.sm),
+    ) {
+        Text(
+            text = stringResource(R.string.os_feature_pdfstructure_impl_password_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = OsTheme.colors.ink,
+        )
+        OsTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = stringResource(R.string.os_feature_pdfstructure_impl_password_label),
+            secret = true,
+            isError = wrong,
+            supportingText = if (wrong) stringResource(R.string.os_feature_pdfstructure_impl_password_wrong) else null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OsPrimaryButton(
+            text = stringResource(R.string.os_feature_pdfstructure_impl_password_open),
+            onClick = {
+                onOpen(password)
+                password = ""
+            },
+            enabled = password.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -496,27 +574,95 @@ private fun SidecarSwitches(state: PdfStructureUiState, onAction: (PdfStructureA
     }
 }
 
-/** The outline editor under Advanced: each bookmark's name and page, with indent, outdent, move and delete. */
+/**
+ * The outline editor under Advanced: each bookmark's name and page, with indent, outdent, move and delete. A lazy list, so several
+ * hundred bookmarks open and edit quickly (R4). It is height-capped because the Advanced sheet is itself a scrolling column.
+ */
 @Composable
 private fun OutlineEditor(
     state: PdfStructureUiState,
     onAction: (PdfStructureAction) -> Unit,
     onRename: (Int, OutlineEntry) -> Unit,
 ) {
-    state.bookmarks.forEachIndexed { index, entry ->
-        BookmarkRow(
-            entry = entry,
-            index = index,
-            onAction = onAction,
-            onRename = { onRename(index, entry) },
-        )
-    }
     if (state.bookmarks.isEmpty()) {
         Text(
             text = stringResource(R.string.os_feature_pdfstructure_impl_bookmarks_empty),
             color = OsTheme.colors.inkFaint,
             style = MaterialTheme.typography.bodyMedium,
         )
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = OUTLINE_EDITOR_MAX_HEIGHT),
+    ) {
+        itemsIndexed(
+            items = state.bookmarks,
+            key = { index, entry -> "$index|${entry.depth}|${entry.pageIndex}|${entry.title}" },
+        ) { index, entry ->
+            BookmarkRow(
+                entry = entry,
+                index = index,
+                onAction = onAction,
+                onRename = { onRename(index, entry) },
+            )
+        }
+    }
+}
+
+/** The tallest the outline editor is: enough rows to work in, with the rest of the sheet still in reach. */
+private val OUTLINE_EDITOR_MAX_HEIGHT = 480.dp
+
+/** Separators of a saved draft's text. A title or prefix never carries them: they are removed when a draft is written. */
+private const val FIELD_SEP = '\u0001'
+private const val RECORD_SEP = '\u0002'
+private const val BOOKMARK_DRAFT = 'B'
+private const val LABEL_DRAFT = 'L'
+
+private fun String.withoutSeparators(): String = filterNot { it == FIELD_SEP || it == RECORD_SEP }
+
+/** The unsaved bookmarks as text, so they survive a process death (R4). Written only while they differ from the file. */
+internal fun encodeBookmarkDraft(entries: List<OutlineEntry>): String = BOOKMARK_DRAFT + entries.joinToString(RECORD_SEP.toString()) {
+    listOf(it.depth.toString(), it.pageIndex.toString(), it.title.withoutSeparators()).joinToString(FIELD_SEP.toString())
+}
+
+/** The bookmark draft the text holds: null when there is none, an empty list when the person removed them all (R4). */
+internal fun decodeBookmarkDraft(text: String): List<OutlineEntry>? {
+    if (text.firstOrNull() != BOOKMARK_DRAFT) return null
+    val body = text.drop(1)
+    if (body.isEmpty()) return emptyList()
+    return body.split(RECORD_SEP).mapNotNull { record ->
+        val parts = record.split(FIELD_SEP)
+        val depth = parts.getOrNull(0)?.toIntOrNull()
+        val page = parts.getOrNull(1)?.toIntOrNull()
+        if (parts.size != 3 || depth == null || page == null || depth < 0 || page < 0) null else OutlineEntry(parts[2], page, depth)
+    }
+}
+
+/** The unsaved label ranges as text, so they survive a process death (R4). */
+internal fun encodeLabelDraft(ranges: List<PageLabelRange>): String = LABEL_DRAFT + ranges.joinToString(RECORD_SEP.toString()) {
+    listOf(
+        it.startPage.toString(),
+        it.style.name,
+        it.prefix.withoutSeparators(),
+        it.firstNumber.toString(),
+    ).joinToString(FIELD_SEP.toString())
+}
+
+/** The label draft the text holds: null when there is none, an empty list when the person removed every range (R4). */
+internal fun decodeLabelDraft(text: String): List<PageLabelRange>? {
+    if (text.firstOrNull() != LABEL_DRAFT) return null
+    val body = text.drop(1)
+    if (body.isEmpty()) return emptyList()
+    return body.split(RECORD_SEP).mapNotNull { record ->
+        val parts = record.split(FIELD_SEP)
+        val start = parts.getOrNull(0)?.toIntOrNull()
+        val style = PageLabelStyle.entries.firstOrNull { it.name == parts.getOrNull(1) }
+        val first = parts.getOrNull(3)?.toIntOrNull()
+        if (parts.size != 4 || start == null || style == null || first == null || start < 0 || first < 1) {
+            null
+        } else {
+            PageLabelRange(start, style, parts[2], first)
+        }
     }
 }
 
@@ -728,6 +874,11 @@ private fun messageText(message: PdfStructureMessage): Int = when (message) {
     PdfStructureMessage.FAILED -> R.string.os_feature_pdfstructure_impl_message_failed
     PdfStructureMessage.NOT_ELIGIBLE -> R.string.os_feature_pdfstructure_impl_message_not_eligible
     PdfStructureMessage.NO_PAGE -> R.string.os_feature_pdfstructure_impl_message_no_page
+    PdfStructureMessage.STOPPED -> R.string.os_feature_pdfstructure_impl_message_stopped
+    PdfStructureMessage.NO_OCR -> R.string.os_feature_pdfstructure_impl_message_no_ocr
+    PdfStructureMessage.BAD_NUMBER -> R.string.os_feature_pdfstructure_impl_message_bad_number
+    PdfStructureMessage.CHANGED_SINCE_EDIT -> R.string.os_feature_pdfstructure_impl_message_changed_since
+    PdfStructureMessage.ENCRYPTED_REWRITE -> R.string.os_feature_pdfstructure_impl_message_encrypted_rewrite
 }
 
 /** How many page labels the page shows: enough to see the numbering change, few enough to fit a phone. */

@@ -76,7 +76,7 @@ class OfficeWritersTest {
         assertThat(sheet).contains("<c r=\"A2\" s=\"2\"><v>25569</v></c>")
         val styles = parts.getValue("xl/styles.xml")
         assertThat(styles).contains("<numFmt numFmtId=\"164\" formatCode=\"yyyy\\-mm\\-dd\"/>")
-        assertThat(styles).contains("<cellXfs count=\"3\">")
+        assertThat(styles).contains("<cellXfs count=\"24\">")
         parts.values.forEach { parse(it) }
     }
 
@@ -235,6 +235,43 @@ class OfficeWritersTest {
         assertThat(Cell.infer("12/03")).isEqualTo(Cell.Text("12/03"))
         assertThat(Cell.infer("")).isEqualTo(Cell.Text(""))
         assertThat(Cell.infer("1e5")).isEqualTo(Cell.Text("1e5"))
+    }
+
+    @Test
+    fun a_number_printed_with_decimals_is_shown_with_them_not_in_the_general_format() {
+        // A receipt's "4.50" showed as 4.5 in Excel and LibreOffice: the value is a number, the look is the one on the paper.
+        assertThat((Cell.infer("4.50") as Cell.Number).decimals).isEqualTo(2)
+        assertThat((Cell.infer("42") as Cell.Number).decimals).isEqualTo(0)
+        val workbook = listOf(
+            Sheet("S", listOf(listOf(Cell.Text("Price")), listOf(Cell.infer("4.50")), listOf(Cell.infer("0.125")), listOf(Cell.infer("7"))), headerRow = true),
+        )
+        val parts = entries(XlsxWriter.write(workbook))
+
+        val sheet = parts.getValue("xl/worksheets/sheet1.xml")
+        assertThat(sheet).contains("<c r=\"A2\" s=\"4\"><v>4.5</v></c>")
+        assertThat(sheet).contains("<c r=\"A3\" s=\"5\"><v>0.125</v></c>")
+        assertThat(sheet).contains("<c r=\"A4\"><v>7</v></c>")
+        val styles = parts.getValue("xl/styles.xml")
+        assertThat(styles).contains("<numFmt numFmtId=\"166\" formatCode=\"0.00\"/>")
+        assertThat(styles).contains("<xf numFmtId=\"166\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>")
+        parts.values.forEach { parse(it) }
+    }
+
+    @Test
+    fun an_amount_with_thousands_separators_is_a_number_that_adds_up_and_keeps_its_separators() {
+        val amount = Cell.infer("1,234.56") as Cell.Number
+        assertThat(amount.value).isEqualTo(1234.56)
+        assertThat(amount.grouped).isTrue()
+        assertThat(amount.decimals).isEqualTo(2)
+        assertThat(Cell.infer("1,234,567")).isEqualTo(Cell.Number(1234567.0))
+        // One group with no decimals is 1.234 in much of Europe, and a malformed group is not a number at all.
+        assertThat(Cell.infer("1,234")).isEqualTo(Cell.Text("1,234"))
+        assertThat(Cell.infer("12,34.5")).isEqualTo(Cell.Text("12,34.5"))
+        val sheet = entries(XlsxWriter.write(listOf(Sheet("S", listOf(listOf(Cell.infer("1,234.56")), listOf(Cell.infer("-12,000,000")))))))
+        assertThat(sheet.getValue("xl/worksheets/sheet1.xml")).contains("<c r=\"A1\" s=\"15\"><v>1234.56</v></c>")
+        assertThat(sheet.getValue("xl/worksheets/sheet1.xml")).contains("<c r=\"A2\" s=\"13\"><v>-12000000</v></c>")
+        assertThat(sheet.getValue("xl/styles.xml")).contains("<numFmt numFmtId=\"177\" formatCode=\"#,##0.00\"/>")
+        sheet.values.forEach { parse(it) }
     }
 
     @Test

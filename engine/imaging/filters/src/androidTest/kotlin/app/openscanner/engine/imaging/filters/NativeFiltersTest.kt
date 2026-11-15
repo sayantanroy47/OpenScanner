@@ -62,12 +62,32 @@ class NativeFiltersTest {
 
     @Test
     fun white_balance_turns_tinted_paper_neutral() {
-        val bitmap = page(paper = Color.rgb(250, 235, 190))
+        // A warm light's cast: the brightest channel is under a quarter above the dimmest, which is corrected in full. (The paper
+        // used to be 250, 235, 190 here; that is past where the correction starts to fade, see the next test.)
+        val bitmap = page(paper = Color.rgb(250, 238, 212))
         NativeFilters.whiteBalance(bitmap)
         val p = bitmap.getPixel(10, 10)
-        assertTrue("red ${Color.red(p)} green ${Color.green(p)} blue ${Color.blue(p)}", Color.red(p) > 245)
-        assertTrue(abs(Color.red(p) - Color.blue(p)) < 12)
-        assertTrue(abs(Color.red(p) - Color.green(p)) < 12)
+        val seen = "red ${Color.red(p)} green ${Color.green(p)} blue ${Color.blue(p)}"
+        assertTrue(seen, Color.red(p) > 245)
+        assertTrue(seen, abs(Color.red(p) - Color.blue(p)) < 12)
+        assertTrue(seen, abs(Color.red(p) - Color.green(p)) < 12)
+    }
+
+    @Test
+    fun white_balance_keeps_the_colour_of_coloured_paper() {
+        // A yellow form is the document's own colour, not a cast: with the brightest channel half as bright again as the dimmest,
+        // nothing is corrected, and between a quarter and a half the correction fades (250, 235, 190 is corrected by about 3/4).
+        val yellow = page(paper = Color.rgb(250, 225, 160))
+        NativeFilters.whiteBalance(yellow)
+        val kept = yellow.getPixel(10, 10)
+        assertEquals(160f, Color.blue(kept).toFloat(), 2f)
+
+        val cream = page(paper = Color.rgb(250, 235, 190))
+        NativeFilters.whiteBalance(cream)
+        val part = cream.getPixel(10, 10)
+        val seen = "red ${Color.red(part)} green ${Color.green(part)} blue ${Color.blue(part)}"
+        assertTrue(seen, Color.blue(part) in 225..242)
+        assertTrue(seen, Color.red(part) > 245)
     }
 
     @Test
@@ -252,6 +272,48 @@ class NativeFiltersTest {
         var black = 0
         for (y in 0 until height) for (x in 0 until width) if (Color.red(bitmap.getPixel(x, y)) == 0) black++
         assertTrue("$black black pixels on blank paper", black < width * height / 100)
+    }
+
+    /**
+     * Grey paper (200) with, across rows 10-109, a camera-blurred bold stroke at x 17-30, two strokes 1.5 px apart at x 57-70 and a
+     * faint hairline at x 97-103 (a furigana stroke, 60 % ink before the blur): small dense print as a 300 dpi scan sees it (R4 F2).
+     */
+    private fun smallPrint(): Bitmap {
+        val profile = IntArray(160) { 200 }
+        intArrayOf(196, 182, 148, 102, 68, 54, 50, 50, 54, 68, 102, 148, 182, 196).copyInto(profile, 17)
+        intArrayOf(196, 182, 148, 105, 83, 95, 114, 109, 92, 95, 127, 165, 189, 198).copyInto(profile, 57)
+        intArrayOf(198, 192, 179, 172, 179, 192, 198).copyInto(profile, 97)
+        return Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888).apply {
+            for (y in 0 until 120) for (x in 0 until 160) {
+                val v = if (y in 10..109) profile[x] else 200
+                setPixel(x, y, Color.rgb(v, v, v))
+            }
+        }
+    }
+
+    @Test
+    fun soft_black_and_white_keeps_a_faint_hairline_beside_bold_ink() {
+        // The window of an A4 page at 300 dpi. Before the unsharp step the hairline (172 on paper 200, ink at 50 nearby) was
+        // paper-white end to end (host harness); now its centre is black, and the gap between the close strokes stays open.
+        val bitmap = smallPrint()
+        NativeFilters.binarizeSoft(bitmap, 85)
+        assertTrue("hairline ${Color.red(bitmap.getPixel(100, 60))}", Color.red(bitmap.getPixel(100, 60)) < 64)
+        assertEquals("bold stroke", 0, Color.red(bitmap.getPixel(24, 60)))
+        assertEquals("gap between the close strokes", 255, Color.red(bitmap.getPixel(63, 60)))
+        assertEquals("paper", 255, Color.red(bitmap.getPixel(140, 60)))
+    }
+
+    @Test
+    fun soft_black_and_white_does_not_sharpen_paper_grain_into_speckle() {
+        val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 120) for (x in 0 until 160) {
+            val v = 200 + (x * 31 + y * 17) % 13 - 6
+            bitmap.setPixel(x, y, Color.rgb(v, v, v))
+        }
+        NativeFilters.binarizeSoft(bitmap, 85)
+        var marked = 0
+        for (y in 0 until 120) for (x in 0 until 160) if (Color.red(bitmap.getPixel(x, y)) < 255) marked++
+        assertEquals("grain pixels not white", 0, marked)
     }
 
     @Test

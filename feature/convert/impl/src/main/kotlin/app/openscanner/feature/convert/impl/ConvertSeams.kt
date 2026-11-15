@@ -9,6 +9,8 @@ import app.openscanner.core.domain.importing.ImportRequest
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.importing.StagedFile
+import java.io.FilterOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
 
@@ -68,6 +70,31 @@ class FolderPictureSink(private val resolver: ContentResolver, treeUri: Uri) : P
 
     override fun create(name: String, mimeType: String): OutputStream? {
         val created = DocumentsContract.createDocument(resolver, parent, mimeType, name) ?: return null
-        return resolver.openOutputStream(created)
+        val stream = resolver.openOutputStream(created)
+        if (stream == null) {
+            // The provider made the file but will not open it: the empty file is removed rather than left in the person's folder.
+            runCatching { DocumentsContract.deleteDocument(resolver, created) }
+            return null
+        }
+        // A picture whose write fails part way is removed, so the folder never holds a truncated picture under the name the person sees.
+        return object : FilterOutputStream(stream) {
+            override fun write(b: Int) {
+                try {
+                    out.write(b)
+                } catch (failed: IOException) {
+                    runCatching { DocumentsContract.deleteDocument(resolver, created) }
+                    throw failed
+                }
+            }
+
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                try {
+                    out.write(b, off, len)
+                } catch (failed: IOException) {
+                    runCatching { DocumentsContract.deleteDocument(resolver, created) }
+                    throw failed
+                }
+            }
+        }
     }
 }

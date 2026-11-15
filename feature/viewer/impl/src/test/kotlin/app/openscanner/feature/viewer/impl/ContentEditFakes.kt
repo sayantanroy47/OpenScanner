@@ -154,15 +154,24 @@ internal class FakeContentEngine(private val pageCount: Int = 2) : PdfEngine {
     /** When set, the next open fails with this reason. */
     var failure: PdfOpenFailure? = null
 
+    /** When false, the documents opened from now on cannot draw their pages. */
+    var drawable = true
+
     override suspend fun open(source: PdfSource, password: String?): PdfDocument {
         openedWith += password
         failure?.let { throw PdfOpenException(it) }
-        return FakeContentDocument(pageCount).also { documents += it }
+        return FakeContentDocument(pageCount).also {
+            it.drawable = drawable
+            documents += it
+        }
     }
 }
 
 internal class FakeContentDocument(override val pageCount: Int) : PdfDocument {
     var closed = false
+
+    /** When false, a page cannot be drawn: [renderTile] answers null. */
+    var drawable = true
 
     override suspend fun pageSize(index: Int): PdfSize = PdfSize(200f, 300f)
 
@@ -173,7 +182,7 @@ internal class FakeContentDocument(override val pageCount: Int) : PdfDocument {
     override suspend fun links(index: Int): List<PdfLink> = emptyList()
 
     override suspend fun renderTile(request: TileRequest): RenderedTile? =
-        RenderedTile(request.width, request.height, ByteArray(request.width * request.height * 4))
+        if (!drawable) null else RenderedTile(request.width, request.height, ByteArray(request.width * request.height * 4))
 
     override suspend fun pageText(index: Int): PdfPageText = PdfPageText.EMPTY
 

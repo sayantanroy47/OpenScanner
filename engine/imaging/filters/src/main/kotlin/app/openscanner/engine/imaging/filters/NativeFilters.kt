@@ -47,6 +47,14 @@ object NativeFilters {
      */
     fun binarize(bitmap: Bitmap, window: Int) = apply(bitmap, OP_BINARIZE, window.toFloat())
 
+    /**
+     * Black and white for a page's picture (the B&W look): each pixel is placed between the ink around it and the paper under the
+     * same light and put through a steep curve, so print comes out black on white with soft, anti-aliased edges. Small or soft print
+     * keeps its letter shapes, where [binarize]'s hard threshold at the page's own resolution filled its counters (R4 F1: OCR word
+     * recall on DocUNet photos 0.744 hard). The hard [binarize] stays for one-bit exports.
+     */
+    fun binarizeSoft(bitmap: Bitmap, window: Int) = apply(bitmap, OP_BINARIZE_SOFT, window.toFloat())
+
     /** Colour intensity: 0 is grey, 1 leaves the picture, above 1 is more vivid. */
     fun saturate(bitmap: Bitmap, factor: Float) = apply(bitmap, OP_SATURATE, factor)
 
@@ -108,6 +116,7 @@ object NativeFilters {
     private const val OP_BINARIZE = 5
     private const val OP_SATURATE = 6
     private const val OP_SHADOWS_AFTER_RELIGHT = 7
+    private const val OP_BINARIZE_SOFT = 8
     private const val WINDOW_DIVISOR = 30
     private const val MIN_WINDOW = 15
     private const val OP_LIGHTING_INPUT = 0

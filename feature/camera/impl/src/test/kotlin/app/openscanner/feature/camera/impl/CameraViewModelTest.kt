@@ -236,6 +236,10 @@ class CameraViewModelTest {
         doubtful: Boolean = false,
         /** An outline the outline check moves every outline to, as a rescue that found another page would (S3). */
         rescueTo: Quad? = null,
+        /** Where a draft's two-sided pass and its other choices are kept; a test passes one store to two view models to play a restart. */
+        draftViews: DraftViewStore? = null,
+        /** When set, every still's decode waits for it: the outline found behind the shutter is held until the test lets it go. */
+        decodeHold: CompletableDeferred<Unit>? = null,
     ): Rig {
         val store = sharedStore
         val dispatchers = TestDispatchers(eager = true)
@@ -271,8 +275,12 @@ class CameraViewModelTest {
             analysisIntervalMillis = analysisIntervalMillis,
             pageMoves = pageMoves?.invoke(repository),
             firstRun = firstRun,
-            decodeStillLuma = { jpeg -> stillLuma ?: decodeStillJpeg(jpeg) },
+            decodeStillLuma = { jpeg ->
+                decodeHold?.await()
+                stillLuma ?: decodeStillJpeg(jpeg)
+            },
             refineOutline = { _, _, quad -> CheckedOutline(rescueTo ?: quad, doubtful) },
+            draftViews = draftViews,
             trash = if (withTrash) {
                 trashOver(repository, items = trashItems, handlers = setOf(pagesIn(repository)))
             } else {
@@ -294,7 +302,9 @@ class CameraViewModelTest {
         rig.viewModel.onAction(CameraAction.Shutter)
 
         val check = rig.viewModel.uiState.value.cropCheck!!
-        assertThat(rig.viewModel.uiState.value.session!!.pages).isEmpty()
+        // R01a-003: the shot is in the tray from the shutter, still being finished, while its crop is checked.
+        assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(check.pageId)
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).containsExactly(check.pageId)
         val moved = Quad(Point(0.1f, 0.1f), Point(0.9f, 0.12f), Point(0.88f, 0.9f), Point(0.12f, 0.88f))
         rig.viewModel.onAction(CameraAction.KeepCrop(moved))
 
@@ -315,9 +325,11 @@ class CameraViewModelTest {
 
         val check = rig.viewModel.uiState.value.cropCheck!!
         assertThat(check.doubtful).isTrue()
-        assertThat(rig.viewModel.uiState.value.session!!.pages).isEmpty()
+        // R01a-003: the shot waits in the tray, unsettled, until the check is answered.
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).containsExactly(check.pageId)
         rig.viewModel.onAction(CameraAction.KeepCrop(check.quad))
         assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(check.pageId)
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).isEmpty()
     }
 
     @Test
@@ -1139,6 +1151,45 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun a_sheet_over_the_viewfinder_holds_auto_capture_until_it_is_gone() = runTest {
+        val rig = rig()
+        rig.viewModel.setSheetOver(true)
+        for (t in 0..8000 step 100) {
+            now = t.toLong()
+            rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
+        }
+        // The page was ready for the whole window, but a sheet (settings, the close question) was over it: nothing is taken behind it.
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+
+        rig.viewModel.setSheetOver(false)
+        for (t in 8100..9000 step 100) {
+            now = t.toLong()
+            rig.viewModel.onAnalysisFrame(sharpFrame(rig.viewModel))
+        }
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+    }
+
+    @Test
+    fun finish_and_discard_wait_while_a_shot_is_on_its_crop() = runTest {
+        val rig = rig(checkCrop = true)
+        rig.viewModel.onAction(CameraAction.Shutter)
+        val check = rig.viewModel.uiState.value.cropCheck!!
+
+        rig.viewModel.onAction(CameraAction.Finish)
+        rig.viewModel.onAction(CameraAction.Discard)
+
+        // The shot is not a page until the person keeps it, so neither Save nor Discard may act on it yet.
+        assertThat(rig.viewModel.uiState.value.finishedDocumentId).isNull()
+        assertThat(rig.viewModel.uiState.value.discarded).isNull()
+        assertThat(rig.viewModel.uiState.value.cropCheck).isEqualTo(check)
+
+        rig.viewModel.onAction(CameraAction.KeepCrop(check.quad))
+        assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(check.pageId)
+        rig.viewModel.onAction(CameraAction.Finish)
+        assertThat(rig.viewModel.uiState.value.finishedDocumentId).isNotNull()
+    }
+
+    @Test
     fun turning_auto_capture_off_stops_it_firing_at_all() = runTest {
         val rig = rig()
         rig.viewModel.onAction(CameraAction.ToggleAutoCapture)
@@ -1691,6 +1742,138 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun blank_backs_that_cannot_be_dropped_stay_in_the_document_and_leave_no_trash_row_behind() = runTest {
+        val pictures = Pictures()
+        val rig = picturesRig(pictures, withTrash = true)
+        rig.viewModel.onAction(CameraAction.ToggleDuplex)
+        val f1 = rig.shootPicture(pictures, ink)
+        val f2 = rig.shootPicture(pictures, ink)
+        val f3 = rig.shootPicture(pictures, ink)
+        rig.viewModel.onAction(CameraAction.StartDuplexBacks)
+        val b3 = rig.shootPicture(pictures, ink)
+        val b2 = rig.shootPicture(pictures, blank)
+        val b1 = rig.shootPicture(pictures, ink)
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+
+        // The blank back's row cannot be deleted: the Trash row written for it must not be left behind, and the page must stay.
+        rig.store.failOn(FakeDocumentStore.FakeWrite.DELETE_PAGE)
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val refused = rig.viewModel.uiState.value
+        assertThat(refused.finishedDocumentId).isNull()
+        assertThat(refused.lastErrorKey).isNotNull()
+        assertThat(refused.busy).isFalse()
+        assertThat(refused.session!!.pages.map { it.id }).containsExactly(f1, b1, f2, b2, f3, b3).inOrder()
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(f1, b1, f2, b2, f3, b3).inOrder()
+        assertThat(trashItems.snapshot.none { it.kind == TrashKinds.PAGE }).isTrue()
+
+        // Done again, with the writes allowed: the stack is saved with its blank back kept, and nothing is trashed.
+        rig.store.clearFailures()
+        rig.viewModel.onAction(CameraAction.Finish)
+        assertThat(rig.viewModel.uiState.value.finishedDocumentId).isNotNull()
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(f1, b1, f2, b2, f3, b3).inOrder()
+        assertThat(trashItems.snapshot.none { it.kind == TrashKinds.PAGE }).isTrue()
+    }
+
+    @Test
+    fun coming_back_to_the_front_lets_go_of_a_focus_lock_taken_on_the_last_binding() = runTest {
+        val rig = rig()
+        rig.viewModel.onCameraState(CameraState.Previewing(sensorOrientationDegrees = 90, zoomRatio = 1f, maxZoomRatio = 4f, torchAvailable = true))
+        rig.viewModel.onAction(CameraAction.FocusAt(0.4f, 0.5f, lock = true))
+
+        rig.viewModel.onLifecycleResumed()
+
+        assertThat(rig.facade.lastFocus).isEqualTo(Triple(0.4f, 0.5f, false))
+        assertThat(rig.viewModel.uiState.value.focusPoint!!.locked).isFalse()
+    }
+
+    /** A fresh folder for a draft's kept views, as the camera's private folder is for one app run. */
+    private fun draftViewsDir(): DraftViewStore =
+        DraftViewStore(java.nio.file.Files.createTempDirectory("draft-views").toFile())
+
+    @Test
+    fun a_two_sided_pass_and_the_book_start_come_back_with_the_draft_after_the_app_closes() = runTest {
+        val views = draftViewsDir()
+        val first = rig(draftViews = views)
+        first.viewModel.onAction(CameraAction.ToggleDuplex)
+        first.viewModel.onAction(CameraAction.SetBookStart(34))
+        first.shoot()
+        first.shoot()
+        first.viewModel.onAction(CameraAction.StartDuplexBacks)
+        first.viewModel.onAction(CameraAction.ToggleMultiDocument)
+        val documentId = first.viewModel.uiState.value.session!!.documentId
+        val fronts = first.viewModel.uiState.value.session!!.pages.map { it.id }
+
+        // The app is killed and started again: a new view model resumes the same draft.
+        val again = rig(resume = documentId, draftViews = views)
+
+        val state = again.viewModel.uiState.value
+        assertThat(state.duplexPhase).isEqualTo(DuplexPhase.BACKS)
+        assertThat(state.frontPageIds).isEqualTo(fronts)
+        assertThat(state.bookStartPage).isEqualTo(34)
+        assertThat(state.multiDocument).isTrue()
+        assertThat(state.lastErrorKey).isNull()
+        // The fronts are this session's, so the pass counts them and the backs are told apart from them.
+        assertThat(state.addedCount).isEqualTo(2)
+        // The pass goes on: the next shot is a back, and finishing merges the stack.
+        again.shoot()
+        val back = again.viewModel.uiState.value.session!!.pages.last().id
+        assertThat(again.viewModel.uiState.value.addedCount).isEqualTo(3)
+        again.viewModel.onAction(CameraAction.Finish)
+        val finished = again.viewModel.uiState.value
+        assertThat(finished.finishedDocumentId).isNotNull()
+        assertThat(finished.lastErrorKey).isNull()
+        // A multi-document finish makes one document per page (splitEachPage), so the pages are found across the documents it made.
+        assertThat(finished.finishNotice!!.documents).isEqualTo(3)
+        val made = again.repository.observeLive().first().map { it.id }
+        assertThat(made.flatMap { id -> again.repository.pages(id).map { it.id } }).containsExactlyElementsIn(fronts + back)
+    }
+
+    @Test
+    fun a_pass_whose_sheets_are_no_longer_in_the_draft_is_not_restored_and_the_person_is_told() = runTest {
+        val views = draftViewsDir()
+        val first = rig(draftViews = views)
+        first.shoot()
+        val documentId = first.viewModel.uiState.value.session!!.documentId
+        val kept = first.viewModel.uiState.value.session!!.pages.map { it.id }
+        // The kept view names a sheet the draft does not hold (a page deleted after the view was kept, or a view from another draft).
+        views.save(
+            documentId,
+            DraftView(DuplexPhase.BACKS, Duplex.BackOrder.REVERSED, listOf(PageId("gone")), bookStartPage = 1, multiDocument = false),
+        )
+
+        val again = rig(resume = documentId, draftViews = views)
+
+        val state = again.viewModel.uiState.value
+        // The draft's own page is an ordinary page, and the pass is not on.
+        assertThat(state.duplexPhase).isEqualTo(DuplexPhase.OFF)
+        assertThat(state.frontPageIds).isEmpty()
+        assertThat(state.lastErrorKey).isEqualTo(TWO_SIDES_NOT_KEPT)
+        assertThat(state.session!!.pages.map { it.id }).isEqualTo(kept)
+        assertThat(state.addedCount).isEqualTo(0)
+        again.shoot()
+        assertThat(again.viewModel.uiState.value.session!!.pages).hasSize(2)
+        assertThat(again.viewModel.uiState.value.addedCount).isEqualTo(1)
+    }
+
+    @Test
+    fun a_back_pass_with_no_sheets_kept_is_not_restored_either() = runTest {
+        val views = draftViewsDir()
+        val first = rig(draftViews = views)
+        first.shoot()
+        val documentId = first.viewModel.uiState.value.session!!.documentId
+        views.save(
+            documentId,
+            DraftView(DuplexPhase.BACKS, Duplex.BackOrder.REVERSED, emptyList(), bookStartPage = 1, multiDocument = false),
+        )
+
+        val again = rig(resume = documentId, draftViews = views)
+
+        assertThat(again.viewModel.uiState.value.duplexPhase).isEqualTo(DuplexPhase.OFF)
+        assertThat(again.viewModel.uiState.value.lastErrorKey).isEqualTo(TWO_SIDES_NOT_KEPT)
+    }
+
+    @Test
     fun the_backs_pass_cannot_start_before_a_front_is_taken_and_two_sides_cannot_be_dropped_mid_stack() = runTest {
         val pictures = Pictures()
         val rig = picturesRig(pictures)
@@ -1911,6 +2094,377 @@ class CameraViewModelTest {
         rig.shoot()
 
         assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+    }
+
+    // ---------------------------------------------------------------- the shutter freed at once (R01a-003, R01b-010)
+
+    /** A still the outline check can look at, and an outline it moves every outline to, so a settled page is told from an unsettled one. */
+    private val stillPicture = LumaImage(64, 48, ByteArray(64 * 48))
+    private val settled = Quad(Point(0.25f, 0.2f), Point(0.75f, 0.22f), Point(0.74f, 0.8f), Point(0.26f, 0.78f))
+
+    private suspend fun Rig.cropOf(pageId: PageId): Quad? = repository.page(pageId)?.recipe?.quad
+
+    @Test
+    fun the_shutter_is_free_again_before_the_outline_is_found_and_the_page_is_settled_behind_it() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val rig = rig(stillLuma = stillPicture, rescueTo = settled, decodeHold = hold)
+
+        rig.shoot()
+
+        // The decode is held, so the outline is not found yet; the page is in the tray all the same, and the shutter is free.
+        val state = rig.viewModel.uiState.value
+        val first = state.session!!.pages.single().id
+        assertThat(state.capturing).isFalse()
+        assertThat(state.unsettledPageIds).containsExactly(first)
+        assertThat(rig.cropOf(first)).isNotEqualTo(settled)
+        // A second shot is taken at once, before the first page's outline: it queues behind it.
+        rig.shoot()
+        val pages = rig.viewModel.uiState.value.session!!.pages.map { it.id }
+        assertThat(pages).hasSize(2)
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).containsExactlyElementsIn(pages)
+
+        hold.complete(Unit)
+
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).isEmpty()
+        pages.forEach { id ->
+            val recipe = rig.repository.page(id)!!.recipe
+            assertThat(recipe.quad).isEqualTo(settled)
+            assertThat(recipe.capturedQuad).isEqualTo(settled)
+        }
+        // The order is the order the pages were taken in, whatever order they were settled in.
+        assertThat(rig.repository.pages(rig.viewModel.uiState.value.session!!.documentId).map { it.id }).isEqualTo(pages)
+    }
+
+    @Test
+    fun done_waits_for_the_pages_still_being_finished_and_drops_none() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val rig = rig(stillLuma = stillPicture, rescueTo = settled, decodeHold = hold)
+        rig.shoot()
+        rig.shoot()
+        val pages = rig.viewModel.uiState.value.session!!.pages.map { it.id }
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        // Busy, not finished: the screen shows the camera working and stays.
+        assertThat(rig.viewModel.uiState.value.busy).isTrue()
+        assertThat(rig.viewModel.uiState.value.finishedDocumentId).isNull()
+
+        hold.complete(Unit)
+
+        val documentId = rig.viewModel.uiState.value.finishedDocumentId!!
+        assertThat(rig.viewModel.uiState.value.busy).isFalse()
+        assertThat(rig.repository.pages(documentId).map { it.id }).isEqualTo(pages)
+        assertThat(rig.repository.pages(documentId).map { it.recipe.quad }).containsExactly(settled, settled)
+    }
+
+    @Test
+    fun a_page_deleted_while_it_is_being_finished_is_not_settled_and_its_undo_settles_it() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val rig = rig(stillLuma = stillPicture, rescueTo = settled, decodeHold = hold, withTrash = true)
+        rig.shoot()
+        rig.shoot()
+        val (first, second) = rig.viewModel.uiState.value.session!!.pages.map { it.id }
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+
+        rig.viewModel.onAction(CameraAction.DeletePage(first))
+
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).containsExactly(second)
+        hold.complete(Unit)
+        // The deleted page's work was dropped: nothing was written to it, and the page after it was settled.
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(second)
+        assertThat(rig.cropOf(second)).isEqualTo(settled)
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).isEmpty()
+
+        // Undo: the page comes back from Trash, into its place, and is settled then.
+        val trashed = rig.viewModel.uiState.value.trashedPage!!
+        val trash = trashOver(rig.repository, items = trashItems, handlers = setOf(pagesIn(rig.repository)))
+        assertThat(trash.putBack(trashed.itemId)).isTrue()
+        rig.viewModel.onAction(CameraAction.PageBack(trashed.itemId))
+
+        assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(first, second).inOrder()
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).isEmpty()
+        assertThat(rig.cropOf(first)).isEqualTo(settled)
+    }
+
+    @Test
+    fun a_page_deleted_for_good_while_it_is_being_finished_takes_its_file_with_it() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val rig = rig(stillLuma = stillPicture, rescueTo = settled, decodeHold = hold)
+        rig.shoot()
+        val page = rig.viewModel.uiState.value.session!!.pages.single()
+
+        rig.viewModel.onAction(CameraAction.DeletePage(page.id))
+        hold.complete(Unit)
+
+        assertThat(java.io.File(page.originalPath).exists()).isFalse()
+        assertThat(rig.viewModel.uiState.value.session!!.pages).isEmpty()
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).isEmpty()
+    }
+
+    @Test
+    fun pages_moved_while_they_are_being_finished_keep_the_new_order() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val rig = rig(stillLuma = stillPicture, rescueTo = settled, decodeHold = hold)
+        repeat(3) { rig.shoot() }
+        val (a, b, c) = rig.viewModel.uiState.value.session!!.pages.map { it.id }
+
+        rig.viewModel.onAction(CameraAction.MovePage(c, -1))
+        hold.complete(Unit)
+
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(a, c, b).inOrder()
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(a, c, b).inOrder()
+        assertThat(rig.repository.pages(documentId).map { it.recipe.quad }).containsExactly(settled, settled, settled)
+    }
+
+    @Test
+    fun the_crop_check_is_asked_when_a_page_is_settled_and_a_retake_replaces_the_right_page() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val rig = rig(checkCrop = true, stillLuma = stillPicture, rescueTo = settled, decodeHold = hold)
+        rig.shoot()
+        // No check yet (the outline is not found), and the shutter takes the next page meanwhile.
+        assertThat(rig.viewModel.uiState.value.cropCheck).isNull()
+        rig.shoot()
+        val (a, b) = rig.viewModel.uiState.value.session!!.pages.map { it.id }
+
+        hold.complete(Unit)
+
+        // The checks come in the order the pages were taken, one at a time; the camera takes nothing while one is open.
+        assertThat(rig.viewModel.uiState.value.cropCheck!!.pageId).isEqualTo(a)
+        assertThat(rig.viewModel.uiState.value.cropCheck!!.quad).isEqualTo(settled)
+        rig.shoot()
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(2)
+        // The first page is to be taken again; the second is after it, so the first waits in its place for the new shot.
+        rig.viewModel.onAction(CameraAction.RetakeShot)
+        assertThat(rig.viewModel.uiState.value.pendingRetake).isEqualTo(a)
+        assertThat(rig.viewModel.uiState.value.cropCheck!!.pageId).isEqualTo(b)
+        rig.viewModel.onAction(CameraAction.KeepCrop(settled))
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).isEmpty()
+
+        rig.shoot()
+        // The retake is checked at the shutter, as a retake always was, and then takes the first page's place.
+        val check = rig.viewModel.uiState.value.cropCheck!!
+        rig.viewModel.onAction(CameraAction.KeepCrop(check.quad))
+
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        val after = rig.repository.pages(documentId).map { it.id }
+        assertThat(after).containsExactly(check.pageId, b).inOrder()
+        assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(check.pageId, b).inOrder()
+        assertThat(rig.viewModel.uiState.value.pendingRetake).isNull()
+    }
+
+    @Test
+    fun a_retake_on_the_check_of_the_last_page_takes_it_out_of_the_tray() = runTest {
+        val rig = rig(checkCrop = true, stillLuma = stillPicture)
+        rig.shoot()
+        val first = rig.viewModel.uiState.value.cropCheck!!.pageId
+        rig.viewModel.onAction(CameraAction.KeepCrop(rig.viewModel.uiState.value.cropCheck!!.quad))
+        rig.shoot()
+        val second = rig.viewModel.uiState.value.cropCheck!!.pageId
+
+        rig.viewModel.onAction(CameraAction.RetakeShot)
+
+        val documentId = rig.viewModel.uiState.value.session!!.documentId
+        assertThat(rig.viewModel.uiState.value.session!!.pages.map { it.id }).containsExactly(first)
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(first)
+        assertThat(rig.repository.page(second)).isNull()
+        assertThat(rig.viewModel.uiState.value.pendingRetake).isNull()
+    }
+
+    @Test
+    fun done_pressed_before_a_check_is_asked_stops_when_that_check_sends_the_page_back() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val rig = rig(checkCrop = true, stillLuma = stillPicture, decodeHold = hold)
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.Finish)
+        hold.complete(Unit)
+        // The check is asked over the busy camera, and answered.
+        assertThat(rig.viewModel.uiState.value.cropCheck).isNotNull()
+        rig.viewModel.onAction(CameraAction.RetakeShot)
+
+        // The page is to be taken again, so the session is not finished over it.
+        assertThat(rig.viewModel.uiState.value.finishedDocumentId).isNull()
+        assertThat(rig.viewModel.uiState.value.busy).isFalse()
+        assertThat(rig.viewModel.uiState.value.session!!.pages).isEmpty()
+    }
+
+    @Test
+    fun pages_left_unsettled_when_the_app_closed_are_settled_when_the_draft_is_reopened() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val first = rig(stillLuma = stillPicture, rescueTo = settled, decodeHold = hold)
+        first.shoot()
+        first.shoot()
+        val documentId = first.viewModel.uiState.value.session!!.documentId
+        val pages = first.viewModel.uiState.value.session!!.pages.map { it.id }
+        // The process dies here: the originals and their rows are on disk, the outlines are not found, and the decode never returns.
+        val persistence = CapturePersistence(first.repository, temp.store, TestDispatchers(eager = true))
+        assertThat(persistence.resumeSession(documentId).getOrNull()!!.unsettled.keys).containsExactlyElementsIn(pages)
+        assertThat(first.repository.pages(documentId).map { it.recipe.quad }).doesNotContain(settled)
+
+        val again = rig(resume = documentId, stillLuma = stillPicture, rescueTo = settled)
+
+        assertThat(again.viewModel.uiState.value.session!!.pages.map { it.id }).isEqualTo(pages)
+        assertThat(again.viewModel.uiState.value.unsettledPageIds).isEmpty()
+        assertThat(again.repository.pages(documentId).map { it.recipe.quad }).containsExactly(settled, settled)
+        // Settled once: the notes are gone, so the next visit does not settle them again.
+        assertThat(persistence.resumeSession(documentId).getOrNull()!!.unsettled).isEmpty()
+    }
+
+    @Test
+    fun a_picture_that_cannot_be_read_behind_the_shutter_is_said_on_its_page_and_the_session_goes_on() = runTest {
+        // No still to look at: the decoder cannot read these few bytes.
+        val rig = rig()
+        rig.shoot()
+        val page = rig.viewModel.uiState.value.session!!.pages.single().id
+
+        assertThat(rig.viewModel.uiState.value.pageProblems[page]).isEqualTo(PAGE_UNREADABLE)
+        assertThat(rig.viewModel.uiState.value.unsettledPageIds).isEmpty()
+        // The page keeps the crop it was kept with (what the viewfinder showed), as a shot whose still could not be read always did.
+        assertThat(rig.cropOf(page)).isNotNull()
+        // The session goes on: the next shot is taken, and the page's retake offer is dismissed like the quality one.
+        rig.shoot()
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(2)
+        rig.viewModel.onAction(CameraAction.DismissQuality(page))
+        assertThat(rig.viewModel.uiState.value.pageProblems).doesNotContainKey(page)
+    }
+
+    @Test
+    fun a_two_sided_stack_shot_faster_than_it_is_finished_is_still_interleaved() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val rig = rig(stillLuma = stillPicture, rescueTo = settled, decodeHold = hold)
+        rig.viewModel.onAction(CameraAction.ToggleDuplex)
+        rig.shoot()
+        rig.shoot()
+        val (f1, f2) = rig.viewModel.uiState.value.session!!.pages.map { it.id }
+        // The fronts are not settled yet when the stack is turned over: the pass still knows them.
+        rig.viewModel.onAction(CameraAction.StartDuplexBacks)
+        assertThat(rig.viewModel.uiState.value.frontPageIds).containsExactly(f1, f2).inOrder()
+        rig.shoot()
+        rig.shoot()
+        val (b2, b1) = rig.viewModel.uiState.value.session!!.pages.drop(2).map { it.id }
+
+        rig.viewModel.onAction(CameraAction.Finish)
+        hold.complete(Unit)
+
+        val documentId = rig.viewModel.uiState.value.finishedDocumentId!!
+        assertThat(rig.repository.pages(documentId).map { it.id }).containsExactly(f1, b1, f2, b2).inOrder()
+    }
+
+    @Test
+    fun modes_whose_next_step_reads_the_outline_still_keep_the_shot_whole_at_the_shutter() = runTest {
+        // A retake asked from the review replaces its page and leaves: it is never left unsettled.
+        val first = rig()
+        first.shoot()
+        val documentId = first.viewModel.uiState.value.session!!.documentId
+        val old = first.viewModel.uiState.value.session!!.pages.single().id
+        val hold = CompletableDeferred<Unit>()
+        val retake = rig(resume = documentId, retake = old, stillLuma = stillPicture, rescueTo = settled, decodeHold = hold)
+
+        retake.shoot()
+
+        // Held at the decode: the shutter stays busy and nothing joins the tray until the outline is found.
+        assertThat(retake.viewModel.uiState.value.capturing).isTrue()
+        assertThat(retake.viewModel.uiState.value.unsettledPageIds).isEmpty()
+        hold.complete(Unit)
+        val after = retake.repository.pages(documentId).single()
+        assertThat(after.id).isNotEqualTo(old)
+        assertThat(after.recipe.quad).isEqualTo(settled)
+        assertThat(retake.viewModel.uiState.value.finishedDocumentId).isEqualTo(documentId)
+    }
+
+    // ---------------------------------------------------------------- device round DT2
+
+    @Test
+    fun a_press_while_the_last_shot_is_in_flight_is_kept_and_taken_once_it_is_kept() = runTest {
+        // DT2-002: five quick presses gave one page, the four made while the first shot was taken and written were dropped silently.
+        val rig = rig()
+        val hold = CompletableDeferred<Unit>()
+        rig.facade.pictureHold = hold
+
+        rig.shoot()
+        repeat(4) { rig.shoot() }
+
+        // The first shot is still in flight: one press is queued (the shutter shows busy), the rest add nothing.
+        assertThat(rig.viewModel.uiState.value.capturing).isTrue()
+        assertThat(rig.viewModel.uiState.value.shotQueued).isTrue()
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(0)
+
+        hold.complete(Unit)
+
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(2)
+        assertThat(rig.viewModel.uiState.value.shotQueued).isFalse()
+        assertThat(rig.viewModel.uiState.value.capturing).isFalse()
+    }
+
+    @Test
+    fun a_press_queued_over_a_shot_that_opened_its_crop_check_is_let_go_with_the_answer() = runTest {
+        // The person answered the check; a shot after the answer would be one they did not ask for.
+        // Several documents keeps the shot whole at the shutter; a doubtful outline opens its check there.
+        val rig = rig(stillLuma = stillPicture, doubtful = true)
+        rig.viewModel.onAction(CameraAction.ToggleMultiDocument)
+        val hold = CompletableDeferred<Unit>()
+        rig.facade.pictureHold = hold
+        rig.shoot()
+        rig.shoot()
+        hold.complete(Unit)
+        val check = rig.viewModel.uiState.value.cropCheck!!
+        rig.viewModel.onAction(CameraAction.KeepCrop(check.quad))
+
+        assertThat(rig.viewModel.uiState.value.shotQueued).isFalse()
+        assertThat(rig.viewModel.uiState.value.pageCount).isEqualTo(1)
+    }
+
+    @Test
+    fun a_card_sheet_is_composed_at_done_from_the_settled_sides() = runTest {
+        // DT2-017: the sides are composed when the session finishes; with the outline found behind the shutter, Done waits for it,
+        // so the sheet is made from each side's settled crop and never from the outline it was kept with.
+        val seen = mutableListOf<Quad?>()
+        val card = object : ConfigOnlyCaptureMode(
+            info = CaptureModeInfo(
+                id = "idcard",
+                titleKey = "capture_mode_idcard",
+                defaultFilterId = "id_card",
+                defaultDocType = DocumentType.ID_CARD,
+                sourceMode = SourceMode.ID_CARD,
+            ),
+            pagesPerItem = 2,
+        ) {
+            override suspend fun onSessionFinished(context: CaptureContext) {
+                context.capturedThisSession().forEach { seen += context.cropOf(it) }
+            }
+        }
+        val hold = CompletableDeferred<Unit>()
+        val rig = rig(
+            registry = CaptureModeRegistry(listOf(card)),
+            stillLuma = stillPicture,
+            rescueTo = settled,
+            decodeHold = hold,
+        )
+        rig.shoot()
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.Finish)
+        assertThat(seen).isEmpty()
+        hold.complete(Unit)
+
+        assertThat(seen).containsExactly(settled, settled)
+        assertThat(rig.viewModel.uiState.value.finishedDocumentId).isNotNull()
+    }
+
+    @Test
+    fun several_documents_says_it_made_one_document_per_page() = runTest {
+        // DT2-019: by design each page becomes a document of its own (M1 1.18-01); the message says so, not "at the separator sheets".
+        val rig = rig()
+        rig.viewModel.onAction(CameraAction.ToggleMultiDocument)
+        rig.shoot()
+        rig.shoot()
+
+        rig.viewModel.onAction(CameraAction.Finish)
+
+        val notice = rig.viewModel.uiState.value.finishNotice!!
+        assertThat(notice.documents).isEqualTo(2)
+        assertThat(notice.onePerPage).isTrue()
     }
 }
 

@@ -25,8 +25,8 @@ internal object AnnotateGeometry {
     const val DEFAULT_TEXT_WIDTH: Float = 200f
     const val DEFAULT_TEXT_HEIGHT: Float = 56f
 
-    /** The size of a sticky note's icon on the page, in points. */
-    const val NOTE_SIZE: Float = 24f
+    /** The size of a sticky note's icon on the page, in points: the size the PDF engine stores a note's icon at, whatever is asked. */
+    const val NOTE_SIZE: Float = 20f
 
     /** The smallest a resized shape or text box may become, in points. */
     const val MIN_SIZE: Float = 12f

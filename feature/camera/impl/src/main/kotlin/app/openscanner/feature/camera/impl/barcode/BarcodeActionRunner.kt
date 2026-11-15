@@ -165,13 +165,21 @@ internal class BarcodeActionRunner(private val context: Context) {
             event.description?.let { putExtra(CalendarContract.Events.DESCRIPTION, it) }
             // A time the code wrote in a named zone is read in that zone, and the calendar is told it (A1c-021); a floating time
             // is the person's own.
-            val startZone = IcalTime.zoneOf(event.startZone)
-            val endZone = IcalTime.zoneOf(event.endZone) ?: startZone
-            val local = java.time.ZoneId.systemDefault()
-            IcalTime.parse(event.start, startZone ?: local)?.let { putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it) }
-            IcalTime.parse(event.end, endZone ?: local)?.let { putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it) }
-            startZone?.let { putExtra(CalendarContract.Events.EVENT_TIMEZONE, it.id) }
-            if (IcalTime.isAllDay(event.start)) putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+            val allDay = IcalTime.allDayRange(event.start, event.end)
+            if (allDay != null) {
+                // The calendar keeps an all-day event as UTC midnight to UTC midnight in the UTC zone, so it lands on the same day in any zone.
+                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, allDay.first)
+                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, allDay.second)
+                putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+                putExtra(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
+            } else {
+                val startZone = IcalTime.zoneOf(event.startZone)
+                val endZone = IcalTime.zoneOf(event.endZone) ?: startZone
+                val local = java.time.ZoneId.systemDefault()
+                IcalTime.parse(event.start, startZone ?: local)?.let { putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it) }
+                IcalTime.parse(event.end, endZone ?: local)?.let { putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it) }
+                startZone?.let { putExtra(CalendarContract.Events.EVENT_TIMEZONE, it.id) }
+            }
         }
     }
 }

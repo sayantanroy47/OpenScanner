@@ -161,26 +161,38 @@ class EvidenceService(
      * @param current each page's digest now, in order; null where the original cannot be read.
      */
     private fun matchPages(signed: List<Triple<Int, String, String>>, current: List<PageDigest?>): Map<String, PageDigest> {
+        val matched = matchIndexes(signed, current)
         val digests = LinkedHashMap<String, PageDigest>()
-        val used = BooleanArray(current.size)
-        for ((_, file, sha256) in signed) {
-            val at = current.indices.firstOrNull { !used[it] && current[it]?.sha256 == sha256 } ?: continue
-            used[at] = true
-            digests[file] = current[at]!!
-        }
-        for ((index, file, _) in signed) {
-            if (file in digests || index !in current.indices || used[index]) continue
-            val digest = current[index] ?: continue
-            used[index] = true
-            digests[file] = digest
-        }
+        for ((file, at) in matched) digests[file] = current[at]!!
+        val usedAt = matched.values.toHashSet()
         val signedNames = signed.mapTo(HashSet()) { it.second }
         current.forEachIndexed { at, digest ->
-            if (used[at] || digest == null) return@forEachIndexed
+            if (at in usedAt || digest == null) return@forEachIndexed
             val name = EvidenceManifest.pageFile(at).takeIf { it !in signedNames } ?: "added/page-${at + 1}.jpg"
             digests[name] = digest
         }
         return digests
+    }
+
+    /**
+     * The position in [current] of the page each signed file is matched to, keyed by the signed file's name: the page with the same
+     * content wherever it now sits, else the page at the signed page's own position. A position is used once. Shared by the check and the
+     * export, so an export names each page the way the check will read it.
+     */
+    private fun matchIndexes(signed: List<Triple<Int, String, String>>, current: List<PageDigest?>): Map<String, Int> {
+        val matched = LinkedHashMap<String, Int>()
+        val used = BooleanArray(current.size)
+        for ((_, file, sha256) in signed) {
+            val at = current.indices.firstOrNull { !used[it] && current[it]?.sha256 == sha256 } ?: continue
+            used[at] = true
+            matched[file] = at
+        }
+        for ((index, file, _) in signed) {
+            if (file in matched || index !in current.indices || used[index] || current[index] == null) continue
+            used[index] = true
+            matched[file] = index
+        }
+        return matched
     }
 
     /**
@@ -252,9 +264,14 @@ class EvidenceService(
         val record = bundle.files().keys.mapNotNull { name ->
             File(dir, name.substringAfterLast('/')).takeIf { it.isFile }?.let { name to it }
         }
-        // The pages that were signed, by the names the manifest gives them; a page added since is left out of the signed set.
+        // The pages that were signed, by the names the manifest gives them; a page added since is left out of the signed set. A page is
+        // found the way the check finds it, by its content, so a page taken out or moved since the seal is not exported under another
+        // page's name (which the check would then call altered); a signed page that is gone is left out and the check calls it missing.
+        val current = pages.map { page -> File(page.originalPath).takeIf { it.isFile }?.let { PageDigest.of(it) } }
+        val signedPages = manifest.pages.map { Triple(it.index, it.file, it.sha256) }
+        val at = matchIndexes(signedPages, current)
         val signed = manifest.pages.mapNotNull { entry ->
-            pages.getOrNull(entry.index)?.let { entry.file to File(it.originalPath) }
+            at[entry.file]?.let { entry.file to File(pages[it].originalPath) }
         }
         signed + record
     }

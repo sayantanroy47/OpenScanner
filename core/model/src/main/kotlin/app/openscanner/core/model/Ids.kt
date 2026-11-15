@@ -88,10 +88,14 @@ value class RuleId(val value: String) {
  * Identifier generation. Ids are time-ordered so a lexicographic sort is a creation sort, which
  * keeps the library query simple and index-friendly.
  *
- * Crockford base32, 16 characters: 80 bits, collision-safe for a local library.
+ * Crockford base32: 10 characters of time, then 6 random characters (30 bits). Within one process, ids made in the same millisecond count
+ * up rather than being drawn again, so a tight loop cannot repeat one (see [Ids.next]).
  */
 object Ids {
     private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+    /** Six characters of five bits each: the 30 random bits of an id. */
+    private const val RANDOM_MASK = 0x3FFFFFFF
 
     fun document(): DocumentId = DocumentId(next("d"))
     fun page(): PageId = PageId(next("p"))
@@ -119,14 +123,29 @@ object Ids {
     /** A row of the generic Trash (Milestone R D3). */
     fun trashItem(): TrashItemId = TrashItemId(next("x"))
 
+    /** The last millisecond an id was made in, and the random part of the id made in it (see [next]). */
+    private var lastMillis: Long = -1L
+    private var lastRandom: Int = 0
+
+    /**
+     * The id for [prefix]. Within one process the random part only ever goes up while the millisecond stays the same, so two ids made in
+     * the same millisecond (a backup import, a 500-page split: a tight loop) can never be equal, and they still sort in the order they were
+     * made. Across devices the random part is independent, and collides with another device's id only when both are made in the same
+     * millisecond with the same 30 bits (R14c-016). The length is unchanged, because the document folder pattern (FileStore) depends on it.
+     */
+    @Synchronized
     private fun next(prefix: String): String {
         val millis = Clock.System.now().toEpochMilliseconds()
-        val random = Random.Default
+        val random = if (millis == lastMillis) (lastRandom + 1) and RANDOM_MASK else Random.Default.nextInt(RANDOM_MASK + 1)
+        lastMillis = millis
+        lastRandom = random
         val sb = StringBuilder(prefix)
         for (shift in 45 downTo 0 step 5) {
             sb.append(ALPHABET[((millis shr shift) and 0x1F).toInt()])
         }
-        repeat(6) { sb.append(ALPHABET[random.nextInt(32)]) }
+        for (shift in 25 downTo 0 step 5) {
+            sb.append(ALPHABET[(random shr shift) and 0x1F])
+        }
         return sb.toString()
     }
 }

@@ -90,9 +90,10 @@ internal class DbPostProcessor(
 
     /** The grown box round [blob], or null when the geometry or the map's confidence says it is not a line of text. */
     private fun boxFor(blob: Blob, map: FloatArray, width: Int, height: Int): OrientedRect? {
-        // Pixel centres are at +0.5, so a one-pixel-wide blob still has a width.
-        val rect = Hulls.minAreaRect(blob.boundary.map { Pt(it.x + 0.5f, it.y + 0.5f) }) ?: return null
-        val padded = OrientedRect(rect.center, rect.u, rect.v, rect.halfLength + 0.5f, rect.halfHeight + 0.5f)
+        // The rectangle through the boundary pixels' centres (at +0.5), unpadded: PaddleOCR's cv2.minAreaRect of the contour
+        // points, which is the box the model's unclip ratio was tuned on. Padding it by half a pixel a side, as this once did,
+        // made every box about 16 % taller than PaddleOCR's after the unclip (round 4, O1), so the letters were read smaller.
+        val padded = Hulls.minAreaRect(blob.boundary.map { Pt(it.x + 0.5f, it.y + 0.5f) }) ?: return null
         if (minOf(padded.length, padded.height) < minSize) return null
         if (meanInside(map, width, height, padded) < boxThreshold) return null
 

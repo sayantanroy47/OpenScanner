@@ -50,6 +50,8 @@ data class TransferUiState(
     /** True when the files were made but the share sheet could not be opened, so the screen says so instead of going quiet. */
     val shareOpenFailed: Boolean = false,
     val shareFailed: Boolean = false,
+    /** How many chosen documents could not be made into PDFs for the share, so are not in it: the rest still are, and the screen says so. */
+    val shareSkipped: Int = 0,
 )
 
 /** What the person can do on the transfer screen. */
@@ -132,6 +134,7 @@ class TransferViewModel(
         val files: List<File>? = null,
         val failed: Boolean = false,
         val openFailed: Boolean = false,
+        val skipped: Int = 0,
     )
 
     private val library = repository.observeLive()
@@ -168,6 +171,7 @@ class TransferViewModel(
             shareFiles = sharing.files,
             shareFailed = sharing.failed,
             shareOpenFailed = sharing.openFailed,
+            shareSkipped = sharing.skipped,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -215,7 +219,7 @@ class TransferViewModel(
 
             TransferAction.Dismiss -> {
                 controller.dismiss()
-                share.value = share.value.copy(failed = false, openFailed = false)
+                share.value = share.value.copy(failed = false, openFailed = false, skipped = 0)
             }
         }
     }
@@ -250,7 +254,11 @@ class TransferViewModel(
                 OsLog.w(TAG, "Share export failed: ${failure.javaClass.simpleName}")
                 emptyList()
             }
-            share.value = if (made.isEmpty()) ShareState(failed = true) else ShareState(files = made)
+            share.value = if (made.isEmpty()) {
+                ShareState(failed = true)
+            } else {
+                ShareState(files = made, skipped = ids.size - made.size)
+            }
         }
     }
 

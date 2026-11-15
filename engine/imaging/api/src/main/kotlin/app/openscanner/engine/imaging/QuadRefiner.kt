@@ -50,8 +50,14 @@ object QuadRefiner {
      * outline as well, SmartDoc's outlines more than 8 % of the page off went from 4.6 % to 1.4 % (paired CI -6.0...-0.9 points, no
      * page worse), corner error p90 from 7.4 % to 2.9 %; Mendeley, whose pages fill the picture, is unchanged. 0.02 tightens tilt
      * on SmartDoc further but costs Mendeley 2 points over 2 degrees; 0.08 keeps most of the old fault.
+     *
+     * 0.035 since S8 (round 4), measured through the app's own chain on S1's held-out photographs, end to end: at 0.05 the fit still
+     * left the corner model's line for print near the edge of small, light pages (SmartDoc outlines more than 2 % off went from 7 %
+     * after the corner model to 18 % after the fit). At 0.035 SmartDoc's wrong outlines go 18.5 % -> 14.4 % (9 pages better, none
+     * worse), Mendeley's 48.2 % -> 46.6 % (9 better, 4 worse; over 2 degrees of tilt 4 better, 7 worse). 0.025 gives SmartDoc 13.0 %
+     * but costs Mendeley 2.3 points over 2 degrees.
      */
-    const val OUTLINE_BAND = 0.05f
+    const val OUTLINE_BAND = 0.035f
 
     /** The share of [STATIONS] that must lie on the fitted line for a side to be moved. */
     private const val MIN_SUPPORT = 0.5f
@@ -72,6 +78,8 @@ object QuadRefiner {
     private const val FIRST_STATION = 0.08f
     private const val LAST_STATION = 0.92f
     private const val MAX_CORNER_MOVE = 2f
+    private const val NEAR_MIN_PX = 3f
+    private const val NEAR_SHARE = 3f
 
     /** The band for fitting [quad], whose corners the corner model has placed, in a picture [width] x [height]. */
     fun narrowBandFor(quad: Quad, width: Int, height: Int): Float {
@@ -87,7 +95,7 @@ object QuadRefiner {
      * be found with confidence. [image] should be the still at around 1,000 to 1,600 pixels on its long side: the band and the
      * tolerances are in that picture's pixels. [band] is the search half-width as a share of the picture's diagonal.
      */
-    fun refine(image: LumaImage, quad: Quad, band: Float = BAND): Quad {
+    fun refine(image: LumaImage, quad: Quad, band: Float = BAND, nearPolarity: Boolean = false): Quad {
         val w = image.width
         val h = image.height
         if (w < MIN_SIDE_PX || h < MIN_SIDE_PX) return quad
@@ -105,7 +113,7 @@ object QuadRefiner {
         val lines = Array(4) { side ->
             val a = side * 2
             val b = ((side + 1) % 4) * 2
-            fitSide(blurred, w, h, px[a], px[a + 1], px[b], px[b + 1], cx, cy, bandPx, random)
+            fitSide(blurred, w, h, px[a], px[a + 1], px[b], px[b + 1], cx, cy, bandPx, random, nearPolarity)
                 ?: floatArrayOf(px[a], px[a + 1], px[b], px[b + 1])
         }
         val out = FloatArray(8)
@@ -143,6 +151,7 @@ object QuadRefiner {
         cy: Float,
         band: Float,
         random: java.util.Random,
+        nearPolarity: Boolean,
     ): FloatArray? {
         val dx = bx - ax
         val dy = by - ay
@@ -169,6 +178,12 @@ object QuadRefiner {
         var innerCount = 0
         var outerSum = 0.0
         var outerCount = 0
+        // The few pixels either side of the line itself, for [nearPolarity].
+        val near = maxOf(NEAR_MIN_PX, half / NEAR_SHARE)
+        var nearIn = 0.0
+        var nearInCount = 0
+        var nearOut = 0.0
+        var nearOutCount = 0
         for (station in 0 until STATIONS) {
             val t = FIRST_STATION + (LAST_STATION - FIRST_STATION) * station / (STATIONS - 1)
             val baseX = ax + t * dx
@@ -187,6 +202,14 @@ object QuadRefiner {
             for (k in 1 until steps - 1) row[k] = if (inside[k]) (profile[k + 1] - profile[k - 1]) / 2f else 0f
             for (k in 0 until steps) {
                 if (!inside[k]) continue
+                val s = -half + k
+                if (s >= 1f && s <= near) {
+                    nearIn += profile[k]
+                    nearInCount++
+                } else if (s <= -1f && s >= -near) {
+                    nearOut += profile[k]
+                    nearOutCount++
+                }
                 if (k >= steps / 2) {
                     innerSum += profile[k]
                     innerCount++
@@ -198,7 +221,14 @@ object QuadRefiner {
         }
         // Which way the side steps: towards the page, lighter when the page is lighter than what lies beyond it on average.
         if (innerCount == 0 || outerCount == 0) return null
-        val sign = if (innerSum / innerCount >= outerSum / outerCount) 1f else -1f
+        val nearStep = if (nearInCount > 0 && nearOutCount > 0) nearIn / nearInCount - nearOut / nearOutCount else 0.0
+        val sign = if (nearPolarity && nearStep != 0.0) {
+            if (nearStep > 0) 1f else -1f
+        } else if (innerSum / innerCount >= outerSum / outerCount) {
+            1f
+        } else {
+            -1f
+        }
         val positives = ArrayList<Float>()
         for (row in step) {
             for (k in row.indices) {

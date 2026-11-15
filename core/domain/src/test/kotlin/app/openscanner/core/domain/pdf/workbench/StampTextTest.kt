@@ -18,6 +18,15 @@ class StampTextTest {
     }
 
     @Test
+    fun `text around a page number is written as the person typed it, with no separator added`() {
+        // A chip inserts only its token; the text is the person's. A prefix before the number and a suffix after it come out in the
+        // order they were typed (DT2-021), so "1DT2-BATES" is the template "{page}DT2-BATES", not a bug in the expansion.
+        assertThat(StampTokens.expand("DT2-BATES {page}", values)).isEqualTo("DT2-BATES 3")
+        assertThat(StampTokens.expand("{page}DT2-BATES", values)).isEqualTo("3DT2-BATES")
+        assertThat(StampTokens.expand("{page} DT2-BATES", values)).isEqualTo("3 DT2-BATES")
+    }
+
+    @Test
     fun `a token the template does not know is left as written`() {
         assertThat(StampTokens.expand("Ref {roll} p{page}", values)).isEqualTo("Ref {roll} p3")
     }

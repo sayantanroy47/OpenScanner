@@ -56,8 +56,11 @@ class LedgerViewModel(
     private val deleteFailed = MutableStateFlow(false)
     private val deleting = HashSet<ExpenseId>()
 
-    private fun entriesOf(p: MoneyPeriod): Flow<List<ExpenseEntry>> {
-        val range = p.range(today())
+    /** The day the periods are counted from: today when the ledger opens, and again each time the screen comes back to the front. */
+    private val day = MutableStateFlow(today())
+
+    private fun entriesOf(p: MoneyPeriod, d: LocalDate): Flow<List<ExpenseEntry>> {
+        val range = p.range(d)
         return expenses.observeEntries(range.from, range.to)
     }
 
@@ -65,13 +68,13 @@ class LedgerViewModel(
         period,
         categoryFilter,
         expenses.observeCategories(),
-        period.flatMapLatest { entriesOf(it) },
+        combine(period, day) { p, d -> p to d }.flatMapLatest { (p, d) -> entriesOf(p, d) },
         pendingUndo,
     ) { p, filter, categories, entries, deleted ->
         val visible = entries.filter { filter == null || it.categoryId == filter }
         LedgerUiState(
             period = p,
-            range = p.range(today()),
+            range = p.range(day.value),
             categories = categories,
             categoryFilter = filter,
             entries = visible,
@@ -96,6 +99,14 @@ class LedgerViewModel(
 
     fun pickPeriod(choice: MoneyPeriod) {
         period.value = choice
+    }
+
+    /**
+     * Counts the periods from today again. The screen calls it when it comes back to the front, so a month that ended while the
+     * ledger was away is not still shown as this month (R11b-014).
+     */
+    fun refreshToday() {
+        day.value = today()
     }
 
     /** Narrows the list to one category, or shows every category again for null. */

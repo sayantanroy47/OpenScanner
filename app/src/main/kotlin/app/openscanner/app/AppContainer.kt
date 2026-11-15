@@ -177,6 +177,7 @@ import app.openscanner.core.domain.ocr.OcrBackfill
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrBackfillWorker
 import app.openscanner.core.domain.ocr.OcrJob
+import app.openscanner.core.domain.ocr.ToneReadingPicture
 import app.openscanner.core.domain.ops.BlurOp
 import app.openscanner.core.domain.ops.ColorDropoutOp
 import app.openscanner.core.domain.ops.DewarpOp
@@ -723,6 +724,8 @@ class AppContainer(
             dispatchers = dispatchers,
             languageTags = ::recognitionLanguages,
             enabled = ::recognitionEnabled,
+            // A Black & White page is read from its tone picture, not its threshold (R4 OCRSRC).
+            readingPicture = ToneReadingPicture(renderPipeline),
         )
     }
 
@@ -910,7 +913,8 @@ class AppContainer(
         ProactiveInsights(proactiveStore, dispatchers) { words ->
             // Fifty hits is enough to rank a "See also" list of five; the search is asked for the words, not for the library.
             val hits = searchProvider.search(words, limit = 50).getOrNull().orEmpty()
-            hits.mapTo(HashSet()) { DocumentId(it.documentId) }
+            // The index keeps the words of a document that went to Trash, so each hit is asked whether it is still live (R09a-011).
+            liveDocumentIds(hits.map { it.documentId }) { id -> documentRepository.document(id)?.isTrashed == false }
         }
     }
 
@@ -1633,6 +1637,8 @@ class AppContainer(
             clock = SystemLockClock,
             biometricAvailable = { BiometricPrompting.canUse(application) },
             scope = applicationScope,
+            // The home widget draws titles and covers that the lock decides whether to show, so it redraws when the lock changes (R12a-012).
+            onLockChanged = { applicationScope.launch { WidgetUpdates.libraryChanged(application) } },
         )
     }
 
@@ -1940,6 +1946,8 @@ class AppContainer(
         }
         applicationScope.launch {
             runCatching { capturePersistence.reconcileAtStartup() }
+            // Voice-note recordings a death left without a note are removed (R14a-017).
+            runCatching { noteRepository.sweepOrphanRecordings() }
             // The export of a scan returned to another app by URI and not kept was left for the caller to read; it goes now.
             runCatching { fileStore.sweepOrphanExports { documentRepository.allDocumentIds().map { it.value }.toSet() } }
             // Staged import copies whose work never ran (a death between staging and queueing) are not reclaimed by anything
@@ -2002,4 +2010,17 @@ class AppContainer(
             CameraXFacade.warm(application)
         }
     }
+}
+
+/**
+ * The documents among [hitIds] that are still live, in the order the search gave them (R09a-011). The full-text index keeps the words of a
+ * document that went to Trash, so a "See also" list asks each hit whether it is live: a trashed or purged document is never offered.
+ */
+internal suspend fun liveDocumentIds(hitIds: Collection<String>, isLive: suspend (DocumentId) -> Boolean): Set<DocumentId> {
+    val live = LinkedHashSet<DocumentId>()
+    for (id in hitIds.distinct()) {
+        val documentId = DocumentId(id)
+        if (isLive(documentId)) live += documentId
+    }
+    return live
 }

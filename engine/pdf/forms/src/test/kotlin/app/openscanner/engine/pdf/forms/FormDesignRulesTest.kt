@@ -193,4 +193,18 @@ class FormDesignRulesTest {
         assertThat(spec.options).containsExactly(FormFieldOption("Apple", "apple"))
         assertThat(spec.flags()).isEqualTo(PdfFormField.FLAG_MULTI_SELECT)
     }
+
+    @Test
+    fun `a field's spec keeps the field's default value, so an undo does not erase it`() {
+        val field = PdfFormField(
+            id = 4,
+            page = 0,
+            name = "colour",
+            type = app.openscanner.engine.pdf.form.FormFieldType.TEXT,
+            rect = inside,
+            value = "typed by a person",
+            defaultValue = "Blue",
+        )
+        assertThat(FormFieldSpec.of(field).defaultValue).isEqualTo("Blue")
+    }
 }

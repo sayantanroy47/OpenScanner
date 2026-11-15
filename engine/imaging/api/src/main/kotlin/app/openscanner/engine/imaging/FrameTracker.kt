@@ -71,6 +71,8 @@ class TrackedDetector(
 
     override suspend fun detectStill(frame: LumaImage): Detection = inner.detectStill(frame)
 
+    override fun stillSpread(quad: Quad): Float? = inner.stillSpread(quad)
+
     override fun reset() {
         tracker.clear()
         last = null

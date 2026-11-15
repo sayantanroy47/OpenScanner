@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -189,11 +190,24 @@ class TrashViewModel(
                 }
                 TrashConfirm.Empty -> {
                     val before = state.value.entries.size
-                    val count = writeOr("TrashViewModel.empty", fallback = 0) { trash.emptyTrash() }
-                    if (count == 0 && before > 0) {
-                        notify(TrashNotice.Kind.EMPTY_FAILED, title = "", count = 0)
+                    // A failure part-way still removed some things, so the count is what is no longer listed, not zero.
+                    val count = writeOr("TrashViewModel.empty", fallback = null) { trash.emptyTrash() }
+                    if (count != null) {
+                        if (count == 0 && before > 0) {
+                            notify(TrashNotice.Kind.EMPTY_FAILED, title = "", count = 0)
+                        } else {
+                            notify(TrashNotice.Kind.EMPTIED, title = "", count = count)
+                        }
                     } else {
-                        notify(TrashNotice.Kind.EMPTIED, title = "", count = count)
+                        val left = writeOr("TrashViewModel.empty_count", fallback = before) {
+                            trash.observeEntries().first().size
+                        }
+                        val removed = (before - left).coerceAtLeast(0)
+                        if (removed > 0) {
+                            notify(TrashNotice.Kind.EMPTIED, title = "", count = removed)
+                        } else {
+                            notify(TrashNotice.Kind.EMPTY_FAILED, title = "", count = 0)
+                        }
                     }
                 }
             }

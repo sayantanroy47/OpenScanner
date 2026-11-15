@@ -78,7 +78,14 @@ object PdfTrim {
  * the page is blank or cannot be drawn: such a page is shown whole. The viewer and the tools both find boxes this way.
  */
 suspend fun PdfDocument.trimBoxOf(page: Int): PdfRect? {
-    val size = runCatching { pageSize(page) }.getOrNull() ?: return null
+    // Cancellation is passed on here too, as it is for the render below: a cancelled caller must not be shown a page as having no box.
+    val size = try {
+        pageSize(page)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failed: Exception) {
+        return null
+    }
     val scale = PdfTrim.DETECT_SCALE
     val width = kotlin.math.ceil(size.width * scale).toInt().coerceAtLeast(1)
     val height = kotlin.math.ceil(size.height * scale).toInt().coerceAtLeast(1)

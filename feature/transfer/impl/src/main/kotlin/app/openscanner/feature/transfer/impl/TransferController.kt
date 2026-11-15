@@ -68,6 +68,8 @@ sealed interface TransferPhase {
         val fingerprint: String,
         val offered: List<String>,
         val downloads: Int,
+        /** How many of the chosen documents could not be made ready, so are not offered: the rest still are, and the screen says so. */
+        val skipped: Int = 0,
     ) : TransferPhase
 
     /** It ended, and why. The person can start again. */
@@ -185,6 +187,7 @@ internal class TransferController(
                     fingerprint = server.endpoint.fingerprint,
                     offered = offers.map { it.title },
                     downloads = 0,
+                    skipped = documents.size - offers.size,
                 )
             }
         } finally {

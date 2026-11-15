@@ -78,4 +78,14 @@ class OutlineCheckTest {
         assertThat(OutlineCheck.score(0.01f, 1f, 1f)).isLessThan(OutlineCheck.score(0.01f, 0.5f, 0.2f))
         assertThat(OutlineCheck.cornerMove(quad(truth), quad(truth), w, h)).isEqualTo(0f)
     }
+
+    @Test
+    fun a_clean_page_is_doubtful_when_the_first_look_disagreed_with_itself() {
+        val page = quad(truth)
+        val still = scene()
+        assertThat(OutlineCheck.isDoubtful(still, page, page, page, firstSpread = 0.005f)).isFalse()
+        assertThat(OutlineCheck.isDoubtful(still, page, page, page, firstSpread = OutlineCheck.SPREAD_LIMIT * 2)).isTrue()
+        assertThat(OutlineCheck.isDoubtful(still, page, page, page, firstSpread = null)).isFalse()
+    }
 }
+

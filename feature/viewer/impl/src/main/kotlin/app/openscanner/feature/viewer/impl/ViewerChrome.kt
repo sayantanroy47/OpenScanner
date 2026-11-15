@@ -45,6 +45,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -361,11 +362,14 @@ fun ChromeBottom(
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    // At 200 % font the zoom and the fit chip take most of the row: the page number may wrap onto a second line rather
+                    // than be cut off ("Page 12 of" with the total gone).
                     Text(
                         text = pageIndicator(state),
                         style = AppType.pageCounter,
                         color = OsTheme.colors.ink,
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
@@ -747,7 +751,8 @@ private fun ThumbnailGrid(
 
 @Composable
 private fun GoToField(missing: Boolean, onAction: (PdfViewerAction) -> Unit) {
-    var text by remember { mutableStateOf("") }
+    // Kept across a rotation: a page number typed and then turned by the device is not lost (a page label is not a secret).
+    var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val submit = {
         focus.clearFocus()
@@ -888,7 +893,8 @@ private val TITLE_STYLE = AppType.sheetTitle
 /** The smallest the viewer's file name steps down to before it is cut (D3-012). */
 private val TITLE_MIN_SIZE = 13.sp
 private val BODY_STYLE = AppType.sheetBody.copy(textAlign = TextAlign.Start)
-private val SCRUBBER_HEIGHT: Dp = 28.dp
+// A touch target: the scrubber is a slider, so it keeps the 48 dp minimum a control has (28 dp was too thin to hit on a phone).
+private val SCRUBBER_HEIGHT: Dp = 48.dp
 private val PANEL_MAX_HEIGHT: Dp = 480.dp
 private val TRACK_STROKE: Dp = 2.dp
 private val KNOB_RADIUS: Dp = 6.dp

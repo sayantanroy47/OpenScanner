@@ -97,10 +97,11 @@ class ViewerToolsViewModelTest {
         Dispatchers.resetMain()
     }
 
+    /** The model with a tool sheet open, as the screen has it when a tool is in use: the copy is opened for that sheet. */
     private fun viewModel(
         document: PdfDocument? = TextDocument(listOf("Alpha beta gamma. Delta epsilon.", "Zeta eta theta")),
         file: File? = existing,
-    ) = ViewerToolsViewModel(id, FixedLibrary(file), FixedEngine(document), TestDispatchers(eager = true))
+    ) = ViewerToolsViewModel(id, FixedLibrary(file), FixedEngine(document), TestDispatchers(eager = true)).also { it.toolOpened() }
 
     @Test
     fun the_reflow_text_is_read_for_every_page_and_marked_ready() = runBlocking {
@@ -138,6 +139,7 @@ class ViewerToolsViewModelTest {
             LockedEngine(TextDocument(listOf("Alpha beta gamma.")), secret = "secret"),
             TestDispatchers(eager = true),
         )
+        model.toolOpened()
         // Without the password the tools cannot read the file, and say so.
         assertThat(model.state.value.failure).isEqualTo(ViewerFailure.PASSWORD)
 

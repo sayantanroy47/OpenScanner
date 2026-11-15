@@ -14,6 +14,7 @@ import app.openscanner.engine.imaging.LumaImage
 import app.openscanner.engine.imaging.OutlineCheck
 import app.openscanner.engine.imaging.OutlineRescue
 import app.openscanner.engine.imaging.OutlineShape
+import app.openscanner.engine.imaging.PageBorder
 import app.openscanner.engine.imaging.QuadRefiner
 import app.openscanner.engine.imaging.StillColour
 import app.openscanner.engine.imaging.shrunkTo
@@ -92,6 +93,13 @@ object StillOutline {
 
     private const val MIN_CROP = 32
 
+    /**
+     * Pages that fill less of the picture than this get the fit's and EdgeSnap's polarity read at the line (S9). Held out, on pages under
+     * a quarter of the frame: SmartDoc wrong outlines 13.0 % -> 9.7 % from the fit alone (8 better, 1 worse); on all pages the line of a
+     * large page is less exact and Mendeley's tilt over 2 degrees went 28.9 % -> 29.5 %, so large pages keep the band's halves.
+     */
+    const val SMALL_PAGE = 0.25f
+
     /** The rescue's crops: their size as a share of the still, and where each starts (S3). */
     private const val VIEW_SHARE = 0.7f
     private val VIEW_ORIGINS = listOf(0f to 0f, 0.3f to 0f, 0f to 0.3f, 0.3f to 0.3f, 0.15f to 0.15f)
@@ -106,7 +114,8 @@ object StillOutline {
     suspend fun detect(registry: DetectorRegistry, still: LumaImage, hints: DetectionHints): Detection? {
         val small = still.shrunkTo(DETECTION_EDGE)
         val found = registry.detectStill(small, hints).takeIf { it.isUsable } ?: return null
-        val quad = EdgeSnap.snap(still, rescuedSteps(registry, still, found.quad, small).third)
+        val quad = onPaperEdges(still, rescuedSteps(registry, still, found.quad, small))
+        if (PageBorder.runsToBorder(still, quad)) return found.copy(quad = Quad.FULL)
         return found.copy(quad = quad).takeIf { OutlineShape.isPlausible(quad, still.width, still.height) }
     }
 
@@ -127,7 +136,7 @@ object StillOutline {
      * of what lies beyond the page is kept along it. An answer with no shape a page can have ([OutlineShape]) gives [quad] back.
      */
     suspend fun refine(registry: DetectorRegistry?, still: LumaImage, quad: Quad, small: LumaImage? = null): Quad {
-        val snapped = EdgeSnap.snap(still, refineSteps(registry, still, quad, small).third)
+        val snapped = onPaperEdges(still, refineSteps(registry, still, quad, small))
         return snapped.takeIf { OutlineShape.isPlausible(it, still.width, still.height) } ?: quad
     }
 
@@ -135,9 +144,13 @@ object StillOutline {
      * [refine], and whether the outline is probably not the page ([OutlineCheck], S1-D02): a wrong object, a second document,
      * a page half missed. A doubtful outline should open the crop check with its corners to fix rather than be taken as it is.
      *
-     * The outline is judged as fitted, which is what the check was measured on, and then put on the paper's edges ([EdgeSnap]). An
+     * The outline is judged as fitted, which is what the check was measured on, and then put on the paper's edges ([EdgeSnap]). When
+     * [quad] is the first look's answer, how far that look's candidates disagreed ([DetectorRegistry.stillSpread]) is part of the
+     * judgement (S8): held out, it lifts the share of wrong outlines flagged from 27 % to 75 % on Mendeley and 39 % to 74 % on SmartDoc. An
      * outline with no shape a page can have ([OutlineShape]: a sliver, a crossed or a tiny one) is never offered: the answer is the
      * whole picture, marked doubtful, so the crop check opens on it and says that no page edge was found (S7, D5's shadow_hand_b).
+     * When the page runs to the picture's border on every side ([PageBorder]: a scan, a page photographed close) the outline lies on
+     * print, and the answer is the whole picture, not doubtful (S10): cutting print or turning a level page is the worse outcome.
      */
     suspend fun refineChecked(
         registry: DetectorRegistry?,
@@ -145,9 +158,14 @@ object StillOutline {
         quad: Quad,
         small: LumaImage? = null,
     ): CheckedOutline {
-        val (found, placed, fitted) = rescuedSteps(registry, still, quad, small)
-        val doubtful = OutlineCheck.isDoubtful(still, found, placed, fitted)
-        val snapped = EdgeSnap.snap(still, fitted)
+        // The first look's own disagreement, read before the look again inside the still replaces what the detector remembers.
+        val spread = registry?.stillSpread(quad)
+        val steps = rescuedSteps(registry, still, quad, small)
+        val (found, placed, fitted) = steps
+        val doubtful = OutlineCheck.isDoubtful(still, found, placed, fitted, spread)
+        val snapped = onPaperEdges(still, steps)
+        // The page runs to the border on every side: the outline is on print, and the picture itself is the page (S10).
+        if (PageBorder.runsToBorder(still, snapped)) return CheckedOutline(Quad.FULL, doubtful = false)
         if (!OutlineShape.isPlausible(snapped, still.width, still.height)) return CheckedOutline(Quad.FULL, doubtful = true)
         return CheckedOutline(snapped, doubtful)
     }
@@ -193,7 +211,7 @@ object StillOutline {
         for (offer in OutlineRescue.bestOffers(look, offers)) {
             val start = OutlineRescue.quad(offer, view.width, view.height)
             val placed = registry.refineCorners(view, start)?.takeIf { it.isConvexOutline() } ?: start
-            val fitted = QuadRefiner.refine(still, placed, QuadRefiner.narrowBandFor(placed, still.width, still.height))
+            val fitted = fitPlaced(still, placed)
             if (!fitted.isConvexOutline() || sameOutline(fitted, steps.third)) continue
             val there = evidence.of(OutlineRescue.pixels(fitted, evidence.width, evidence.height)) ?: continue
             val gain = OutlineRescue.gain(there, here)
@@ -203,6 +221,35 @@ object StillOutline {
             }
         }
         return best
+    }
+
+    /**
+     * [placed] (the corner model's outline) fitted to the still's edges in the narrow band. On a page that fills under [SMALL_PAGE] of
+     * the frame the fit reads which way the paper steps from the few pixels either side of the placed line ([QuadRefiner.refine]'s
+     * nearPolarity, S9): read from the band's halves, a narrow margin with print up to it looked darker than a light table, and the
+     * side was fitted to the print block's edge, 2-5 % inside the paper.
+     */
+    private fun fitPlaced(still: LumaImage, placed: Quad): Quad = QuadRefiner.refine(
+        still,
+        placed,
+        QuadRefiner.narrowBandFor(placed, still.width, still.height),
+        nearPolarity = isSmallPage(placed),
+    )
+
+    /** The fitted outline of [steps] put on the paper's edges ([EdgeSnap]), reading the paper's step at the line as the fit did. */
+    private fun onPaperEdges(still: LumaImage, steps: Triple<Quad, Quad?, Quad>): Quad =
+        EdgeSnap.snap(still, steps.third, nearPolarity = steps.second != null && isSmallPage(steps.third))
+
+    /** True when [quad] covers under [SMALL_PAGE] of the picture. */
+    internal fun isSmallPage(quad: Quad): Boolean {
+        val p = quad.points
+        var sum = 0f
+        for (i in 0 until 4) {
+            val a = p[i]
+            val b = p[(i + 1) % 4]
+            sum += a.x * b.y - b.x * a.y
+        }
+        return kotlin.math.abs(sum) / 2f < SMALL_PAGE
     }
 
     /** The detector's answers on five crops of [still], each [VIEW_SHARE] of its size, in fractions of [still]. */
@@ -241,7 +288,7 @@ object StillOutline {
         val found = registry?.let { redetect(it, still, quad) } ?: quad
         val placed = registry?.refineCorners(small ?: still.shrunkTo(DETECTION_EDGE), found)?.takeIf { it.isConvexOutline() }
         val fitted = if (placed != null) {
-            QuadRefiner.refine(still, placed, QuadRefiner.narrowBandFor(placed, still.width, still.height))
+            fitPlaced(still, placed)
         } else {
             QuadRefiner.refine(still, found)
         }
@@ -252,6 +299,10 @@ object StillOutline {
      * The page found again in [still] cropped to [quad]'s box grown by [REDETECT_GROW] of its size on each side, back in
      * fractions of [still]; null when the box is too small or nothing usable is found there. Measured with the corner model
      * and the narrow fit after it (held out): Mendeley pages tilted over 2 degrees 34.0 % -> 30.4 %, SmartDoc 7.9 % -> 3.7 %.
+     *
+     * The look again is judged by the page mask as the first one is ([DetectorRegistry.detectStill], S8): with page_corners_v3 alone
+     * it replaced the mask's better first outline. With page_mask_v2 judging both (held out, against the first look only): Mendeley
+     * tilted over 2 degrees 31.8 % -> 28.9 %, over 4 degrees 21.0 % -> 17.7 %; SmartDoc outlines wrong 14.4 % -> 13.0 %.
      */
     private suspend fun redetect(registry: DetectorRegistry, still: LumaImage, quad: Quad): Quad? {
         val w = still.width
@@ -269,7 +320,7 @@ object StillOutline {
         val ch = y1 - y0
         val crop = ByteArray(cw * ch)
         for (y in 0 until ch) System.arraycopy(still.luminance, (y0 + y) * w + x0, crop, y * cw, cw)
-        val again = registry.detectUntracked(LumaImage(cw, ch, crop).shrunkTo(DETECTION_EDGE)).takeIf { it.isUsable }
+        val again = registry.detectStill(LumaImage(cw, ch, crop).shrunkTo(DETECTION_EDGE)).takeIf { it.isUsable }
             ?: return null
         val p = again.quad.points.map { Point((it.x * cw + x0) / w, (it.y * ch + y0) / h) }
         return Quad(p[0], p[1], p[2], p[3]).takeIf { it.isConvexOutline() }

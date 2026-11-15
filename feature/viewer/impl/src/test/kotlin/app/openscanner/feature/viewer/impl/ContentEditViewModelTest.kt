@@ -14,6 +14,7 @@ import app.openscanner.engine.pdf.PdfRgb
 import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.core.domain.pdf.ContentEditOutcome
+import app.openscanner.core.domain.pdf.PdfToolActions
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -54,7 +55,38 @@ class ContentEditViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun model() = ContentEditViewModel(id, library, tools, engine)
+    private val recovery = FileAnnotationRecovery(kotlin.io.path.createTempDirectory("recovery").toFile())
+
+    private fun model() = ContentEditViewModel(id, library, tools, engine, recovery)
+
+    @Test
+    fun `a_queued_text_edit_comes_back_when_the_editor_opens_again_after_the_process_was_killed`() {
+        val first = model()
+        first.onAction(ContentEditAction.Tap(20f, 30f))
+        first.onAction(ContentEditAction.SetDraftText("Hi there"))
+        first.onAction(ContentEditAction.QueueText)
+
+        val second = model()
+
+        assertThat(second.state.value.queued).hasSize(1)
+        assertThat((second.state.value.queued.single() as PendingEdit.AddText).text).isEqualTo("Hi there")
+        assertThat(second.state.value.restoredNotKept).isEqualTo(0)
+    }
+
+    @Test
+    fun `a_picture_queued_when_the_editor_closed_is_not_put_back_and_the_person_is_told`() {
+        val first = model()
+        first.onAction(ContentEditAction.SetMode(ContentEditMode.ADD_IMAGE))
+        first.onAction(ContentEditAction.Tap(20f, 30f))
+        first.onAction(ContentEditAction.PickImage(sample))
+
+        val second = model()
+        assertThat(second.state.value.queued).isEmpty()
+        assertThat(second.state.value.restoredNotKept).isEqualTo(1)
+
+        second.onAction(ContentEditAction.DismissMessage)
+        assertThat(second.state.value.restoredNotKept).isEqualTo(0)
+    }
 
     /** A model open on page 0 with the given pictures, ready to be tapped. */
     private fun readyModel(vararg pictures: app.openscanner.engine.pdf.PdfImageInfo): ContentEditViewModel {
@@ -192,6 +224,28 @@ class ContentEditViewModelTest {
         assertThat(model.state.value.pageIndex).isEqualTo(0)
     }
 
+    @Test
+    fun `the page switcher is free again once a page has been read, even when the page does not exist`() {
+        val model = model()
+
+        model.onAction(ContentEditAction.ShowPage(1))
+        assertThat(model.state.value.pageIndex).isEqualTo(1)
+        assertThat(model.state.value.pageLoading).isFalse()
+
+        model.onAction(ContentEditAction.ShowPage(5))
+        assertThat(model.state.value.pageLoading).isFalse()
+    }
+
+    @Test
+    fun `a page that cannot be drawn says so, and its lines can still be edited`() {
+        engine.drawable = false
+        val model = model()
+
+        assertThat(model.state.value.page).isNull()
+        assertThat(model.state.value.errorKey).isEqualTo(PdfToolActions.REASON_UNREADABLE)
+        assertThat(model.state.value.lines.map { it.text }).containsExactly("Hello", "World", "Empty").inOrder()
+    }
+
     // ------------------------------------------------------------------ taps and modes
 
     @Test
@@ -314,6 +368,65 @@ class ContentEditViewModelTest {
         assertThat(queued.y).isEqualTo(34f)
         assertThat(model.state.value.draftText).isEmpty()
         assertThat(model.state.value.placeX).isNull()
+    }
+
+    @Test
+    fun `typed text at a chosen place is an unsaved change, and Save saves it without Add to changes`() {
+        // DT5-A5-03: the person tapped the page and typed; Save stayed off, and leaving dropped the text without a word.
+        val model = model()
+        model.onAction(ContentEditAction.Tap(12f, 34f))
+        assertThat(model.state.value.hasDraft).isFalse()
+        model.onAction(ContentEditAction.SetDraftText("Signed"))
+
+        assertThat(model.state.value.hasDraft).isTrue()
+        assertThat(model.state.value.unsavedCount).isEqualTo(1)
+
+        model.onAction(ContentEditAction.Save(font))
+
+        val (_, edits) = tools.contentCalls.single()
+        val added = edits.single() as PdfContentEdit.AddText
+        assertThat(added.text).isEqualTo("Signed")
+        assertThat(added.x).isEqualTo(12f)
+        assertThat(added.y).isEqualTo(34f)
+        assertThat(model.state.value.hasDraft).isFalse()
+    }
+
+    @Test
+    fun `typed text with no place is not a change`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetDraftText("Signed"))
+
+        assertThat(model.state.value.hasDraft).isFalse()
+        assertThat(model.state.value.unsavedCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `a selected line is a change only once its text was changed, and Save takes the change`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.EDIT_TEXT))
+        model.onAction(ContentEditAction.Tap(30f, 25f))
+        assertThat(model.state.value.hasDraft).isFalse()
+
+        model.onAction(ContentEditAction.SetDraftText("Hi"))
+        assertThat(model.state.value.hasDraft).isTrue()
+
+        model.onAction(ContentEditAction.Save(font))
+
+        val (_, edits) = tools.contentCalls.single()
+        assertThat((edits.single() as PdfContentEdit.ReplaceTextRun).text).isEqualTo("Hi")
+    }
+
+    @Test
+    fun `a draft that cannot be queued is not saved, and says why`() {
+        val model = model()
+        model.onAction(ContentEditAction.SetMode(ContentEditMode.EDIT_TEXT))
+        model.onAction(ContentEditAction.Tap(10f, 55f))
+        model.onAction(ContentEditAction.SetDraftText("x"))
+
+        model.onAction(ContentEditAction.Save(font))
+
+        assertThat(tools.contentCalls).isEmpty()
+        assertThat(model.state.value.errorKey).isEqualTo(ContentEditViewModel.REASON_NO_ROOM)
     }
 
     @Test

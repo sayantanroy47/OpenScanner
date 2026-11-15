@@ -57,6 +57,14 @@ class MicrosoftFilesTest {
         )
     }
 
+    @Test
+    fun aNameOneDriveRefusesIsWrittenUnderItsStorableForm() {
+        assertThat(MicrosoftFiles.storableName("Invoice: March?.pdf")).isEqualTo("Invoice- March-.pdf")
+        assertThat(MicrosoftFiles.storableName("Scan. ")).isEqualTo("Scan")
+        assertThat(MicrosoftFiles.storableName(":*?")).isEqualTo("---")
+        assertThat(MicrosoftFiles.storableName("")).isEqualTo("Scan")
+    }
+
     @After
     fun stop() = server.close()
 

@@ -220,6 +220,23 @@ class SlackDestinationTest {
     }
 
     @Test
+    fun aShareSlackAsksToWaitForIsSharedOnRetryWithoutUploadingTheBytesAgain() = runTest {
+        val destination = connect()
+        server.fault(times = 1, matches = { it.path == "/api/files.completeUploadExternal" }) {
+            FakeSlackServer.Response(200, mapOf("Retry-After" to "3"), """{"ok":false,"error":"ratelimited"}""")
+        }
+        val file = file("scan.pdf", ByteArray(3000) { 4 })
+
+        val first = destination.upload(request(file))
+        val second = destination.upload(request(file))
+
+        assertThat(first).isEqualTo(UploadResult.Retry(SlackReasons.RATE_LIMITED, 3_000L))
+        assertThat(second).isInstanceOf(UploadResult.Stored::class.java)
+        assertThat(server.requestsTo("/api/files.getUploadURLExternal")).hasSize(1)
+        assertThat(server.shares).hasSize(1)
+    }
+
+    @Test
     fun aRevokedTokenAtUploadNeedsSignInAgain() = runTest {
         val destination = connect()
         server.validTokens.clear()

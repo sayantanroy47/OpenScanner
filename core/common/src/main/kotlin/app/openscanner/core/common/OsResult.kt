@@ -91,3 +91,16 @@ class OsException(val error: OsError) : Exception(error.messageKey)
 
 /** `Result`-style helpers for the common `null`-means-missing case. */
 fun <T : Any> T?.orNotFound(): OsResult<T> = this?.let { OsResult.success(it) } ?: OsResult.failure(OsError.NotFound)
+
+/**
+ * `runCatching` for a block that may suspend: a cancellation propagates instead of becoming a failure, so a cancelled coroutine neither
+ * goes on to write as though nothing had happened nor reports its own cancel as an error. Every other throwable becomes a failure, as
+ * with [runCatching].
+ */
+inline fun <T> catchingUnlessCancelled(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (cancellation: CancellationException) {
+    throw cancellation
+} catch (failure: Throwable) {
+    Result.failure(failure)
+}

@@ -79,6 +79,22 @@ object EntityFinder {
         return if (shown.trimStart().startsWith("+")) "+$digits" else digits
     }
 
+    /**
+     * The end of a number that spans [start] until [end] of [text], cut before a house number that a street address begins with: a
+     * number written `+44 20 7946 0958 12 Baker Street` ends before `12`. Only a house number of one to three digits is cut, so a
+     * four-digit group of a number before a street name (`020 7946 0958 Baker Street`) is kept.
+     */
+    internal fun cutBeforeStreet(text: String, start: Int, end: Int): Int {
+        val house = STREET.findAll(text).firstOrNull { match ->
+            match.range.first in (start + 1) until end && match.value.takeWhile { it.isDigit() }.length <= HOUSE_NUMBER_DIGITS
+        } ?: return end
+        var cut = house.range.first
+        while (cut > start && text[cut - 1].isWhitespace()) cut--
+        return cut
+    }
+
+    private const val HOUSE_NUMBER_DIGITS = 3
+
     /** A web address with a scheme: a link without one is opened as `https`. */
     fun webAddress(raw: String): String = when {
         raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
@@ -143,7 +159,7 @@ object EntityFinder {
     private val LABELLED_AMOUNT = Regex(
         """(?iu)(?<!\p{L})(?:grand\s+total|sub\s?total|total\s+(?:due|amount|payable)|amount\s+due|balance\s+due|total|""" +
             """summe|gesamtbetrag|gesamt|betrag|montant\s+(?:total|dû|du)|total\s+à\s+payer|montant|totale|importe\s+total|importe|""" +
-            """total\s+a\s+pagar|suma|somme|to\s+pay)(?!\p{L})[^\n\d]{0,12}(\d{1,3}(?:[.,' \u00A0]\d{3})*[.,]\d{2})(?!\d|[.,]\d)""",
+            """total\s+a\s+pagar|suma|somme|to\s+pay)(?!\p{L})[^\n\d]{0,12}(\d+(?:[.,' \u00A0]\d{3})*[.,]\d{2})(?!\d|[.,]\d)""",
     )
 
     /**

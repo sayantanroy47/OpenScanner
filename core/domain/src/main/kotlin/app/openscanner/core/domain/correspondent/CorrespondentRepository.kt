@@ -66,7 +66,7 @@ class CorrespondentRepository(
     suspend fun findByName(name: String): CorrespondentRef? = withContext(dispatchers.io) {
         val key = CorrespondentKey.of(name)
         if (key.isEmpty()) return@withContext null
-        dao.byKey(key)?.let { CorrespondentRef(it.id, it.name) }
+        byNameKey(name, key)?.let { CorrespondentRef(it.id, it.name) }
     }
 
     /** The correspondent with an exact IBAN or tax ID, or null. */
@@ -83,7 +83,7 @@ class CorrespondentRepository(
         val displayName = name.trim().take(MAX_NAME)
         val key = CorrespondentKey.of(displayName)
         if (key.isEmpty()) return@withContext null
-        val existing = dao.byKey(key)
+        val existing = byNameKey(displayName, key)
         if (existing != null) {
             if ((existing.taxId == null && taxId != null) || (existing.iban == null && iban != null)) {
                 dao.setIdentifiers(existing.id, existing.taxId ?: taxId, existing.iban ?: iban)
@@ -105,7 +105,7 @@ class CorrespondentRepository(
         } catch (clash: Exception) {
             // Two accepts can both read no correspondent and both insert: the unique key on the match key refuses the second. The row that
             // won is the correspondent, so it is read back and used; if there is no such row, the failure was something else.
-            val winner = dao.byKey(key) ?: throw clash
+            val winner = byNameKey(displayName, key) ?: throw clash
             if ((winner.taxId == null && taxId != null) || (winner.iban == null && iban != null)) {
                 dao.setIdentifiers(winner.id, winner.taxId ?: taxId, winner.iban ?: iban)
             }
@@ -113,6 +113,13 @@ class CorrespondentRepository(
         }
         CorrespondentRef(row.id, row.name)
     }
+
+    /**
+     * The row a name matches: the one with its key, or one stored under the key the name had before diacritics were folded
+     * ([CorrespondentKey.legacyOf]), which an earlier build wrote and which this build must still find.
+     */
+    private suspend fun byNameKey(name: String, key: String): CorrespondentEntity? =
+        dao.byKey(key) ?: CorrespondentKey.legacyOf(name).takeIf { it.isNotEmpty() && it != key }?.let { dao.byKey(it) }
 
     /** Puts [documentId] under [correspondentId], or takes it off for null. Writes nothing else on the document. */
     suspend fun assign(documentId: DocumentId, correspondentId: String?) = withContext(dispatchers.io) {

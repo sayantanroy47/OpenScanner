@@ -175,7 +175,7 @@ class PdfToImages(
             page.encodedBytes(options.format.compressFormat(), options.quality.coerceIn(1, 100))
         }
         // The picture says the resolution it was drawn at, so it prints at the page's own size.
-        return withResolution(encoded, options.dpi)
+        return withResolution(encoded, drawnDpi(pages, index, options.dpi, MAX_LONG_EDGE_PX, page))
     }
 
     /**

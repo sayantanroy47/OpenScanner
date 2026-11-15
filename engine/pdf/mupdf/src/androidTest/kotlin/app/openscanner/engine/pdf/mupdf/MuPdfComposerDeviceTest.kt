@@ -55,7 +55,7 @@ class MuPdfComposerDeviceTest {
     }
 
     /** A PDF of [pages] scan pages carrying the known JPEG, written by the same writer the app uses for scans. */
-    private fun scanPdf(name: String, pages: Int): File {
+    private suspend fun scanPdf(name: String, pages: Int): File {
         val target = File(folder, name)
         val page = PdfPageImage.Jpeg(bytes = grey, widthPx = 64, heightPx = 64, widthPt = 612f, heightPt = 792f, components = 1)
         val result = exporter.write(target.absolutePath, title = name, pages = List(pages) { page })

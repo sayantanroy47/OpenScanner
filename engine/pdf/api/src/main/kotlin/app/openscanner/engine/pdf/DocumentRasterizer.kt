@@ -36,6 +36,12 @@ interface DocumentRasterizer {
      */
     suspend fun <T> withPages(file: File, block: suspend (PageRenderer) -> T): T =
         block(PageRenderer { index, dpi, maxLongEdgePx -> render(file, index, dpi, maxLongEdgePx) })
+
+    /**
+     * [withPages] for a file that needs [password] to open (R10c-011); the password is used to open the file and not kept. A renderer
+     * whose file does not open draws every page as null. A rasterizer without passwords keeps this default, which opens without one.
+     */
+    suspend fun <T> withPages(file: File, password: String?, block: suspend (PageRenderer) -> T): T = withPages(file, block)
 }
 
 /** Draws pages of one file that [DocumentRasterizer.withPages] holds; the same contract as [DocumentRasterizer.render]. */

@@ -29,8 +29,11 @@ class DueReminderWorkerTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val shown = mutableListOf<ReminderData>()
 
-    private fun run(input: Data, store: ProactiveStore? = null): ListenableWorker.Result {
-        val notifier = DueReminderNotifier { shown += it }
+    private fun run(input: Data, store: ProactiveStore? = null, posted: Boolean = true): ListenableWorker.Result {
+        val notifier = DueReminderNotifier {
+            shown += it
+            posted
+        }
         val factory = object : WorkerFactory() {
             override fun createWorker(
                 appContext: Context,
@@ -115,6 +118,30 @@ class DueReminderWorkerTest {
 
         assertThat(store.due.single().state).isEqualTo(DueState.FIRED)
         assertThat(store.due.single().reminderAt).isNull()
+    }
+
+    @Test
+    fun a_reminder_the_phone_did_not_post_is_not_marked_fired() {
+        // Notifications denied: the person was never told, so the list must keep reading "reminder set" (R15a-008).
+        val store = FakeProactiveStore()
+        store.due += DueRecord(
+            id = 7L,
+            documentId = DocumentId("d1"),
+            kind = DueKind.DUE,
+            date = LocalDate.of(2026, 11, 1),
+            literal = "1 Nov",
+            pageIndex = 0,
+            confidence = 1f,
+            state = DueState.REMINDER_SET,
+            reminderAt = 1L,
+        )
+
+        val result = run(input(), store, posted = false)
+
+        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(shown).hasSize(1)
+        assertThat(store.due.single().state).isEqualTo(DueState.REMINDER_SET)
+        assertThat(store.due.single().reminderAt).isEqualTo(1L)
     }
 
     @Test

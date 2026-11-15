@@ -51,6 +51,15 @@ data class SearchUi(
     val stopped: Boolean = false,
 )
 
+/** A Fill & Sign problem with the file the person is told about until they dismiss it (R07b-012, R07b-013). */
+enum class FillNotice {
+    /** The screen stopped, or was left, with values that could not be written to the file; they are still on screen. */
+    NOT_SAVED,
+
+    /** A flatten could not replace the file; the screen was read again from the file, which is unchanged. */
+    FLATTEN_REFUSED,
+}
+
 /** The panels that slide up over the pages. */
 enum class ViewerPanel {
     OUTLINE,
@@ -159,6 +168,10 @@ data class PdfViewerState(
      * until the person dismisses it.
      */
     val annotationsDiscarded: Boolean = false,
+    /** A Fill & Sign problem with saving the file, until the person dismisses it; null when there is none. */
+    val fillNotice: FillNotice? = null,
+    /** The sheet that asks what to do with a Fill & Sign save that was refused: save again, leave without saving, or stay (R07b-012). */
+    val fillLeaveOpen: Boolean = false,
     /**
      * True when the file carries a signature that is already signed. The app does not check such a signature, so the screen says so until
      * the person dismisses it (A12a-012).
@@ -284,6 +297,24 @@ sealed interface PdfViewerAction {
     /**
      * The loupe moved with the finger (FR-FRM-002). [LoupeRequest.render] says whether the region under the finger is drawn again.
      */
+    /** Leaves Fill & Sign: the unsaved values are written first, and [done] is told whether they were, so the screen leaves only then (R07b-012). */
+    data class LeaveFillSign(val done: (Boolean) -> Unit) : PdfViewerAction
+
+    /** The leave sheet's Save again: the write is tried once more; [done] is told whether it went through (R07b-012). */
+    data class FillSaveAgain(val done: (Boolean) -> Unit) : PdfViewerAction
+
+    /** The leave sheet's Leave without saving: the unsaved values are dropped, the document is closed, and [done] leaves the screen (R07b-012). */
+    data class LeaveFillWithoutSaving(val done: () -> Unit) : PdfViewerAction
+
+    /** Opens ([show]) or closes the leave sheet: Stay closes it. */
+    data class ShowFillLeave(val show: Boolean) : PdfViewerAction
+
+    /** The screen stopped (went to the background): the unsaved Fill & Sign values are written now, off the main thread (R07b-007). */
+    data object FillSaveOnStop : PdfViewerAction
+
+    /** The Fill & Sign notice is dismissed (R07b-007, R07b-013). */
+    data object DismissFillNotice : PdfViewerAction
+
     data class Loupe(val request: LoupeRequest) : PdfViewerAction
 
     /** The finger lifted, or the gesture was taken by something else: the loupe goes. */

@@ -11,16 +11,21 @@ import java.nio.charset.CodingErrorAction
  *
  * A byte-order mark decides first: UTF-8 (EF BB BF), UTF-16 little-endian (FF FE) or big-endian (FE FF). Without one, the bytes
  * are UTF-8 when every byte sequence is valid UTF-8, which is true of plain ASCII and of most modern files. Anything else is read as
- * ISO-8859-1, which maps every byte to a character, so no file fails to open and nothing is silently dropped.
+ * Windows-1252, the legacy Western encoding that Windows and most older editors write. It is ISO-8859-1 with the curly quotes, dashes
+ * and the euro sign in the bytes 0x80 to 0x9F, where ISO-8859-1 has invisible control characters. A byte Windows-1252 leaves unassigned
+ * reads as U+FFFD, so the file still opens and the damage is visible rather than silent.
  */
 object TextDecoding {
+    /** The legacy encoding for a file that is not UTF-8 and has no mark. */
+    private val LEGACY: Charset = Charset.forName("windows-1252")
+
     /** The encoding [bytes] are read as. */
     fun charsetOf(bytes: ByteArray): Charset = when {
         startsWith(bytes, UTF8_BOM) -> Charsets.UTF_8
         startsWith(bytes, UTF16_LE_BOM) -> Charsets.UTF_16LE
         startsWith(bytes, UTF16_BE_BOM) -> Charsets.UTF_16BE
         isValidUtf8(bytes) -> Charsets.UTF_8
-        else -> Charsets.ISO_8859_1
+        else -> LEGACY
     }
 
     /**
@@ -33,7 +38,7 @@ object TextDecoding {
             val skip = bomLength(bytes, marked)
             return String(bytes, skip, bytes.size - skip, marked)
         }
-        return strictUtf8(bytes) ?: String(bytes, Charsets.ISO_8859_1)
+        return strictUtf8(bytes) ?: String(bytes, LEGACY)
     }
 
     /** The text of [bytes] when they are well-formed UTF-8, or null when they are not. */

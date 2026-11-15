@@ -55,6 +55,14 @@
         <item quantity="one">Making %d document ready…</item>
         <item quantity="other">Making %d documents ready…</item>
     </plurals>
+    <plurals name="os_feature_transfer_impl_share_skipped">
+        <item quantity="one">%d document could not be made into a PDF, so it is not in the share.</item>
+        <item quantity="other">%d documents could not be made into a PDF, so they are not in the share.</item>
+    </plurals>
+    <plurals name="os_feature_transfer_impl_skipped">
+        <item quantity="one">%d document could not be made ready, so it is not offered.</item>
+        <item quantity="other">%d documents could not be made ready, so they are not offered.</item>
+    </plurals>
     <plurals name="os_feature_transfer_impl_downloads">
         <item quantity="one">%d download so far</item>
         <item quantity="other">%d downloads so far</item>

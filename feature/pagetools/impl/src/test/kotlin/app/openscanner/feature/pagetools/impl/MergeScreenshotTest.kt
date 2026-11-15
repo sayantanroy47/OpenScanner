@@ -32,7 +32,7 @@ class MergeScreenshotTest(private val variant: ThemeVariant) : PageToolScreensho
             add(testDocument("b", "Receipts 2026"))
             inspectAnswer = { id, _ -> if (id == DocumentId("b")) PdfOpenResult.PasswordRequired else PdfOpenResult.Opened(testInfo(4)) }
         }
-        val viewModel = MergeViewModel(tools, FakePdfLibrary())
+        val viewModel = MergeViewModel(androidx.lifecycle.SavedStateHandle(), tools, FakePdfLibrary())
         viewModel.onAction(MergeAction.Add(DocumentId("a")))
         viewModel.onAction(MergeAction.Add(DocumentId("b")))
         screenshot.setContent {

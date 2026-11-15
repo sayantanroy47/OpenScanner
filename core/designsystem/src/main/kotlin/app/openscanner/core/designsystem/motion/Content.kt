@@ -148,23 +148,27 @@ fun RollingNumber(
     color: Color = Color.Unspecified,
 ) {
     val motion = OsTheme.motion
-    if (!motion.animationsEnabled) {
-        Text(text = value.toString(), modifier = modifier, style = style, color = color)
-        return
-    }
-
+    val animate = motion.animationsEnabled
     var shown by remember { mutableFloatStateOf(value.toFloat()) }
-    LaunchedEffect(value) {
-        androidx.compose.animation.core.animate(
-            initialValue = shown,
-            targetValue = value.toFloat(),
-            animationSpec = motion.settle,
-        ) { update, _ ->
-            shown = update
+    // With motion off the figure is set at once, and it is still tracked: a roll that starts after motion comes back on must begin
+    // from the number on screen. Before, the figure froze while motion was off, and the next roll began from a number that was gone.
+    LaunchedEffect(value, animate) {
+        if (!animate) {
+            shown = value.toFloat()
+        } else {
+            androidx.compose.animation.core.animate(
+                initialValue = shown,
+                targetValue = value.toFloat(),
+                animationSpec = motion.settle,
+            ) { update, _ ->
+                shown = update
+            }
         }
     }
     // Derived, so the text recomposes only when the rounded figure changes, not on every frame of the roll.
-    val text by remember { derivedStateOf { shown.roundToInt().toString() } }
+    val text by remember(value, animate) {
+        derivedStateOf { if (animate) shown.roundToInt().toString() else value.toString() }
+    }
     Text(text = text, modifier = modifier, style = style, color = color)
 }
 

@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.send.UploadJob
 import app.openscanner.core.data.send.UploadQueueRepository
+import app.openscanner.core.database.UploadJobState
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.feature.sendto.api.DestinationInfo
 import app.openscanner.feature.sendto.api.DestinationPolicy
@@ -32,6 +35,9 @@ data class SendingUiState(
     val loaded: Boolean = false,
     /** The outcome of the last Try again the queue refused, as the send's own message key, or null (A10a-004). */
     val messageKey: String? = null,
+    /** The settings that hold a cloud send back, so a waiting row says which wait it is in (see [SendWork.waitReason]). */
+    val wifiOnly: Boolean = false,
+    val chargingOnly: Boolean = false,
 )
 
 /**
@@ -49,27 +55,37 @@ class SendingViewModel(
     private val uploads: Set<UploadDestination>,
     private val policy: DestinationPolicy,
     private val profiles: ProfileStore,
+    private val settings: TypedSettingsStore<SendToSettings>,
 ) : ViewModel() {
     /** The outcome of the last retry the queue refused, as a message key (see [SendingUiState.messageKey]). */
     private val notice = MutableStateFlow<String?>(null)
 
-    val state: StateFlow<SendingUiState> = combine(queue.observeAll(), profiles.observe(), notice) { jobs, saved, outcome ->
+    val state: StateFlow<SendingUiState> = combine(queue.observeAll(), profiles.observe(), notice, settings.flow) {
+            jobs, saved, outcome, current ->
         SendingUiState(
             jobs = jobs,
             destinations = uploads.filter { it.isOffered() && policy.allows(it.id) }.sortedBy { it.order },
             profileNames = saved.associate { DestinationIds.profile(it.id) to it.name },
             loaded = true,
             messageKey = outcome,
+            wifiOnly = current.wifiOnly,
+            chargingOnly = current.chargingOnly,
         )
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SendingUiState())
 
     /**
      * Starts a failed, cancelled or waiting send again. When the queue refuses (the document or its destination is gone), the list says so:
-     * a tap that did nothing would look broken (A10a-004).
+     * a tap that did nothing would look broken (A10a-004). A send that reached its folder but could not be moved there is moved again, and
+     * the row says so when that fails too.
      */
     fun retry(jobId: Long) {
         viewModelScope.launchSafely("SendingViewModel.retry") {
+            val job = sendQueue.jobFor(jobId)
+            if (job?.state == UploadJobState.SENT && job.reasonKey == SendQueue.REASON_MOVE_FAILED) {
+                notice.value = if (sendQueue.retryMove(jobId)) null else SendTargetsViewModel.MESSAGE_MOVE_FAILED
+                return@launchSafely
+            }
             notice.value = when (sendQueue.retry(jobId)) {
                 SendRequest.NoDocument -> SendTargetsViewModel.MESSAGE_NO_DOCUMENT
                 // A send to the folder that has no folder chosen (F2) is said as that, so the list says what to choose.

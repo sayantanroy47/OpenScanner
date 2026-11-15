@@ -6,6 +6,7 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.pdf.PageProgress
+import app.openscanner.core.domain.pdf.PdfFileLocks
 import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -17,8 +18,10 @@ import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfImageExtraction
 import app.openscanner.engine.pdf.PdfOpenResult
 import app.openscanner.engine.pdf.PdfWriteResult
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStream
@@ -71,6 +74,20 @@ class PdfWorkbenchActions(
         job: WorkbenchJob,
         destination: WorkbenchDestination,
         onProgress: PageProgress?,
+    ): OsResult<WorkbenchOutcome> {
+        // A replacement writes the document's file, so it waits for every other write of that file (see PdfFileLocks), as the page tools do.
+        val replacedFile = (destination as? WorkbenchDestination.Replace)?.let { repository.pdfFile(it.documentId) }
+        return if (replacedFile == null) {
+            writeLocked(job, destination, onProgress)
+        } else {
+            PdfFileLocks.of(replacedFile).withLock { writeLocked(job, destination, onProgress) }
+        }
+    }
+
+    private suspend fun writeLocked(
+        job: WorkbenchJob,
+        destination: WorkbenchDestination,
+        onProgress: PageProgress?,
     ): OsResult<WorkbenchOutcome> =
         withContext(dispatchers.io) {
             val plan = WorkbenchPlanner.plan(job)
@@ -109,6 +126,7 @@ class PdfWorkbenchActions(
                             pieces = plan.pieces,
                             pages = plan.pages,
                             onPage = onProgress,
+                            bookmarks = plan.bookmarks,
                         ),
                     )
 
@@ -132,7 +150,8 @@ class PdfWorkbenchActions(
             return OsResult.success(WorkbenchOutcome(document, pageCount))
         }
         if (repository.documentVersions.snapshotPdf(replaced.value, PdfToolActions.REASON_EDIT) == null) return fail(PdfToolActions.REASON_SNAPSHOT)
-        val replacedOk = repository.replacePdfFile(replaced, written, pageCount).isSuccess
+        // The file is moved over the original and its counts recorded as one step, so a Stop cannot leave them apart (A6b-030).
+        val replacedOk = withContext(NonCancellable) { repository.replacePdfFile(replaced, written, pageCount) }.isSuccess
         if (!replacedOk) return fail(PdfToolActions.REASON_WRITE)
         val document = repository.document(replaced) ?: return fail(PdfToolActions.REASON_MISSING)
         return OsResult.success(WorkbenchOutcome(document, pageCount))
@@ -205,7 +224,7 @@ class PdfWorkbenchActions(
         source: WorkbenchSource,
         pages: List<Int>,
         output: OutputStream,
-    ): OsResult<Int> = withContext(dispatchers.io) {
+    ): OsResult<ImagesExtracted> = withContext(dispatchers.io) {
         // The stream the save dialog opened is closed whatever happens, a refusal included, so the file it made is finished.
         output.use { stream ->
             if (pages.isEmpty()) return@withContext fail(PdfToolActions.REASON_EDIT_INVALID)
@@ -213,13 +232,14 @@ class PdfWorkbenchActions(
             // half-written ZIP in the folder the person chose.
             val target = scratchFile("images")
             try {
+                var skipped = 0
                 val written = target.outputStream().use { file ->
                     // The ZIP is closed on every path, a refusal included, so its compressor is released. finish() is safe to call twice.
                     ZipOutputStream(file).use { zip ->
                         var count = 0
                         // Each picture goes into the ZIP as it is read, so a long scan never holds all its images in memory at once.
                         val extraction = composer.extractImages(source.path, source.password, pages) { image ->
-                            zip.putNextEntry(ZipEntry(imageName(image.page, image.index, image.filter)))
+                            zip.putNextEntry(ZipEntry(imageName(image.page, image.index, image.filter, image.png)))
                             zip.write(image.bytes)
                             zip.closeEntry()
                             count++
@@ -227,14 +247,17 @@ class PdfWorkbenchActions(
                         when (extraction) {
                             is PdfImageExtraction.Failed -> return@withContext fail(extraction.reasonKey)
                             PdfImageExtraction.PasswordRequired -> return@withContext fail(PdfToolActions.REASON_PASSWORD_REQUIRED)
-                            is PdfImageExtraction.Extracted -> Unit
+                            is PdfImageExtraction.Extracted -> skipped = extraction.skipped
                         }
                         zip.finish()
                         count
                     }
                 }
+                // Nothing is copied out when there is no image: an empty ZIP would be saved and reported as a success.
+                // When the pages have images but none could be decoded, that is said, not that there are none (R10a-009).
+                if (written == 0) return@withContext fail(if (skipped > 0) REASON_IMAGES_UNDECODABLE else REASON_NO_IMAGES)
                 target.inputStream().use { it.copyTo(stream) }
-                OsResult.success(written)
+                OsResult.success(ImagesExtracted(written, skipped))
             } finally {
                 target.delete()
             }
@@ -260,12 +283,22 @@ class PdfWorkbenchActions(
         const val REASON_RASTER_ENCRYPTED = "pdf_rasterize_encrypted"
         const val REASON_SEPARATORS_UNAVAILABLE = "pdf_separators_unavailable"
         const val REASON_DPI = "pdf_rasterize_dpi"
+
+        /** The pages named have no images to extract: nothing is written. */
+        const val REASON_NO_IMAGES = "pdf_no_images"
+
+        /** The pages have images, but none of them could be decoded: nothing is written. */
+        const val REASON_IMAGES_UNDECODABLE = "pdf_images_undecodable"
         const val MIN_DPI = 72
         const val MAX_DPI = 600
 
-        /** The name of an image inside the ZIP: its page and its place in the page, with the extension its filter implies. */
-        fun imageName(page: Int, index: Int, filter: String): String {
+        /**
+         * The name of an image inside the ZIP: its page and its place in the page, with the extension of its bytes: `png` when the engine
+         * decoded it ([png]), otherwise the one its filter implies.
+         */
+        fun imageName(page: Int, index: Int, filter: String, png: Boolean = false): String {
             val extension = when {
+                png -> "png"
                 filter == "DCTDecode" -> "jpg"
                 filter == "JPXDecode" -> "jp2"
                 else -> "bin"

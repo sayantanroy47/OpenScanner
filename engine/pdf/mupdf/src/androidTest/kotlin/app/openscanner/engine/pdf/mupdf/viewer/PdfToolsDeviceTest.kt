@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.common.DefaultAppDispatchers
 import app.openscanner.engine.pdf.mupdf.MuPdfEngine
 import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
+import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfSource
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -33,6 +34,9 @@ class PdfToolsDeviceTest {
 
     private suspend fun open(file: File): PdfAdvancedDocument =
         assertNotNull(engine.open(PdfSource.FilePath(file)) as? PdfAdvancedDocument, "the reader is an advanced document")
+
+    /** [PdfAdvancedDocument] has no close of its own; the same document is a [PdfDocument], which does. */
+    private suspend fun PdfAdvancedDocument.close() = (this as PdfDocument).close()
 
     @Test
     fun layers_are_listed_by_name_and_are_all_shown_at_first() = runBlocking {
@@ -125,9 +129,10 @@ class PdfToolsDeviceTest {
     }
 
     @Test
-    fun an_added_file_and_a_removed_file_are_saved_as_an_incremental_update_that_keeps_the_original_bytes() = runBlocking {
+    fun an_added_file_and_a_removed_file_are_saved_and_the_removed_file_is_not_left_in_an_earlier_revision() = runBlocking {
+        // R05-011 (round 3) on purpose: after a deletion the save is written again in full, garbage collected, because an
+        // incremental update kept the removed file in the file's earlier revision (MuPdfDocument.saveEditsInPlace).
         val original = writeSample("tools-edit-original.pdf")
-        val before = original.readBytes()
         val copy = File(cache, "tools-edit-copy.pdf").also { original.copyTo(it, overwrite = true) }
         val editor = open(copy)
         try {
@@ -138,9 +143,10 @@ class PdfToolsDeviceTest {
         } finally {
             editor.close()
         }
-        val after = copy.readBytes()
-        assertTrue(after.size > before.size)
-        assertTrue(after.copyOfRange(0, before.size).contentEquals(before))
+        val text = String(copy.readBytes(), Charsets.ISO_8859_1)
+        assertEquals(1, Regex("%%EOF").findAll(text).count(), "the file is one revision, not the original with an update appended")
+        assertTrue(text.contains("b.txt"), "the added file is named in the file")
+        assertFalse(text.contains("a.txt"), "the removed file is gone from the file, not only from its latest revision")
         val reopened = open(copy)
         try {
             assertEquals(listOf("b.txt"), reopened.attachments().map { it.name })
@@ -163,6 +169,10 @@ class PdfToolsDeviceTest {
             editor.close()
         }
         assertTrue(original.readBytes().contentEquals(before))
+        // With nothing removed the save is an incremental update: the copy's first bytes are the original's.
+        val saved = copy.readBytes()
+        assertTrue(saved.size > before.size, "the added file is appended")
+        assertTrue(saved.copyOfRange(0, before.size).contentEquals(before), "an add-only save keeps the bytes already in the file")
     }
 
     /** A one-page PDF with two layers, one embedded file, one font, one image and a line of text. */

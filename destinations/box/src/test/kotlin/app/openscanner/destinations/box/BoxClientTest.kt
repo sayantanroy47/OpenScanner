@@ -391,6 +391,28 @@ class BoxClientTest {
     }
 
     @Test
+    fun `a session whose name another file took meanwhile is started again under the name chosen now`() = runTest {
+        val file = source(SIZE)
+        server.fault(times = 100, matches = { it.method == "PUT" && it.headers["content-range"]?.startsWith("bytes 100000-") == true }) {
+            Response.Drop
+        }
+        val client = client()
+        val first = client.upload(request(file, "Big.pdf")) as UploadResult.Partial
+
+        server.faults.clear()
+        server.requests.clear()
+        server.fault(times = 1, matches = { it.path.endsWith("/commit") }) {
+            server.json(409, """{"type":"error","status":409,"code":"item_name_in_use"}""")
+        }
+        val second = client.upload(request(file, "Big.pdf", resumeToken = first.resumeToken))
+
+        // The old session's commit was refused, so a new session is made and committed under this attempt's name.
+        assertThat(server.requests.count { it.path == "/upload/2.0/files/upload_sessions" }).isEqualTo(1)
+        assertThat(second).isInstanceOf(UploadResult.Stored::class.java)
+        assertThat(server.files().single().content).isEqualTo(file.readBytes())
+    }
+
+    @Test
     fun `a new version of a large file goes through the version's own session`() = runTest {
         val client = client()
         client.upload(request(source(100, seed = 1), "Big.pdf"))
@@ -473,6 +495,24 @@ class BoxClientTest {
         }
 
         assertThat(client().upload(request(source(100), "a.pdf"))).isEqualTo(UploadResult.Failed(BoxReasons.NAME_REFUSED))
+    }
+
+    @Test
+    fun `a name Box says is too long is refused as a name, not as the account`() = runTest {
+        server.fault(matches = { it.path == "/upload/2.0/files/content" }) {
+            server.json(400, """{"type":"error","status":400,"code":"item_name_too_long"}""")
+        }
+
+        assertThat(client().upload(request(source(100), "a.pdf"))).isEqualTo(UploadResult.Failed(BoxReasons.NAME_REFUSED))
+    }
+
+    @Test
+    fun `a file over the account's size limit is refused as a size, not as the service refusing the file`() = runTest {
+        server.fault(matches = { it.path == "/upload/2.0/files/content" }) {
+            server.json(403, """{"type":"error","status":403,"code":"file_size_limit_exceeded"}""")
+        }
+
+        assertThat(client().upload(request(source(100), "a.pdf"))).isEqualTo(UploadResult.Failed(BoxReasons.FILE_TOO_LARGE))
     }
 
     @Test

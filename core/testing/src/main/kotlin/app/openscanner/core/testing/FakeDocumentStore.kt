@@ -19,6 +19,8 @@ import app.openscanner.core.database.ExportPresetEntity
 import app.openscanner.core.database.FolderDao
 import app.openscanner.core.database.FolderEntity
 import app.openscanner.core.database.FolderRow
+import app.openscanner.core.database.LibraryStampRow
+import app.openscanner.core.database.MonthCountRow
 import app.openscanner.core.database.OcrResultDao
 import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageDao
@@ -694,6 +696,69 @@ class FakeDocumentStore {
             documentRows.values.filter { d ->
                 (!filterFolder || d.folderId in folderIds) && (tagId == null || linkRows.containsKey(d.id to tagId))
             }.map { it.id }
+
+        /** The text-free filters of `liveMatching`, as its SQL states them: the creation time's end is exclusive. */
+        private fun liveMatchingRows(
+            scoped: Boolean,
+            scopeIds: List<String>,
+            filterFolder: Boolean,
+            folderIds: List<String>,
+            tagId: String?,
+            docType: String?,
+            pinnedOnly: Boolean,
+            fromMillis: Long?,
+            untilMillis: Long?,
+        ): List<DocumentEntity> = documentRows.values.filter { d ->
+            d.trashedAt == null && !d.isDraft &&
+                (!scoped || d.id in scopeIds) &&
+                (!filterFolder || d.folderId in folderIds) &&
+                (tagId == null || linkRows.containsKey(d.id to tagId)) &&
+                (docType == null || d.docType == docType) &&
+                (!pinnedOnly || d.pinned) &&
+                (fromMillis == null || d.createdAt >= fromMillis) &&
+                (untilMillis == null || d.createdAt < untilMillis)
+        }.sortedWith(libraryOrder)
+
+        override suspend fun liveMatching(
+            scoped: Boolean,
+            scopeIds: List<String>,
+            filterFolder: Boolean,
+            folderIds: List<String>,
+            tagId: String?,
+            docType: String?,
+            pinnedOnly: Boolean,
+            fromMillis: Long?,
+            untilMillis: Long?,
+            limit: Int,
+        ): List<DocumentEntity> =
+            liveMatchingRows(scoped, scopeIds, filterFolder, folderIds, tagId, docType, pinnedOnly, fromMillis, untilMillis).take(limit)
+
+        override suspend fun countLiveMatching(
+            scoped: Boolean,
+            scopeIds: List<String>,
+            filterFolder: Boolean,
+            folderIds: List<String>,
+            tagId: String?,
+            docType: String?,
+            pinnedOnly: Boolean,
+            fromMillis: Long?,
+            untilMillis: Long?,
+        ): Int = liveMatchingRows(scoped, scopeIds, filterFolder, folderIds, tagId, docType, pinnedOnly, fromMillis, untilMillis).size
+
+        override fun observeLibraryStamp(): Flow<LibraryStampRow> = documentsFlow.map { all ->
+            val live = all.filter { it.trashedAt == null && !it.isDraft }
+            LibraryStampRow(count = live.size, latest = live.maxOfOrNull { it.updatedAt } ?: 0L)
+        }
+
+        /** Months in the JVM's default zone, which a host test treats as the device's. */
+        override fun observeCountByMonth(): Flow<List<MonthCountRow>> = documentsFlow.map { all ->
+            val zone = java.time.ZoneId.systemDefault()
+            all.filter { it.trashedAt == null && !it.isDraft }
+                .groupingBy { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).let { t -> "%04d-%02d".format(t.year, t.monthValue) } }
+                .eachCount()
+                .map { (month, count) -> MonthCountRow(month = month, count = count) }
+                .sortedByDescending { it.month }
+        }
     }
 
     private inner class FakeFolderDao : FolderDao {
@@ -730,6 +795,20 @@ class FakeDocumentStore {
         override suspend fun setParent(id: String, parentId: String?) {
             folderRows[id]?.let { folderRows[id] = it.copy(parentId = parentId) }
             publish()
+        }
+
+        override suspend fun rename(id: String, name: String, sortKey: String, now: Long): Int {
+            val row = folderRows[id] ?: return 0
+            folderRows[id] = row.copy(name = name, updatedAt = now).apply { this.sortKey = sortKey }
+            publish()
+            return 1
+        }
+
+        override suspend fun setColor(id: String, color: String?, now: Long): Int {
+            val row = folderRows[id] ?: return 0
+            folderRows[id] = row.copy(color = color, updatedAt = now).apply { this.sortKey = row.sortKey }
+            publish()
+            return 1
         }
 
         /** The real foreign key is `ON DELETE CASCADE`, so a folder's subfolders go with it, recursively. */
@@ -798,6 +877,8 @@ class FakeDocumentStore {
 
         override suspend fun linksOfTag(tagId: String): List<DocumentTagEntity> =
             linkRows.values.filter { it.tagId == tagId }
+
+        override suspend fun existingDocumentIds(ids: List<String>): List<String> = ids.filter { it in documentRows }
 
         override suspend fun count(): Int = tagRows.size
     }
@@ -881,6 +962,18 @@ class FakeDocumentStore {
             publish()
         }
 
+        override suspend fun pagesWithIds(ids: List<String>): List<PageEntity> =
+            pageRows.values.filter { it.id in ids }.sortedWith(compareBy<PageEntity> { it.documentId }.thenBy { it.pageIndex })
+
+        /** The failure a [FakeWrite.DELETE_PAGE] injects refuses the whole statement, as the real one is one `DELETE ... IN`. */
+        override suspend fun deleteWithIds(ids: List<String>) {
+            checkWrite(FakeWrite.DELETE_PAGE)
+            ids.forEach { pageRows.remove(it) }
+            publish()
+        }
+
+        override suspend fun all(): List<PageEntity> = pageRows.values.toList()
+
         override suspend fun setIndex(id: String, index: Int) {
             checkWrite(FakeWrite.SET_PAGE_INDEX)
             val page = pageRows[id] ?: error("No page with id '$id' to re-index.")
@@ -942,6 +1035,10 @@ class FakeDocumentStore {
         override suspend fun get(id: String): VersionEntity? = versionEntities[id]
 
         override suspend fun all(): List<VersionEntity> = versionEntities.values.sortedBy { it.createdAt }
+
+        override suspend fun totalBytes(): Long = versionEntities.values.sumOf { it.sizeBytes }
+
+        override suspend fun documentIds(): List<String> = versionEntities.values.map { it.documentId }.distinct()
 
         override suspend fun insert(version: VersionEntity) {
             versionEntities[version.id] = version
@@ -1101,6 +1198,29 @@ class FakeDocumentStore {
                     val inTitle = it.title.contains(query, ignoreCase = true)
                     ScanHitRow(it.pageId, it.documentId, it.title, it.text.take(EXCERPT), inTitle, 0L)
                 }
+
+        // The spelled queries behind the two defaults: the fake folds case itself, so the first spelling is the query.
+        override suspend fun searchSubstringSpelled(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+            v1: String,
+            v2: String,
+            v3: String,
+            v4: String,
+        ): List<ScanHitRow> = searchSubstring(match, v1, limit, filtered, docIds)
+
+        override suspend fun scanShortSpelled(
+            v1: String,
+            v2: String,
+            v3: String,
+            v4: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = scanShort(v1, scanned, limit, filtered, docIds)
 
         override suspend fun indexedPageCount(): Int = searchRows.size
 

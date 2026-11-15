@@ -46,6 +46,12 @@ enum class BackupError {
      * person learns it then, not when they need the backup.
      */
     TOO_MANY_FILES,
+
+    /**
+     * A library file the database copy names was removed while the backup was being written (a page deleted, Trash emptied), so the
+     * backup's database and its files would disagree (R12b-011). Nothing was kept; trying again makes a whole backup.
+     */
+    LIBRARY_CHANGED,
 }
 
 /** A backup that cannot be read, and why. An [IOException], so it passes unchanged through the ZIP streams it is read under. */

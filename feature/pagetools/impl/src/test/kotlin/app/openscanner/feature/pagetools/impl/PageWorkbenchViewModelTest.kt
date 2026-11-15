@@ -7,6 +7,7 @@ import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.domain.pdf.workbench.PageCell
 import app.openscanner.core.domain.pdf.workbench.PageKind
 import app.openscanner.core.domain.pdf.workbench.StampFont
+import app.openscanner.core.domain.pdf.workbench.ImagesExtracted
 import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchApi
 import app.openscanner.core.domain.pdf.workbench.WorkbenchDestination
 import app.openscanner.core.domain.pdf.workbench.WorkbenchJob
@@ -89,10 +90,12 @@ class FakePdfWorkbenchApi : PdfWorkbenchApi {
         return writeAnswer
     }
 
-    override suspend fun extractImagesZip(source: WorkbenchSource, pages: List<Int>, output: OutputStream): OsResult<Int> {
+    var imagesSkipped = 0
+
+    override suspend fun extractImagesZip(source: WorkbenchSource, pages: List<Int>, output: OutputStream): OsResult<ImagesExtracted> {
         extracted += pages
         output.write(ByteArray(0))
-        return OsResult.success(pages.size)
+        return OsResult.success(ImagesExtracted(pages.size, imagesSkipped))
     }
 }
 
@@ -623,6 +626,35 @@ class PageWorkbenchViewModelTest {
     }
 
     @Test
+    fun `stop cancels a run that is writing, keeps the grid, and names no result`() {
+        api.writeGate = CompletableDeferred()
+        val model = model()
+        model.add("a")
+        val before = model.order()
+        model.onAction(PageWorkbenchAction.Run)
+        assertThat(model.state.value.busy).isTrue()
+
+        model.onAction(PageWorkbenchAction.Stop)
+
+        assertThat(model.state.value.busy).isFalse()
+        assertThat(model.state.value.errorKey).isEqualTo(REASON_STOPPED)
+        assertThat(model.state.value.failedWrite).isFalse()
+        assertThat(model.state.value.resultDocumentId).isNull()
+        assertThat(model.order()).isEqualTo(before)
+    }
+
+    @Test
+    fun `stop does nothing when no run is writing`() {
+        val model = model()
+        model.add("a")
+
+        model.onAction(PageWorkbenchAction.Stop)
+
+        assertThat(model.state.value.errorKey).isNull()
+        assertThat(model.state.value.busy).isFalse()
+    }
+
+    @Test
     fun `undo after removing a file brings it back, so the result can still be written from it`() {
         val model = model()
         model.add("a")
@@ -777,6 +809,19 @@ class PageWorkbenchViewModelTest {
 
         assertThat(api.extracted.single()).containsExactly(0, 1, 2).inOrder()
         assertThat(model.state.value.doneCount).isEqualTo(3)
+        assertThat(model.state.value.skippedCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `images that could not be decoded are counted on the done card`() {
+        api.imagesSkipped = 2
+        val model = model()
+        model.add("a")
+
+        model.onAction(PageWorkbenchAction.ExtractImages(ByteArrayOutputStream()))
+
+        assertThat(model.state.value.doneCount).isEqualTo(3)
+        assertThat(model.state.value.skippedCount).isEqualTo(2)
     }
 
     @Test

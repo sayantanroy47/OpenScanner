@@ -73,7 +73,8 @@ data class SuggestionEntity(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index(value = ["documentId"])],
+    // createdAt since schema 31 (R14c-017): the history lists the newest changes, and its rows are never deleted.
+    indices = [Index(value = ["documentId"]), Index(value = ["createdAt"])],
 )
 data class AiChangeEntity(
     @PrimaryKey @ColumnInfo(name = "id") val id: String,

@@ -51,6 +51,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -118,7 +119,7 @@ data class StampForm(
     val watermarkText: String = "",
     val watermarkOpacity: String = "25",
     val watermarkAngle: String = "45",
-    val watermarkOverContent: Boolean = false,
+    val watermarkOverContent: Boolean = true,
     val watermarkTiled: Boolean = false,
     /** The width of an image watermark on the page, in points. */
     val watermarkImageWidth: String = "200",
@@ -176,6 +177,8 @@ data class PageWorkbenchUiState(
     val resultDocumentIds: List<String> = emptyList(),
     /** A message that confirms something that finished, such as the images written. */
     val doneCount: Int? = null,
+    /** With [doneCount] after Extract images: how many images could not be decoded and are not in the ZIP. */
+    val skippedCount: Int = 0,
     /** The document whose password the grid is waiting for, or null. */
     val pendingUnlock: DocumentId? = null,
     val wrongPassword: Boolean = false,
@@ -274,6 +277,9 @@ sealed interface PageWorkbenchAction {
     /** Writes the grid with its layout, stamps, crop and overlay (FR-PDF-006 to 015). */
     data object Run : PageWorkbenchAction
 
+    /** Stops the run or the picture-making that is writing: cancelled, and nothing is kept from it (A6b-020). */
+    data object Stop : PageWorkbenchAction
+
     /** Makes pictures of the targets, straightened and with a text layer if asked (FR-PDF-016). */
     data object Rasterize : PageWorkbenchAction
 
@@ -331,6 +337,9 @@ class PageWorkbenchViewModel(
 
     /** The files being opened now, so a second tap on a file adds it once. */
     private val opening = HashSet<DocumentId>()
+
+    /** The run or picture-making that is writing, so Stop can cancel it. */
+    private var writing: Job? = null
 
     /** The words for the titles the written documents get; the screen sets them once. */
     private var labels = WorkbenchLabels()
@@ -400,6 +409,7 @@ class PageWorkbenchViewModel(
             PageWorkbenchAction.WatermarkImageUnreadable -> screen.update { it.copy(errorKey = REASON_IMAGE_UNREADABLE) }
             is PageWorkbenchAction.SetLabels -> labels = action.labels
             PageWorkbenchAction.Run -> run()
+            PageWorkbenchAction.Stop -> stop()
             PageWorkbenchAction.Rasterize -> rasterize()
             is PageWorkbenchAction.ExtractImages -> extractImages(action.output)
             PageWorkbenchAction.RemoveImages -> removeImages()
@@ -506,6 +516,8 @@ class PageWorkbenchViewModel(
 
     override fun onCleared() {
         forgetRemoved()
+        // The screen is gone: the document its pictures kept open is let go (R10b-009).
+        thumbnails.release()
         super.onCleared()
     }
 
@@ -842,7 +854,7 @@ class PageWorkbenchViewModel(
             WorkbenchDestination.NewDocument
         }
         screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
-        viewModelScope.launchSafely("PageWorkbenchViewModel.run") {
+        writing = viewModelScope.launchSafely("PageWorkbenchViewModel.run") {
             val result = writeJob(job, destination) { done, total ->
                 screen.update { it.copy(progressDone = done, progressTotal = total) }
             }
@@ -858,6 +870,18 @@ class PageWorkbenchViewModel(
                 if (kept != null) screen.update { it.copy(replacedVersion = replaced to kept) }
             }
         }
+    }
+
+    /**
+     * Stops the run or the picture-making that is writing. The write is cancelled and the screen says nothing was kept; the grid stays
+     * as it was, so the person can change it and run again.
+     */
+    private fun stop() {
+        if (!screen.value.busy) return
+        val job = writing ?: return
+        writing = null
+        job.cancel()
+        screen.update { it.copy(busy = false, progressDone = 0, progressTotal = 0, errorKey = REASON_STOPPED, failedWrite = false) }
     }
 
     /**
@@ -974,7 +998,7 @@ class PageWorkbenchViewModel(
         }
         val pages = targets.map { it.pageIndex }.distinct()
         screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
-        viewModelScope.launchSafely("PageWorkbenchViewModel.rasterize") {
+        writing = viewModelScope.launchSafely("PageWorkbenchViewModel.rasterize") {
             val result = guarded {
                 tools.rasterize(source, pages, dpi, current.scan.deskew, current.scan.ocr, labels.pictures) { done, total ->
                     screen.update { it.copy(progressDone = done, progressTotal = total) }
@@ -1021,7 +1045,9 @@ class PageWorkbenchViewModel(
         screen.update { it.copy(busy = true, errorKey = null, doneCount = null) }
         viewModelScope.launchSafely("PageWorkbenchViewModel.extractImages") {
             guarded { tools.extractImagesZip(source, pages, output) }
-                .onSuccess { count -> screen.update { it.copy(busy = false, doneCount = count) } }
+                .onSuccess { result ->
+                    screen.update { it.copy(busy = false, doneCount = result.saved, skippedCount = result.skipped) }
+                }
                 .onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey) } }
         }
     }

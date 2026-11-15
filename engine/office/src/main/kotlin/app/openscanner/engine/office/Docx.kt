@@ -69,7 +69,7 @@ object DocxWriter {
                             pictures += picture
                             drawingId++
                             val rId = "rId${FIRST_IMAGE_RELATION + pictures.size - 1}"
-                            val name = "image${pictures.size}.png"
+                            val name = "image${pictures.size}.${picture.extension}"
                             body.append(figure(page, block, picture, drawingId, rId, name))
                         } else {
                             // The picture is missing, so the words that sat on it are kept as a paragraph rather than lost.
@@ -97,11 +97,11 @@ object DocxWriter {
         entries += OfficeZip.utf8("docProps/core.xml", coreProperties(document))
         entries += OfficeZip.utf8("docProps/app.xml", APP_PROPERTIES)
         entries += OfficeZip.utf8("word/document.xml", documentXml)
-        entries += OfficeZip.utf8("word/_rels/document.xml.rels", documentRelationships(pictures.size))
+        entries += OfficeZip.utf8("word/_rels/document.xml.rels", documentRelationships(pictures))
         entries += OfficeZip.utf8("word/styles.xml", styles(document.language))
         entries += OfficeZip.utf8("word/numbering.xml", numbering(numberedLists.size))
         pictures.forEachIndexed { i, picture ->
-            entries += OfficeZip.Entry("word/media/image${i + 1}.png", picture.png)
+            entries += OfficeZip.Entry("word/media/image${i + 1}.${picture.extension}", picture.png)
         }
         return OfficeZip.write(entries)
     }
@@ -166,7 +166,10 @@ object DocxWriter {
         name: String,
     ): String {
         val box = block.box
-        val maxWidth = (page.widthPt - 2 * MARGIN_PT).coerceAtLeast(MIN_TEXT_PT)
+        // A picture on a page of columns is fitted to one column, the space it is set in: fitted to the page's width it ran over the
+        // column beside it.
+        val columns = page.layout.columns.coerceIn(1, MAX_COLUMNS)
+        val maxWidth = ((page.widthPt - 2 * MARGIN_PT - (columns - 1) * COLUMN_GAP_PT) / columns).coerceAtLeast(MIN_TEXT_PT)
         val maxHeight = (page.heightPt - 2 * MARGIN_PT).coerceAtLeast(MIN_TEXT_PT)
         // The figure keeps its size relative to the page it sat on, and is fitted to the text area when it is larger than that.
         val naturalWidth = if (box != null) (box.right - box.left) * page.widthPt else maxWidth
@@ -203,6 +206,7 @@ object DocxWriter {
         "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
         "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
         "<Default Extension=\"png\" ContentType=\"image/png\"/>" +
+        "<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>" +
         "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
         "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>" +
         "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>" +
@@ -210,13 +214,13 @@ object DocxWriter {
         "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>" +
         "</Types>"
 
-    private fun documentRelationships(pictureCount: Int): String {
+    private fun documentRelationships(pictures: List<OfficePicture>): String {
         val out = StringBuilder(Xml.DECLARATION)
         out.append("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
         out.append("<Relationship Id=\"rId1\" Type=\"$REL_BASE/styles\" Target=\"styles.xml\"/>")
         out.append("<Relationship Id=\"rId2\" Type=\"$REL_BASE/numbering\" Target=\"numbering.xml\"/>")
-        repeat(pictureCount) { i ->
-            out.append("<Relationship Id=\"rId${FIRST_IMAGE_RELATION + i}\" Type=\"$REL_BASE/image\" Target=\"media/image${i + 1}.png\"/>")
+        pictures.forEachIndexed { i, picture ->
+            out.append("<Relationship Id=\"rId${FIRST_IMAGE_RELATION + i}\" Type=\"$REL_BASE/image\" Target=\"media/image${i + 1}.${picture.extension}\"/>")
         }
         out.append("</Relationships>")
         return out.toString()
@@ -239,6 +243,9 @@ object DocxWriter {
     }
 
     private const val MIN_TEXT_PT = 72f
+
+    /** The space between two columns, in points: the 720 twips [sectionProperties] sets. */
+    private const val COLUMN_GAP_PT = 36f
 
     private const val REL_BASE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 

@@ -184,3 +184,9 @@ data class ThemeFamily(
     /** The paper tokens for the variant; mirrors [variant]. */
     fun paper(useDark: Boolean): PaperTokens = if (useDark) darkPaper else lightPaper
 }
+
+/**
+ * The ink for a mark drawn on a white page picture, in either theme: the light theme's ink. A scan's paper stays white in the dark
+ * theme, so a control laid on it cannot take the theme's own ink, which is light there.
+ */
+val InkOnWhitePaper: Color = QuietGlassLight.Ink

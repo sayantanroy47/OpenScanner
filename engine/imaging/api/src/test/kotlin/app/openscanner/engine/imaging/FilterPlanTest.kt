@@ -71,16 +71,18 @@ class FilterPlanTest {
     }
 
     @Test
-    fun only_the_colour_looks_take_the_shadow_model() {
-        // S6-D01 (SH1): Magic Color and Lighten divide out the model's lighting first; the grey and threshold looks, and a
-        // shadow step switched on from the sliders, keep the classic pass alone.
+    fun the_paper_looks_take_the_shadow_model_and_black_and_white_does_not() {
+        // S6-D01 (SH1): Magic Color and Lighten divide out the model's lighting first; R4 F1-D01 adds Whiteboard and Receipt
+        // (Jung real shadows: delta-E in the shadow 7.72 -> 6.62 and 5.72 -> 5.41). B&W, and a shadow step switched on from the
+        // sliders, keep the classic pass alone.
         assertThat(plan(FilterIds.MAGIC_COLOR).filterIsInstance<FilterOp.Shadows>().single())
             .isEqualTo(FilterOp.Shadows(1f, learned = true))
         assertThat(plan(FilterIds.LIGHTEN).filterIsInstance<FilterOp.Shadows>().single())
             .isEqualTo(FilterOp.Shadows(0.7f, learned = true))
-        listOf(FilterIds.BLACK_AND_WHITE, FilterIds.WHITEBOARD, FilterIds.RECEIPT).forEach { id ->
-            assertThat(plan(id).filterIsInstance<FilterOp.Shadows>().single().learned).isFalse()
+        listOf(FilterIds.WHITEBOARD, FilterIds.RECEIPT).forEach { id ->
+            assertThat(plan(id).filterIsInstance<FilterOp.Shadows>().single()).isEqualTo(FilterOp.Shadows(1f, learned = true))
         }
+        assertThat(plan(FilterIds.BLACK_AND_WHITE).filterIsInstance<FilterOp.Shadows>().single().learned).isFalse()
         val fromSlider = plan(FilterIds.GRAYSCALE, Adjustments(shadowRemoval = true)).filterIsInstance<FilterOp.Shadows>().single()
         assertThat(fromSlider.learned).isFalse()
     }

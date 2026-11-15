@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.app.shell
 
+import androidx.compose.ui.unit.dp
 import app.openscanner.core.domain.work.WorkCount
 import app.openscanner.core.domain.work.WorkCounts
 import app.openscanner.core.domain.work.WorkItem
@@ -35,6 +36,24 @@ class DockAndWorkChipRulesTest {
         assertThat(DOCK_BAR_HEIGHT.value).isEqualTo(56f)
         assertThat(DOCK_BAR_SLIM_HEIGHT.value).isEqualTo(52f)
     }
+    @Test
+    fun the_dock_clearance_is_the_same_slimmed_or_at_rest_so_a_list_does_not_re_pad() {
+        // At rest the dock measures 56 dp of bar plus 48 dp of padding; slimmed it measures 4 dp less. The clearance is equal either way.
+        val rest = restingDockClearance(measuredDock = 104.dp, slim = false)
+        val slimmed = restingDockClearance(measuredDock = 100.dp, slim = true)
+
+        assertThat(slimmed.value).isEqualTo(rest.value)
+    }
+
+    @Test
+    fun the_work_chip_height_is_in_the_clearance_while_the_dock_is_slimmed() {
+        // The measured height includes the chip (ShellDock's Column), so a chip that appears while the bar is slim adds its height.
+        val withoutChip = restingDockClearance(measuredDock = 100.dp, slim = true)
+        val withChip = restingDockClearance(measuredDock = 100.dp + 42.dp, slim = true)
+
+        assertThat(withChip.value - withoutChip.value).isEqualTo(42f)
+    }
+
     @Test
     fun the_ring_is_empty_while_no_job_can_count() {
         val items = listOf(item("a", WorkState.Queued), item("b", WorkState.Running))
@@ -79,7 +98,7 @@ class DockAndWorkChipRulesTest {
     }
 
     @Test
-    fun a_dismissed_failure_leaves_the_chip_but_stays_on_the_sheet_list() {
+    fun a_dismissed_failure_leaves_the_chip_and_the_sheet_but_a_running_job_stays() {
         val items = listOf(
             failed("a"),
             failed("b"),
@@ -89,6 +108,20 @@ class DockAndWorkChipRulesTest {
         assertThat(unacknowledgedFailureKeys(items, dismissed = emptySet())).containsExactly("wm:a", "wm:b")
         assertThat(unacknowledgedFailureKeys(items, dismissed = setOf("wm:a"))).containsExactly("wm:b")
         assertThat(unacknowledgedFailureKeys(items, dismissed = setOf("wm:a", "wm:b"))).isEmpty()
+        // The chip counts and the sheet lists what is not dismissed: the dismissed failure is gone from both (DT2-029).
+        assertThat(itemsNotDismissed(items, setOf("wm:a")).map { it.key }).containsExactly("wm:b", "wm:c").inOrder()
+        assertThat(WorkCounts.of(itemsNotDismissed(items, setOf("wm:a", "wm:b"))).showsChip).isTrue()
+        assertThat(WorkCounts.of(itemsNotDismissed(items, setOf("wm:a", "wm:b"))).failed).isEqualTo(0)
+    }
+
+    @Test
+    fun the_failed_row_expires_for_the_failures_it_showed_and_returns_for_new_ones() {
+        val shown = setOf("wm:a")
+
+        assertThat(failedRowExpiredFor(unacknowledged = shown, expiredFor = shown)).isTrue()
+        // A new failure is a new message: the row comes back for it.
+        assertThat(failedRowExpiredFor(unacknowledged = setOf("wm:a", "wm:b"), expiredFor = shown)).isFalse()
+        assertThat(failedRowExpiredFor(unacknowledged = emptySet(), expiredFor = emptySet())).isFalse()
     }
 
     private fun failed(key: String) = item(key, WorkState.Failed(app.openscanner.core.domain.work.FailReason.UNKNOWN))

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.idphoto.impl
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.domain.idphoto.BackgroundChoice
@@ -16,6 +18,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PageId
 import app.openscanner.core.presets.IdPhotoPreset
 import app.openscanner.core.presets.IdPhotoPresets
+import app.openscanner.engine.imaging.PixelImage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -25,6 +28,7 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -83,6 +87,9 @@ enum class IdPhotoMessage {
     FACES_UNAVAILABLE,
 }
 
+/** The picture with the chosen background applied, made for the background and the preset it was chosen with (R11b-007). */
+class FramePreview(val background: BackgroundOption, val presetId: String?, val image: PixelImage)
+
 data class IdPhotoUiState(
     val loading: Boolean = true,
     val presets: List<IdPhotoPreset> = IdPhotoPresets.all,
@@ -101,6 +108,8 @@ data class IdPhotoUiState(
     val outcome: IdPhotoOutcome? = null,
     val savedDocument: DocumentId? = null,
     val message: IdPhotoMessage? = null,
+    /** What the frame draws over the picture for a replaced background: the background the frame shows, not the one Make will use (R11b-007). */
+    val framePreview: FramePreview? = null,
 ) {
     val preset: IdPhotoPreset? get() = presets.firstOrNull { it.id == presetId }
 
@@ -153,6 +162,7 @@ sealed interface IdPhotoAction {
 class IdPhotoViewModel(
     @Assisted private val documentId: DocumentId,
     @Assisted private val pageId: PageId,
+    @Assisted private val handle: SavedStateHandle,
     private val maker: IdPhotoMaker,
 ) : ViewModel() {
     @AssistedFactory
@@ -162,22 +172,60 @@ class IdPhotoViewModel(
         override fun create(extras: CreationExtras): IdPhotoViewModel = create(
             documentId = extras.get(DOCUMENT_ID) ?: error("IdPhotoViewModel needs $DOCUMENT_ID"),
             pageId = extras.get(PAGE_ID) ?: error("IdPhotoViewModel needs $PAGE_ID"),
+            handle = extras.createSavedStateHandle(),
         )
 
-        fun create(@Assisted documentId: DocumentId, @Assisted pageId: PageId): IdPhotoViewModel
+        fun create(@Assisted documentId: DocumentId, @Assisted pageId: PageId, @Assisted handle: SavedStateHandle): IdPhotoViewModel
     }
 
     companion object {
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
         val PAGE_ID: CreationExtras.Key<PageId> = object : CreationExtras.Key<PageId> {}
         private const val STEP_KILOBYTE = 1024f
+
+        // What a process death keeps (R11b-008): the choices and the placement, never the pixels.
+        private const val KEY_PRESET = "preset"
+        private const val KEY_BACKGROUND = "background"
+        private const val KEY_SHEET = "sheet"
+        private const val KEY_SOURCE_PATH = "sourcePath"
+        private const val KEY_ZOOM = "zoom"
+        private const val KEY_CENTRE_X = "centreX"
+        private const val KEY_CENTRE_Y = "centreY"
     }
 
-    private val state = MutableStateFlow(IdPhotoUiState())
+    /** The screen's state, as the handle left it when the process was killed; the defaults when it has nothing (R11b-008). */
+    private val state = MutableStateFlow(restoredState())
     val uiState: StateFlow<IdPhotoUiState> = state
 
     private var source: app.openscanner.engine.imaging.PixelImage? = null
     private var made: IdPhotoMaker.Made? = null
+    private var previewJob: Job? = null
+
+    private fun restoredState(): IdPhotoUiState {
+        val defaults = IdPhotoUiState()
+        return defaults.copy(
+            presetId = handle.get<String>(KEY_PRESET)?.takeIf { id -> defaults.presets.any { it.id == id } } ?: defaults.presetId,
+            background = handle.get<String>(KEY_BACKGROUND)?.let { name -> BackgroundOption.entries.firstOrNull { it.name == name } }
+                ?: defaults.background,
+            sheet = handle.get<String>(KEY_SHEET)?.let { name -> SheetOption.entries.firstOrNull { it.name == name } } ?: defaults.sheet,
+            sourcePath = handle.get<String>(KEY_SOURCE_PATH),
+            zoom = handle.get<Float>(KEY_ZOOM) ?: defaults.zoom,
+            centreX = handle.get<Float>(KEY_CENTRE_X) ?: defaults.centreX,
+            centreY = handle.get<Float>(KEY_CENTRE_Y) ?: defaults.centreY,
+        )
+    }
+
+    /** Keeps the choices and the placement in the handle, so a process death brings them back (R11b-008). */
+    private fun keepChoices() {
+        val current = state.value
+        handle[KEY_PRESET] = current.presetId
+        handle[KEY_BACKGROUND] = current.background.name
+        handle[KEY_SHEET] = current.sheet.name
+        handle[KEY_SOURCE_PATH] = current.sourcePath
+        handle[KEY_ZOOM] = current.zoom
+        handle[KEY_CENTRE_X] = current.centreX
+        handle[KEY_CENTRE_Y] = current.centreY
+    }
 
     init {
         viewModelScope.launch {
@@ -187,7 +235,8 @@ class IdPhotoViewModel(
             } else {
                 source = loaded.image
                 // One face is placed on open: its head on the preset's guide, and the frame the person can then move. Nothing else is
-                // placed, and the person is told why (A12c-315).
+                // placed, and the person is told why (A12c-315). A placement the process kept is not replaced by the face's (R11b-008).
+                val placementKept = handle.contains(KEY_ZOOM)
                 val preset = state.value.preset
                 var framing: Framing? = null
                 val notice = when (val faces = loaded.faces) {
@@ -196,7 +245,7 @@ class IdPhotoViewModel(
                         FacePlacement.Finding.NONE -> IdPhotoMessage.NO_FACE
                         FacePlacement.Finding.SEVERAL -> IdPhotoMessage.SEVERAL_FACES
                         FacePlacement.Finding.ONE -> {
-                            framing = preset?.let { p ->
+                            framing = if (placementKept) null else preset?.let { p ->
                                 FacePlacement.cropFor(p, faces.single())?.let { crop ->
                                     FacePlacement.framingOf(loaded.image.width, loaded.image.height, p, crop)
                                 }
@@ -217,14 +266,22 @@ class IdPhotoViewModel(
                         message = notice ?: it.message,
                     )
                 }
+                keepChoices()
+                refreshPreview()
             }
         }
     }
 
     fun onAction(action: IdPhotoAction) {
+        perform(action)
+        keepChoices()
+    }
+
+    private fun perform(action: IdPhotoAction) {
         when (action) {
             is IdPhotoAction.SelectPreset -> {
                 state.update { if (it.presets.any { p -> p.id == action.id }) it.copy(presetId = action.id) else it }
+                refreshPreview()
             }
 
             is IdPhotoAction.Move -> {
@@ -246,6 +303,7 @@ class IdPhotoViewModel(
 
             is IdPhotoAction.SetBackground -> {
                 state.update { it.copy(background = action.option) }
+                refreshPreview()
             }
 
             is IdPhotoAction.SetSheet -> {
@@ -270,6 +328,29 @@ class IdPhotoViewModel(
         }
     }
 
+    /** The background Make applies for the choices in [current]; the frame's preview uses the same rule (R11b-007). */
+    private fun backgroundChoice(current: IdPhotoUiState, preset: IdPhotoPreset): BackgroundChoice = when (current.background) {
+        BackgroundOption.KEEP -> BackgroundChoice.Keep
+        BackgroundOption.PRESET -> BackgroundChoice.Colour(preset.backgroundRgb)
+        else -> BackgroundChoice.Colour(current.background.rgb ?: preset.backgroundRgb)
+    }
+
+    /**
+     * Makes the frame's preview of the chosen background (R11b-007): the picture with its wall replaced, by the rule Make applies, so the
+     * person sees the background before Make. It runs off the main thread, and a newer choice cancels an older run.
+     */
+    private fun refreshPreview() {
+        val image = source ?: return
+        val current = state.value
+        val preset = current.preset ?: return
+        val choice = backgroundChoice(current, preset)
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            val preview = guarded { maker.preview(image, choice) } ?: return@launch
+            state.update { it.copy(framePreview = FramePreview(current.background, current.presetId, preview)) }
+        }
+    }
+
     private fun make() {
         val image = source ?: return
         val current = state.value
@@ -277,11 +358,7 @@ class IdPhotoViewModel(
         if (current.working) return
         val preset = current.preset ?: return
         val crop = current.crop ?: return
-        val background = when (current.background) {
-            BackgroundOption.KEEP -> BackgroundChoice.Keep
-            BackgroundOption.PRESET -> BackgroundChoice.Colour(preset.backgroundRgb)
-            else -> BackgroundChoice.Colour(current.background.rgb ?: preset.backgroundRgb)
-        }
+        val background = backgroundChoice(current, preset)
         state.update { it.copy(working = true) }
         viewModelScope.launch {
             val result = guarded { maker.make(image, crop, preset, background, current.sheet.sheet).getOrNull() }

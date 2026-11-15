@@ -88,9 +88,17 @@ class PdfStructureViewModelTest {
         private val pages: Int,
         private val text: PdfPageText,
         private val unreadable: Boolean = false,
+        /** The password the file needs, or null for an open file. */
+        private val lockedWith: String? = null,
     ) : PdfEngine {
+        val passwordsTried = mutableListOf<String?>()
+
         override suspend fun open(source: PdfSource, password: String?): PdfDocument {
+            passwordsTried += password
             if (unreadable) throw PdfOpenException(PdfOpenFailure.UNREADABLE)
+            if (lockedWith != null && password != lockedWith) {
+                throw PdfOpenException(if (password == null) PdfOpenFailure.PASSWORD_REQUIRED else PdfOpenFailure.WRONG_PASSWORD)
+            }
             return FakeDocument(pages, text)
         }
     }
@@ -146,10 +154,12 @@ class PdfStructureViewModelTest {
         editor: RecordingEditor = RecordingEditor(pages, labels),
         text: PdfPageText = usable,
         unreadable: Boolean = false,
+        documents: PdfStructureDocuments? = null,
+        engine: FakePdfEngine = FakePdfEngine(pages, text, unreadable),
     ): Pair<PdfStructureViewModel, RecordingEditor> {
         val actions = PdfStructureActions(
             dispatchers = TestDispatchers(eager = true),
-            pdfEngine = FakePdfEngine(pages, text, unreadable),
+            pdfEngine = engine,
             editEngine = FakeEditEngine(editor),
             rasterizer = NoRasterizer(),
             exporter = noExporter,
@@ -158,7 +168,7 @@ class PdfStructureViewModelTest {
         val model = PdfStructureViewModel(
             documentId = DocumentId("doc-1"),
             initialSection = PdfStructureSection.BOOKMARKS,
-            documents = FakeDocuments(file),
+            documents = documents ?: FakeDocuments(file),
             actions = actions,
         )
         return model to editor
@@ -174,6 +184,26 @@ class PdfStructureViewModelTest {
         assertThat(state.pageCount).isEqualTo(4)
         assertThat(state.labelRanges).isEqualTo(labels)
         assertThat(state.autoBookmarksOffered).isFalse()
+    }
+
+    @Test
+    fun a_protected_pdf_asks_for_its_password_and_opens_with_it() = runTest {
+        val engine = FakePdfEngine(4, usable, lockedWith = "secret")
+        val (model, _) = viewModel(pages = 4, engine = engine)
+
+        assertThat(model.state.value.passwordRequired).isTrue()
+        assertThat(model.state.value.wrongPassword).isFalse()
+        assertThat(model.state.value.unreadable).isFalse()
+
+        model.onAction(PdfStructureAction.Unlock("wrong"))
+        assertThat(model.state.value.passwordRequired).isTrue()
+        assertThat(model.state.value.wrongPassword).isTrue()
+
+        model.onAction(PdfStructureAction.Unlock("secret"))
+        assertThat(model.state.value.passwordRequired).isFalse()
+        assertThat(model.state.value.loading).isFalse()
+        assertThat(model.state.value.pageCount).isEqualTo(4)
+        assertThat(engine.passwordsTried.last()).isEqualTo("secret")
     }
 
     @Test
@@ -310,8 +340,62 @@ class PdfStructureViewModelTest {
         model.onAction(PdfStructureAction.StartSearchable)
 
         assertThat(model.state.value.searchable).isEqualTo(app.openscanner.core.domain.pdf.SearchableResult.Failed("ocr_unavailable"))
-        assertThat(model.state.value.message).isEqualTo(PdfStructureMessage.FAILED)
+        // Named as the missing recogniser it is, not as a generic failure (R4).
+        assertThat(model.state.value.message).isEqualTo(PdfStructureMessage.NO_OCR)
         assertThat(model.state.value.progress).isNull()
+    }
+
+    @Test
+    fun a_library_that_cannot_give_the_file_says_the_pdf_cannot_be_read_and_does_not_throw() = runTest {
+        val throwing = object : PdfStructureDocuments {
+            override suspend fun pdfFile(id: DocumentId): File? = throw IllegalStateException("library closed")
+        }
+        val (model, _) = viewModel(pages = 4, documents = throwing)
+
+        assertThat(model.state.value.loading).isFalse()
+        assertThat(model.state.value.unreadable).isTrue()
+        assertThat(model.state.value.pdfMissing).isFalse()
+    }
+
+    @Test
+    fun a_file_lookup_that_throws_during_an_action_is_reported_as_a_failure() = runTest {
+        val file = folder.newFile("flaky.pdf")
+        var lookups = 0
+        val flaky = object : PdfStructureDocuments {
+            override suspend fun pdfFile(id: DocumentId): File? {
+                lookups++
+                if (lookups > 1) throw IllegalStateException("library closed")
+                return file
+            }
+        }
+        val (model, editor) = viewModel(pages = 4, documents = flaky)
+        model.onAction(PdfStructureAction.AddBookmark("Chapter", page = 0))
+
+        model.onAction(PdfStructureAction.SaveBookmarks)
+
+        assertThat(model.state.value.message).isEqualTo(PdfStructureMessage.FAILED)
+        assertThat(editor.saved).isFalse()
+    }
+
+    @Test
+    fun a_first_page_number_below_one_is_named_as_a_number_not_as_a_page() = runTest {
+        val (model, _) = viewModel(pages = 6)
+
+        model.onAction(PdfStructureAction.AddLabelRange(startPage = 1, style = PageLabelStyle.DECIMAL, prefix = "", firstNumber = 0))
+
+        assertThat(model.state.value.labelRanges).isEmpty()
+        assertThat(model.state.value.message).isEqualTo(PdfStructureMessage.BAD_NUMBER)
+    }
+
+    @Test
+    fun stopping_when_no_read_is_running_changes_nothing() = runTest {
+        val (model, editor) = viewModel(pages = 4)
+
+        model.onAction(PdfStructureAction.StopSearchable)
+
+        assertThat(model.state.value.message).isNull()
+        assertThat(model.state.value.searchable).isNull()
+        assertThat(editor.saved).isFalse()
     }
 
     @Test
@@ -350,5 +434,74 @@ class PdfStructureViewModelTest {
 
         assertThat(model.state.value.message).isEqualTo(PdfStructureMessage.FAILED)
         assertThat(failing.saved).isFalse()
+    }
+
+    private class RecordingDocuments(private val file: File) : PdfStructureDocuments {
+        val changes = ArrayList<Pair<DocumentId, Int>>()
+        override suspend fun pdfFile(id: DocumentId): File? = file
+        override suspend fun fileChanged(id: DocumentId, pageCount: Int) {
+            changes += id to pageCount
+        }
+    }
+
+    @Test
+    fun a_saved_bookmark_list_tells_the_library_the_file_changed() = runTest {
+        val recording = RecordingDocuments(folder.newFile("recorded.pdf"))
+        val (model, _) = viewModel(pages = 4, documents = recording)
+        model.onAction(PdfStructureAction.AddBookmark("Chapter one", page = 2))
+
+        model.onAction(PdfStructureAction.SaveBookmarks)
+
+        assertThat(recording.changes).containsExactly(DocumentId("doc-1") to 4)
+    }
+
+    @Test
+    fun a_failed_save_does_not_tell_the_library_anything_changed() = runTest {
+        val recording = RecordingDocuments(folder.newFile("recorded.pdf"))
+        val failing = object : RecordingEditor(4, emptyList()) {
+            override suspend fun replaceOutline(entries: List<OutlineEntry>) {
+                throw PdfEditException("write failed")
+            }
+        }
+        val (model, _) = viewModel(pages = 4, editor = failing, documents = recording)
+        model.onAction(PdfStructureAction.AddBookmark("Chapter", page = 0))
+
+        model.onAction(PdfStructureAction.SaveBookmarks)
+
+        assertThat(recording.changes).isEmpty()
+    }
+
+    @Test
+    fun a_restored_bookmark_draft_comes_back_as_unsaved_edits_and_is_not_written() = runTest {
+        val (model, editor) = viewModel(pages = 4)
+
+        model.onAction(PdfStructureAction.RestoreDraft(listOf(OutlineEntry("Kept", 1, 0)), null))
+
+        assertThat(model.state.value.bookmarks.map { it.title }).containsExactly("Kept")
+        assertThat(model.state.value.bookmarksDirty).isTrue()
+        assertThat(editor.outlines).isEmpty()
+    }
+
+    @Test
+    fun a_restored_label_draft_is_unsaved_until_it_is_saved() = runTest {
+        val (model, editor) = viewModel(pages = 6)
+
+        model.onAction(PdfStructureAction.RestoreDraft(null, listOf(PageLabelRange(2, PageLabelStyle.DECIMAL))))
+
+        assertThat(model.state.value.labelRanges.map { it.startPage }).containsExactly(2)
+        assertThat(model.state.value.labelsDirty).isTrue()
+        assertThat(editor.labelWrites).isEmpty()
+    }
+
+    @Test
+    fun a_draft_text_decodes_to_the_edits_it_was_written_from_and_no_text_means_no_draft() {
+        val bookmarks = listOf(OutlineEntry("Part A", 0, 0), OutlineEntry("Sub", 3, 1))
+        val labels = listOf(PageLabelRange(0, PageLabelStyle.ROMAN_LOWER, "F-", 2), PageLabelRange(4, PageLabelStyle.NONE))
+
+        assertThat(decodeBookmarkDraft(encodeBookmarkDraft(bookmarks))).isEqualTo(bookmarks)
+        assertThat(decodeLabelDraft(encodeLabelDraft(labels))).isEqualTo(labels)
+        assertThat(decodeBookmarkDraft(encodeBookmarkDraft(emptyList()))).isEmpty()
+        assertThat(decodeBookmarkDraft("")).isNull()
+        assertThat(decodeLabelDraft("")).isNull()
     }
 }

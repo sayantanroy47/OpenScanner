@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -147,6 +148,8 @@ fun DocumentScreen(
     layout: DocumentLayout = DocumentLayout.PAGES,
     /** Remembers the layout the person picks, per install (Milestone R D9). */
     onLayoutChange: (DocumentLayout) -> Unit = {},
+    /** Opens the reading languages in Settings, for a page in a language this phone has no reading for (round 4, O2). */
+    onOpenLanguages: () -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<DocumentViewModel>(
         key = "document-${documentId.value}",
@@ -212,7 +215,11 @@ fun DocumentScreen(
         currentPage?.id,
         currentPage?.recipe,
         document?.processingState,
+        currentPage?.let { state.unreadScripts[it.id] },
     ) {
+        // Cleared first: produceState keeps the old value until the new one is read, so a turned page showed the last page's words
+        // under its own number while its text was being read.
+        value = null
         value = if (currentPage == null) null else viewModel.currentPageText()
     }
     val copyText: () -> Unit = {
@@ -265,6 +272,8 @@ fun DocumentScreen(
                     document = document,
                     pageNumber = state.currentPageIndex + 1,
                     pageText = pageText,
+                    unreadScript = currentPage?.let { state.unreadScripts[it.id] },
+                    onOpenLanguages = onOpenLanguages,
                     onCopyText = copyText,
                     onReadText = { currentPage?.let { onReadText(it.id.value) } },
                     storage = storage,
@@ -309,6 +318,8 @@ fun DocumentScreen(
                             pageCount = state.pages.size,
                             layout = layout,
                             searchable = state.searchable,
+                            needsLanguage = state.needsLanguage,
+                            onOpenLanguages = onOpenLanguages,
                             processing = document?.processingState ?: ProcessingState.IDLE,
                             onRetry = { viewModel.onAction(DocumentAction.RetryProcessing) },
                             evidence = document?.docType == DocumentType.EVIDENCE,
@@ -339,6 +350,8 @@ fun DocumentScreen(
                                         OsMenuItem(
                                             label = stringResource(R.string.os_feature_document_impl_split_at_separators),
                                             onClick = { viewModel.onAction(DocumentAction.SplitAtSeparators(splitTitle)) },
+                                            // Off while a cut runs, so a second one cannot start on the same document.
+                                            enabled = !state.splitting,
                                         )
                                     }
                                     val fieldsLabel = when (document?.docType) {
@@ -387,10 +400,25 @@ fun DocumentScreen(
                                     .padding(bottom = pagesReserve),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                // A document that is no longer in the library (deleted, or trashed, while this screen was open, as in the
+                                // library's detail pane) is said so; it is not called an empty document that can be captured into.
+                                val gone = document == null
                                 OsEmptyState(
-                                    title = stringResource(R.string.os_feature_document_impl_empty_title),
+                                    title = stringResource(
+                                        if (gone) {
+                                            R.string.os_feature_document_impl_pdf_copy_gone_title
+                                        } else {
+                                            R.string.os_feature_document_impl_empty_title
+                                        },
+                                    ),
                                     art = PaperCutArt.PAGE,
-                                    message = stringResource(R.string.os_feature_document_impl_empty_message),
+                                    message = stringResource(
+                                        if (gone) {
+                                            R.string.os_feature_document_impl_pdf_copy_gone_reason
+                                        } else {
+                                            R.string.os_feature_document_impl_empty_message
+                                        },
+                                    ),
                                 )
                             }
 
@@ -477,6 +505,11 @@ fun DocumentScreen(
         )
     }
 
+    // A cut at the separator sheets reads every page, so it can take a while: the screen says it is working, until the notice says what it did.
+    val splittingMessage = stringResource(R.string.os_feature_document_impl_splitting)
+    LaunchedEffect(state.splitting) {
+        if (state.splitting) undoHost?.show(splittingMessage)
+    }
     // What the screen opens over the pages, one at a time.
     val notice = state.notice
     LaunchedEffect(notice) {
@@ -586,6 +619,8 @@ private fun DocumentHeader(
     pageCount: Int,
     layout: DocumentLayout,
     searchable: Boolean,
+    needsLanguage: Boolean,
+    onOpenLanguages: () -> Unit,
     processing: ProcessingState,
     onRetry: () -> Unit,
     evidence: Boolean,
@@ -611,6 +646,8 @@ private fun DocumentHeader(
                 document?.let { current ->
                     Row(
                         Modifier
+                            // The whole title is the rename target, at least 48 dp tall (a one-line title is shorter than that).
+                            .heightIn(min = 48.dp)
                             .clickable(role = Role.Button, onClick = onRename),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -666,6 +703,8 @@ private fun DocumentHeader(
         }
         DocumentChips(
             searchable = searchable,
+            needsLanguage = needsLanguage,
+            onOpenLanguages = onOpenLanguages,
             processing = processing,
             onRetry = onRetry,
             evidence = evidence,
@@ -722,6 +761,8 @@ private fun formatClock(instant: kotlin.time.Instant): String = OsDates.clock(Os
 @Composable
 private fun DocumentChips(
     searchable: Boolean,
+    needsLanguage: Boolean,
+    onOpenLanguages: () -> Unit,
     processing: ProcessingState,
     onRetry: () -> Unit,
     evidence: Boolean,
@@ -731,7 +772,7 @@ private fun DocumentChips(
 ) {
     val reading = processing == ProcessingState.QUEUED || processing == ProcessingState.PROCESSING
     val failed = processing == ProcessingState.FAILED
-    if (!searchable && !evidence && !table && !reading && !failed) return
+    if (!searchable && !needsLanguage && !evidence && !table && !reading && !failed) return
     Row(
         Modifier
             .padding(start = 10.dp, top = 8.dp)
@@ -745,6 +786,11 @@ private fun DocumentChips(
                 onClick = {},
                 enabled = false,
             )
+        }
+        // A page in a language this phone has no reading for (round 4, O2): the document is not searchable, and the chip says why and
+        // opens the reading languages.
+        if (needsLanguage && !reading) {
+            OsChip(text = stringResource(R.string.os_feature_document_impl_needs_language), onClick = onOpenLanguages)
         }
         if (reading) {
             OsChip(

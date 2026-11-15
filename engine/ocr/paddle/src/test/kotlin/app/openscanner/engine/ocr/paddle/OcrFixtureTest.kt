@@ -46,7 +46,8 @@ class OcrFixtureTest {
             dictionary(),
             batchSize = batch,
         )
-        return PaddlePipeline(detector, recogniser)
+        // The bundled Latin model's pipeline, as the app runs it: a page is judged for a script it cannot read (round 4, O2).
+        return PaddlePipeline(detector, recogniser, judgesScript = true)
     }
 
     private class Page(val file: String, val lines: List<String>, val difficulty: String?)

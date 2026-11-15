@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.capture
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -56,7 +57,7 @@ class CapturePersistence(
         sourceMode: SourceMode,
         docType: DocumentType,
     ): OsResult<Document> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             repository.create(
                 title = title,
                 sourceMode = sourceMode,
@@ -86,6 +87,11 @@ class CapturePersistence(
         quad: Quad? = null,
         /** The lens's focal length in pixels of the long edge, when the camera measured it (S1-C05); null when it did not. */
         focalOfLongEdge: Float? = null,
+        /**
+         * Set when the page is kept before its outline is settled (the shutter is freed at once, R01a-003): written beside the original
+         * before the row, so a page whose outline a process death interrupted is finished when its draft is next opened.
+         */
+        unsettled: UnsettledOutline? = null,
     ): OsResult<CapturedPage> = withContext(dispatchers.io) {
         // A cancel that has already come (the person backed out, so the camera's scope is cancelled) stops the page before anything is written.
         ensureActive()
@@ -93,7 +99,7 @@ class CapturePersistence(
             // The file and its row are one step that a cancel does not split: a cancel that lands during the write does not leave a file
             // without its row, and the cancel is seen at the next suspension point after the page is kept (A1b-023).
             val written = withContext(NonCancellable) {
-                writeFileAndRow(documentId, openStream, width, height, quad, focalOfLongEdge)
+                writeFileAndRow(documentId, openStream, width, height, quad, focalOfLongEdge, unsettled)
             }
             // The size and the document, never the picture: what the diagnostics log is for (M1 1.25-02).
             app.openscanner.core.common.OsLog.i("Capture", "page ${width}x$height into ${documentId.value}")
@@ -126,11 +132,14 @@ class CapturePersistence(
         height: Int,
         quad: Quad?,
         focalOfLongEdge: Float?,
+        unsettled: UnsettledOutline?,
     ): WrittenPage {
         val pageId = Ids.page()
         val target = fileStore.originalFile(documentId, pageId)
         val hash = fileStore.writeAtomically(target, openStream()).getOrThrow()
         val page = try {
+            // The note goes before the row: a row is never there without it, so a page whose outline was never settled is known as one.
+            if (unsettled != null) fileStore.writeText(unsettledFile(documentId, pageId), unsettled.encode()).getOrThrow()
             repository.addPage(
                 documentId = documentId,
                 originalPath = target.absolutePath,
@@ -153,7 +162,7 @@ class CapturePersistence(
      * adding pages to. The session is rebuilt from the page rows, which is the truth the tray must agree with.
      */
     suspend fun resumeSession(documentId: DocumentId): OsResult<ResumedSession> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             val document = repository.document(documentId) ?: error("No document ${documentId.value}")
             val pages = repository.pages(documentId)
             ResumedSession(
@@ -175,6 +184,7 @@ class CapturePersistence(
                 ),
                 thumbnails = pages.mapNotNull { page -> page.thumbPath?.let { page.id to it } }.toMap(),
                 isDraft = repository.isDraft(documentId),
+                unsettled = pages.mapNotNull { page -> readUnsettled(documentId, page.id)?.let { page.id to it } }.toMap(),
             )
         }.fold(
             onSuccess = { OsResult.success(it) },
@@ -190,7 +200,9 @@ class CapturePersistence(
         val pages = repository.pages(documentId).map { it.id }
         if (oldPageId !in pages || newPageId !in pages) return OsResult.failure(OsError.Failed("error_replace_page"))
         val ordered = pages.filter { it != newPageId }.map { if (it == oldPageId) newPageId else it } + oldPageId
-        repository.reorderPages(documentId, ordered)
+        // A failed reorder stops here, before the old page goes: otherwise the retake lands at the end of the document, silently.
+        val reordered = repository.reorderPages(documentId, ordered)
+        if (!reordered.isSuccess) return reordered
         return repository.deletePage(oldPageId)
     }
 
@@ -202,9 +214,46 @@ class CapturePersistence(
      * captured quad, so the review's Reset can still go back to it.
      */
     suspend fun setCrop(pageId: PageId, quad: Quad): OsResult<Unit> {
-        val page = repository.page(pageId) ?: return OsResult.failure(OsError.Failed("error_persist_page"))
-        return repository.updateRecipe(pageId, page.recipe.copy(quad = quad))
+        // Read and written back under the repository's recipe lock, so a turn or filter written meanwhile is kept, not overwritten.
+        val result = repository.transformRecipe(pageId) { recipe -> recipe.copy(quad = quad) }
+        // A page that is gone has nowhere for the corners to go: that is the persist error the camera says (A1-023), not not-found.
+        return if (result.errorOrNull() == OsError.NotFound) OsResult.failure(OsError.Failed("error_persist_page")) else result
     }
+
+    /**
+     * Puts the outline the camera settled on in place of the [provisional] one a page was kept with when the shutter was freed
+     * (R01a-003), and drops the page's note that it was unsettled. Read and written under the repository's recipe lock, so a filter
+     * or a page size a mode wrote is kept; a crop the person already moved (in the review, before a reopened draft was finished)
+     * is theirs and is kept too, and only the camera's own outline is replaced. [OsError.NotFound] when the page has gone.
+     */
+    suspend fun settleOutline(documentId: DocumentId, pageId: PageId, provisional: Quad, quad: Quad): OsResult<Unit> {
+        val result = repository.transformRecipe(pageId, touch = false) { recipe ->
+            recipe.copy(
+                quad = if (recipe.quad == provisional) quad else recipe.quad,
+                capturedQuad = if (recipe.capturedQuad == provisional) quad else recipe.capturedQuad,
+            )
+        }
+        if (result.isSuccess || result.errorOrNull() == OsError.NotFound) clearUnsettled(documentId, pageId)
+        return result
+    }
+
+    /** The bytes of a captured page's original, read on the IO pool, or null when it is missing or cannot be read. */
+    suspend fun readOriginal(path: String): ByteArray? = fileStore.readBytesAt(path, MAX_ORIGINAL_BYTES)
+
+    /** Drops the note that a page's outline is still to be settled: it was settled, or the page keeps the outline it has. */
+    suspend fun clearUnsettled(documentId: DocumentId, pageId: PageId) {
+        withContext(dispatchers.io) { unsettledFile(documentId, pageId).delete() }
+    }
+
+    /** The note beside a page's original that its outline is still to be settled, or null when there is none or it cannot be read. */
+    private suspend fun readUnsettled(documentId: DocumentId, pageId: PageId): UnsettledOutline? {
+        val file = unsettledFile(documentId, pageId)
+        if (!withContext(dispatchers.io) { file.exists() }) return null
+        return fileStore.readText(file).getOrNull()?.let(UnsettledOutline::decode)
+    }
+
+    private fun unsettledFile(documentId: DocumentId, pageId: PageId): java.io.File =
+        java.io.File(fileStore.pageDir(documentId, pageId), UNSETTLED_NOTE)
 
     /** Applies the tray's order to the page rows (FR-CAP-009). */
     suspend fun reorder(documentId: DocumentId, orderedIds: List<PageId>): OsResult<Unit> =
@@ -237,7 +286,7 @@ class CapturePersistence(
         titleFor: (index: Int, count: Int) -> String,
     ): OsResult<List<DocumentId>> = withContext(dispatchers.io) {
         // The order the draft has before anything moves, so a split that fails can put the draft back as it was.
-        val draftOrder = runCatching { repository.pages(draft).map { it.id } }
+        val draftOrder = catchingUnlessCancelled { repository.pages(draft).map { it.id } }
             .getOrElse { return@withContext OsResult.failure(OsError.Failed("error_split_session", it)) }
         val separators = mutableListOf<Page>()
         val made = mutableListOf<Pair<DocumentId, List<PageId>>>()
@@ -264,8 +313,10 @@ class CapturePersistence(
             // Pages that were in the draft before the session began are not the session's to split; the draft keeps them.
             // This is the last step that can fail: once it is done, the split is kept.
             if (repository.pages(draft).isEmpty()) {
-                separators.forEach { repository.deletePageFiles(draft, it.id) }
-                if (fileStore.pageDirectories(draft).isEmpty()) {
+                // The separators' own folders are still there (they go last, below) and do not count: only a page deleted to Trash
+                // keeps the draft from being purged.
+                val separatorIds = separators.mapTo(HashSet()) { it.id.value }
+                if (fileStore.pageDirectories(draft).all { it.name in separatorIds }) {
                     repository.purge(draft).getOrThrow()
                 } else {
                     // Pages deleted from the tray to Trash keep their files in the draft's folder. Purging the draft would take
@@ -273,6 +324,9 @@ class CapturePersistence(
                     // pages) and is purged with the rest of Trash.
                     repository.trash(draft).getOrThrow()
                 }
+                // The separators' pictures go only after the draft is purged or trashed: a failure of that step puts their rows back
+                // by the undo below, and a row must not come back naming a picture that was already deleted.
+                separators.forEach { repository.deletePageFiles(draft, it.id) }
                 made.map { it.first }
             } else {
                 repository.setDraft(draft, false).getOrThrow()
@@ -282,7 +336,9 @@ class CapturePersistence(
         }.fold(
             onSuccess = { ids -> ids.forEach(onFinished); OsResult.success(ids) },
             onFailure = {
+                // A cancel undoes the split too, then goes on as a cancel: it is not a failure to report.
                 withContext(NonCancellable) { undoSplit(draft, draftOrder, separators, made) }
+                if (it is CancellationException) throw it
                 OsResult.failure(OsError.Failed("error_split_session", it))
             },
         )
@@ -314,11 +370,18 @@ class CapturePersistence(
      * at low priority at startup (ARD 7.5).
      */
     suspend fun reconcileAtStartup(): OsResult<Int> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             var cleaned = fileStore.sweepTempFiles()
             // A page move that died between its row and its folder is finished first, so the sweep below does not see its folder as a
             // leftover of the document it came from (A14-005). A failure is logged inside, and does not stop the sweep.
-            runCatching { repository.repairPageFolders() }
+            catchingUnlessCancelled { repository.repairPageFolders() }
+            // A PDF row whose file never arrived (a death during its import's copy) cannot be opened. Rows made in the last grace period
+            // are left: they may belong to an import running now. Only the count is logged.
+            val unfinished = repository.removeUnfinishedPdfs(
+                createdBeforeMillis = Clock.System.now().toEpochMilliseconds() - UNFINISHED_PDF_GRACE_MILLIS,
+            )
+            if (unfinished > 0) app.openscanner.core.common.OsLog.w("Reconcile", "$unfinished unfinished PDF document(s) removed")
+            cleaned += unfinished
             // The folders are listed before the ids are read. A new document gets its row before its folder (create writes the
             // row first), so a folder that exists at the listing has its row in the ids read after it; the reverse order could
             // delete the folder of a scan started in the meantime.
@@ -355,7 +418,59 @@ data class ResumedSession(
     val thumbnails: Map<PageId, String> = emptyMap(),
     /** True when the document is an unfinished scan rather than a saved document the camera adds pages to. */
     val isDraft: Boolean = false,
+    /** The pages kept at the shutter whose outline was never settled (the app closed first), and what settling them needs. */
+    val unsettled: Map<PageId, UnsettledOutline> = emptyMap(),
 )
+
+/**
+ * What the camera needs to settle the outline of a page it kept before finding it (R01a-003): the part of the picture the viewfinder
+ * showed ([viewport], an upright rectangle as a quad), the outline the page was kept with ([provisional]), the viewfinder's own
+ * outline at the shutter ([live], null when it had none), and the mode the page was taken in. All in fractions of the upright picture.
+ */
+data class UnsettledOutline(
+    val viewport: Quad,
+    val provisional: Quad,
+    val live: Quad?,
+    val modeId: String,
+) {
+    /** One line per field, the numbers in a fixed locale, so the note reads back the same on any phone. */
+    fun encode(): String = buildString {
+        appendLine(FORMAT)
+        appendLine(viewport.toFloats().joinToString(" "))
+        appendLine(provisional.toFloats().joinToString(" "))
+        appendLine(live?.toFloats()?.joinToString(" ") ?: NONE)
+        appendLine(modeId)
+    }
+
+    companion object {
+        private const val FORMAT = "unsettled-outline 1"
+        private const val NONE = "-"
+        private const val CORNER_FLOATS = 8
+        private const val LINES = 5
+
+        /** The note read back, or null when it is not one this build wrote (a torn or foreign file is not trusted). */
+        fun decode(text: String): UnsettledOutline? {
+            val lines = text.lines()
+            if (lines.size < LINES || lines[0] != FORMAT) return null
+            fun quad(line: String): Quad? {
+                val numbers = line.trim().split(' ').mapNotNull { it.toFloatOrNull() }
+                if (numbers.size != CORNER_FLOATS || numbers.any { !it.isFinite() }) return null
+                return Quad.fromFloats(numbers.toFloatArray())
+            }
+            val viewport = quad(lines[1]) ?: return null
+            val provisional = quad(lines[2]) ?: return null
+            val live = if (lines[3].trim() == NONE) null else quad(lines[3]) ?: return null
+            val modeId = lines[4].trim().takeIf { it.isNotEmpty() } ?: return null
+            return UnsettledOutline(viewport, provisional, live, modeId)
+        }
+    }
+}
+
+/** The name of the note beside a page's original that its outline is still to be settled. */
+private const val UNSETTLED_NOTE = "outline.unsettled"
+
+/** The largest original read back for its outline: far above a 200 MP camera's JPEG, far below what would not fit in memory. */
+private const val MAX_ORIGINAL_BYTES = 128L * 1024 * 1024
 
 /** One document cut from a session: its pages in order, and what was read off the paper for it (M1 1.16-04). */
 data class SplitGroup(
@@ -365,3 +480,6 @@ data class SplitGroup(
     /** The symbology the barcode was read as (FR-LIB-016), or null when unknown. */
     val barcodeFormat: String? = null,
 )
+
+/** How old a PDF document with no file must be before the startup reconciliation removes it: a running import's copy is far younger. */
+private const val UNFINISHED_PDF_GRACE_MILLIS = 10L * 60 * 1000

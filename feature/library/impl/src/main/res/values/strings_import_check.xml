@@ -5,6 +5,7 @@
     <string name="os_feature_library_impl_import_check_title">Check the crop</string>
     <string name="os_feature_library_impl_import_check_count">Picture %1$d of %2$d</string>
     <string name="os_feature_library_impl_import_check_doubtful">Check the corners: the page edge was not clear here.</string>
+    <string name="os_feature_library_impl_import_check_is_page">This picture is the page itself, so it is kept whole. Drag the corners if you want to crop it.</string>
     <string name="os_feature_library_impl_import_check_none">No page edge was found. Drag the corners onto the page, or keep the whole picture.</string>
     <string name="os_feature_library_impl_import_check_whole">Whole picture</string>
     <string name="os_feature_library_impl_import_check_found">Found page</string>

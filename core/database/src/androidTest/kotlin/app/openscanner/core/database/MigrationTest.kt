@@ -231,7 +231,7 @@ class MigrationTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(14, MIGRATION_13_14)
+        val after = helper.runMigrationsAndValidate(14, listOf(MIGRATION_13_14))
 
         after.prepare("SELECT COUNT(*) FROM document").use { row ->
             assertEquals(true, row.step())

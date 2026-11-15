@@ -3,6 +3,7 @@ package app.openscanner.core.domain.convert
 
 import android.graphics.Bitmap
 import app.openscanner.engine.pdf.RgbPage
+import app.openscanner.engine.pdf.RgbPageRenderer
 import java.io.ByteArrayOutputStream
 
 /**
@@ -60,6 +61,26 @@ internal fun withResolution(encoded: ByteArray, dpi: Int): ByteArray = when {
     isJfif(encoded) -> jpegWithResolution(encoded, dpi)
     else -> encoded
 }
+
+/**
+ * The resolution page [index] was really drawn at, when [drawn] was asked for at [dpi] and no larger than [maxLongEdgePx]. A page too
+ * large for the cap (an A2 drawing at 300 DPI is 7016 px) is drawn smaller, and tagging it with the asked-for DPI would print it short
+ * of its size. The page's size is then measured with a small draw at [PROBE_DPI]; any other page is [dpi].
+ */
+internal suspend fun drawnDpi(pages: RgbPageRenderer, index: Int, dpi: Int, maxLongEdgePx: Int, drawn: RgbPage): Int {
+    val long = maxOf(drawn.width, drawn.height)
+    if (maxLongEdgePx <= 0 || long < maxLongEdgePx - CAP_SLACK_PX) return dpi
+    val probe = pages.renderRgb(index, PROBE_DPI, 0) ?: return dpi
+    val inches = maxOf(probe.width, probe.height) / PROBE_DPI.toFloat()
+    if (inches <= 0f) return dpi
+    return Math.round(long / inches).coerceIn(1, dpi)
+}
+
+/** The resolution the size of a page is measured at: small enough to draw a poster in a moment, fine enough to be within 1 %. */
+private const val PROBE_DPI = 12
+
+/** How far below the cap a drawn long edge may be and still have been cut to it (the renderer rounds). */
+private const val CAP_SLACK_PX = 2
 
 private fun isPng(bytes: ByteArray): Boolean =
     bytes.size > PNG_IHDR_END && PNG_SIGNATURE.indices.all { bytes[it] == PNG_SIGNATURE[it] } &&

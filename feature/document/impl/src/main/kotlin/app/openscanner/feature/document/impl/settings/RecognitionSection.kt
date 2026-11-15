@@ -13,14 +13,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -184,6 +189,18 @@ class RecognitionSection(
             if (!granted) notifications.launch(permission)
         }
 
+        // A search result or a "Languages" action opens this page on the reading languages (DT5-A4-01). The card is brought into view
+        // after two frames, once it has been laid out: a request made before that finds nothing to scroll to, and the card stayed below
+        // the fold.
+        val languagesRequester = remember { BringIntoViewRequester() }
+        LaunchedEffect(highlightEntryId) {
+            if (highlightEntryId == LANGUAGES_HIGHLIGHT) {
+                withFrameNanos { }
+                withFrameNanos { }
+                languagesRequester.bringIntoView()
+            }
+        }
+
         Column(modifier.fillMaxWidth()) {
             OsSettingsSectionFrame(
                 title = stringResource(R.string.os_feature_document_impl_recognition_title),
@@ -222,7 +239,10 @@ class RecognitionSection(
                 }
             }
 
-            OsSettingsSectionFrame(title = stringResource(R.string.os_feature_document_impl_languages_label)) {
+            OsSettingsSectionFrame(
+                title = stringResource(R.string.os_feature_document_impl_languages_label),
+                modifier = Modifier.bringIntoViewRequester(languagesRequester),
+            ) {
                 val chosen = state.activeTags
                 if (chosen.isEmpty()) {
                     // Following the device, said out loud - including *which* language it resolved to, because "your
@@ -679,3 +699,6 @@ private fun scriptLabel(script: Script): String = stringResource(
 
 private const val PERCENT = 100
 private const val SHOWN_LANGUAGES = 4
+
+/** The entry id of the reading languages row, which a link into this page names to bring the Languages card into view. */
+private const val LANGUAGES_HIGHLIGHT = "recognition.languages"

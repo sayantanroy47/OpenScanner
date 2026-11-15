@@ -60,6 +60,12 @@ data class KitUiState(
     val shareFailed: Boolean = false,
     /** How many lines were added; the screen clears its line field when this moves (A9c-DEF03). */
     val added: Int = 0,
+    /**
+     * The labels of the lines the last export left out because they have no document, and of the lines whose document could not be fitted
+     * under its cap. The screen names both until it is dismissed, so an export that is short of lines never looks complete.
+     */
+    val skipped: List<String> = emptyList(),
+    val overCap: List<String> = emptyList(),
 ) {
     /** The live document a line is answered with, or null when the line is empty or its document is gone. */
     fun documentFor(item: KitItem): Document? = item.documentId?.let { id -> documents.firstOrNull { it.id == id } }
@@ -137,6 +143,12 @@ class KitViewModel(
     private val exportMode = MutableStateFlow(KitExportMode.MERGED_PDF)
     private val deleted = MutableStateFlow(false)
 
+    /**
+     * The last export as made, kept until the screen dismisses it: [export] is cleared once the share sheet has the file, but the
+     * lines it left out must still be named.
+     */
+    private val made = MutableStateFlow<KitExport?>(null)
+
     /** The kit's row in Trash once deleted, read when [deleted] turns true, for the Undo the screen offers as it closes. */
     private var trashedItem: TrashItemId? = null
 
@@ -149,6 +161,8 @@ class KitViewModel(
         val exportMode: KitExportMode,
         val deleted: Boolean,
         val added: Int = 0,
+        val skipped: List<String> = emptyList(),
+        val overCap: List<String> = emptyList(),
     )
 
     private val errors: kotlinx.coroutines.flow.Flow<Pair<Boolean, Boolean>> = combine(failed, shareFailed) { broken, unshared ->
@@ -168,7 +182,8 @@ class KitViewModel(
                 )
             },
             added,
-        ) { own, saved -> own.copy(added = saved) }
+            made,
+        ) { own, saved, last -> own.copy(added = saved, skipped = last?.skipped.orEmpty(), overCap = last?.overCap.orEmpty()) }
 
     val state: StateFlow<KitUiState> = combine(
         kits.observeKit(kitId),
@@ -191,6 +206,8 @@ class KitViewModel(
             failed = own.failed,
             shareFailed = own.shareFailed,
             added = own.added,
+            skipped = own.skipped,
+            overCap = own.overCap,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -212,6 +229,7 @@ class KitViewModel(
                     // A second tap while the archive is being made waits for the first, rather than making a second archive.
                     if (exporting.value) return@guardedLaunch
                     exporting.value = true
+                    made.value = null
                     try {
                         val built = exporter.export(
                             kitId,
@@ -220,6 +238,7 @@ class KitViewModel(
                             exportMode.value,
                         )
                         export.value = built.getOrNull()
+                        made.value = built.getOrNull()
                         failed.value = !built.isSuccess
                     } finally {
                         exporting.value = false
@@ -259,6 +278,7 @@ class KitViewModel(
                 KitAction.DismissError -> {
                     failed.value = false
                     shareFailed.value = false
+                    made.value = null
                     return@guardedLaunch
                 }
             }

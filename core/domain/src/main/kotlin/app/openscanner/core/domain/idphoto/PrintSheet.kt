@@ -108,7 +108,13 @@ object PrintSheet {
                         )
                     }
                 }
-                if (layout.gap > 0) outline(sheet, x0 - 1, y0 - 1, layout.copyWidth + 2, layout.copyHeight + 2)
+                // With a gap the line sits in it, outside the photograph. Copies that touch (no gap) have no room for it, so the line
+                // is drawn on the copy's own outer pixels: the two lines of neighbours then make one cut line between them.
+                if (layout.gap > 0) {
+                    outline(sheet, x0 - 1, y0 - 1, layout.copyWidth + 2, layout.copyHeight + 2)
+                } else {
+                    outline(sheet, x0, y0, layout.copyWidth, layout.copyHeight)
+                }
             }
         }
         return sheet

@@ -25,7 +25,6 @@ import app.openscanner.core.domain.search.Timeline
 import app.openscanner.core.model.HomeTileKind
 import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
-import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.SearchRoute
@@ -43,6 +42,7 @@ import dev.zacsweers.metro.SingleIn
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -121,22 +121,17 @@ class SearchEntries(
                 search = naturalSearch,
                 smartFolders = smartFolders.observe(),
                 // The repository maps the library's rows on the default dispatcher: this runs on every change, and not on Main.
-                libraryChanges = repository.observeLive().map { Unit },
+                libraryChanges = repository.observeLibraryChanges(),
                 onSaveFolder = { name, query -> smartFolders.save(name, query) },
                 onRemoveFolder = { id -> smartFolders.delete(id) },
+                // The live documents, so a result trashed elsewhere leaves the list (R09c-007).
+                liveDocumentIds = { repository.observeLive().first().mapTo(HashSet()) { it.id.value } },
                 onDelete = { documentId -> actions.trash(documentId) },
                 onRestore = { documentId -> actions.restore(documentId) },
                 onOpen = { documentId, pageId, query ->
                     // The question is a recent search once the person opens one of its results (a half-typed word never is).
                     recentSearches.remember(query)
-                    // A PDF document is found by its own rows (A9-D02): page 1, which is also its title row, opens it as the library
-                    // does; a later page opens the viewer on that page.
-                    if (isPdfIndexId(pageId)) {
-                        val page = pdfIndexPage(pageId)
-                        navigator.goTo(if (page > 0) ViewerRoute(documentId, page = page, query = query) else DocumentRoute(documentId))
-                    } else {
-                        navigator.goTo(PageViewerRoute(documentId, pageId, query))
-                    }
+                    navigator.goTo(hitRoute(documentId, pageId, query))
                 },
                 // The filter chips: the tags and folders as the library keeps them, and the documents a choice narrows to.
                 catalog = combine(tagRepository.observeAll(), folderRepository.observeAll()) { tags, folders ->
@@ -164,7 +159,8 @@ class SearchEntries(
             findActionCandidates(context, toolDescriptors, namedSections, navigator)
         }
         // The Home tile state for the folder open on this screen, so its pin chip reads what the Home row reads.
-        val tiles by homeTiles.observeTiles().collectAsStateWithLifecycle(initialValue = emptyList())
+        // Remembered: a flow built on each recomposition restarts its database read every time this screen is drawn again.
+        val tiles by remember(homeTiles) { homeTiles.observeTiles() }.collectAsStateWithLifecycle(initialValue = emptyList())
         val scope = rememberCoroutineScope()
         val pinned = openSmartFolderId != null && tiles.any { it.kind == HomeTileKind.SMART && it.targetId == openSmartFolderId }
         SearchScreen(
@@ -210,3 +206,15 @@ class SearchEntries(
         )
     }
 }
+
+/**
+ * The route a search hit opens (DT2-024). A PDF's own rows are its title row, which holds page 1, and a later page's row; the viewer opens
+ * on that page with the words marked. Page 1 is index 0, so it is passed as 0 and not left null: null means "where the viewer would",
+ * which opened a two-page PDF on page 2 for a hit on page 1. A scan's page opens the page viewer.
+ */
+internal fun hitRoute(documentId: String, pageId: String, query: String): NavKey =
+    if (isPdfIndexId(pageId)) {
+        ViewerRoute(documentId, page = pdfIndexPage(pageId), query = query)
+    } else {
+        PageViewerRoute(documentId, pageId, query)
+    }

@@ -19,6 +19,7 @@ import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.OcrWord
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.TextRecognizer
+import app.openscanner.engine.ocr.UnreadScript
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -51,9 +52,20 @@ class OcrJobTest {
         var failFor = emptySet<String>()
         var text = "Hello world"
 
+        /** Set: the page is in a script this recogniser does not read, and it says so without lines (round 4, O2). */
+        var unread: UnreadScript? = null
+
         override suspend fun recognize(request: OcrRequest): OcrOutcome {
             calls++
             if (request.pageId in failFor) return OcrOutcome.Failed("ocr_failed")
+            unread?.let { script ->
+                return OcrOutcome.Recognised(
+                    OcrPageResult(
+                        request.pageId, emptyList(), "en", engine, engineVersion,
+                        unreadScript = script.copy(languages = request.languageTags),
+                    ),
+                )
+            }
             val box = listOf(Point(0.1f, 0.1f), Point(0.5f, 0.1f), Point(0.5f, 0.15f), Point(0.1f, 0.15f))
             val words = text.split(' ').map { OcrWord(it, box, 0.9f) }
             return OcrOutcome.Recognised(
@@ -65,6 +77,7 @@ class OcrJobTest {
     private val recogniser = Scripted()
     private val saved = mutableListOf<OcrRecord>()
     private var switchedOn = true
+    private var languages = emptyList<String>()
     private val job by lazy {
         OcrJob(
             RecognizerRegistry(listOf(recogniser)),
@@ -74,6 +87,7 @@ class OcrJobTest {
                 OsResult.success(Unit)
             },
             dispatchers,
+            languageTags = { languages },
             enabled = { switchedOn },
         )
     }
@@ -261,5 +275,62 @@ class OcrJobTest {
         File(page.originalPath).delete()
 
         assertThat(job.recognize(page).isSuccess).isFalse()
+    }
+
+    @Test
+    fun a_page_in_an_unread_script_is_recorded_without_text_and_says_so() = runTest {
+        languages = listOf("en")
+        recogniser.unread = UnreadScript(UnreadScript.CJK)
+        val page = page()
+
+        val result = job.recognize(page).getOrNull()!!
+
+        assertThat(result.isEmpty).isTrue()
+        assertThat(saved.single().text).isEmpty()
+        assertThat(job.textOf(page)).isEmpty()
+        assertThat(job.unreadScriptOf(page)).isEqualTo(UnreadScript(UnreadScript.CJK, listOf("en")))
+        assertThat(job.unreadScriptPages(listOf(page)).keys).containsExactly(page.id)
+        // Recorded for the languages it was tried in, so it is not read again while they stay the same.
+        job.recognize(page)
+        assertThat(recogniser.calls).isEqualTo(1)
+    }
+
+    @Test
+    fun a_page_in_an_unread_script_is_read_again_once_a_language_is_added() = runTest {
+        languages = listOf("en")
+        recogniser.unread = UnreadScript(UnreadScript.CYRILLIC)
+        val page = page()
+        job.recognize(page)
+        languages = listOf("en", "ru")
+        recogniser.unread = null
+        recogniser.text = "Privet mir"
+
+        val still = job.unreadScriptPages(listOf(page))
+
+        assertThat(still).isEmpty()
+        assertThat(recogniser.calls).isEqualTo(2)
+        assertThat(job.textOf(page)).isEqualTo("Privet mir")
+        assertThat(job.unreadScriptOf(page)).isNull()
+    }
+
+    @Test
+    fun a_page_with_text_is_never_an_unread_script() = runTest {
+        val page = page()
+        job.recognize(page)
+
+        assertThat(job.unreadScriptOf(page)).isNull()
+        assertThat(job.unreadScriptPages(listOf(page))).isEmpty()
+    }
+
+    @Test
+    fun a_correction_typed_on_an_unread_page_makes_it_a_page_with_text() = runTest {
+        recogniser.unread = UnreadScript()
+        val page = page()
+        val first = job.recognize(page).getOrNull()!!
+
+        job.markEdited(page, OcrEdit.apply(first, "Typed by hand"))
+
+        assertThat(job.unreadScriptOf(page)).isNull()
+        assertThat(job.textOf(page)).isEqualTo("Typed by hand")
     }
 }

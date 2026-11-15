@@ -161,4 +161,114 @@ class EdgeSnapTest {
         assertThat(hypot(snapped[1].x - truth[1].x, snapped[1].y - truth[1].y)).isLessThan(1.5f)
         assertThat(hypot(snapped[2].x - truth[2].x, snapped[2].y - truth[2].y)).isLessThan(1.5f)
     }
+
+    /**
+     * A light page on a light table, with a dark picture printed along its left side from 10 pixels in: the left side's inner band is
+     * then darker than the table, though the page as a whole is lighter (S8, SmartDoc's magazine pages).
+     */
+    private fun pictureAlongTheLeft(): LumaImage {
+        val pixels = ByteArray(w * h)
+        val grain = java.util.Random(3)
+        val a = truth[3]
+        val b = truth[0]
+        val len = hypot(b.x - a.x, b.y - a.y)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val px = x + 0.5f
+                val py = y + 0.5f
+                var v = 175 + grain.nextInt(11)
+                if (inside(px, py, truth)) {
+                    v = 225
+                    val into = ((b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x)) / len
+                    val t = ((px - a.x) * (b.x - a.x) + (py - a.y) * (b.y - a.y)) / (len * len)
+                    if (into in 10f..160f && t in 0.04f..0.96f) v = 45
+                }
+                pixels[y * w + x] = v.toByte()
+            }
+        }
+        return LumaImage(w, h, pixels)
+    }
+
+    @Test
+    fun a_picture_printed_along_a_side_does_not_pull_the_side_onto_its_edge() {
+        val snapped = EdgeSnap.snap(pictureAlongTheLeft(), quadOf(truth)).px()
+        // The left side stays on the paper's edge; it is not moved 10 pixels in onto the picture.
+        assertThat(hypot(snapped[0].x - truth[0].x, snapped[0].y - truth[0].y)).isLessThan(2.5f)
+        assertThat(hypot(snapped[3].x - truth[3].x, snapped[3].y - truth[3].y)).isLessThan(2.5f)
+    }
+
+    @Test
+    fun a_small_page_with_print_up_to_a_narrow_margin_keeps_its_sides_on_the_paper() {
+        val still = NarrowMargin.still()
+        val onPaper = NarrowMargin.quad(NarrowMargin.page)
+        // The sides voting with the band's inner third (print) took the print block's edge for the paper's.
+        assertThat(NarrowMargin.error(EdgeSnap.snap(still, onPaper))).isGreaterThan(5f)
+        assertThat(NarrowMargin.error(EdgeSnap.snap(still, onPaper, nearPolarity = true))).isLessThan(2.5f)
+    }
+
+    /**
+     * S9: a small light page (about a tenth of a 1,280 x 720 still) on a light table, with a block of print 8 pixels inside each of
+     * its edges: a magazine page's narrow margin. The band's inner part is print, darker than the table.
+     */
+    private object NarrowMargin {
+        const val W = 1280
+        const val H = 720
+        val page = listOf(Point(500f, 180f), Point(800f, 190f), Point(790f, 560f), Point(495f, 550f))
+
+        private fun inside(x: Float, y: Float, poly: List<Point>) = (0 until 4).all { k ->
+            val a = poly[k]
+            val b = poly[(k + 1) % 4]
+            (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) >= 0f
+        }
+
+        /** [poly] with every side moved [by] pixels inward. */
+        private fun inset(poly: List<Point>, by: Float): List<Point> {
+            val lines = (0 until 4).map { k ->
+                val a = poly[k]
+                val b = poly[(k + 1) % 4]
+                val len = hypot(b.x - a.x, b.y - a.y)
+                val nx = -(b.y - a.y) / len
+                val ny = (b.x - a.x) / len
+                floatArrayOf(a.x + nx * by, a.y + ny * by, b.x + nx * by, b.y + ny * by)
+            }
+            return (0 until 4).map { k ->
+                val p = lines[(k + 3) % 4]
+                val q = lines[k]
+                val d1x = p[2] - p[0]
+                val d1y = p[3] - p[1]
+                val d2x = q[2] - q[0]
+                val d2y = q[3] - q[1]
+                val t = ((q[0] - p[0]) * d2y - (q[1] - p[1]) * d2x) / (d1x * d2y - d1y * d2x)
+                Point(p[0] + t * d1x, p[1] + t * d1y)
+            }
+        }
+
+        fun still(): LumaImage {
+            val print = inset(page, 8f)
+            val grain = java.util.Random(3)
+            val pixels = ByteArray(W * H)
+            for (y in 0 until H) {
+                for (x in 0 until W) {
+                    val px = x + 0.5f
+                    val py = y + 0.5f
+                    val v = when {
+                        inside(px, py, print) -> 100
+                        inside(px, py, page) -> 235
+                        else -> 200 + grain.nextInt(11)
+                    }
+                    pixels[y * W + x] = v.toByte()
+                }
+            }
+            return LumaImage(W, H, pixels)
+        }
+
+        fun quad(points: List<Point>) = Quad(
+            Point(points[0].x / W, points[0].y / H),
+            Point(points[1].x / W, points[1].y / H),
+            Point(points[2].x / W, points[2].y / H),
+            Point(points[3].x / W, points[3].y / H),
+        )
+
+        fun error(q: Quad): Float = q.points.zip(page).maxOf { (p, t) -> hypot(p.x * W - t.x, p.y * H - t.y) }
+    }
 }

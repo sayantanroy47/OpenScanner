@@ -92,4 +92,24 @@ class TimelineViewModelTest {
 
         assertThat(viewModel.uiState.value.months.single().documents.map { it.id.value }).containsExactly("b")
     }
+
+    @Test
+    fun `a library read that fails with nothing to keep says so, and Try again reads it again`() {
+        var attempts = 0
+        val library = flow {
+            attempts++
+            if (attempts == 1) error("the library could not be read")
+            emit(listOf(doc("a", LocalDate.of(2026, 8, 2))))
+        }
+
+        val viewModel = TimelineViewModel(library, ZoneOffset.UTC, Dispatchers.Unconfined)
+
+        assertThat(viewModel.uiState.value.failed).isTrue()
+        assertThat(viewModel.uiState.value.months).isEmpty()
+
+        viewModel.retry()
+
+        assertThat(viewModel.uiState.value.failed).isFalse()
+        assertThat(viewModel.uiState.value.months.single().count).isEqualTo(1)
+    }
 }

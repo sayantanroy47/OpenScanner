@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import app.openscanner.feature.sendto.api.FolderUnavailableException
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -67,11 +69,21 @@ internal class SafObsidianStore(
 ) : ObsidianStore {
     override val root: String = DocumentsContract.getTreeDocumentId(treeUri)
 
+    /**
+     * Runs a call that asks the provider about the vault. A provider that no longer has the vault or its folder (a removed SD card) says
+     * so by a missing file, which is [FolderUnavailableException] rather than a write that can be retried.
+     */
+    private fun <T> reaching(call: () -> T): T = try {
+        call()
+    } catch (missing: FileNotFoundException) {
+        throw FolderUnavailableException(missing)
+    }
+
     override fun folder(parent: String, name: String): String {
         // Only a directory is the folder: a file the person kept under the same name is not a parent to write into.
         listAll(parent).firstOrNull { it.directory && it.name == name }?.let { return it.id }
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parent)
-        val created = DocumentsContract.createDocument(resolver, parentUri, DocumentsContract.Document.MIME_TYPE_DIR, name)
+        val created = reaching { DocumentsContract.createDocument(resolver, parentUri, DocumentsContract.Document.MIME_TYPE_DIR, name) }
             ?: throw IOException("The provider would not make the folder $name")
         return DocumentsContract.getDocumentId(created)
     }
@@ -87,7 +99,9 @@ internal class SafObsidianStore(
             DocumentsContract.Document.COLUMN_MIME_TYPE,
         )
         val found = mutableListOf<ObsidianFile>()
-        query(children, columns)?.use { cursor ->
+        // A folder that is there always answers with a cursor, even an empty one; no cursor means the provider cannot find it.
+        val listing = reaching { query(children, columns) } ?: throw FolderUnavailableException()
+        listing.use { cursor ->
             while (cursor.moveToNext()) {
                 val childName = cursor.getString(1) ?: continue
                 found += ObsidianFile(
@@ -108,7 +122,7 @@ internal class SafObsidianStore(
 
     override fun create(parent: String, name: String, mimeType: String, write: (OutputStream) -> Unit): ObsidianFile? {
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parent)
-        val created = DocumentsContract.createDocument(resolver, parentUri, mimeType, name) ?: return null
+        val created = reaching { DocumentsContract.createDocument(resolver, parentUri, mimeType, name) } ?: return null
         try {
             val output = resolver.openOutputStream(created) ?: throw IOException("The provider would not open $name")
             output.use(write)
@@ -117,8 +131,14 @@ internal class SafObsidianStore(
             throw failure
         }
         val id = DocumentsContract.getDocumentId(created)
-        return ObsidianFile(id = id, name = name, size = sizeOf(id) ?: -1L)
+        // The provider may have changed the name it was asked for (it adds an extension it needs): the file is recorded under the name it has.
+        return ObsidianFile(id = id, name = nameOf(created) ?: name, size = sizeOf(id) ?: -1L)
     }
+
+    private fun nameOf(uri: Uri): String? =
+        resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), Bundle(), null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+        }
 
     override fun sizeOf(id: String): Long? {
         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)

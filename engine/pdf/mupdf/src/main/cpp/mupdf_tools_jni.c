@@ -19,6 +19,7 @@
 #include "mupdf/pdf.h"
 #include "mupdf_reader.h"
 
+#include "incremental_save.h"
 #include "jni_text.h"
 
 #define OS_NAME_BUFFER 256
@@ -120,7 +121,85 @@ static pdf_obj *embedded_files(fz_context *ctx, pdf_document *doc) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Layers
 
-// Layers (optional content groups): the name and whether each is visible, two objects a layer.
+// How deep a /Order array may nest, and how many of its entries are visited in all: an /Order that names itself (a damaged file)
+// would otherwise be walked again at every level.
+#define OS_MAX_LAYER_ORDER_DEPTH 32
+#define OS_MAX_LAYER_ORDER_VISITS 10000
+
+// MuPDF keeps a document's layers sorted by object number, largest first (pdf_read_ocg in MuPDF 1.28.5), not in the order the
+// document lists them, so its layer i is the OCG with i larger object numbers in /OCGs. -1 when [ocg] is not in /OCGs.
+static int layer_rank(fz_context *ctx, pdf_obj *ocgs, pdf_obj *ocg) {
+    int n = pdf_to_num(ctx, ocg);
+    int len = pdf_array_len(ctx, ocgs);
+    int rank = 0;
+    int found = 0;
+    if (n <= 0) return -1;
+    for (int i = 0; i < len; i++) {
+        int m = pdf_to_num(ctx, pdf_array_get(ctx, ocgs, i));
+        if (m > n) rank++;
+        else if (m == n) found = 1;
+    }
+    return found ? rank : -1;
+}
+
+// Adds the layers [order] names (nested arrays flattened, labels skipped) to [out], each once, in the order it names them.
+static void layer_order_walk(fz_context *ctx, pdf_obj *ocgs, pdf_obj *order, int depth, int *out, int count, int *filled,
+                             unsigned char *seen, int *budget) {
+    int len = pdf_array_len(ctx, order);
+    if (depth > OS_MAX_LAYER_ORDER_DEPTH) return;
+    for (int i = 0; i < len && *filled < count && *budget > 0; i++) {
+        pdf_obj *item = pdf_array_get(ctx, order, i);
+        *budget -= 1;
+        if (pdf_is_array(ctx, item)) {
+            layer_order_walk(ctx, ocgs, item, depth + 1, out, count, filled, seen, budget);
+            continue;
+        }
+        int rank = layer_rank(ctx, ocgs, item);
+        if (rank < 0 || rank >= count || seen[rank]) continue;
+        seen[rank] = 1;
+        out[(*filled)++] = rank;
+    }
+}
+
+// MuPDF's layer indexes in the order a reader shows the layers: the order the default configuration's /Order gives them in,
+// then any layer it leaves out in /OCGs order (DU1: the list came out by object number, last made first, so a file's
+// "Notes, Watermark" read "Watermark, Notes"). [out] has [count] = pdf_count_layers entries. The layer list and the visibility
+// switch both use it, so the index the app holds is the shown position. Throws as MuPDF does.
+static void layer_display_order(fz_context *ctx, pdf_document *doc, int *out, int count) {
+    unsigned char *seen = NULL;
+    int filled = 0;
+    fz_var(seen);
+    if (count <= 0) return;
+    fz_try(ctx) {
+        seen = (unsigned char *)fz_calloc(ctx, (size_t)count, 1);
+        pdf_obj *props = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/OCProperties");
+        pdf_obj *ocgs = pdf_dict_get(ctx, props, PDF_NAME(OCGs));
+        // The rank rule holds only for MuPDF's own list, which is /OCGs entry for entry.
+        if (pdf_array_len(ctx, ocgs) == count) {
+            int budget = OS_MAX_LAYER_ORDER_VISITS;
+            layer_order_walk(ctx, ocgs, pdf_dict_getp(ctx, props, "D/Order"), 0, out, count, &filled, seen, &budget);
+            for (int i = 0; i < count && filled < count; i++) {
+                int rank = layer_rank(ctx, ocgs, pdf_array_get(ctx, ocgs, i));
+                if (rank < 0 || rank >= count || seen[rank]) continue;
+                seen[rank] = 1;
+                out[filled++] = rank;
+            }
+        }
+        // Whatever is still missing (an OCG listed twice, or a list that is not /OCGs) keeps MuPDF's own order.
+        for (int rank = 0; rank < count && filled < count; rank++) {
+            if (!seen[rank]) out[filled++] = rank;
+        }
+    }
+    fz_always(ctx) {
+        fz_free(ctx, seen);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+// Layers (optional content groups): the name and whether each is visible, two objects a layer, in the order a reader shows them
+// (layer_display_order); setLayerEnabled takes the same positions.
 JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_layers(
     JNIEnv *env, jclass clazz, jlong handle) {
     (void)clazz;
@@ -128,13 +207,21 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     fz_context *ctx = r->ctx;
     pdf_document *doc = pdf_doc_of(r);
     int count = 0;
+    int *order = NULL;
     fz_var(count);
+    fz_var(order);
     if (doc != NULL) {
         fz_try(ctx) {
             count = pdf_count_layers(ctx, doc);
+            if (count > 0) {
+                order = (int *)fz_malloc(ctx, sizeof(int) * (size_t)count);
+                layer_display_order(ctx, doc, order, count);
+            }
         }
         fz_catch(ctx) {
             fz_report_error(ctx);
+            fz_free(ctx, order);
+            order = NULL;
             count = 0;
         }
     }
@@ -143,11 +230,12 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
     for (int i = 0; i < count; i++) {
         char name[OS_NAME_BUFFER];
         int enabled = 0;
+        int layer = order[i];
         fz_var(enabled);
         name[0] = '\0';
         fz_try(ctx) {
-            copy_text(name, sizeof(name), pdf_layer_name(ctx, doc, i));
-            enabled = pdf_layer_is_enabled(ctx, doc, i);
+            copy_text(name, sizeof(name), pdf_layer_name(ctx, doc, layer));
+            enabled = pdf_layer_is_enabled(ctx, doc, layer);
         }
         fz_catch(ctx) {
             fz_report_error(ctx);
@@ -157,19 +245,31 @@ JNIEXPORT jobjectArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfRe
         tools_set(env, result, 2 * i, tools_text(env, name));
         tools_set(env, result, 2 * i + 1, tools_box_bool(env, enabled));
     }
+    fz_free(ctx, order);
     return result;
 }
 
-// Shows (`enabled`) or hides a layer. The caller drops its display lists, which were recorded with the old visibility.
+// Shows (`enabled`) or hides the layer at position `index` of the layers list (layer_display_order). The caller drops its
+// display lists, which were recorded with the old visibility.
 JNIEXPORT void JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader_setLayerEnabled(
     JNIEnv *env, jclass clazz, jlong handle, jint index, jboolean enabled) {
     (void)env;
     (void)clazz;
     PdfReader *r = (PdfReader *)(intptr_t)handle;
     pdf_document *doc = pdf_doc_of(r);
+    int *order = NULL;
     if (doc == NULL) return;
+    fz_var(order);
     fz_try(r->ctx) {
-        pdf_enable_layer(r->ctx, doc, index, enabled ? 1 : 0);
+        int count = pdf_count_layers(r->ctx, doc);
+        if (index >= 0 && index < count) {
+            order = (int *)fz_malloc(r->ctx, sizeof(int) * (size_t)count);
+            layer_display_order(r->ctx, doc, order, count);
+            pdf_enable_layer(r->ctx, doc, order[index], enabled ? 1 : 0);
+        }
+    }
+    fz_always(r->ctx) {
+        fz_free(r->ctx, order);
     }
     fz_catch(r->ctx) {
         // An index out of range is refused by MuPDF; the layer keeps its state.
@@ -799,6 +899,7 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfReader
             opts.do_garbage = 0;
             opts.do_encrypt = PDF_ENCRYPT_KEEP;
             pdf_save_document(ctx, doc, file, &opts);
+            os_after_incremental_save(ctx, doc);
             ok = 1;
         }
         fz_catch(ctx) {

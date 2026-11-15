@@ -49,12 +49,13 @@ class SheetComposer(
                 val page = repository.page(placement.pageId) ?: return@withContext null
                 val rendered = renderer.render(page).getOrNull() ?: return@withContext null
                 val bytes = runCatching { File(rendered.path).readBytes() }.getOrNull() ?: return@withContext null
+                val box = fitted(placement, rendered.widthPx, rendered.heightPx)
                 SheetPiece(
                     jpeg = bytes,
-                    left = placement.leftMm.toPx(),
-                    top = placement.topMm.toPx(),
-                    width = placement.widthMm.toPx(),
-                    height = placement.heightMm.toPx(),
+                    left = box[0].toPx(),
+                    top = box[1].toPx(),
+                    width = box[2].toPx(),
+                    height = box[3].toPx(),
                 )
             }
             if (pieces.isEmpty()) return@withContext null
@@ -86,6 +87,26 @@ class SheetComposer(
     private fun Float.toPx(): Int = (this / MM_PER_INCH * SHEET_DPI).roundToInt()
 
     companion object {
+        /**
+         * Where a page rendered [widthPx] x [heightPx] goes in [placement]'s box, as left, top, width and height in millimetres
+         * (R01a-006). A render whose shape is within [SNAP] of the box's (a card measured a little off ID-1) fills the box exactly;
+         * any other is fitted inside it at its own shape and centred, so a page that is not a card is never stretched to one.
+         */
+        internal fun fitted(placement: SheetPlacement, widthPx: Int, heightPx: Int): FloatArray {
+            val boxW = placement.widthMm
+            val boxH = placement.heightMm
+            val whole = floatArrayOf(placement.leftMm, placement.topMm, boxW, boxH)
+            if (widthPx <= 0 || heightPx <= 0 || boxW <= 0f || boxH <= 0f) return whole
+            val shape = widthPx.toFloat() / heightPx
+            val boxShape = boxW / boxH
+            if (kotlin.math.abs(shape / boxShape - 1f) <= SNAP) return whole
+            val (w, h) = if (shape > boxShape) boxW to boxW / shape else boxH * shape to boxH
+            return floatArrayOf(placement.leftMm + (boxW - w) / 2f, placement.topMm + (boxH - h) / 2f, w, h)
+        }
+
+        /** How far a render's shape may be from its box's and still be drawn filling it: a card's measured shape, snapped to ID-1. */
+        const val SNAP = 0.06f
+
         /** The resolution a render is made at, so composing a sheet and then rendering it does not resample. */
         const val SHEET_DPI = 200
         private const val MM_PER_INCH = 25.4f

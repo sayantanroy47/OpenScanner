@@ -22,6 +22,9 @@ internal object ObsidianNote {
 
     private const val MAX_NAME_CHARS = 120
 
+    /** The longest a file extension can be for [sanitize] to keep it whole when it cuts a long name. */
+    private const val MAX_EXTENSION_CHARS = 10
+
     /** The characters that open a Markdown block when they start a line: a heading, a list, a quote, a table row or a rule. */
     private const val LEADING_MARKERS = "#-+*>|"
 
@@ -43,7 +46,13 @@ internal object ObsidianNote {
         val cleaned = buildString {
             for (c in name) append(if (c in UNSAFE || c.isISOControl()) '-' else c)
         }
-        return cleaned.trim { it == ' ' || it == '.' }.take(MAX_NAME_CHARS).trim { it == ' ' || it == '.' }.ifEmpty { "Scan" }
+        val trimmed = cleaned.trim { it == ' ' || it == '.' }
+        // The extension is kept whole when a long name is cut: the file's type is in it, and Obsidian and Logseq show the file by it.
+        val dot = trimmed.lastIndexOf('.')
+        val extension = if (dot > 0 && trimmed.length - dot <= MAX_EXTENSION_CHARS) trimmed.substring(dot) else ""
+        val stem = trimmed.substring(0, trimmed.length - extension.length)
+        val cut = stem.take(MAX_NAME_CHARS - extension.length).trim { it == ' ' || it == '.' }
+        return (cut + extension).ifEmpty { "Scan" }
     }
 
     /** The note's file name: its title, sanitised, with `.md`. */

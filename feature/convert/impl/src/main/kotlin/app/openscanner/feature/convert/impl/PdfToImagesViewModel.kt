@@ -19,6 +19,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +73,9 @@ sealed interface PdfToImagesAction {
     /** Stops a ZIP save before its next page: the archive is finished with the pages written so far (A5-018). */
     data object StopZip : PdfToImagesAction
 
+    /** Stops a folder save before its next page: the pictures written so far stay in the folder, and the card says so. */
+    data object Stop : PdfToImagesAction
+
     data object Reset : PdfToImagesAction
 }
 
@@ -122,6 +126,7 @@ class PdfToImagesViewModel
                 is PdfToImagesAction.SaveZip -> saveZip(action.output)
                 is PdfToImagesAction.SaveFolder -> saveFolder(action.sink)
                 PdfToImagesAction.StopZip -> stopRequested.set(true)
+                PdfToImagesAction.Stop -> if (state.value.phase == ConvertPhase.Working) work?.cancel()
                 PdfToImagesAction.Reset -> state.update { it.copy(phase = ConvertPhase.Choosing, saved = 0, stopped = false) }
             }
         }
@@ -219,6 +224,9 @@ class PdfToImagesViewModel
             }
         }
 
+        /** The save that is running, so [PdfToImagesAction.Stop] can stop a folder save between its pages. */
+        private var work: Job? = null
+
         /** Runs one save, once at a time, and reports how it ended. False when the save did not start. */
         private fun save(write: suspend (StagedFile, PdfToImagesOptions) -> Int): Boolean {
             val current = state.value
@@ -226,7 +234,7 @@ class PdfToImagesViewModel
             if (!current.pagesValid || current.phase == ConvertPhase.Working) return false
             stopRequested.set(false)
             state.update { it.copy(phase = ConvertPhase.Working, progressDone = 0, progressTotal = 0, saved = 0, stopped = false) }
-            viewModelScope.launch {
+            work = viewModelScope.launch {
                 try {
                     val written = write(source, current.options)
                     // A save the person stopped before its last page says so; its archive is complete as far as it goes.
@@ -236,6 +244,15 @@ class PdfToImagesViewModel
                 } catch (failure: ConversionException) {
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
                 } catch (cancelled: CancellationException) {
+                    // A folder save stopped from the screen stops between pages, so the pictures already written are whole: they stay, and
+                    // the card says how many were kept. The archive of a stopped ZIP is finished by its own stop, not by this path.
+                    state.update {
+                        if (it.phase == ConvertPhase.Working) {
+                            it.copy(phase = ConvertPhase.Done, saved = it.progressDone, stopped = true)
+                        } else {
+                            it
+                        }
+                    }
                     throw cancelled
                 } catch (memory: OutOfMemoryError) {
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.ARCHIVE_TOO_LARGE)) }

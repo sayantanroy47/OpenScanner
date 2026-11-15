@@ -26,6 +26,7 @@ import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
+import app.openscanner.engine.ocr.UnreadScript
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -157,11 +158,19 @@ data class DocumentUiState(
     val retake: Set<PageId> = emptySet(),
     /** How many pages have no recorded reading yet, or null before the first count (A8-013). */
     val pagesWithoutReading: Int? = null,
+    /**
+     * The pages in a script the recogniser did not read, with what is known of the script (round 4, O2): their Text tab says the page
+     * needs another language, and the document is not called searchable.
+     */
+    val unreadScripts: Map<PageId, UnreadScript> = emptyMap(),
 ) {
     val selectionMode: Boolean get() = selected.isNotEmpty()
 
     /** The document's own "Searchable" status: every page has been read (A8-013). Not per page: the chip never flickers while paging. */
-    val searchable: Boolean get() = documentSearchable(pagesWithoutReading, pages.size)
+    val searchable: Boolean get() = documentSearchable(pagesWithoutReading, pages.size) && unreadScripts.isEmpty()
+
+    /** True when a page of the document is in a language this phone has no reading for (round 4, O2). */
+    val needsLanguage: Boolean get() = unreadScripts.isNotEmpty()
 }
 
 /**
@@ -364,6 +373,18 @@ class DocumentViewModel(
         .mapLatest<Unit, Int?> { repository.pagesWithoutReading(documentId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /**
+     * The pages in a script the recogniser did not read (round 4, O2), looked up again whenever the document or its pages change. A
+     * page that was tried in other languages than are chosen now is read again on the way, so coming back from adding its language
+     * shows the page's text.
+     */
+    private val unreadScripts: StateFlow<Map<PageId, UnreadScript>> = combine(
+        repository.observeDocument(documentId),
+        repository.observePages(documentId),
+    ) { _, pages -> pages }
+        .mapLatest { pages -> ocr.unreadScriptPages(pages) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     val state: StateFlow<DocumentUiState> = combine(
         repository.observeDocument(documentId),
         repository.observePages(documentId),
@@ -371,8 +392,8 @@ class DocumentViewModel(
         combine(fieldsStage.observe(documentId), retake, extracted.observe(documentId), customSection) { fields, retakeIds, values, custom ->
             Pair(Triple(fields, retakeIds, values), custom)
         },
-        unreadPages,
-    ) { document, pages, local, (triple, custom), unread ->
+        combine(unreadPages, unreadScripts) { unread, scripts -> unread to scripts },
+    ) { document, pages, local, (triple, custom), (unread, scripts) ->
         val (fields, retakeIds, values) = triple
         local.copy(
             retake = retakeIds,
@@ -386,6 +407,7 @@ class DocumentViewModel(
             selected = local.selected.filterTo(mutableSetOf()) { id -> pages.any { it.id == id } },
             currentPageIndex = local.currentPageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
             pagesWithoutReading = unread,
+            unreadScripts = scripts,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -600,6 +622,8 @@ class DocumentViewModel(
             }
 
             is DocumentAction.SplitAtSeparators -> {
+                // A cut that is already running is not started again: a second one would read the pages the first is changing.
+                if (screen.value.splitting) return
                 viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     screen.update { it.copy(detailsVisible = false, splitting = true) }
                     val result = separators.split(documentId, action.titleTemplate)
@@ -708,8 +732,12 @@ class DocumentViewModel(
             DocumentAction.ReadFields -> {
                 viewModelScope.launchSafely("DocumentViewModel.onAction") {
                     screen.update { it.copy(fieldsReading = true) }
-                    fieldsStage.run(documentId)
-                    screen.update { it.copy(fieldsReading = false) }
+                    try {
+                        fieldsStage.run(documentId)
+                    } finally {
+                        // Cleared even when the read throws: otherwise "Read again" stays disabled behind a spinner that never ends.
+                        screen.update { it.copy(fieldsReading = false) }
+                    }
                 }
             }
         }

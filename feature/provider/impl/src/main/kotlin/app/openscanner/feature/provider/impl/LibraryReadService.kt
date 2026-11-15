@@ -119,13 +119,15 @@ class LibraryReadService(
 
     /**
      * Removes the cache copies in [folder] of documents that may no longer be shown: deleted, trashed or marked sensitive since
-     * they were copied. A copy is kept only while its document is visible; nothing else in the folder is touched.
+     * they were copied, and every copy while the app lock is up, since nothing of the library may stay readable then. A copy is kept
+     * only while its document is visible; nothing else in the folder is touched.
      */
     suspend fun removeHiddenCopies(folder: File) {
         val copies = withContext(dispatchers.io) { folder.listFiles()?.toList().orEmpty() }
+        val lockedNow = locked()
         for (copy in copies) {
             val id = COPY_NAME.matchEntire(copy.name)?.groupValues?.get(1) ?: continue
-            if (document(DocumentId(id)) == null) withContext(dispatchers.io) { copy.delete() }
+            if (lockedNow || document(DocumentId(id)) == null) withContext(dispatchers.io) { copy.delete() }
         }
     }
 

@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.database.UploadJobState
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.sendto.SendToSettings
+import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportFormat
+import app.openscanner.core.domain.export.ExportSpec
+import app.openscanner.core.model.Document
 import app.openscanner.core.model.DestinationProfile
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.TestDispatchers
@@ -23,6 +28,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 /**
  * What a destination profile changes about a send (M7 phase 7.1, FR-SND-008): the destination it goes to, the format, the name, the
@@ -208,6 +214,88 @@ class SendQueueProfileTest {
 
         assertEquals(SendQueue.REASON_PROTECT_FAILED, dao.all().single().reasonKey)
         assertTrue(folder.requests.isEmpty())
+    }
+
+    /**
+     * A source whose export is a folder of two parts, as ExportDocument.inParts makes a PDF cut to fit a size cap. Its protect writes each
+     * part into a protected folder of its own, or fails as [protectFails] says, and records what it was asked to protect.
+     */
+    private fun partsSource(protectFails: Boolean, protectedFrom: MutableList<String>): SendSource = object : SendSource by source {
+        override suspend fun export(document: Document, spec: ExportSpec): OsResult<ExportArtifact> {
+            val parts = File(temp.root, "parts-${document.id.value}").apply {
+                mkdirs()
+                File(this, "Invoice (1 of 2).pdf").writeText("part one")
+                File(this, "Invoice (2 of 2).pdf").writeText("part two")
+            }
+            return OsResult.success(
+                ExportArtifact(
+                    path = parts.absolutePath,
+                    format = ExportFormat.PDF,
+                    mimeType = ExportFormat.PDF.mimeType,
+                    sizeBytes = 16,
+                    displayName = "Invoice.pdf",
+                    parts = 2,
+                ),
+            )
+        }
+
+        override suspend fun protect(artifact: ExportArtifact, password: String): OsResult<ExportArtifact> {
+            protectedFrom += artifact.path
+            if (protectFails) return OsResult.failure(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
+            val locked = File(temp.root, "locked-${File(artifact.path).name}").apply { mkdirs() }
+            ShareIntents.partFilesOf(File(artifact.path)).forEach { File(locked, it.name).writeText("locked ${it.name}") }
+            return OsResult.success(artifact.copy(path = locked.absolutePath, sizeBytes = locked.listFiles().orEmpty().sumOf { it.length() }))
+        }
+    }
+
+    @Test
+    fun `a password-protected PDF cut into parts is protected part by part, and every part is sent`() = runBlocking {
+        val locked = profile(password = "s3cret")
+        val protectedFrom = mutableListOf<String>()
+        val twoParts = ScriptedDestination(
+            id = DestinationIds.FOLDER,
+            results = mutableListOf(
+                UploadResult.Stored("part-1", remoteSize = null),
+                UploadResult.Stored("part-2", remoteSize = null),
+            ),
+        )
+        val queue = sendQueueOf(
+            queue = UploadQueueRepository(dao, TestDispatchers(eager = true)),
+            destinations = setOf(twoParts),
+            source = partsSource(protectFails = false, protectedFrom = protectedFrom),
+            settings = settings,
+            scheduler = scheduler,
+            profiles = profiles,
+        )
+        queue.request(docId, locked.ref())
+        queue.run(dao.all().single().id)
+
+        assertEquals(1, protectedFrom.size)
+        assertEquals(UploadJobState.SENT.name, dao.all().single().state)
+        assertEquals(
+            listOf("Invoice (1 of 2).pdf", "Invoice (2 of 2).pdf"),
+            twoParts.requests.map { it.file.name },
+        )
+        assertTrue(twoParts.requests.all { it.file.path.contains("locked-") })
+    }
+
+    @Test
+    fun `a password-protected PDF cut into parts that fails to protect sends nothing, and says it could not be protected`() = runBlocking {
+        val locked = profile(password = "s3cret")
+        val twoParts = ScriptedDestination(id = DestinationIds.FOLDER, results = mutableListOf())
+        val queue = sendQueueOf(
+            queue = UploadQueueRepository(dao, TestDispatchers(eager = true)),
+            destinations = setOf(twoParts),
+            source = partsSource(protectFails = true, protectedFrom = mutableListOf()),
+            settings = settings,
+            scheduler = scheduler,
+            profiles = profiles,
+        )
+        queue.request(docId, locked.ref())
+        queue.run(dao.all().single().id)
+
+        assertEquals(SendQueue.REASON_PROTECT_FAILED, dao.all().single().reasonKey)
+        assertTrue(twoParts.requests.isEmpty())
     }
 
     @Test

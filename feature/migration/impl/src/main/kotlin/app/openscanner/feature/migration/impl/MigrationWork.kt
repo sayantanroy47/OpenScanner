@@ -46,6 +46,9 @@ sealed interface WorkProgress<out T> {
     /** Stopped without a result. */
     data object Failed : WorkProgress<Nothing>
 
+    /** Stopped because the person asked ([MigrationScheduler.cancelExport]), not because it failed (R12b-014). */
+    data object Cancelled : WorkProgress<Nothing>
+
     /**
      * Stopped on a condition the person can fix (folder access lost, phone storage full). The manifest is kept, so [jobId] can be
      * resumed from where it stopped (A11b-023).
@@ -207,6 +210,14 @@ class MigrationScheduler(private val context: Context) {
     }
 
     /**
+     * Stops the export that is queued or running (R12b-014). The worker's coroutine is cancelled, and the exporter removes what it had
+     * written into the folder before it ends ([LibraryExporter.export]). Does nothing when no export is running.
+     */
+    fun cancelExport() {
+        WorkManager.getInstance(context).cancelUniqueWork(LibraryExportWorker.UNIQUE_NAME)
+    }
+
+    /**
      * The export as it changes: the copy that is running or queued, or the one that last finished. Null when there has been none.
      * It follows the unique work, not an id, so a screen that opens while a copy runs can show it.
      */
@@ -222,7 +233,8 @@ class MigrationScheduler(private val context: Context) {
             progress.getInt(MigrationImportWorker.KEY_TOTAL, 0),
         )
         WorkInfo.State.SUCCEEDED -> WorkProgress.Finished(decode(outputData))
-        WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> WorkProgress.Failed
+        WorkInfo.State.FAILED -> WorkProgress.Failed
+        WorkInfo.State.CANCELLED -> WorkProgress.Cancelled
     }
 
     private fun Data.toMigrationOutcome(): MigrationOutcome = MigrationOutcome(

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.data.send.UploadJob
 import app.openscanner.core.database.UploadJobState
+import app.openscanner.core.designsystem.component.OsProgressBar
+import app.openscanner.core.domain.work.WaitReason
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -68,6 +69,8 @@ fun SendingScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     items(state.jobs, key = { it.id }) { job ->
                         SendingRow(
                             job = job,
+                            wifiOnly = state.wifiOnly,
+                            chargingOnly = state.chargingOnly,
                             destination = state.profileNames[job.destinationId]
                                 ?: state.destinations.firstOrNull { it.id == job.destinationId }?.label(context)
                                 ?: job.destinationId,
@@ -84,11 +87,18 @@ fun SendingScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun SendingRow(
     job: UploadJob,
+    wifiOnly: Boolean,
+    chargingOnly: Boolean,
     destination: String,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val stateText = stateLabel(job.state)
+    // A waiting send says which wait it is in, so a Wi-Fi or charging hold is not taken for a retry timer.
+    val stateText = if (job.state == UploadJobState.WAITING) {
+        stringResource(waitingLabelRes(SendWork.waitReason(job, wifiOnly, chargingOnly)))
+    } else {
+        stateLabel(job.state)
+    }
     val reason = job.reasonKey?.let { reasonLabel(it) }
     Column(
         Modifier
@@ -108,7 +118,7 @@ private fun SendingRow(
         if (job.state == UploadJobState.RUNNING) {
             job.progress?.let { fraction ->
                 Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                OsProgressBar(fraction = fraction)
             }
         }
         if (reason != null) {
@@ -122,8 +132,10 @@ private fun SendingRow(
             Modifier.fillMaxWidth().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // A sent send whose move to its folder failed offers Try again, which moves it (see SendingViewModel.retry).
             if (job.state == UploadJobState.FAILED || job.state == UploadJobState.CANCELLED ||
-                job.state == UploadJobState.NEEDS_SIGN_IN
+                job.state == UploadJobState.NEEDS_SIGN_IN ||
+                (job.state == UploadJobState.SENT && job.reasonKey == SendQueue.REASON_MOVE_FAILED)
             ) {
                 OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_sending_retry), onClick = onRetry)
             }
@@ -150,6 +162,14 @@ private fun stateLabel(state: UploadJobState): String = stringResource(
         UploadJobState.CANCELLED -> R.string.os_feature_sendto_impl_state_cancelled
     },
 )
+
+/** The words for a waiting send, by the wait it is in (see [SendWork.waitReason]). */
+internal fun waitingLabelRes(reason: WaitReason): Int = when (reason) {
+    WaitReason.WIFI -> R.string.os_feature_sendto_impl_state_waiting_wifi
+    WaitReason.CHARGING -> R.string.os_feature_sendto_impl_state_waiting_charging
+    WaitReason.NETWORK -> R.string.os_feature_sendto_impl_state_waiting_network
+    WaitReason.RETRY, WaitReason.SIGN_IN, WaitReason.OTHER -> R.string.os_feature_sendto_impl_state_waiting
+}
 
 /**
  * The reason keys the Google destinations record (destinations/drive, `DriveReasons`). They are repeated here, because this module
@@ -193,13 +213,17 @@ private fun reasonLabel(key: String): String = stringResource(
         SendQueue.REASON_PROFILE_GONE -> R.string.os_feature_sendto_impl_reason_profile_gone
         SendQueue.REASON_PASSWORD_MISSING -> R.string.os_feature_sendto_impl_reason_password_missing
         SendQueue.REASON_PROTECT_FAILED -> R.string.os_feature_sendto_impl_reason_protect_failed
+        SendQueue.REASON_MOVE_FAILED -> R.string.os_feature_sendto_impl_reason_move_failed
         ReasonKeys.NOT_ALLOWED -> R.string.os_feature_sendto_impl_reason_not_allowed
         GOOGLE_DOCS_NO_TEXT -> R.string.os_feature_sendto_impl_reason_docs_no_text
         GOOGLE_SHEETS_NO_TABLE -> R.string.os_feature_sendto_impl_reason_sheets_no_table
         ReasonKeys.FOLDER_NOT_CHOSEN -> R.string.os_feature_sendto_impl_reason_no_folder
         ReasonKeys.FOLDER_PERMISSION_LOST -> R.string.os_feature_sendto_impl_reason_folder_permission
+        ReasonKeys.FOLDER_GONE -> R.string.os_feature_sendto_impl_reason_folder_gone
+        ReasonKeys.FOLDER_STORAGE_FULL -> R.string.os_feature_sendto_impl_reason_folder_storage_full
         ReasonKeys.FOLDER_WRITE_FAILED, ReasonKeys.FOLDER_VERIFY_FAILED -> R.string.os_feature_sendto_impl_reason_folder_write
         ReasonKeys.EGRESS_BLOCKED -> R.string.os_feature_sendto_impl_reason_blocked
+        "box_file_too_large" -> R.string.os_feature_sendto_impl_reason_file_too_large
         "sharepoint_no_library" -> R.string.os_feature_sendto_impl_reason_no_library
         "onenote_too_large" -> R.string.os_feature_sendto_impl_reason_onenote_too_large
         "notion_page_not_shared" -> R.string.os_feature_sendto_impl_reason_notion_page_not_shared

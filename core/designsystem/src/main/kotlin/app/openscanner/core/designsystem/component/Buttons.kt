@@ -124,6 +124,7 @@ fun OsPrimaryButton(
             .clip(RoundedCornerShape(percent = 50))
             .background(background)
             .osHoverTint(hovered)
+            .osPressTint(interaction)
             .osPointer(interaction, enabled)
             .clickable(
                 interactionSource = interaction,
@@ -165,6 +166,7 @@ fun OsSecondaryButton(
             // The board's secondary action (Save to device, Print) is a soft field fill with no outline.
             .clip(RoundedCornerShape(18.dp))
             .background(OsTheme.colors.field)
+            .osPressTint(interaction)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -218,6 +220,7 @@ fun OsTextButton(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(OsTheme.shape.chip))
+            .osPressTint(interaction)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -256,6 +259,7 @@ fun OsIconButton(
             .size(size)
             .clip(RoundedCornerShape(percent = 50))
             .background(if (selected) OsTheme.colors.field else Color.Transparent)
+            .osPressTint(interaction)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -368,6 +372,7 @@ fun OsChip(
                             .background(colors.field)
                     },
                 )
+                .osPressTint(interaction)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -428,6 +433,7 @@ fun OsDangerButton(
             .clip(RoundedCornerShape(percent = 50))
             // Disabled, the wash fades to the field fill, so a danger button that cannot be pressed does not look live.
             .background(if (enabled) colors.error.copy(alpha = DANGER_WASH_ALPHA) else colors.field)
+            .osPressTint(interaction)
             .osPointer(interaction, enabled)
             .clickable(
                 interactionSource = interaction,
@@ -488,6 +494,7 @@ fun OsListRow(
                 if (onClick != null) {
                     Modifier
                         .osHoverTint(hovered)
+                        .osPressTint(interaction)
                         .osPointer(interaction)
                         .clickable(
                             interactionSource = interaction,

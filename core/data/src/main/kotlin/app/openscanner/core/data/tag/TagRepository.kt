@@ -4,6 +4,7 @@ package app.openscanner.core.data.tag
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.writeResult
 import app.openscanner.core.database.DocumentTagEntity
 import app.openscanner.core.database.TagDao
 import app.openscanner.core.database.TagEntity
@@ -38,6 +39,9 @@ class TagRemoval internal constructor(
     internal val links: List<DocumentTagEntity>,
 ) {
     val name: String get() = tag.name
+
+    /** How many documents carried the tag when it was deleted: what the undo's words count (R03a-012). */
+    val documentCount: Int get() = links.map { it.documentId }.distinct().size
 }
 
 /**
@@ -61,11 +65,11 @@ class TagRepository(
         if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_tag_name_empty"))
         val existing = named(clean)
         if (existing != null) return@withContext OsResult.success(existing.toDomain(0))
-        runCatching {
+        writeResult("error_tag_create") {
             val row = TagEntity(id = Ids.tag().value, name = clean, createdAt = now())
             tags.insert(row)
             row.toDomain(0)
-        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_tag_create", it)) })
+        }
     }
 
     suspend fun rename(id: TagId, name: String): OsResult<Unit> = withContext(dispatchers.io) {
@@ -74,8 +78,7 @@ class TagRepository(
         if (tags.byId(id.value) == null) return@withContext OsResult.failure(OsError.NotFound)
         val clash = named(clean, except = id.value)
         if (clash != null) return@withContext OsResult.failure(OsError.Failed("error_tag_exists"))
-        runCatching { tags.rename(id.value, clean, NameSortKey.of(clean)) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_tag_rename", it)) })
+        writeResult("error_tag_rename") { tags.rename(id.value, clean, NameSortKey.of(clean)); Unit }
     }
 
     /**
@@ -88,18 +91,18 @@ class TagRepository(
     /** Deletes a tag and its links. The returned [TagRemoval] is what [restoreRemoved] needs to take it back. */
     suspend fun remove(id: TagId): OsResult<TagRemoval> = withContext(dispatchers.io) {
         val tag = tags.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
-        runCatching {
-            val links = tags.linksOfTag(id.value)
-            tags.delete(id.value)
-            TagRemoval(tag, links)
-        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_tag_delete", it)) })
+        writeResult("error_tag_delete") {
+            // The links are read and the tag deleted in one transaction, so a link added in between is in the undo too.
+            TagRemoval(tag, tags.removeReturningLinks(id.value))
+        }
     }
 
     suspend fun restoreRemoved(removal: TagRemoval): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            tags.insert(removal.tag)
-            if (removal.links.isNotEmpty()) tags.link(removal.links)
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_tag_restore", it)) })
+        writeResult("error_tag_restore") {
+            // One transaction, and links to a document purged meanwhile are skipped, so the undo cannot half-land.
+            tags.restoreRemoved(removal.tag, removal.links)
+            Unit
+        }
     }
 
     /** For each tag, how many of [documents] carry it: what the tag picker shows for a selection (checked, some, or none). */
@@ -111,34 +114,35 @@ class TagRepository(
     /** Gives every document in [documents] every tag in [tags]. Pairs already present are left alone and not recorded. */
     suspend fun assign(ids: List<DocumentId>, tagIds: List<TagId>): OsResult<TagChange> = withContext(dispatchers.io) {
         if (ids.isEmpty() || tagIds.isEmpty()) return@withContext OsResult.success(TagChange(emptyList(), emptyList()))
-        runCatching {
+        writeResult("error_tag_assign") {
             val present = tags.linksOf(ids.map { it.value }).map { it.documentId to it.tagId }.toSet()
             val added = ids.flatMap { document ->
                 tagIds.map { tag -> DocumentTagEntity(document.value, tag.value) }
             }.filter { (it.documentId to it.tagId) !in present }.distinct()
             if (added.isNotEmpty()) tags.link(added)
             TagChange(added, emptyList())
-        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_tag_assign", it)) })
+        }
     }
 
     /** Takes [tagIds] off every document in [documents]. The returned change records the links that were there. */
     suspend fun unassign(documents: List<DocumentId>, tagIds: List<TagId>): OsResult<TagChange> =
         withContext(dispatchers.io) {
             if (documents.isEmpty() || tagIds.isEmpty()) return@withContext OsResult.success(TagChange(emptyList(), emptyList()))
-            runCatching {
+            writeResult("error_tag_unassign") {
                 val wanted = tagIds.map { it.value }.toSet()
                 val removed = tags.linksOf(documents.map { it.value }).filter { it.tagId in wanted }
                 // One transaction: a failure part-way leaves every link in place, not some removed with no undo for them.
                 tags.changeLinks(remove = removed, add = emptyList())
                 TagChange(emptyList(), removed)
-            }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_tag_unassign", it)) })
+            }
         }
 
     /** Takes back an [assign] or an [unassign]: the links it added are removed and the links it removed are put back. */
     suspend fun undo(change: TagChange): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
+        writeResult("error_tag_undo") {
             tags.changeLinks(remove = change.added, add = change.removed)
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_tag_undo", it)) })
+            Unit
+        }
     }
 }
 

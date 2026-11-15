@@ -26,7 +26,7 @@ each export is its own download with its own licence file.
 | Model | Role | Licence | Size | Status | Source |
 |---|---|---|---|---|---|
 | `PP-LCNet_x1_0_doc_ori` | Whole-page 0/90/180/270 orientation (FR-EDT-003) | Apache-2.0 | ~6.75 MB | **Bundled** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori) |
-| `PP-LCNet_x0_25_textline_ori` | Per-line 0/180 orientation | Apache-2.0 | ~0.99 MB | **Bundled** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x0_25_textline_ori) |
+| `PP-LCNet_x0_25_textline_ori` | Per-line 0/180 orientation (not shipped: the page-level turn check in `PaddlePipeline` does this job) | Apache-2.0 | ~0.99 MB | **Candidate** | [HF](https://huggingface.co/PaddlePaddle/PP-LCNet_x0_25_textline_ori) |
 | `PP-OCRv5_mobile_det` | Text detection | Apache-2.0 | ~4.7 MB | **Bundled** (`a4316859...e61d`) | [HF](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) |
 | `PP-OCRv6_tiny_det` | Text detection | Apache-2.0 | ~1.9 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html) |
 | `PP-OCRv6_small_det` | Text detection | Apache-2.0 | ~9.6 MB | **Candidate** | [PaddleOCR](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html) |
@@ -46,8 +46,9 @@ each export is its own download with its own licence file.
 | `page_corners_v3` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 / CC BY 2.0 / MIT / PD, credited | 1.65 MB | **Bundled** (`ec8f21ca…d87b`) | [Run v2c measured](#run-v2c-all-photographs-audited-labels-clutter-2026-10-15-shipped-as-page_corners_v3); credits in `page_corners_v3.credits.tsv` beside it |
 | `face_detection_yunet_2023mar` | Face finding for ID-photo framing: one face is placed on the preset (A12c-315) | **MIT** (publisher LICENSE: Copyright (c) 2020 Shiqi Yu, checked 2026-10-29) | 232,589 bytes (227 KB) | **Bundled** (`8f2383e4…52fa4`) | [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet); credits in `face_detection_yunet_2023mar.credits.tsv` beside it |
 | `corner_refiner_v1` | Page corner refinement, second stage: a narrow crop around each detected corner (FR-CAP-002, S1) | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 (Mendeley corners 769, SmartDoc ch1 855, CORD 279), credited on the Licences screen | 0.61 MB | **Bundled** (`17784261…8ac4f`) | Trained here (seed 0, 30 epochs, CPU). Held out: corner error at 640 px, median 3.19 to 1.21 px, p90 26.8 to 11.4 px |
-| `page_mask_v1` | Page mask that judges a still's first outline (FR-CAP-002, S4-005); stills only, the live preview keeps `page_corners_v3` | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 / CC BY 2.0 / MIT / PD, the same sets as `page_corners_v3` less S1's held-out photographs, credited | 2.32 MB (2,315,729 bytes) | **Bundled** (`6d7c8dfd…1c020`) | [Measured below](#page_mask_v1-the-still-judge-s4-2026-11-05); credits in `page_mask_v1.credits.tsv` beside it |
-| `shadow_light_v1` | The page's lighting, for the colour looks (Magic Color, Lighten): hand, phone and book-gutter shadows are lifted out before the classic lighting pass (S6-D01) | AGPL-3.0-or-later (trained here); training pages CC BY 4.0 / PD (15 detector sets, 2,887 photographs) and 2,500 Open Images photographs CC BY 2.0, credited | 2.14 MB (2,136,776 bytes) | **Bundled** (`e10935e5…095e`) | [Measured below](#shadow_light_v1-the-colour-looks-shadow-model-sh1-2026-11-05); credits in `shadow_light_v1.credits.tsv` beside it |
+| `page_mask_v2` | Page mask that judges a still's outlines, the first look and the look again on its crop (FR-CAP-002, S8 round 4); stills only, the live preview keeps `page_corners_v3` | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 / CC BY 2.0 / MIT / PD, the same sets as `page_mask_v1`, credited | 3.53 MB (3,530,303 bytes) | **Bundled** (`28bddde8…af9c9`) | [Measured below](#page_mask_v2-round-4-s8-2026-11-15); credits in `page_mask_v2.credits.tsv` beside it |
+| `page_mask_v1` | Page mask that judges a still's first outline (FR-CAP-002, S4-005); stills only, the live preview keeps `page_corners_v3` | AGPL-3.0-or-later (trained here); training photographs CC BY 4.0 / CC BY 2.0 / MIT / PD, the same sets as `page_corners_v3` less S1's held-out photographs, credited | 2.32 MB (2,315,729 bytes) | **Superseded** 2026-11-15 by `page_mask_v2` (`6d7c8dfd…1c020`, in git history) | [Measured below](#page_mask_v1-the-still-judge-s4-2026-11-05); credits in `page_mask_v1.credits.tsv` beside it |
+| `shadow_light_v1` | The page's lighting, for Magic Color, Lighten, Whiteboard and Receipt (R4 F1-D01): hand, phone and book-gutter shadows are lifted out before the classic lighting pass (S6-D01) | AGPL-3.0-or-later (trained here); training pages CC BY 4.0 / PD (15 detector sets, 2,887 photographs) and 2,500 Open Images photographs CC BY 2.0, credited | 2.14 MB (2,136,776 bytes) | **Bundled** (`e10935e5…095e`) | [Measured below](#shadow_light_v1-the-colour-looks-shadow-model-sh1-2026-11-05); credits in `shadow_light_v1.credits.tsv` beside it |
 | DocShadow / FSENet, SD7K weights (ICCV 2023) | Document shadow removal, whole image to image | **MIT** (code and the release weights; SD7K itself states no separate licence) | 118 MB (FP32 ONNX, fabio-sim export) | **Excluded** | 7-8 s per megapixel on a desktop CPU, 15 to 50 times the budget; fails on a hard sunlit shadow (p130). [Below](#shadow_light_v1-the-colour-looks-shadow-model-sh1-2026-11-05) |
 | BGShadowNet (CVPR 2023), RDD dataset | Document shadow removal | **No licence** in either repository (all rights reserved) | - | **Excluded** | [GitHub](https://github.com/hyyh1314/BGShadowNet) |
 | `page_corners_v2` | Document boundary (FR-CAP-002) | AGPL-3.0-or-later (trained here) | 1.65 MB | **Superseded** 2026-10-15 (`db9b99a6…4eeb`, in git history) | [v2a and v2b measured](#retrained-on-real-photographs-v2a-and-v2b-2026-10-15-v2b-shipped-as-page_corners_v2) |
@@ -314,6 +315,24 @@ in 8 Mendeley misses are label errors; none of this is measured on the owner's p
 v3 2.8 ms), so roughly 100-150 ms on a mid phone, once per still. A 192-pixel version at v3's cost (`lite_a`) was trained and
 measured and did not reach the same gain (`audit3/S4.md`).
 
+## page_mask_v2 (round 4, S8, 2026-11-15)
+
+**What changed.** The same network (`SegNet`) 1.25 times as wide, trained by `segtrain.py --width 1.25 --steps 40000 --aug 0.5` (seed 0,
+RTX 2080, 2 h 15 min) on the same fair pool as v1, with light, contrast, blur and sensor noise added on the GPU to half the frames. The last
+checkpoint is exported; none was chosen on the test photographs. Contract unchanged (`luma` 256 in; `coords`, `presence`, `mask` out).
+3.53 MB (v1 2.32 MB: the APK grows by 1.21 MB); single-thread ONNX Runtime on the desktop about twice v1's time per run.
+
+**How the app uses it.** As v1, and also for the look again inside the still: `StillOutline.redetect` goes through `detectStill`, so
+the crop around the first outline is judged by the mask too (two mask runs per still). With page_corners_v3 alone there, the mask's
+better first outline was thrown away, which is why v2 alone (first look only) measured no better than v1 through the chain.
+
+**Measured** through the app's own Kotlin still chain on S1's held-out photographs (Mendeley 309, SmartDoc *005 216) and 617 held-out
+no-page photos, `tools/train/outline/` (R4 report S8): see the round-4 report's "what ships" table. Against the chain with v1 judging
+the first look only (and the same round-4 fixes): Mendeley wrong outlines 46.6 -> 44.7 %, tilted over 2 degrees 31.8 -> 28.9 %, over 4
+degrees 21.0 -> 17.7 %; SmartDoc wrong 14.4 -> 13.0 %, over 4 degrees 1.9 -> 1.4 %; false pages 14.1 -> 13.3 %. A v1-sized retrain
+(width 1.0, 50,000 steps, `mask_c`) was measured and did not reproduce the gain. The first look's own disagreement (the largest corner
+distance between the mask's outline, its corner head and page_corners_v3, `MlStillJudge.Judged.spread`) feeds the outline check.
+
 ## OCR measurements (`PP-OCRv5` mobile detector + Latin recogniser, M1 1.8)
 
 Both files are PaddlePaddle's own ONNX exports, bundled unmodified and hash-checked when loaded
@@ -360,6 +379,11 @@ photographed pages upside down. Its answers stop at about 0.94, so the number is
 The model's confidence gates the decision (`OrientationStage.minConfidence`): a page it is unsure of is left as it is. A half
 turn has its own bar (`OrientationStage.HALF_TURN_CONFIDENCE`) and needs the mean of nine closer crops to agree
 (`PageOrientationClassifier.confirmsHalfTurn`). A person's rotation always wins (`RotationSource.USER`).
+
+R4 F1 (2026-11-14), held out: DocUNet's 130 flatbed scans and 130 aligned phone photographs in all four turns (evaluation only):
+the app's input (640 px luminance, box-read crop) 98.8 % and 99.0 % correct, the official one (RGB, bilinear short side 256) 97.7 % and
+97.1 %; with `OrientationStage`'s rule no page was turned wrongly and 23 of 1,040 were left as they were, and no upright page was
+turned. CORD receipts (195 x 4 turns): 93.6 % turned right, 6.0 % left alone, 0.4 % (3) turned wrongly. Kept as it is.
 
 ## shadow_light_v1: the colour looks' shadow model (SH1, 2026-11-05)
 
@@ -448,6 +472,13 @@ at 300 dpi and 381 ms on 12 MP. Not yet measured on a phone.
 
 **Not yet known.** No phone timing; no owner photographs (the real set is the detector sets' pages). Whiteboard, Receipt and B&W
 keep the classic pass. Lighten was measured with the first version only (whole page 11.1 to 6.0 delta-E).
+
+**Real shadows, held out (R4 F1, 2026-11-14).** Jung's 87 real shadowed document photographs with shadow-free targets (BEDSR-Net
+release; no licence stated, evaluation only), through the host build of `filters.cpp`; reference = the same look on the shadow-free
+photo; CIE76 delta-E inside the shadow (whole page): Magic Color 6.39 (4.84) against 7.41 (5.43) with the classic pass alone, Lighten
+9.87 (7.43) against 11.17 (8.08), Whiteboard 6.62 (5.04) against 7.72 (5.67), Receipt 5.41 (4.07) against 5.72 (4.30); paper chroma
+inside the shadow, Magic Color 1.65 against 3.25. No retrain: the model beats the classic pass on every measure. Whiteboard and Receipt
+now take it too (F1-D01); B&W keeps the classic pass (4.48 to 4.39 is not worth the run).
 
 ## Running ONNX Runtime on the host on Windows
 

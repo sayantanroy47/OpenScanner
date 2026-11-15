@@ -36,6 +36,14 @@ internal object LinkAddress {
         }
     }
 
+    /**
+     * Reads the public suffix list now, so the first link the person types does not pay for parsing it on the main thread (R14a-020).
+     * The viewer calls it off the main thread when it opens.
+     */
+    fun warm() {
+        PublicSuffixes.hasKnownSuffix("example.com")
+    }
+
     /** The web addresses written out in [text], in the order they appear: the plain URLs a page's text is scanned for. */
     fun findUrls(text: String): List<String> = plainUrl.findAll(text)
         .map { trimmedUrl(it.value) }
@@ -62,13 +70,39 @@ internal object LinkAddress {
             }
         }
         return plainUrl.findAll(written).mapNotNull { match ->
-            val address = trimmedUrl(match.value)
+            val start = match.range.first
+            var address = trimmedUrl(match.value)
+            // The written index of each character of the address, so the link is placed over every character it covers.
+            val covered = ArrayList<Int>()
+            for (index in start until start + address.length) covered += index
+            val breakAt = match.range.last + 1
+            if (address.length == match.value.length && breakAt < written.length && written[breakAt] == '\n' && unfinishedAtBreak(address)) {
+                // A web address the line was broken at goes on at the start of the next line, when no space parts the two (R07a-014).
+                val begin = breakAt + 1
+                var end = begin
+                while (end < written.length && isAddressCharacter(written[end])) end++
+                if (end > begin) {
+                    for (index in begin until end) covered += index
+                    address = trimmedUrl(address + written.substring(begin, end))
+                }
+            }
             val normalised = normalise(address) ?: return@mapNotNull null
-            val first = characterOwner[match.range.first]
-            val last = characterOwner[match.range.first + address.length - 1]
-            FoundUrl(normalised, first, last)
+            FoundUrl(normalised, characterOwner[covered.first()], characterOwner[covered[address.length - 1]])
         }.toList()
     }
+
+    /**
+     * True when a web address that ends at a line break is plainly unfinished there: it ends in a hyphen or a path mark, and a path has
+     * begun. An address that ends in a letter or a digit, such as `https://example.com/docs` before "for details", is left alone, since
+     * a line that ends so may be the end of the address.
+     */
+    private fun unfinishedAtBreak(address: String): Boolean {
+        if (address.last() !in "-/_=&?#%+") return false
+        return address.substringAfter("://", "").substringAfter('/', "").length >= 2
+    }
+
+    /** The characters an address is written with, when it goes on from the start of a line: letters and digits of the ASCII set, and the marks a path uses. */
+    private fun isAddressCharacter(c: Char): Boolean = (c.code < 128 && c.isLetterOrDigit()) || c in "-._~%/?#=&+"
 }
 
 /** A plain URL on a page: its address, and the first and last of the page's characters it is written in (both inclusive). */

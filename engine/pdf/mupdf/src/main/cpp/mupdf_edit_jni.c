@@ -28,6 +28,7 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
+#include "incremental_save.h"
 #include "jni_text.h"
 
 #define OS_MAX_DOCUMENTS 256
@@ -69,6 +70,8 @@ typedef struct {
     int image_capacity;
     // The resource name each listed image has on its page (an empty string for an image inside a form, which is listed but not removed).
     char **image_names;
+    // The document the listed images belong to (borrowed: the session owns its documents), which decoding an image needs.
+    pdf_document *image_document;
     char error[256];
 } EditSession;
 
@@ -407,8 +410,10 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pageC
     return count;
 }
 
-// A page's crop-box width and height in points, and its effective rotation in degrees: float[3]. An empty array when the
-// page cannot be read.
+// A page's crop-box width and height in points, and its effective rotation in degrees: float[3]. The width and height are of the
+// page as it is shown, with its /Rotate (and /UserUnit) applied: a portrait page turned a quarter is reported wider than it is high.
+// The page stamps and the device tests read it so; core/domain's WorkbenchPlanner.sourceFrameOf turns it once more (R05 cross item).
+// An empty array when the page cannot be read.
 JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pageBox(
     JNIEnv *env, jclass clazz, jlong handle, jint document, jint index) {
     (void)clazz;
@@ -430,7 +435,9 @@ JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdi
             box[1] = bounds.y1 - bounds.y0;
             int rotation = pdf_dict_get_inheritable_int(ctx, pdf_lookup_page_obj(ctx, doc, index), PDF_NAME(Rotate)) % 360;
             if (rotation < 0) rotation += 360;
-            box[2] = (float)rotation;
+            // Snapped to the quarter MuPDF draws and measures the page at (PdfPageInfo promises 0, 90, 180 or 270): a /Rotate of 89
+            // was reported as 89 beside a width and height measured at 90.
+            box[2] = (float)((rotation + 45) / 90 * 90 % 360);
             ok = 1;
         }
         fz_always(ctx) {
@@ -952,7 +959,9 @@ static void convert_image(fz_context *ctx, pdf_document *doc, pdf_obj *reference
     fz_var(rows);
     fz_var(deflated);
     fz_try(ctx) {
-        loaded = pdf_load_image(ctx, doc, image);
+        // Loaded by its reference: MuPDF finds an image's stream by the object number, which only the reference carries. Handed
+        // the resolved dictionary it looked for object 0 and threw, so no image was ever converted (DU1).
+        loaded = pdf_load_image(ctx, doc, reference);
         pixmap = fz_get_pixmap_from_image(ctx, loaded, NULL, NULL, NULL, NULL);
         if (fz_pixmap_alpha(ctx, pixmap) != 0) fz_throw(ctx, FZ_ERROR_ARGUMENT, "an image with transparency is kept");
         // One component is not always grey: a spot-colour (Separation) image has one too, and is converted like any colour image.
@@ -1027,22 +1036,45 @@ static void convert_image(fz_context *ctx, pdf_document *doc, pdf_obj *reference
     }
 }
 
-// Converts every image the output's pages draw. A shared image is listed by each page that uses it; once converted it is no
-// longer colour or 8-bit, so the second visit leaves it alone.
+// How deep convert_resources follows forms inside forms. The page of a composed sheet is one form; a source page that draws its scan
+// through a form of its own (as many scanner and office producers write) is a second.
+#define OS_MAX_CONVERT_DEPTH 4
+
+// Converts the images a resources dictionary names, and those of the forms it names, down to OS_MAX_CONVERT_DEPTH. Without the forms
+// a grayscale or black-and-white write left in colour every scan a form draws: every page of a workbench sheet, and the pages of
+// producers that wrap their picture in a form (R05-005).
+// [budget] counts the forms still to be entered across the whole document, so a damaged file whose forms name many forms each cannot
+// multiply the walk level by level.
+static void convert_resources(fz_context *ctx, pdf_document *doc, pdf_obj *resources, int mode, int quality, int depth,
+                              int *budget) {
+    resources = resources != NULL ? pdf_resolve_indirect(ctx, resources) : NULL;
+    if (resources == NULL || !pdf_is_dict(ctx, resources) || depth > OS_MAX_CONVERT_DEPTH) return;
+    pdf_obj *xobjects = pdf_resolve_indirect(ctx, pdf_dict_get(ctx, resources, PDF_NAME(XObject)));
+    if (xobjects == NULL || !pdf_is_dict(ctx, xobjects)) return;
+    int entries = pdf_dict_len(ctx, xobjects);
+    for (int entry = 0; entry < entries; entry++) {
+        pdf_obj *value = pdf_dict_get_val(ctx, xobjects, entry);
+        pdf_obj *target = pdf_resolve_indirect(ctx, value);
+        if (target == NULL || !pdf_is_dict(ctx, target)) continue;
+        if (pdf_name_eq(ctx, pdf_dict_get(ctx, target, PDF_NAME(Subtype)), PDF_NAME(Form))) {
+            // A form that names itself among its resources is a loop in a damaged file; the depth bound ends it.
+            if (*budget <= 0) continue;
+            *budget -= 1;
+            convert_resources(ctx, doc, pdf_dict_get(ctx, target, PDF_NAME(Resources)), mode, quality, depth + 1, budget);
+        } else {
+            convert_image(ctx, doc, value, mode, quality);
+        }
+    }
+}
+
+// Converts every image the output's pages draw, with those inside forms. A shared image is listed by each page that uses it; once
+// converted it is no longer colour or 8-bit, so the second visit leaves it alone.
 static void convert_images(fz_context *ctx, pdf_document *doc, int mode, int quality) {
     int count = pdf_count_pages(ctx, doc);
+    int budget = 100000;
     for (int index = 0; index < count; index++) {
         pdf_obj *page = pdf_lookup_page_obj(ctx, doc, index);
-        pdf_obj *resources = pdf_dict_get_inheritable(ctx, page, PDF_NAME(Resources));
-        if (resources == NULL) continue;
-        resources = pdf_resolve_indirect(ctx, resources);
-        pdf_obj *xobjects = pdf_dict_get(ctx, resources, PDF_NAME(XObject));
-        if (xobjects == NULL) continue;
-        xobjects = pdf_resolve_indirect(ctx, xobjects);
-        int entries = pdf_dict_len(ctx, xobjects);
-        for (int entry = 0; entry < entries; entry++) {
-            convert_image(ctx, doc, pdf_dict_get_val(ctx, xobjects, entry), mode, quality);
-        }
+        convert_resources(ctx, doc, pdf_dict_get_inheritable(ctx, page, PDF_NAME(Resources)), mode, quality, 0, &budget);
     }
 }
 
@@ -1314,6 +1346,25 @@ static void attach_widget(fz_context *ctx, pdf_obj *catalog, pdf_obj *widget) {
     }
 }
 
+// The explicit destination array [dest] stands for in [doc]: the array itself, or the one a named destination (a name or a string)
+// leads to through the document's /Dests dictionary or /Names /Dests tree, whose value may also be a dictionary holding it as /D. NULL
+// when there is none. The depth bound stops a name that leads back to itself (MuPDF's resolve_dest_rec does the same).
+static pdf_obj *explicit_destination(fz_context *ctx, pdf_document *doc, pdf_obj *dest) {
+    for (int depth = 0; dest != NULL && depth < 10; depth++) {
+        dest = pdf_resolve_indirect(ctx, dest);
+        if (dest == NULL) return NULL;
+        if (pdf_is_array(ctx, dest)) return dest;
+        if (pdf_is_name(ctx, dest) || pdf_is_string(ctx, dest)) {
+            dest = pdf_lookup_dest(ctx, doc, dest);
+        } else if (pdf_is_dict(ctx, dest)) {
+            dest = pdf_dict_get(ctx, dest, PDF_NAME(D));
+        } else {
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
 // Returns a copy of annotation [entry] (a reference in the list of source page [src_doc]) for the output page [output_page]: owned,
 // or NULL for an annotation that is not carried (a pop-up, or one that cannot be read).
 static pdf_obj *copy_annotation(EditSession *s, int output_page, int src_doc, pdf_obj *entry, int duplicate) {
@@ -1338,9 +1389,18 @@ static pdf_obj *copy_annotation(EditSession *s, int output_page, int src_doc, pd
         // either the annotation's /Dest or the /D of a GoTo action (the form most writers use); an explicit page array is followed.
         pdf_obj *action = resolve_or_null(ctx, pdf_dict_get(ctx, annot, PDF_NAME(A)));
         const char *action_type = action != NULL ? pdf_dict_get_name(ctx, action, PDF_NAME(S)) : NULL;
-        int goto_action = action_type != NULL && (strcmp(action_type, "GoTo") == 0 || strcmp(action_type, "GoToR") == 0);
-        pdf_obj *dest = resolve_or_null(ctx, pdf_dict_get(ctx, annot, PDF_NAME(Dest)));
-        if (dest == NULL && goto_action && strcmp(action_type, "GoTo") == 0) dest = resolve_or_null(ctx, pdf_dict_get(ctx, action, PDF_NAME(D)));
+        int local_goto = action_type != NULL && strcmp(action_type, "GoTo") == 0;
+        // A GoToR names a page of another file by number, which copies nothing of this one, so it is carried as it is. Only one whose
+        // destination wrongly refers to a page object here is taken out, as a GoTo is (R05-004: every link to another file was lost).
+        int goto_action = local_goto;
+        if (action_type != NULL && strcmp(action_type, "GoToR") == 0) {
+            pdf_obj *remote = resolve_or_null(ctx, pdf_dict_get(ctx, action, PDF_NAME(D)));
+            goto_action = remote != NULL && pdf_is_array(ctx, remote) && pdf_is_indirect(ctx, pdf_array_get(ctx, remote, 0));
+        }
+        // A named destination (the form LaTeX and most word processors write) is looked up in the source's /Dests or /Names tree,
+        // which the output does not have: unresolved, every such link was dropped from a merged or split file (R05-004).
+        pdf_obj *dest = explicit_destination(ctx, s->documents[src_doc], pdf_dict_get(ctx, annot, PDF_NAME(Dest)));
+        if (dest == NULL && local_goto) dest = explicit_destination(ctx, s->documents[src_doc], pdf_dict_get(ctx, action, PDF_NAME(D)));
         if (dest != NULL && pdf_is_array(ctx, dest) && pdf_array_len(ctx, dest) > 0) {
             int target = output_page_showing(s, src_doc, pdf_array_get(ctx, dest, 0));
             if (target >= 0) {
@@ -1457,6 +1517,109 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_carry
 
 // ---------------------------------------------------------------- edit in place
 
+// A growable list of object numbers.
+typedef struct {
+    int *nums;
+    int count;
+    int capacity;
+} NumList;
+
+static int num_list_has(const NumList *list, int num) {
+    for (int i = 0; i < list->count; i++) {
+        if (list->nums[i] == num) return 1;
+    }
+    return 0;
+}
+
+static void num_list_add(fz_context *ctx, NumList *list, int num) {
+    if (num <= 0 || num_list_has(list, num)) return;
+    if (list->count == list->capacity) {
+        int capacity = list->capacity == 0 ? 32 : list->capacity * 2;
+        int *grown = (int *)realloc(list->nums, sizeof(int) * (size_t)capacity);
+        if (grown == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory editing pages");
+        list->nums = grown;
+        list->capacity = capacity;
+    }
+    list->nums[list->count++] = num;
+}
+
+static void num_list_remove(NumList *list, int num) {
+    for (int i = 0; i < list->count; i++) {
+        if (list->nums[i] == num) {
+            list->nums[i] = list->nums[--list->count];
+            return;
+        }
+    }
+}
+
+// The widgets of the pages editInPlace removes (those [kept] marks 0), as object numbers in [out]. A widget that a kept page also lists
+// is not one of them.
+static void widgets_leaving(fz_context *ctx, pdf_document *doc, int count, const unsigned char *kept, NumList *out) {
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < count; i++) {
+            if ((pass == 0) == (kept[i] != 0)) continue;  // pass 0: removed pages add, pass 1: kept pages take back
+            pdf_obj *annots = pdf_dict_get(ctx, pdf_lookup_page_obj(ctx, doc, i), PDF_NAME(Annots));
+            int entries = pdf_array_len(ctx, annots);
+            for (int k = 0; k < entries; k++) {
+                pdf_obj *entry = pdf_array_get(ctx, annots, k);
+                if (!pdf_is_indirect(ctx, entry)) continue;
+                if (pass == 1) {
+                    num_list_remove(out, pdf_to_num(ctx, entry));
+                } else if (pdf_name_eq(ctx, pdf_dict_get(ctx, entry, PDF_NAME(Subtype)), PDF_NAME(Widget))) {
+                    num_list_add(ctx, out, pdf_to_num(ctx, entry));
+                }
+            }
+        }
+    }
+}
+
+// Takes the widgets [leaving] out of a field array (/Fields or a field's /Kids), and a field whose kids all went with them, recording
+// every node taken out in [gone]. A field with a widget on a page that stays keeps that widget and stays itself.
+static void prune_fields(fz_context *ctx, pdf_obj *array, const NumList *leaving, NumList *gone, int depth) {
+    if (array == NULL || !pdf_is_array(ctx, array) || depth > 32) return;
+    for (int i = pdf_array_len(ctx, array) - 1; i >= 0; i--) {
+        pdf_obj *item = pdf_array_get(ctx, array, i);
+        int num = pdf_to_num(ctx, item);
+        if (num > 0 && num_list_has(leaving, num)) {
+            pdf_array_delete(ctx, array, i);
+            num_list_add(ctx, gone, num);
+            continue;
+        }
+        pdf_obj *kids = pdf_dict_get(ctx, item, PDF_NAME(Kids));
+        if (kids == NULL || !pdf_is_array(ctx, kids) || pdf_array_len(ctx, kids) == 0) continue;
+        prune_fields(ctx, kids, leaving, gone, depth + 1);
+        if (pdf_array_len(ctx, kids) == 0) {
+            pdf_array_delete(ctx, array, i);
+            num_list_add(ctx, gone, num);
+        }
+    }
+}
+
+// Takes the form fields of removed pages out of the form: a page deleted in place left them in /AcroForm /Fields, so other readers
+// still listed, exported and calculated fields with no page (R05-015). /CO loses the fields that went.
+static void prune_form(fz_context *ctx, pdf_document *doc, const NumList *leaving) {
+    pdf_obj *acroform = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/AcroForm");
+    if (acroform == NULL) return;
+    NumList gone;
+    memset(&gone, 0, sizeof(gone));
+    fz_var(gone);
+    fz_try(ctx) {
+        prune_fields(ctx, pdf_dict_get(ctx, acroform, PDF_NAME(Fields)), leaving, &gone, 0);
+        pdf_obj *order = pdf_dict_get(ctx, acroform, PDF_NAME(CO));
+        if (pdf_is_array(ctx, order)) {
+            for (int i = pdf_array_len(ctx, order) - 1; i >= 0; i--) {
+                if (num_list_has(&gone, pdf_to_num(ctx, pdf_array_get(ctx, order, i)))) pdf_array_delete(ctx, order, i);
+            }
+        }
+    }
+    fz_always(ctx) {
+        free(gone.nums);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
 // Keeps the pages [kept] of source [document], in that order, each turned to the matching absolute rotation in
 // [turned]. Pages not listed leave the page tree. Only the page tree and the rotated pages change, so the file can be
 // saved incrementally. Returns OS_NOT_FLAT when the page tree is not one flat list of pages.
@@ -1479,8 +1642,13 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_editI
     int result = 0;
     fz_context *ctx = s->ctx;
     pdf_obj *fresh = NULL;
+    unsigned char *seen = NULL;
+    NumList leaving;
+    memset(&leaving, 0, sizeof(leaving));
     fz_var(fresh);
     fz_var(result);
+    fz_var(seen);
+    fz_var(leaving);
     if (keep == NULL || rotate == NULL) {
         set_error(s, "out of memory");
         result = OS_FAILED;
@@ -1503,18 +1671,19 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_editI
                 }
                 // A page kept twice would sit twice in /Kids, but a page object has one /Parent, so the tree would be invalid. Such an
                 // edit is answered like a nested tree: Kotlin assembles a new file, which copies the page.
-                unsigned char *seen = (unsigned char *)calloc((size_t)count, 1);
+                seen = (unsigned char *)calloc((size_t)count, 1);
                 if (seen == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory editing pages");
                 int repeated = 0;
                 for (jsize i = 0; i < n && !repeated; i++) {
                     if (seen[keep[i]]) repeated = 1;
                     seen[keep[i]] = 1;
                 }
-                free(seen);
                 if (repeated) {
                     result = OS_NOT_FLAT;
                     fz_throw(ctx, FZ_ERROR_ARGUMENT, "a page is kept twice");
                 }
+                // The widgets of the pages that leave, read while the tree still has them (R05-015).
+                widgets_leaving(ctx, doc, count, seen, &leaving);
                 pdf_begin_operation(ctx, doc, "Edit pages");
                 fz_try(ctx) {
                     // Rotations first: the page lookups use the tree as it is before the Kids array is replaced.
@@ -1530,6 +1699,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_editI
                     pdf_dict_put(ctx, pages, PDF_NAME(Kids), fresh);
                     pdf_dict_put_int(ctx, pages, PDF_NAME(Count), n);
                     pdf_dirty_obj(ctx, pages);
+                    if (leaving.count > 0) prune_form(ctx, doc, &leaving);
                 }
                 fz_always(ctx) {
                     pdf_drop_obj(ctx, fresh);
@@ -1547,6 +1717,8 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_editI
             if (result != OS_NOT_FLAT) result = OS_FAILED;  // a repeated page is answered with OS_NOT_FLAT, above
         }
     }
+    free(seen);
+    free(leaving.nums);
     if (keep != NULL) (*env)->ReleaseIntArrayElements(env, kept, keep, JNI_ABORT);
     if (rotate != NULL) (*env)->ReleaseIntArrayElements(env, turned, rotate, JNI_ABORT);
     return result;
@@ -1669,14 +1841,18 @@ static void placement_fill_image(fz_context *ctx, fz_device *dev, fz_image *imag
         placements->matrices = matrices;
         placements->capacity = next;
     }
-    placements->images[placements->count] = image;
+    // Kept, not borrowed: an image the store let go of during the run would be freed, and the address compared below could then be
+    // another image's, or the inventory's own load of it a new one, which left the image with no displayed size (R05-006). Held,
+    // it stays in the store, so the inventory's pdf_load_image is handed this same image.
+    placements->images[placements->count] = fz_keep_image(ctx, image);
     placements->matrices[placements->count] = ctm;
     placements->count++;
 }
 
 static void placement_drop(fz_context *ctx, fz_device *dev) {
-    (void)ctx;
     PlacementDevice *placements = (PlacementDevice *)dev;
+    for (int i = 0; i < placements->count; i++) fz_drop_image(ctx, placements->images[i]);
+    placements->count = 0;
     free(placements->images);
     free(placements->matrices);
     placements->images = NULL;
@@ -1764,14 +1940,16 @@ JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdi
         if (values == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory describing images");
         for (int i = 0; i < count; i++) {
             float *row = values + i * OS_IMAGE_FIELDS;
-            pdf_obj *stream = pdf_resolve_indirect(ctx, objects[i]);
-            image = pdf_load_image(ctx, doc, stream);
+            // Both loads take the reference, as the page's own drawing does: MuPDF finds a stream by its object number, which only
+            // the reference carries, and caches the image under it. Handed the resolved dictionary they looked for object 0 and
+            // threw, so the inventory was unreadable for every PDF with an image (DU1).
+            image = pdf_load_image(ctx, doc, objects[i]);
             row[0] = (float)pdf_to_num(ctx, objects[i]);
             row[1] = (float)image->w;
             row[2] = (float)image->h;
             row[3] = (float)image->bpc;
             row[4] = (float)image->n;
-            raw = pdf_load_raw_stream(ctx, stream);
+            raw = pdf_load_raw_stream(ctx, objects[i]);
             row[5] = (float)fz_buffer_storage(ctx, raw, NULL);
             fz_drop_buffer(ctx, raw);
             raw = NULL;
@@ -1916,7 +2094,9 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_rewri
         // The stored size, for the keep-only-if-smaller check; 0 when the file does not say, and then a rewrite is kept.
         int64_t stored = eligible ? pdf_dict_get_int64(ctx, stream, PDF_NAME(Length)) : 0;
         if (eligible) {
-            loaded = pdf_load_image(ctx, doc, stream);
+            // By the reference (eligible ones are indirect): MuPDF finds the stream by the object number only the reference
+            // carries; handed the resolved dictionary it threw, and every per-image compression failed (DU1).
+            loaded = pdf_load_image(ctx, doc, entry);
             fz_matrix target;
             fz_matrix *ctm = NULL;
             int width = loaded->w;
@@ -2315,26 +2495,173 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_repla
     return result;
 }
 
-// Applies one redaction of the rectangle (x0, y0) to (x1, y1) of page space to the page's content, for good: what it removes is
-// gone from the file, not drawn over. [line_art] and [image_method] are MuPDF's PDF_REDACT_* choices, which differ between a
-// redaction and a text edit (A4b-015).
-static jint redact_rect(EditSession *s, jint document, jint page, float x0, float y0, float x1, float y1, int line_art,
-                        int image_method) {
+// The first annotation (or, with [widgets], form widget) from [first] on that lies even in part under [area], in page space, or
+// NULL. Pop-ups are skipped: they hold nothing of their own, and go with the annotation they belong to.
+static pdf_annot *annotation_under(fz_context *ctx, pdf_annot *first, int widgets, fz_rect area) {
+    for (pdf_annot *annot = first; annot != NULL; annot = widgets ? pdf_next_widget(ctx, annot) : pdf_next_annot(ctx, annot)) {
+        if (pdf_annot_type(ctx, annot) == PDF_ANNOT_POPUP) continue;
+        if (!fz_is_empty_rect(fz_intersect_rect(pdf_bound_annot(ctx, annot), area))) return annot;
+    }
+    return NULL;
+}
+
+// Takes out of the page every annotation and form field that lies under a redaction, as Acrobat's redaction does: MuPDF's own
+// redaction removes only the links and free-text notes there, so a highlight that carries the words it marks in /Contents, a
+// sticky note, a stamp or a filled-in field over the blacked-out area kept what the redaction was meant to remove (R05-002).
+// The page's thumbnail, a picture of the page before the redaction, and its /PieceInfo go too.
+static void redact_annotations(fz_context *ctx, pdf_page *pg, fz_rect area) {
+    // Each pass deletes one and starts again, as MuPDF's pdf_redact_page_annotations does: a deletion unlinks it from the list.
+    // The bound only guards against a list that does not shrink.
+    for (int pass = 0; pass < 100000; pass++) {
+        pdf_annot *annot = annotation_under(ctx, pdf_first_annot(ctx, pg), 0, area);
+        if (annot == NULL) annot = annotation_under(ctx, pdf_first_widget(ctx, pg), 1, area);
+        if (annot == NULL) break;
+        pdf_delete_annot(ctx, pg, annot);
+    }
+    if (pdf_dict_get(ctx, pg->obj, PDF_NAME(Thumb)) != NULL) pdf_dict_del(ctx, pg->obj, PDF_NAME(Thumb));
+    // /PieceInfo is private application data (Illustrator and Office keep a whole private copy of the page there), which no
+    // redaction reads through.
+    if (pdf_dict_get(ctx, pg->obj, PDF_NAME(PieceInfo)) != NULL) pdf_dict_del(ctx, pg->obj, PDF_NAME(PieceInfo));
+}
+
+// A picture of a page as it was before a redaction: its object, its size in pixels, and whether it was stored lossy (a JPEG).
+typedef struct {
+    int num;
+    int w;
+    int h;
+    int lossy;
+} OsImageNote;
+
+#define OS_IMAGE_NOTES 64
+
+// The quality a picture a redaction cleared pixels of is stored at again. High: these pixels have been through one JPEG already.
+#define OS_REDACT_JPEG_QUALITY 90
+
+// The page's picture XObjects, read without changing the page: null when it has none.
+static pdf_obj *page_xobjects(fz_context *ctx, pdf_obj *page_obj) {
+    pdf_obj *resources = pdf_dict_get_inheritable(ctx, page_obj, PDF_NAME(Resources));
+    return pdf_dict_get(ctx, resources, PDF_NAME(XObject));
+}
+
+static int is_image_object(fz_context *ctx, pdf_obj *entry) {
+    if (!pdf_is_indirect(ctx, entry)) return 0;
+    return pdf_name_eq(ctx, pdf_dict_get(ctx, pdf_resolve_indirect(ctx, entry), PDF_NAME(Subtype)), PDF_NAME(Image));
+}
+
+// Notes the page's pictures before a redaction clears pixels in them. Returns how many were noted.
+static int note_page_images(fz_context *ctx, pdf_obj *page_obj, OsImageNote *notes, int max) {
+    pdf_obj *xobjects = page_xobjects(ctx, page_obj);
+    int n = pdf_dict_len(ctx, xobjects);
+    int count = 0;
+    for (int i = 0; i < n && count < max; i++) {
+        pdf_obj *entry = pdf_dict_get_val(ctx, xobjects, i);
+        if (!is_image_object(ctx, entry)) continue;
+        pdf_obj *stream = pdf_resolve_indirect(ctx, entry);
+        notes[count].num = pdf_to_num(ctx, entry);
+        notes[count].w = pdf_dict_get_int(ctx, stream, PDF_NAME(Width));
+        notes[count].h = pdf_dict_get_int(ctx, stream, PDF_NAME(Height));
+        notes[count].lossy = has_lossy_filter(ctx, stream);
+        count++;
+    }
+    return count;
+}
+
+// MuPDF's redaction stores a picture it cleared pixels in as raw pixels, deflated: a scanned page, a JPEG of about a megabyte,
+// came back at seven, and the file at more than twice its size (DT6-A5a). A picture that was a JPEG before is stored as a JPEG
+// again, when that is smaller. A picture that was stored without loss stays so, and one with a mask or transparency is left alone.
+// A picture that cannot be encoded again is kept as the redaction left it: the redaction itself has been done either way.
+static void keep_redacted_images_as_jpeg(fz_context *ctx, pdf_document *doc, pdf_obj *page_obj, const OsImageNote *before,
+                                         int noted) {
+    pdf_obj *xobjects = page_xobjects(ctx, page_obj);
+    int n = pdf_dict_len(ctx, xobjects);
+    for (int i = 0; i < n; i++) {
+        pdf_obj *entry = pdf_dict_get_val(ctx, xobjects, i);
+        if (!is_image_object(ctx, entry)) continue;
+        pdf_obj *stream = pdf_resolve_indirect(ctx, entry);
+        if (has_lossy_filter(ctx, stream)) continue;
+        int num = pdf_to_num(ctx, entry);
+        int w = pdf_dict_get_int(ctx, stream, PDF_NAME(Width));
+        int h = pdf_dict_get_int(ctx, stream, PDF_NAME(Height));
+        int was_lossy = 0;
+        int was_lossless = 0;
+        for (int k = 0; k < noted; k++) {
+            if (before[k].num == num && !before[k].lossy) was_lossless = 1;
+            if (before[k].lossy && before[k].w == w && before[k].h == h) was_lossy = 1;
+        }
+        if (was_lossless || !was_lossy) continue;
+        if (pdf_dict_get(ctx, stream, PDF_NAME(SMask)) != NULL || pdf_dict_get(ctx, stream, PDF_NAME(Mask)) != NULL ||
+            pdf_dict_get_bool(ctx, stream, PDF_NAME(ImageMask)) || pdf_dict_get_int(ctx, stream, PDF_NAME(BitsPerComponent)) != 8) {
+            continue;
+        }
+        fz_image *loaded = NULL;
+        fz_pixmap *pixmap = NULL;
+        fz_buffer *encoded = NULL;
+        fz_var(loaded);
+        fz_var(pixmap);
+        fz_var(encoded);
+        fz_try(ctx) {
+            int64_t stored = pdf_dict_get_int64(ctx, stream, PDF_NAME(Length));
+            // The reference, not the resolved dictionary: MuPDF finds a stream only through its reference (DU1).
+            loaded = pdf_load_image(ctx, doc, entry);
+            pixmap = fz_get_pixmap_from_image(ctx, loaded, NULL, NULL, NULL, NULL);
+            int components = fz_pixmap_components(ctx, pixmap);
+            fz_colorspace *space = fz_pixmap_colorspace(ctx, pixmap);
+            int gray = components == 1 && fz_colorspace_is_gray(ctx, space);
+            int plain_rgb = components == 3 && fz_colorspace_is_rgb(ctx, space);
+            if (fz_pixmap_alpha(ctx, pixmap) == 0 && (gray || plain_rgb)) {
+                encoded = fz_new_buffer_from_pixmap_as_jpeg(ctx, pixmap, fz_default_color_params, OS_REDACT_JPEG_QUALITY, 0);
+                if (stored <= 0 || (int64_t)fz_buffer_storage(ctx, encoded, NULL) < stored) {
+                    pdf_dict_put(ctx, stream, PDF_NAME(ColorSpace), gray ? PDF_NAME(DeviceGray) : PDF_NAME(DeviceRGB));
+                    pdf_dict_put(ctx, stream, PDF_NAME(Filter), PDF_NAME(DCTDecode));
+                    pdf_dict_dels(ctx, stream, "DecodeParms");
+                    pdf_dict_dels(ctx, stream, "Decode");
+                    pdf_update_stream(ctx, doc, stream, encoded, 1);
+                }
+            }
+        }
+        fz_always(ctx) {
+            fz_drop_buffer(ctx, encoded);
+            fz_drop_pixmap(ctx, pixmap);
+            fz_drop_image(ctx, loaded);
+        }
+        fz_catch(ctx) {
+            // Kept as the redaction left it.
+        }
+    }
+}
+
+// Applies one redaction of [count] rectangles of page space ([rects]: left, top, right, bottom each) to the page's content, for
+// good: what it removes is gone from the file, not drawn over. [line_art], [image_method] and [text] are MuPDF's PDF_REDACT_*
+// choices, which differ between a redaction and a text edit (A4b-015). [annotations] is a redaction: it leaves a black box on each
+// rectangle and takes the annotations and fields under them out as well; a text edit does neither.
+static jint redact_rects(EditSession *s, jint document, jint page, const float *rects, int count, int line_art, int image_method,
+                         int text, int annotations) {
     pdf_document *doc = document_at(s, document);
-    if (doc == NULL || !has_page(s, doc, page)) {
+    if (doc == NULL || !has_page(s, doc, page) || count < 1) {
         set_error(s, "the region cannot be redacted on that page");
         return OS_FAILED;
     }
     fz_context *ctx = s->ctx;
     pdf_page *pg = NULL;
+    fz_quad *quads = NULL;
     int result = 0;
     fz_var(pg);
+    fz_var(quads);
     fz_var(result);
     fz_try(ctx) {
         pg = pdf_load_page(ctx, doc, page);
+        quads = fz_malloc_array(ctx, count, fz_quad);
+        for (int i = 0; i < count; i++) {
+            const float *r = rects + 4 * i;
+            quads[i] = fz_quad_from_rect(fz_make_rect(fminf(r[0], r[2]), fminf(r[1], r[3]), fmaxf(r[0], r[2]), fmaxf(r[1], r[3])));
+        }
         pdf_annot *annot = pdf_create_annot(ctx, pg, PDF_ANNOT_REDACT);
         fz_try(ctx) {
-            pdf_set_annot_rect(ctx, annot, fz_make_rect(fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1), fmaxf(y0, y1)));
+            if (count == 1) {
+                pdf_set_annot_rect(ctx, annot, fz_rect_from_quad(quads[0]));
+            } else {
+                pdf_set_annot_quad_points(ctx, annot, count, quads);
+            }
         }
         fz_always(ctx) {
             pdf_drop_annot(ctx, annot);
@@ -2342,15 +2669,24 @@ static jint redact_rect(EditSession *s, jint document, jint page, float x0, floa
         fz_catch(ctx) {
             fz_rethrow(ctx);
         }
+        OsImageNote notes[OS_IMAGE_NOTES];
+        int noted = image_method == PDF_REDACT_IMAGE_PIXELS ? note_page_images(ctx, pg->obj, notes, OS_IMAGE_NOTES) : 0;
         pdf_redact_options options;
         memset(&options, 0, sizeof(options));
-        options.black_boxes = 0;
+        // A redaction leaves a black box where it removed something, as Acrobat's does, so a reader can see that it did (R05-010);
+        // a text edit's clearing leaves the page clean for the text drawn over it.
+        options.black_boxes = annotations ? 1 : 0;
         options.image_method = image_method;
         options.line_art = line_art;
-        options.text = PDF_REDACT_TEXT_REMOVE;
+        options.text = text;
         pdf_redact_page(ctx, doc, pg, &options);
+        if (annotations) {
+            for (int i = 0; i < count; i++) redact_annotations(ctx, pg, fz_rect_from_quad(quads[i]));
+        }
+        if (noted > 0) keep_redacted_images_as_jpeg(ctx, doc, pg->obj, notes, noted);
     }
     fz_always(ctx) {
+        fz_free(ctx, quads);
         if (pg != NULL) pdf_drop_page(ctx, pg);
     }
     fz_catch(ctx) {
@@ -2360,14 +2696,40 @@ static jint redact_rect(EditSession *s, jint document, jint page, float x0, floa
     return result;
 }
 
-// Removes the text, images and line art under the rectangle (x0, y0) to (x1, y1) of page space, for good (FR-PDF-018). Vector art
-// that only touches the region goes too, and image pixels under it are cleared, so nothing under a redaction is left readable.
-JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_redactRegion(
-    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page, jfloat x0, jfloat y0, jfloat x1, jfloat y1) {
-    (void)env;
+static jint redact_rect(EditSession *s, jint document, jint page, float x0, float y0, float x1, float y1, int line_art,
+                        int image_method, int annotations) {
+    float rect[4] = {x0, y0, x1, y1};
+    return redact_rects(s, document, page, rect, 1, line_art, image_method, PDF_REDACT_TEXT_REMOVE, annotations);
+}
+
+// A redaction, for good (FR-PDF-018). [rects] holds rectangles of page space, four floats each (left, top, right, bottom): the first
+// is the box the person drew, the others are the boxes of the words that box touches. Under the first, MuPDF's own test takes the
+// text out. Under all of them the pixels of pictures are cleared, line art that touches them goes, annotations and fields go, and a
+// black box is left, so a scanned word the box covered only half of is not left readable in the picture above the box (DT6-A5a).
+// The text of the touched words is not taken out here: their boxes meet the lines above and below, whose glyphs MuPDF's test would
+// take too. The caller removes it glyph by glyph with removeTextAt.
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_redactRegions(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page, jfloatArray rects) {
     (void)clazz;
-    return redact_rect(session_of(handle), document, page, x0, y0, x1, y1, PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
-                       PDF_REDACT_IMAGE_PIXELS);
+    EditSession *s = session_of(handle);
+    jsize count = rects == NULL ? 0 : (*env)->GetArrayLength(env, rects) / 4;
+    if (count <= 0) {
+        set_error(s, "the region cannot be redacted on that page");
+        return OS_FAILED;
+    }
+    jfloat *values = (*env)->GetFloatArrayElements(env, rects, NULL);
+    if (values == NULL) {
+        set_error(s, "the regions cannot be read");
+        return OS_FAILED;
+    }
+    jint result = redact_rects(s, document, page, values, 1, PDF_REDACT_LINE_ART_NONE, PDF_REDACT_IMAGE_NONE,
+                               PDF_REDACT_TEXT_REMOVE, 0);
+    if (result == 0) {
+        result = redact_rects(s, document, page, values, (int)count, PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
+                              PDF_REDACT_IMAGE_PIXELS, PDF_REDACT_TEXT_NONE, 1);
+    }
+    (*env)->ReleaseFloatArrayElements(env, rects, values, JNI_ABORT);
+    return result;
 }
 
 // Removes the old glyphs of a text run inside the rectangle (x0, y0) to (x1, y1) of page space, so the caller can overlay the new
@@ -2379,7 +2741,152 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_clear
     (void)env;
     (void)clazz;
     return redact_rect(session_of(handle), document, page, x0, y0, x1, y1, PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
-                       PDF_REDACT_IMAGE_NONE);
+                       PDF_REDACT_IMAGE_NONE, 0);
+}
+
+// Half the side of the square put around each point removeTextAt is given, in points: small enough to touch no glyph but the one
+// drawn over the point, and still a box MuPDF's test can intersect.
+#define OS_TEXT_POINT_HALF 0.05f
+
+// Removes from [page] every glyph drawn over one of [points] (x, y pairs in page space), and nothing else: no picture, line art or
+// black box. A redaction calls it with the middle of each character of every word its box touches, so a word the box only partly
+// covers goes whole; MuPDF's own redaction tests each glyph alone, with its box shrunk by a tenth, and left the rest of the word (and
+// a glyph the box only grazed) in the file (DT5-A5-02).
+JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_removeTextAt(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page, jfloatArray points) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || !has_page(s, doc, page)) {
+        set_error(s, "the text cannot be removed on that page");
+        return OS_FAILED;
+    }
+    jsize count = points == NULL ? 0 : (*env)->GetArrayLength(env, points) / 2;
+    if (count <= 0) return 0;
+    jfloat *xy = (*env)->GetFloatArrayElements(env, points, NULL);
+    if (xy == NULL) {
+        set_error(s, "the points cannot be read");
+        return OS_FAILED;
+    }
+    fz_context *ctx = s->ctx;
+    pdf_page *pg = NULL;
+    fz_quad *quads = NULL;
+    int result = 0;
+    fz_var(pg);
+    fz_var(quads);
+    fz_var(result);
+    fz_try(ctx) {
+        quads = fz_malloc_array(ctx, count, fz_quad);
+        for (jsize i = 0; i < count; i++) {
+            float x = xy[2 * i];
+            float y = xy[2 * i + 1];
+            quads[i] = fz_quad_from_rect(
+                fz_make_rect(x - OS_TEXT_POINT_HALF, y - OS_TEXT_POINT_HALF, x + OS_TEXT_POINT_HALF, y + OS_TEXT_POINT_HALF));
+        }
+        pg = pdf_load_page(ctx, doc, page);
+        pdf_annot *annot = pdf_create_annot(ctx, pg, PDF_ANNOT_REDACT);
+        fz_try(ctx) {
+            pdf_set_annot_quad_points(ctx, annot, count, quads);
+        }
+        fz_always(ctx) {
+            pdf_drop_annot(ctx, annot);
+        }
+        fz_catch(ctx) {
+            fz_rethrow(ctx);
+        }
+        pdf_redact_options options;
+        memset(&options, 0, sizeof(options));
+        options.black_boxes = 0;
+        options.image_method = PDF_REDACT_IMAGE_NONE;
+        options.line_art = PDF_REDACT_LINE_ART_NONE;
+        options.text = PDF_REDACT_TEXT_REMOVE;
+        pdf_redact_page(ctx, doc, pg, &options);
+    }
+    fz_always(ctx) {
+        fz_free(ctx, quads);
+        if (pg != NULL) pdf_drop_page(ctx, pg);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = OS_FAILED;
+    }
+    (*env)->ReleaseFloatArrayElements(env, points, xy, JNI_ABORT);
+    return result;
+}
+
+// Every character of [page] as five floats: its Unicode code, then the left, top, right and bottom of its box in page space (points,
+// y down); a row whose code is -1 ends a line. Unlike the line readers, text outside the page box is listed, and ActualText does not
+// stand in for the glyphs, so each box is where its glyph is drawn: a redaction reads them to find the words its box touches.
+JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pageCharBoxes(
+    JNIEnv *env, jclass clazz, jlong handle, jint document, jint page) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    pdf_document *doc = document_at(s, document);
+    if (doc == NULL || !has_page(s, doc, page)) {
+        set_error(s, "no such page");
+        return NULL;
+    }
+    fz_context *ctx = s->ctx;
+    pdf_page *pg = NULL;
+    fz_stext_page *text = NULL;
+    float *values = NULL;
+    int rows = 0;
+    int capacity = 0;
+    jfloatArray result = NULL;
+    fz_var(pg);
+    fz_var(text);
+    fz_var(values);
+    fz_var(rows);
+    fz_var(capacity);
+    fz_var(result);
+    fz_try(ctx) {
+        pg = pdf_load_page(ctx, doc, page);
+        fz_stext_options options;
+        fz_init_stext_options(ctx, &options);
+        options.flags &= ~FZ_STEXT_CLIP;
+        options.flags |= FZ_STEXT_IGNORE_ACTUALTEXT;
+        text = fz_new_stext_page_from_page(ctx, &pg->super, &options);
+        for (fz_stext_block *block = text->first_block; block; block = block->next) {
+            if (block->type != FZ_STEXT_BLOCK_TEXT) continue;
+            for (fz_stext_line *line = block->u.t.first_line; line; line = line->next) {
+                for (fz_stext_char *ch = line->first_char;; ch = ch->next) {
+                    if (rows == capacity) {
+                        int next = capacity == 0 ? 256 : capacity * 2;
+                        float *grown = realloc(values, sizeof(float) * 5 * (size_t)next);
+                        if (grown == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory reading text");
+                        values = grown;
+                        capacity = next;
+                    }
+                    float *row = values + rows * 5;
+                    rows++;
+                    if (ch == NULL) {
+                        row[0] = -1.0f;
+                        row[1] = row[2] = row[3] = row[4] = 0.0f;
+                        break;
+                    }
+                    fz_rect box = fz_rect_from_quad(ch->quad);
+                    row[0] = (float)ch->c;
+                    row[1] = box.x0;
+                    row[2] = box.y0;
+                    row[3] = box.x1;
+                    row[4] = box.y1;
+                }
+            }
+        }
+        jsize n = (jsize)(rows * 5);
+        result = (*env)->NewFloatArray(env, n);
+        if (result != NULL && n > 0) (*env)->SetFloatArrayRegion(env, result, 0, n, values);
+    }
+    fz_always(ctx) {
+        free(values);
+        fz_drop_stext_page(ctx, text);
+        if (pg != NULL) pdf_drop_page(ctx, pg);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        result = NULL;
+    }
+    return result;
 }
 
 // ---------------------------------------------------------------- text lines (phase 5.5, FR-PDF-012)
@@ -2435,7 +2942,8 @@ JNIEXPORT jstring JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_pa
     fz_try(ctx) {
         pg = pdf_load_page(ctx, doc, page);
         fz_stext_options options;
-        memset(&options, 0, sizeof(options));
+        // MuPDF's defaults: text clipped away or outside the page box is not listed (the same options in both line readers).
+        fz_init_stext_options(ctx, &options);
         text = fz_new_stext_page_from_page(ctx, &pg->super, &options);
         out = fz_new_buffer(ctx, 256);
         for (fz_stext_block *block = text->first_block; block; block = block->next) {
@@ -2490,7 +2998,8 @@ JNIEXPORT jfloatArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdi
     fz_try(ctx) {
         pg = pdf_load_page(ctx, doc, page);
         fz_stext_options options;
-        memset(&options, 0, sizeof(options));
+        // MuPDF's defaults: text clipped away or outside the page box is not listed (the same options in both line readers).
+        fz_init_stext_options(ctx, &options);
         text = fz_new_stext_page_from_page(ctx, &pg->super, &options);
         for (fz_stext_block *block = text->first_block; block; block = block->next) {
             if (block->type != FZ_STEXT_BLOCK_TEXT) continue;
@@ -2592,26 +3101,39 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_write
 
 #define OS_MAX_FORM_DEPTH 4
 
-// The rotation a page's /Rotate gives, as 0, 90, 180 or 270 clockwise.
+// The rotation a page's /Rotate gives, as 0, 90, 180 or 270 clockwise, snapped to the nearest quarter as MuPDF snaps it when it
+// draws the page and measures it for pageBox (pdf_page_obj_transform_box), so a stray /Rotate 89 is the 90 the viewer shows.
 static int page_quarter_turns(fz_context *ctx, pdf_obj *page) {
     int rotation = pdf_dict_get_inheritable_int(ctx, page, PDF_NAME(Rotate)) % 360;
     if (rotation < 0) rotation += 360;
-    return rotation / 90 * 90;
+    return (rotation + 45) / 90 * 90 % 360;
 }
 
-// The stored box of a page, in its own user space: the crop box when it has one, else the media box.
+// The stored box of a page, in its own user space, as MuPDF takes it when it draws and measures the page: the crop box cut to the
+// media box, else the media box, else a Letter page. A crop box larger than its paper was used whole here, so the form a composed
+// sheet draws, and the crop it is given, did not match the size pageBox reported for the same page (R05-007).
 static fz_rect page_stored_box(fz_context *ctx, pdf_obj *page) {
+    fz_rect media = pdf_dict_get_inheritable_rect(ctx, page, PDF_NAME(MediaBox));
     fz_rect box = pdf_dict_get_inheritable_rect(ctx, page, PDF_NAME(CropBox));
-    if (fz_is_empty_rect(box)) box = pdf_dict_get_inheritable_rect(ctx, page, PDF_NAME(MediaBox));
+    box = fz_is_empty_rect(box) ? media : fz_intersect_rect(box, media);
+    if (fz_is_empty_rect(box)) box = fz_make_rect(0, 0, 612, 792);
     return box;
 }
 
-// The matrix that takes the stored box to the box a viewer shows: the page's origin moved to zero, then turned as /Rotate turns it.
-// It is the transform core/domain writes as PageGeometry.displayTransform, so both sides agree on where a page lands.
-static fz_matrix page_display_matrix(fz_rect box, int rotation) {
-    float w = box.x1 - box.x0;
-    float h = box.y1 - box.y0;
-    fz_matrix origin = fz_translate(-box.x0, -box.y0);
+// The page's /UserUnit: how many points one unit of its user space is (ISO 32000-1, 14.11.2.1). MuPDF scales the page by it, so the
+// sizes pageBox reports are in points times this.
+static float page_user_unit(fz_context *ctx, pdf_obj *page) {
+    float unit = pdf_dict_get_real_default(ctx, page, PDF_NAME(UserUnit), 1);
+    return unit > 0 && isfinite(unit) ? unit : 1;
+}
+
+// The matrix that takes the stored box to the box a viewer shows: the page's origin moved to zero, scaled by its /UserUnit, then
+// turned as /Rotate turns it. It is the transform core/domain writes as PageGeometry.displayTransform (where the unit is always 1),
+// so both sides agree on where a page lands; with the unit, a page of another unit lands at the size pageBox reported for it.
+static fz_matrix page_display_matrix(fz_rect box, int rotation, float unit) {
+    float w = (box.x1 - box.x0) * unit;
+    float h = (box.y1 - box.y0) * unit;
+    fz_matrix origin = fz_concat(fz_translate(-box.x0, -box.y0), fz_scale(unit, unit));
     fz_matrix turn;
     switch (rotation) {
         case 90: turn = fz_make_matrix(0, -1, 1, 0, 0, w); break;
@@ -2688,7 +3210,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_regis
         if (page < 0 || page >= pdf_count_pages(ctx, src)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no page %d", page + 1);
         pdf_obj *pageobj = pdf_lookup_page_obj(ctx, src, page);
         fz_rect box = page_stored_box(ctx, pageobj);
-        fz_matrix matrix = page_display_matrix(box, page_quarter_turns(ctx, pageobj));
+        fz_matrix matrix = page_display_matrix(box, page_quarter_turns(ctx, pageobj), page_user_unit(ctx, pageobj));
         if (s->maps[document] == NULL) s->maps[document] = pdf_new_graft_map(ctx, dst);
         pdf_obj *inherited = pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(Resources));
         resources = inherited != NULL ? pdf_graft_mapped_object(ctx, s->maps[document], inherited) : pdf_new_dict(ctx, dst, 1);
@@ -2833,7 +3355,9 @@ static void carry_placed(EditSession *s, int output, int outputPage, int documen
     pdf_obj *srcPageObj = pdf_lookup_page_obj(ctx, s->documents[document], srcPage);
     pdf_obj *annots = resolve_or_null(ctx, pdf_dict_get(ctx, srcPageObj, PDF_NAME(Annots)));
     if (annots == NULL || !pdf_is_array(ctx, annots)) return;
-    fz_matrix total = fz_concat(page_display_matrix(page_stored_box(ctx, srcPageObj), page_quarter_turns(ctx, srcPageObj)), placement);
+    fz_matrix shown = page_display_matrix(page_stored_box(ctx, srcPageObj), page_quarter_turns(ctx, srcPageObj),
+                                          page_user_unit(ctx, srcPageObj));
+    fz_matrix total = fz_concat(shown, placement);
     pdf_obj *pageObj = pdf_lookup_page_obj(ctx, dst, outputPage);
     int entries = pdf_array_len(ctx, annots);
     for (int k = 0; k < entries; k++) {
@@ -3019,7 +3543,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_setDi
         if (index < 0 || index >= pdf_count_pages(ctx, dst)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no page %d", index + 1);
         pdf_obj *pageobj = pdf_lookup_page_obj(ctx, dst, index);
         fz_rect box = page_stored_box(ctx, pageobj);
-        fz_matrix to_display = page_display_matrix(box, page_quarter_turns(ctx, pageobj));
+        fz_matrix to_display = page_display_matrix(box, page_quarter_turns(ctx, pageobj), page_user_unit(ctx, pageobj));
         fz_matrix to_stored = fz_invert_matrix(to_display);
         fz_rect stored = fz_transform_rect(fz_make_rect(x0, y0, x1, y1), to_stored);
         if (fz_is_empty_rect(stored)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a crop needs an area");
@@ -3086,6 +3610,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_listI
         free(s->image_names[i]);
     }
     s->image_count = 0;
+    s->image_document = doc;
     int result = 0;
     fz_try(ctx) {
         if (page < 0 || page >= pdf_count_pages(ctx, doc)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "no page %d", page + 1);
@@ -3186,6 +3711,56 @@ JNIEXPORT jintArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_
     }
     jintArray out = (*env)->NewIntArray(env, 3);
     if (out != NULL) (*env)->SetIntArrayRegion(env, out, 0, 3, values);
+    return out;
+}
+
+// Image [index] of the list decoded and written as a PNG file (grey or RGB; other colour spaces are converted to RGB, an indexed image is
+// expanded). This is for a stream that is not a whole image file (Flate, LZW, CCITT, JBIG2, a chain of filters), whose stored bytes no
+// viewer opens (R10a-009). Null when it cannot be decoded, is a stencil mask, or is larger than OS_MAX_PNG_PIXELS.
+#define OS_MAX_PNG_PIXELS (40LL * 1000 * 1000)
+JNIEXPORT jbyteArray JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEdit_imagePng(
+    JNIEnv *env, jclass clazz, jlong handle, jint index) {
+    (void)clazz;
+    EditSession *s = session_of(handle);
+    if (index < 0 || index >= s->image_count || s->image_document == NULL) {
+        set_error(s, "no such image");
+        return NULL;
+    }
+    fz_context *ctx = s->ctx;
+    fz_image *image = NULL;
+    fz_pixmap *pixmap = NULL;
+    fz_buffer *png = NULL;
+    jbyteArray out = NULL;
+    fz_var(image);
+    fz_var(pixmap);
+    fz_var(png);
+    fz_var(out);
+    fz_try(ctx) {
+        pdf_obj *dict = pdf_resolve_indirect(ctx, s->images[index]);
+        if (pdf_dict_get_bool(ctx, dict, PDF_NAME(ImageMask))) fz_throw(ctx, FZ_ERROR_ARGUMENT, "a stencil mask has no picture");
+        image = pdf_load_image(ctx, s->image_document, s->images[index]);
+        if (image->w <= 0 || image->h <= 0 || (long long)image->w * (long long)image->h > OS_MAX_PNG_PIXELS) {
+            fz_throw(ctx, FZ_ERROR_LIMIT, "the image is too large to decode");
+        }
+        pixmap = fz_get_unscaled_pixmap_from_image(ctx, image);
+        if (pixmap->colorspace == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "the image has no colours");
+        png = fz_new_buffer_from_pixmap_as_png(ctx, pixmap, fz_default_color_params);
+        if (png == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "the image is empty");
+        unsigned char *data = NULL;
+        size_t size = fz_buffer_storage(ctx, png, &data);
+        if (size > (size_t)INT32_MAX) fz_throw(ctx, FZ_ERROR_LIMIT, "the image is too large to hand over");
+        out = (*env)->NewByteArray(env, (jsize)size);
+        if (out != NULL) (*env)->SetByteArrayRegion(env, out, 0, (jsize)size, (const jbyte *)data);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, png);
+        fz_drop_pixmap(ctx, pixmap);
+        fz_drop_image(ctx, image);
+    }
+    fz_catch(ctx) {
+        remember(s);
+        out = NULL;
+    }
     return out;
 }
 
@@ -3622,6 +4197,8 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfEditor_sav
         options.do_incremental = incremental ? 1 : 0;
         fz_try(e->ctx) {
             pdf_save_document(e->ctx, e->doc, target, &options);
+            // A later incremental save of this open document must append after this one, not cut it off (incremental_save.h).
+            if (incremental) os_after_incremental_save(e->ctx, e->doc);
         }
         fz_catch(e->ctx) {
             editor_remember(e);

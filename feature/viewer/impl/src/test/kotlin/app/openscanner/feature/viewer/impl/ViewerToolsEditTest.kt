@@ -48,9 +48,13 @@ class ViewerToolsEditTest {
         base: FakeEditableDocument,
         editor: FakeEditableDocument,
         reopened: FakeEditableDocument,
+        openTool: Boolean = true,
     ): Pair<ViewerToolsViewModel, FakeEditEngine> {
         val engine = FakeEditEngine(base, editor, reopened)
-        return ViewerToolsViewModel(id, library, engine, TestDispatchers(eager = true)) to engine
+        val model = ViewerToolsViewModel(id, library, engine, TestDispatchers(eager = true))
+        // A tool sheet is open for these tests, so the copy is opened for it, as it is on the screen.
+        if (openTool) model.toolOpened()
+        return model to engine
     }
 
     private fun newFile(name: String) = NewAttachment(name, "text/plain", "hello".toByteArray(Charsets.UTF_8))
@@ -94,7 +98,7 @@ class ViewerToolsEditTest {
     }
 
     @Test
-    fun removing_a_file_deletes_it_by_name_in_the_copy_and_reopens_without_it() = runBlocking<Unit> {
+    fun removing_a_file_deletes_it_by_its_index_in_the_copy_and_reopens_without_it() = runBlocking<Unit> {
         val editor = FakeEditableDocument(mutableListOf(a, b))
         val (model, _) = model(
             library(),
@@ -112,19 +116,79 @@ class ViewerToolsEditTest {
     }
 
     @Test
-    fun a_removal_is_found_by_name_even_when_the_copy_lists_the_files_in_another_order() = runBlocking {
-        // The copy lists b before a: the removal still takes a, which is the name the person chose.
-        val editor = FakeEditableDocument(mutableListOf(b, a))
+    fun a_removal_takes_the_file_at_its_index_even_when_another_file_has_the_same_name() = runBlocking<Unit> {
+        // Two embedded files share a name. Removing the second must remove the second, not the first file with that name.
+        val first = PdfAttachment(index = 0, name = "a.txt", mimeType = "text/plain", size = 1L)
+        val second = PdfAttachment(index = 1, name = "a.txt", mimeType = "text/plain", size = 2L)
+        val editor = FakeEditableDocument(mutableListOf(first, second))
         val (model, _) = model(
             library(),
-            base = FakeEditableDocument(mutableListOf(a, b)),
+            base = FakeEditableDocument(mutableListOf(first, second)),
+            editor = editor,
+            reopened = FakeEditableDocument(mutableListOf(first)),
+        )
+
+        val saved = model.editAttachments(emptyList(), setOf(1))
+
+        assertThat(saved).isTrue()
+        assertThat(editor.log).containsExactly("delete:1", "save", "close").inOrder()
+        assertThat(editor.files.map { it.size }).containsExactly(1L)
+        assertThat(model.state.value.attachments.map { it.size }).containsExactly(1L)
+    }
+
+    @Test
+    fun several_removals_go_highest_index_first_so_each_index_is_the_file_the_list_showed() = runBlocking {
+        val c = PdfAttachment(index = 2, name = "c.txt", mimeType = "text/plain", size = 5L)
+        val editor = FakeEditableDocument(mutableListOf(a, b, c))
+        val (model, _) = model(
+            library(),
+            base = FakeEditableDocument(mutableListOf(a, b, c)),
             editor = editor,
             reopened = FakeEditableDocument(mutableListOf(b)),
         )
 
-        model.editAttachments(emptyList(), setOf(0))
+        model.editAttachments(emptyList(), setOf(0, 2))
 
-        assertThat(editor.log).containsExactly("delete:1", "save", "close").inOrder()
+        assertThat(editor.log).containsExactly("delete:2", "delete:0", "save", "close").inOrder()
+    }
+
+    @Test
+    fun the_copy_is_opened_on_the_first_tool_use_and_closed_once_when_the_sheet_closes() = runBlocking {
+        val base = FakeEditableDocument(mutableListOf(a))
+        val (model, engine) = model(
+            library(),
+            base = base,
+            editor = FakeEditableDocument(mutableListOf(a)),
+            reopened = FakeEditableDocument(mutableListOf(a)),
+            openTool = false,
+        )
+        // Nothing is opened until a tool sheet asks for the file.
+        assertThat(engine.opened).isEmpty()
+
+        model.toolOpened()
+        assertThat(engine.opened).hasSize(1)
+
+        model.toolClosed()
+        model.toolClosed()
+        assertThat(base.log.count { it == "close" }).isEqualTo(1)
+    }
+
+    @Test
+    fun the_banner_facts_are_read_from_a_copy_that_is_closed_again_at_once() = runBlocking<Unit> {
+        val base = FakeEditableDocument(mutableListOf(a))
+        val (model, engine) = model(
+            library(),
+            base = base,
+            editor = FakeEditableDocument(mutableListOf(a)),
+            reopened = FakeEditableDocument(mutableListOf(a)),
+            openTool = false,
+        )
+
+        model.loadBannerFacts()
+
+        assertThat(engine.opened).hasSize(1)
+        assertThat(base.log).containsExactly("close")
+        assertThat(model.state.value.attachments.map { it.name }).containsExactly("a.txt")
     }
 
     @Test
@@ -253,5 +317,69 @@ class ViewerToolsEditTest {
         model.editAttachments(listOf(newFile("b.txt")), emptySet())
 
         assertThat(base.log).contains("close")
+    }
+
+    @Test
+    fun a_library_that_throws_on_the_replacement_is_a_failed_edit_and_the_copy_is_discarded() = runBlocking<Unit> {
+        val library = object : FakeViewerLibrary(file = original) {
+            override suspend fun replacePdf(id: DocumentId, edited: File, pageCount: Int): Boolean =
+                throw java.io.IOException("disk full")
+        }.apply { copyOnEdit = copy }
+        val (model, _) = model(
+            library,
+            base = FakeEditableDocument(mutableListOf(a)),
+            editor = FakeEditableDocument(mutableListOf(a)),
+            reopened = FakeEditableDocument(mutableListOf(a)),
+        )
+
+        val saved = model.editAttachments(listOf(newFile("b.txt")), emptySet())
+
+        assertThat(saved).isFalse()
+        assertThat(library.discarded).containsExactly(copy)
+        assertThat(model.state.value.editing).isFalse()
+        assertThat(model.state.value.editFailed).isTrue()
+        assertThat(model.state.value.attachments.map { it.name }).containsExactly("a.txt")
+    }
+
+    @Test
+    fun a_snapshot_that_throws_ends_the_edit_as_failed_instead_of_leaving_it_saving() = runBlocking {
+        val library = object : FakeViewerLibrary(file = original) {
+            override suspend fun snapshotPdf(id: DocumentId, reason: String): Boolean = throw IllegalStateException("store closed")
+        }.apply { copyOnEdit = copy }
+        val (model, engine) = model(
+            library,
+            base = FakeEditableDocument(mutableListOf(a)),
+            editor = FakeEditableDocument(mutableListOf(a)),
+            reopened = FakeEditableDocument(mutableListOf(a)),
+        )
+
+        val saved = model.editAttachments(listOf(newFile("b.txt")), emptySet())
+
+        assertThat(saved).isFalse()
+        assertThat(engine.opened).hasSize(1)
+        assertThat(model.state.value.editing).isFalse()
+        assertThat(model.state.value.editFailed).isTrue()
+    }
+
+    @Test
+    fun a_file_that_is_gone_when_the_tools_reopen_is_reported_as_missing_not_read_for_ever() = runBlocking {
+        val library = object : FakeViewerLibrary(file = original) {
+            override suspend fun replacePdf(id: DocumentId, edited: File, pageCount: Int): Boolean {
+                file = null
+                return true
+            }
+        }.apply { copyOnEdit = copy }
+        val (model, _) = model(
+            library,
+            base = FakeEditableDocument(mutableListOf(a)),
+            editor = FakeEditableDocument(mutableListOf(a)),
+            reopened = FakeEditableDocument(mutableListOf(a, b)),
+        )
+
+        val saved = model.editAttachments(listOf(newFile("b.txt")), emptySet())
+
+        assertThat(saved).isTrue()
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.NOT_FOUND)
+        assertThat(model.state.value.loading).isFalse()
     }
 }

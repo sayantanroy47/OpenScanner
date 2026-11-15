@@ -475,6 +475,17 @@ class ReceiptReaderTest {
         assertThat(read.flagged).isTrue()
     }
 
+    /** R11a-005: a recogniser that reads the O of TOTAL as a zero must not lose the total (and must not file the line as an item). */
+    @Test
+    fun a_total_label_read_with_a_zero_for_its_o_is_still_the_total() {
+        val lines = listOf("SHOP LTD", "01/02/2026", "Milk 1.20", "T0TAL 1.20")
+
+        val read = ReceiptReader.read(listOf(pageOf(lines)), Locale.forLanguageTag("en-GB"), today)
+
+        assertThat(read.total?.minor).isEqualTo(120L)
+        assertThat(read.lines.map { it.description }).containsExactly("Milk")
+    }
+
     @Test
     fun a_total_label_with_no_amount_and_no_currency_is_a_count_not_a_total() {
         val lines = listOf("SHOP LTD", "01/02/2026", "Total items 3", "Total 4.50")

@@ -240,18 +240,28 @@ fun BarcodeHistoryScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun HistoryRow(scan: BarcodeScan, onCopy: () -> Boolean, onDelete: () -> Unit) {
     val summary = summaryOf(scan)
-    // Tapping a row copies its text; the row says so for a moment, so the tap is not taken for a dead one.
-    var copied by remember(scan.id) { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
+    // Formatted once per row, not on every recomposition of the list.
+    val scannedAt = remember(scan.scannedAtEpochMillis) { whenOf(scan.scannedAtEpochMillis) }
+    val whole = remember(scan.text) { isWholeCode(scan.text) }
+    // Tapping a row copies its text; the row says so for a moment, so the tap is not taken for a dead one. A Wi-Fi entry kept
+    // without its password is not copied, because the copy would be a network with no key: the row says why instead.
+    var feedback by remember(scan.id) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(feedback) {
+        if (feedback != null) {
             delay(COPIED_FEEDBACK_MILLIS)
-            copied = false
+            feedback = null
         }
     }
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { copied = onCopy() }
+            .clickable {
+                feedback = when {
+                    !whole -> R.string.os_feature_camera_impl_history_copy_no_password
+                    onCopy() -> R.string.os_feature_camera_impl_barcode_copied
+                    else -> null
+                }
+            }
             .padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -265,17 +275,11 @@ private fun HistoryRow(scan: BarcodeScan, onCopy: () -> Boolean, onDelete: () ->
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = if (copied) {
-                    stringResource(R.string.os_feature_camera_impl_barcode_copied)
-                } else {
-                    // Formatted once per row, not on every recomposition of the list.
-                    val scannedAt = remember(scan.scannedAtEpochMillis) { whenOf(scan.scannedAtEpochMillis) }
-                    stringResource(
-                        R.string.os_feature_camera_impl_history_row_detail,
-                        Symbology.entries.firstOrNull { it.name == scan.symbology }?.label.orEmpty(),
-                        scannedAt,
-                    )
-                },
+                text = feedback?.let { stringResource(it) } ?: stringResource(
+                    R.string.os_feature_camera_impl_history_row_detail,
+                    Symbology.entries.firstOrNull { it.name == scan.symbology }?.label.orEmpty(),
+                    scannedAt,
+                ),
                 color = OsTheme.colors.inkMuted,
                 style = MaterialTheme.typography.bodySmall,
             )

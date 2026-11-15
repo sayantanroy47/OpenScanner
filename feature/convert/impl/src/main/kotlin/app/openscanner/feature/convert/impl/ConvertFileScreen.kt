@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,6 +28,9 @@ import app.openscanner.core.navigation.PdfToImagesRoute
 import app.openscanner.core.navigation.PdfToOfficeRoute
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.rememberWorkbenchSheetState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One converter that takes a picked file: its name and one line, and the screen it opens with the file already chosen. */
 internal data class FileConverter(val titleRes: Int, val subtitleRes: Int, val route: NavKey)
@@ -87,11 +91,17 @@ fun ConvertFileScreen(
     var pickedUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pickedName by rememberSaveable { mutableStateOf<String?>(null) }
     var pickedMime by rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            pickedUri = uri.toString()
-            pickedName = displayNameOf(resolver, uri)
-            pickedMime = resolver.getType(uri)
+            // The provider is asked for the name and type off the main thread, since a cloud provider may be slow to answer. The file is shown
+            // once both are known, so the converters offered are never those of a file with no name yet.
+            scope.launch {
+                val (name, mime) = withContext(Dispatchers.IO) { displayNameOf(resolver, uri) to resolver.getType(uri) }
+                pickedName = name
+                pickedMime = mime
+                pickedUri = uri.toString()
+            }
         }
     }
     val uri = pickedUri

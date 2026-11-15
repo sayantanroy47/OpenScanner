@@ -60,7 +60,7 @@ object MarkdownWriter {
                     BlockKind.FIGURE -> {
                         val picture = page.pictures[blockIndex]
                         if (picture != null) {
-                            val name = OfficeText.pictureName(page.index + 1, blockIndex + 1, slug)
+                            val name = OfficeText.pictureName(page.index + 1, blockIndex + 1, slug, picture.extension)
                             val alt = OfficeText.plainText(block).ifEmpty { "Figure" }
                             out.append("![").append(escapeText(alt)).append("](").append(linkTarget(name)).append(")\n\n")
                         } else if (block.lines.isNotEmpty()) {
@@ -87,8 +87,8 @@ object MarkdownWriter {
             for ((blockIndex, _) in page.contentBlocks) {
                 val picture = page.pictures[blockIndex] ?: continue
                 files += OfficeFile(
-                    name = OfficeText.pictureName(page.index + 1, blockIndex + 1, slug),
-                    mimeType = "image/png",
+                    name = OfficeText.pictureName(page.index + 1, blockIndex + 1, slug, picture.extension),
+                    mimeType = picture.mimeType,
                     bytes = picture.png,
                 )
             }

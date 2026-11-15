@@ -7,6 +7,7 @@ import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.Page
+import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Recipe
 import app.openscanner.engine.ocr.OcrDocumentCodec
@@ -18,6 +19,7 @@ import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.OcrText
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.TextRecognizer
+import app.openscanner.engine.ocr.UnreadScript
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -50,6 +52,11 @@ class OcrJob(
      * page's own sheet - and the text already recorded stays where it is.
      */
     private val enabled: suspend () -> Boolean = { true },
+    /**
+     * The picture to read instead of the render, for a page whose look destroys text (Black & White, R4 OCRSRC); null, or a
+     * null answer, reads the render. The page's text is still of its render: it is stamped and kept against the render's file.
+     */
+    private val readingPicture: OcrReadingPicture? = null,
 ) {
     /** One lock per page, so passes and corrections for the same page are written one after another. */
     private val pageLocks = ConcurrentHashMap<String, Mutex>()
@@ -101,7 +108,8 @@ class OcrJob(
         if (recorded != null && current &&
             recorded.engine == recognizer.engine &&
             recorded.engineVersion == recognizer.engineVersion &&
-            (languages.isEmpty() || recorded.languageTag in languages)
+            (languages.isEmpty() || recorded.languageTag in languages) &&
+            !needsAnotherTry(recorded, languages)
         ) {
             return OsResult.success(recorded)
         }
@@ -112,7 +120,7 @@ class OcrJob(
             return OsResult.success(recorded)
         }
 
-        val bytes = runCatching { render.readBytes() }.getOrElse { throwable ->
+        val bytes = pictureToRead(page, render) ?: runCatching { render.readBytes() }.getOrElse { throwable ->
             return OsResult.failure(OsError.Failed("error_page_unreadable", throwable))
         }
         val outcome = recognizer.recognize(
@@ -147,6 +155,22 @@ class OcrJob(
         if (!force) readRecorded(page)?.takeIf { it.userEdited }?.let { return OsResult.success(it) }
         persist(page, result)
         return OsResult.success(result)
+    }
+
+    /**
+     * The tone picture of a page whose render is bilevel, or null to read the render. A picture that fails to draw is not a failed
+     * read: the render is still there to read.
+     */
+    private suspend fun pictureToRead(page: Page, render: File): ByteArray? {
+        val source = readingPicture ?: return null
+        return try {
+            source.bytesFor(page, render)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            OsLog.w("Ocr", "tone picture not drawn: ${failure.javaClass.simpleName}")
+            null
+        }
     }
 
     private fun pageLock(page: Page): Mutex = pageLocks.computeIfAbsent(page.id.value) { Mutex() }
@@ -234,7 +258,9 @@ class OcrJob(
         val recognizer = recognizers.active()
             ?: return@withContext OsResult.failure(OsError.Failed("ocr_unavailable"))
         val render = File(page.renderPath ?: page.originalPath)
-        val bytes = runCatching { render.readBytes() }.getOrNull()
+        if (!render.isFile) return@withContext OsResult.failure(OsError.NotFound)
+        // The region is a fraction of the page, so it is the same part of the tone picture as of the render.
+        val bytes = pictureToRead(page, render) ?: runCatching { render.readBytes() }.getOrNull()
             ?: return@withContext OsResult.failure(OsError.NotFound)
         val outcome = recognizer.recognize(
             OcrRequest(jpeg = bytes, pageId = page.id.value, languageTags = languageTags(), region = region),
@@ -267,6 +293,49 @@ class OcrJob(
     suspend fun textOf(page: Page): String = readRecorded(page)?.let { OcrText.of(it) }.orEmpty()
 
     /**
+     * What [page]'s recorded reading says about its script (round 4, O2): set when the page is in a script the recogniser did not
+     * read, so a screen says it needs another language instead of "no text". Null for a page with text, with no text, or not read.
+     *
+     * Cheap enough for a whole document: such a record has no lines, so only a file under [UNREAD_RECORD_BYTES] is decoded, and a
+     * page with text is never read for this.
+     */
+    suspend fun unreadScriptOf(page: Page): UnreadScript? = withContext(dispatchers.io) {
+        val file = fileStore.ocrFile(page.documentId, page.id)
+        if (!file.isFile || file.length() > UNREAD_RECORD_BYTES) return@withContext null
+        readRecorded(page)?.unreadScript
+    }
+
+    /**
+     * The pages of [pages] whose recorded reading says they are in a script the recogniser did not read. Those that were read in
+     * other languages than are asked for now (a language was added since) are read again first, so a page whose language was just
+     * added comes back with its text instead of the notice. Returns the pages still unread, with what is known of their script.
+     */
+    suspend fun unreadScriptPages(pages: List<Page>): Map<PageId, UnreadScript> = withContext(dispatchers.io) {
+        val unread = LinkedHashMap<PageId, UnreadScript>()
+        for (page in pages) {
+            val recorded = unreadScriptOf(page) ?: continue
+            val now = if (isEnabled() && recorded.languages.toSet() != languageTags().toSet()) {
+                // A read that failed leaves the page as it was recorded: unread.
+                val again = recognize(page)
+                if (again.isSuccess) again.getOrNull()?.unreadScript else recorded
+            } else {
+                recorded
+            }
+            if (now != null) unread[page.id] = now
+        }
+        unread
+    }
+
+    /**
+     * True when [recorded] is a page in an unread script that was tried in other languages than [languages]: a language added since
+     * may be the page's own, so the recorded "unread" is not the last word on it.
+     */
+    private fun needsAnotherTry(recorded: OcrPageResult, languages: List<String>): Boolean {
+        val unread = recorded.unreadScript ?: return false
+        return unread.languages.toSet() != languages.toSet()
+    }
+
+    /**
      * Marks a page's text as corrected.
      *
      * The flag is what stops the next pass overwriting a person's edit, so it is set by the editor and
@@ -275,7 +344,10 @@ class OcrJob(
      */
     suspend fun markEdited(page: Page, result: OcrPageResult): OsResult<Unit> =
         // The boxes of a correction are on the picture the page renders now, so that picture is recorded with them (A3-010).
-        pageLock(page).withLock { persist(page, result.copy(userEdited = true, frame = OcrFrames.of(page.recipe))) }
+        // Words a person typed on a page in an unread script are that page's text now, so the page is no longer unread.
+        pageLock(page).withLock {
+            persist(page, result.copy(userEdited = true, frame = OcrFrames.of(page.recipe), unreadScript = null))
+        }
 
     private suspend fun persist(page: Page, result: OcrPageResult): OsResult<Unit> =
         withContext(dispatchers.io) {
@@ -320,6 +392,12 @@ class OcrJob(
         firstFailure?.let { OsResult.failure<Int>(it) } ?: OsResult.success(recognised)
     }
 }
+
+/**
+ * The largest recorded reading [OcrJob.unreadScriptOf] decodes. A page in an unread script keeps no lines, so its record is a few hundred
+ * bytes; a record with even a few words is larger, and is never one.
+ */
+private const val UNREAD_RECORD_BYTES = 2048L
 
 /** The statistics a page's OCR row carries (ARD 7.3). */
 class OcrRecord(

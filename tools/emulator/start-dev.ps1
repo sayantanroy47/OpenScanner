@@ -8,6 +8,7 @@
     tools\emulator\start-dev.ps1                  # start (quick boot from the snapshot) and wait
     tools\emulator\start-dev.ps1 -Install         # also install app\build\outputs\apk\foss\debug\*x86_64*.apk
     tools\emulator\start-dev.ps1 -NoAnimations    # also turn the system animation scales off (faster, but hides motion)
+    tools\emulator\start-dev.ps1 -SoftwareGpu     # draw in software: slower, for when the host GPU window stops drawing frames
 
   Build the APK it installs with:
     .\gradlew.bat :app:assembleFossDebug -Popenscanner.devAbi=x86_64
@@ -16,7 +17,8 @@ param(
     [string]$Name = "OpenScanner_Dev",
     [switch]$Install,
     [switch]$NoAnimations,
-    [switch]$Audio
+    [switch]$Audio,
+    [switch]$SoftwareGpu
 )
 
 # Not "Stop": adb prints routine notices ("* daemon not running; starting now") to stderr, which Windows PowerShell
@@ -36,7 +38,10 @@ if ($freeGb -lt 3.5) {
 
 $running = & $adb devices | Select-String "^emulator-\d+\s+device"
 if (-not $running) {
-    $flags = @("-avd", $Name, "-gpu", "host", "-no-boot-anim", "-no-metrics")
+    # The host GPU is the fast path. On a long run its window has stopped drawing (black app window, input timeouts in the app and
+    # in the system alike); software drawing does not do that.
+    $gpu = if ($SoftwareGpu) { "swiftshader_indirect" } else { "host" }
+    $flags = @("-avd", $Name, "-gpu", $gpu, "-no-boot-anim", "-no-metrics")
     if (-not $Audio) { $flags += "-no-audio" }
     Start-Process -FilePath $emulator -ArgumentList $flags -WindowStyle Normal
 }

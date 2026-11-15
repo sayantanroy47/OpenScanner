@@ -38,6 +38,8 @@ data class PdfCopyUiState(
     val failed: Boolean = false,
     /** True when the scan is gone (put in Trash on another screen, say). */
     val gone: Boolean = false,
+    /** True when the scan could not be read from the library at all (a failed read, not a missing scan); "Try again" reads it again. */
+    val loadFailed: Boolean = false,
     /** The tool's screen on the copy, once the copy exists. The screen opens it in place of this one. */
     val next: NavKey? = null,
     /**
@@ -86,11 +88,29 @@ class PdfCopyViewModel(
     val uiState: StateFlow<PdfCopyUiState> = state
 
     init {
+        load()
+    }
+
+    /** Reads the scan and the copy it has. A read that throws says so, rather than leaving the step blank with nothing to press. */
+    fun retryLoad() {
+        state.update { it.copy(loadFailed = false) }
+        load()
+    }
+
+    private fun load() {
         viewModelScope.launchSafely("PdfCopyViewModel.load") {
             val scanId = DocumentId(route.documentId)
-            val scan = documents.document(scanId)
-            // The copy the scan already has, when it is still current, is named on the step, so the person knows it is used.
-            val current = documents.pdfCopyOf(scanId)?.takeIf { it.isCurrent }
+            val loaded = try {
+                // The copy the scan already has, when it is still current, is named on the step, so the person knows it is used.
+                documents.document(scanId) to documents.pdfCopyOf(scanId)?.takeIf { it.isCurrent }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                OsLog.w(TAG, "scan read failed (${failure::class.simpleName})")
+                state.update { it.copy(loadFailed = true) }
+                return@launchSafely
+            }
+            val (scan, current) = loaded
             state.update {
                 if (scan == null) {
                     it.copy(gone = true)

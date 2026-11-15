@@ -132,6 +132,14 @@ class RuleCodecTest {
     }
 
     @Test
+    fun `a list that holds text but reads as nothing is null, not empty`() {
+        assertThat(RuleCodec.decodeActionsOrNull("{broken")).isNull()
+        assertThat(RuleCodec.decodeChangesOrNull("{broken")).isNull()
+        assertThat(RuleCodec.decodeActionsOrNull(null)).isEmpty()
+        assertThat(RuleCodec.decodeChangesOrNull("  ")).isEmpty()
+    }
+
+    @Test
     fun `only sends and skipped actions are not reversible`() {
         assertThat(RuleChange.Sent("drive", 1L).reversible).isFalse()
         assertThat(RuleChange.Skipped("TITLE_LOCKED").reversible).isFalse()

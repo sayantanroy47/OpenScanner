@@ -38,7 +38,7 @@ class MigrationRulesTest {
     @Test
     fun migrate14To15CreatesTheRuleTablesEmpty() = runTest {
         helper.createDatabase(14).close()
-        val after = helper.runMigrationsAndValidate(15, MIGRATION_14_15)
+        val after = helper.runMigrationsAndValidate(15, listOf(MIGRATION_14_15))
         after.prepare("SELECT COUNT(*) FROM automation_rule").use { row ->
             row.step()
             assertEquals(0L, row.getLong(0))
@@ -52,7 +52,7 @@ class MigrationRulesTest {
     @Test
     fun migrate14To15RefusesASecondLogEntryForTheSameRuleDocumentAndEvent() = runTest {
         helper.createDatabase(14).close()
-        val after = helper.runMigrationsAndValidate(15, MIGRATION_14_15)
+        val after = helper.runMigrationsAndValidate(15, listOf(MIGRATION_14_15))
         insertLog(after, ruleId = "r-1", documentId = "d-1", eventKey = "finished:1")
         try {
             insertLog(after, ruleId = "r-1", documentId = "d-1", eventKey = "finished:1")

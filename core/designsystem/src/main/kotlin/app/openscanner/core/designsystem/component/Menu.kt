@@ -125,6 +125,7 @@ fun OsMenuItem(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .osHoverTint(hovered)
+            .osPressTint(interaction)
             .osPointer(interaction, enabled)
             .clickable(
                 interactionSource = interaction,

@@ -17,7 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -75,7 +75,8 @@ private fun FieldEditor(
     onSave: (String) -> Unit,
     onClear: () -> Unit,
 ) {
-    var editing by remember(definition.id, current) { mutableStateOf(false) }
+    // Saved with the editor's draft, so an editor that is open when the process dies is still open, with what was typed.
+    var editing by rememberSaveable(definition.id, current) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(
             text = definition.name,
@@ -147,10 +148,10 @@ private fun PlainEditor(
     onSave: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var draft by remember(current, kind) { mutableStateOf(current.orEmpty()) }
+    var draft by rememberSaveable(current, kind) { mutableStateOf(current.orEmpty()) }
     // A value that does not parse as the field's kind is not saved: the editor stays open with the reason beside the input,
     // so the typed text is not lost.
-    var refused by remember(current, kind) { mutableStateOf(false) }
+    var refused by rememberSaveable(current, kind) { mutableStateOf(false) }
     OutlinedTextField(
         value = draft,
         onValueChange = {
@@ -190,10 +191,10 @@ private fun MoneyEditor(
     onCancel: () -> Unit,
 ) {
     val (startAmount, startCurrency) = splitMoney(current)
-    var amount by remember(current) { mutableStateOf(startAmount) }
-    var currency by remember(current) { mutableStateOf(startCurrency) }
+    var amount by rememberSaveable(current) { mutableStateOf(startAmount) }
+    var currency by rememberSaveable(current) { mutableStateOf(startCurrency) }
     // As for a plain field: an amount that does not parse is not saved, and the editor stays open with the reason shown.
-    var refused by remember(current) { mutableStateOf(false) }
+    var refused by rememberSaveable(current) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         OutlinedTextField(
             value = amount,

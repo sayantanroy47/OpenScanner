@@ -27,7 +27,7 @@ class MuPdfDocumentConverterDeviceTest {
 
     @Test
     fun twoPageXpsBecomesTwoPagesOfTheSameSize() = runTest {
-        val source = xpsFile("two-pages.xps", pages = 2, width = 612, height = 792)
+        val source = xpsFile("two-pages.xps", pages = 2, width = 816, height = 1056)
         val destination = File(scratch, "two-pages.pdf")
 
         val result = converter.convert(source.absolutePath, ".xps", destination.absolutePath, "Two pages")
@@ -41,7 +41,7 @@ class MuPdfDocumentConverterDeviceTest {
 
     @Test
     fun aSingleLandscapePageKeepsItsOwnSize() = runTest {
-        val source = xpsFile("landscape.xps", pages = 1, width = 792, height = 612)
+        val source = xpsFile("landscape.xps", pages = 1, width = 1056, height = 816)
         val destination = File(scratch, "landscape.pdf")
 
         val result = converter.convert(source.absolutePath, ".xps", destination.absolutePath, "Landscape")
@@ -83,7 +83,10 @@ class MuPdfDocumentConverterDeviceTest {
         }
     }
 
-    /** An XPS zip with [pages] fixed pages of [width] by [height] points, each with one filled path. */
+    /**
+     * An XPS zip with [pages] fixed pages of [width] by [height] XPS units, each with one filled path. An XPS unit is 1/96 inch, so a
+     * Letter page (612 by 792 points) is 816 by 1056 units.
+     */
     private fun xpsFile(name: String, pages: Int, width: Int, height: Int): File {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->

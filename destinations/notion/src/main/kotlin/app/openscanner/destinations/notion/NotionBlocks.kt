@@ -20,6 +20,12 @@ internal object NotionBlocks {
     const val CHUNK_CHARS = 2000
     const val MAX_RICH_TEXT_ITEMS = 100
 
+    /**
+     * The most recognised text one page takes. Notion refuses a request whose body is over 500 KB, so a longer text is cut here: the
+     * page is still made with its file and the start of the text, rather than refused as a whole.
+     */
+    const val MAX_TEXT_CHARS = 200_000
+
     /** The page title: the document's name without its extension, within Notion's limit for a title. */
     fun titleOf(displayName: String): String {
         val stem = displayName.substringBeforeLast('.', displayName).trim()
@@ -59,7 +65,7 @@ internal object NotionBlocks {
      */
     fun textBlocks(text: String, slots: Int): List<JsonObject> {
         if (slots <= 0) return emptyList()
-        val lines = text.lines().map(String::trimEnd).filter(String::isNotBlank)
+        val lines = text.take(MAX_TEXT_CHARS).lines().map(String::trimEnd).filter(String::isNotBlank)
         if (lines.isEmpty()) return emptyList()
         val grouped = if (lines.size <= slots) {
             lines

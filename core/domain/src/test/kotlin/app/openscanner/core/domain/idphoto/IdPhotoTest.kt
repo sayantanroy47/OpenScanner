@@ -173,6 +173,28 @@ class IdPhotoTest {
     }
 
     @Test
+    fun the_frame_preview_shows_the_chosen_background_and_is_no_larger_than_its_edge() {
+        // The frame drew the photograph as it was taken, so the person could not see the background before Make (R11b-007).
+        val source = portrait()
+
+        val preview = IdPhotoRenderer.preview(source, BackgroundChoice.Colour(0x87CEFA), previewEdge = 500)
+
+        assertThat(preview.height).isEqualTo(500)
+        assertThat(preview.width).isEqualTo(400)
+        assertThat(preview.red(2, 2)).isEqualTo(0x87)
+        assertThat(preview.blue(2, 2)).isEqualTo(0xFA)
+    }
+
+    @Test
+    fun the_frame_preview_of_keep_is_the_picture_as_taken() {
+        val source = portrait()
+
+        val kept = IdPhotoRenderer.preview(source, BackgroundChoice.Keep)
+
+        assertThat(kept).isSameInstanceAs(source)
+    }
+
+    @Test
     fun the_subject_is_found_to_within_a_few_pixels_on_a_shaded_wall() {
         val source = portrait()
         val result = BackgroundReplacer.replace(source, 0xFFFFFF) as BackgroundReplacer.Result.Replaced

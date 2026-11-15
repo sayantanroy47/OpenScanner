@@ -227,6 +227,43 @@ class ShareViewModelPiiTest {
     }
 
     @Test
+    fun a_text_format_after_a_masked_copy_asks_again_so_the_numbers_do_not_go_out_unasked() = runBlocking {
+        // The masked copy was the answer. Text cannot be masked, so without a new answer a saved place would take the original at a tap.
+        val documentId = documentWithText(listOf("Card 4111 1111 1111 1111"))
+        val viewModel = viewModelFor(documentId)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.shareSafeOffered } }
+
+        viewModel.onAction(ShareAction.UseMaskedCopy)
+        viewModel.onAction(ShareAction.SetFormat(ExportFormat.TXT))
+
+        assertThat(viewModel.uiState.value.shareSafeOffered).isTrue()
+        assertThat(viewModel.uiState.value.placeCanSend).isFalse()
+        assertThat(viewModel.uiState.value.canExport).isFalse()
+
+        // Back to a format a picture can carry: the offer stays open until it is answered, and the answer may be the masked copy again.
+        viewModel.onAction(ShareAction.SetFormat(ExportFormat.PDF))
+        assertThat(viewModel.uiState.value.shareSafeOffered).isTrue()
+        viewModel.onAction(ShareAction.UseMaskedCopy)
+        assertThat(viewModel.uiState.value.shareSafeOffered).isFalse()
+        assertThat(viewModel.uiState.value.maskedCopy).isTrue()
+    }
+
+    @Test
+    fun a_masked_copy_can_be_saved_from_the_sheet_once_it_is_built() = runBlocking {
+        // Save to phone with a masked copy saves the sheet's own file (DT6-A6): the sheet may export, though the queue may not send.
+        val documentId = documentWithText(listOf("Card 4111 1111 1111 1111"))
+        val viewModel = viewModelFor(documentId)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.shareSafeOffered } }
+
+        viewModel.onAction(ShareAction.UseMaskedCopy)
+        val built = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.maskedCopy && it.artifact != null && !it.estimating } }
+
+        assertThat(built.placeCanSend).isFalse()
+        assertThat(built.canExport).isTrue()
+        assertThat(requireNotNull(viewModel.buildNow()).displayName).contains("(masked)")
+    }
+
+    @Test
     fun turning_the_check_off_clears_the_offer_and_keeps_the_choice() = runBlocking {
         val documentId = documentWithText(listOf("Card 4111 1111 1111 1111"))
         val settings = settingsStore(SendToSettings())
@@ -271,7 +308,7 @@ class ShareViewModelPiiTest {
         // A10b-103: PDF only, never saved, and never a fallback to the open file.
         val documentId = documentWithText(listOf("Invoice 2024"))
         val viewModel = viewModelFor(documentId)
-        val open = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null } }.artifact!!
+        val open = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null && it.piiChecked } }.artifact!!
 
         viewModel.onAction(ShareAction.SetProtect(true))
         assertThat(viewModel.uiState.value.canExport).isFalse()
@@ -300,7 +337,7 @@ class ShareViewModelPiiTest {
     fun a_password_that_cannot_be_applied_shares_nothing_and_says_so() = runBlocking {
         val documentId = documentWithText(listOf("Invoice 2024"))
         val viewModel = viewModelFor(documentId)
-        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null } }
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null && it.piiChecked } }
         protector.protectFails = true
 
         viewModel.onAction(ShareAction.SetProtect(true))
@@ -309,6 +346,90 @@ class ShareViewModelPiiTest {
 
         assertThat(viewModel.buildNow()).isNull()
         assertThat(viewModel.uiState.value.messageKey).isEqualTo(ShareViewModel.MESSAGE_PROTECT_FAILED)
+    }
+
+    @Test
+    fun the_offer_lists_each_finding_by_its_last_digits_and_page_and_never_the_whole_number() = runBlocking {
+        // The offer must name what it found, so the person can decide, without the number itself reaching the sheet.
+        val documentId = documentWithText(listOf("Card 4111 1111 1111 1111"))
+        val viewModel = viewModelFor(documentId)
+
+        val offered = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.shareSafeOffered } }
+
+        val finding = offered.piiFindings.single()
+        assertThat(finding.kind).isEqualTo(PiiKind.CARD_NUMBER)
+        assertThat(finding.last4).isEqualTo("1111")
+        assertThat(finding.pageIndex).isEqualTo(0)
+    }
+
+    @Test
+    fun a_saved_place_is_not_sent_while_the_offer_is_open_and_is_sent_once_it_is_answered_as_it_is() = runBlocking {
+        // The queue sends a saved place's pages as they are, so a tap on a place must not send while the choice is open. The tap opens the
+        // place instead, and the place's own step carries "Share as it is". Once that is answered the place may take the pages.
+        val documentId = documentWithText(listOf("Card 4111 1111 1111 1111"))
+        val viewModel = viewModelFor(documentId)
+        val offered = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.shareSafeOffered } }
+        assertThat(offered.placeCanSend).isFalse()
+
+        viewModel.onAction(ShareAction.UseOriginal)
+        val answered = withTimeout(TIMEOUT_MS) { viewModel.uiState.first { !it.shareSafeOffered && it.piiChecked } }
+
+        assertThat(answered.placeCanSend).isTrue()
+    }
+
+    @Test
+    fun a_saved_place_is_not_sent_while_a_masked_copy_is_chosen_because_a_place_cannot_carry_the_masks() = runBlocking {
+        val documentId = documentWithText(listOf("Card 4111 1111 1111 1111"))
+        val viewModel = viewModelFor(documentId)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.shareSafeOffered } }
+
+        viewModel.onAction(ShareAction.UseMaskedCopy)
+        assertThat(viewModel.uiState.value.placeCanSend).isFalse()
+
+        viewModel.onAction(ShareAction.UseOriginal)
+        assertThat(viewModel.uiState.value.placeCanSend).isTrue()
+    }
+
+    @Test
+    fun a_hand_off_or_recent_app_builds_nothing_while_the_offer_is_open_and_says_why() = runBlocking {
+        // The email and recent-app rows reach buildNow without the sheet's own button. With the offer open they get no file, and the sheet
+        // says what to do. Answered, the same route builds the file.
+        val documentId = documentWithText(listOf("Card 4111 1111 1111 1111"))
+        val viewModel = viewModelFor(documentId)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.shareSafeOffered } }
+
+        assertThat(viewModel.buildNow()).isNull()
+        assertThat(viewModel.uiState.value.messageKey).isEqualTo(ShareViewModel.MESSAGE_CHOOSE_FIRST)
+
+        viewModel.onAction(ShareAction.UseOriginal)
+        assertThat(viewModel.uiState.value.messageKey).isNull()
+        assertThat(viewModel.buildNow()).isNotNull()
+    }
+
+    @Test
+    fun a_hand_off_after_a_masked_copy_is_chosen_carries_the_masked_copy() = runBlocking {
+        val documentId = documentWithText(listOf("Card 4111 1111 1111 1111", "IBAN GB82 WEST 1234 5698 7654 32"))
+        val viewModel = viewModelFor(documentId)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.shareSafeOffered } }
+
+        viewModel.onAction(ShareAction.UseMaskedCopy)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.maskedCopy && it.artifact != null && !it.estimating } }
+
+        val handed = requireNotNull(viewModel.buildNow())
+        assertThat(handed.displayName).contains("(masked)")
+    }
+
+    @Test
+    fun a_share_with_an_empty_password_says_what_is_missing_rather_than_doing_nothing() = runBlocking {
+        val documentId = documentWithText(listOf("Invoice 2024"))
+        val viewModel = viewModelFor(documentId)
+        withTimeout(TIMEOUT_MS) { viewModel.uiState.first { it.artifact != null && it.piiChecked } }
+
+        viewModel.onAction(ShareAction.SetProtect(true))
+
+        assertThat(viewModel.uiState.value.placeCanSend).isFalse()
+        assertThat(viewModel.buildNow()).isNull()
+        assertThat(viewModel.uiState.value.messageKey).isEqualTo(PdfPasswords.REASON_EMPTY)
     }
 
     /** A document of one page whose recorded text is [lines], plus a second page with nothing recorded. */

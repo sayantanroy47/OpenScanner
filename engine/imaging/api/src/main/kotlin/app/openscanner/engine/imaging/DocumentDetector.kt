@@ -121,8 +121,9 @@ interface DocumentDetector {
     suspend fun detectUntracked(frame: LumaImage): Detection = detect(frame)
 
     /**
-     * The first look at a still picture (S4-005): [detectUntracked], or a better answer from a model that only stills can afford.
-     * Only a still's first outline is asked for here; the looks again inside it ([detectUntracked]) stay cheap.
+     * A look at a still picture (S4-005): [detectUntracked], or a better answer from a model that only stills can afford. The first
+     * outline and the look again on the crop around it come here (S8); the rescue's looks at parts of the still stay cheap
+     * ([detectUntracked]).
      */
     suspend fun detectStill(frame: LumaImage): Detection = detectUntracked(frame)
 
@@ -131,6 +132,13 @@ interface DocumentDetector {
      * second stage. [still] is a still picture at about 640 pixels on its long side, upright, the page found in it.
      */
     fun refineCorners(still: LumaImage, quad: Quad): Quad? = null
+
+    /**
+     * How much the first look at a still disagreed with itself about [quad] (S8): the largest corner distance, as a fraction of the
+     * picture, between [quad] and the other outlines [detectStill] weighed, when [quad] is the outline it last answered; null when
+     * it is not, or when this detector weighs no alternatives.
+     */
+    fun stillSpread(quad: Quad): Float? = null
 
     /** Forgets whatever the detector remembers between frames; called when the viewfinder restarts. */
     fun reset() = Unit
@@ -277,8 +285,9 @@ class DetectorRegistry(
     }
 
     /**
-     * Like [detectUntracked], for the first outline of a still ([DocumentDetector.detectStill], S4-005): the learned detector's answer
-     * judged by the page mask when the app has one. Re-detections inside the still use [detectUntracked].
+     * Like [detectUntracked], for a look at a still ([DocumentDetector.detectStill], S4-005): the learned detector's answer judged by
+     * the page mask when the app has one. The first outline and the look again on its crop come here (S8); the rescue's looks at
+     * parts of the still use [detectUntracked].
      */
     suspend fun detectStill(frame: LumaImage, hints: DetectionHints = DetectionHints.NONE): Detection {
         val ordered = detectors.filter { it.isAvailable }.sortedByDescending { it.source == preferredSource() }
@@ -296,6 +305,11 @@ class DetectorRegistry(
     fun refineCorners(still: LumaImage, quad: Quad): Quad? =
         detectors.filter { it.isAvailable }.sortedByDescending { it.source == preferredSource() }
             .firstNotNullOfOrNull { it.refineCorners(still, quad) }
+
+    /** [DocumentDetector.stillSpread] from the first available detector that knows [quad] (S8). */
+    fun stillSpread(quad: Quad): Float? =
+        detectors.filter { it.isAvailable }.sortedByDescending { it.source == preferredSource() }
+            .firstNotNullOfOrNull { it.stillSpread(quad) }
 
     /** Forgets every detector's frame-to-frame memory; the camera calls this whenever the viewfinder restarts. */
     fun reset() = detectors.forEach { it.reset() }

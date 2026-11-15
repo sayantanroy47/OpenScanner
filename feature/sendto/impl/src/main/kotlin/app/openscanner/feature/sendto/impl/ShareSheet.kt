@@ -197,7 +197,8 @@ fun ShareScreen(
         // answered on this sheet first: the offer is shown, and the person shares from here.
         if (!state.piiChecked) return@LaunchedEffect
         quickDone = true
-        if (state.shareSafeOffered) return@LaunchedEffect
+        // A share that asked for a password is not handed over from here: this artifact is the open copy (the person shares from the sheet).
+        if (state.shareSafeOffered || state.protectAsked) return@LaunchedEffect
         val files = withContext(Dispatchers.IO) { ShareIntents.filesOf(artifact) }
         if (ShareIntents.hasReceiver(context, artifact, files)) {
             context.startActivity(ShareIntents.chooserRecording(context, artifact, files))
@@ -274,7 +275,7 @@ fun ShareScreen(
             } else {
                 viewModel.onAction(ShareAction.ClearBusy)
                 savePending = true
-                folderPicker.launch(null)
+                folderPicker.launch(FolderPickerStart.uri)
             }
         }
     }
@@ -301,6 +302,10 @@ fun ShareScreen(
     val saveIsAPlace = places.any { it.name == saveLabel }
     val chosen: SavedPlace? = target?.takeIf { it != GENERIC_PLACE }?.let { id -> places.firstOrNull { it.id == id } }
     val adjusting = target != null
+    // Save to phone writes on this phone, so the sheet can save the copy it built itself. With a masked copy or this share's password
+    // on it does: the queue would send the pages as they are, which left "Share a masked copy" then "Save to phone" a dead end (DT6-A6).
+    val savesHere = chosen?.id == DestinationIds.FOLDER
+    val savingHere = savesHere && (state.maskedCopy || state.protectAsked)
     // A place that has gone (its profile was deleted) cannot be adjusted: the sheet returns to "Where to?".
     LaunchedEffect(target, chosen) {
         val current = target
@@ -377,7 +382,9 @@ fun ShareScreen(
     fun sendAtOnce(place: SavedPlace) {
         val default = defaultFor(place, placeState.placeDefaults)
         if (place.queued) {
-            sendToSavedPlace(place, default)
+            // The queue sends a place's pages as they are, so a tap sends only once the personal-numbers answer is in (or there is nothing
+            // to answer). Otherwise the place opens, and its adjust step carries the choice, so nothing goes out unasked.
+            if (state.placeCanSend) sendToSavedPlace(place, default) else openPlace(place)
         } else {
             viewModel.onAction(ShareAction.SetFormat(default.format))
             viewModel.onAction(ShareAction.SetSizeTarget(default.sizeTargetBytes))
@@ -463,6 +470,15 @@ fun ShareScreen(
                 // The options scroll; the action below stays where a thumb is, whatever is open above it.
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     if (target == null) {
+                        // The offer comes first on this step: the share buttons below wait for its answer, so its two choices are here too.
+                        if (state.shareSafeOffered) {
+                            ShareSafeOffer(
+                                findings = state.piiFindings,
+                                title = stringResource(R.string.os_feature_sendto_impl_share_safe_title),
+                                onUseMasked = { viewModel.onAction(ShareAction.UseMaskedCopy) },
+                                onUseOriginal = { viewModel.onAction(ShareAction.UseOriginal) },
+                            )
+                        }
                         WhereToStep(
                             state = state,
                             recent = recent,
@@ -499,6 +515,7 @@ fun ShareScreen(
                         AdjustStep(
                             state = state,
                             place = chosen,
+                            savingHere = savingHere,
                             onAction = { viewModel.onAction(it) },
                             onMore = { moreOpen = true },
                         )
@@ -521,18 +538,35 @@ fun ShareScreen(
                             )
                         }
                     }
-                    placeState.messageKey?.let { key ->
-                        SendOutcomeText(key)
-                    }
                 }
                 Spacer(Modifier.height(12.dp))
+                // A send's outcome stands beside the button that asked for it. At the end of the step's own scrolling part it was
+                // below the fold, and "Already sent" or "Choose a folder first" was a button that did nothing (DT7-C7a).
+                placeState.messageKey?.let { key ->
+                    Box(Modifier.padding(bottom = 8.dp)) { SendOutcomeText(key) }
+                }
+                // What holds the buttons below, said beside them: the answer to the offer, or the password problem on this step.
                 if (state.shareSafeOffered) {
+                    val chooseWords = if (chosen?.queued == true && !savesHere) {
+                        R.string.os_feature_sendto_impl_choose_original_first
+                    } else {
+                        R.string.os_feature_sendto_impl_choose_first
+                    }
                     Text(
-                        text = stringResource(R.string.os_feature_sendto_impl_choose_first),
+                        text = stringResource(chooseWords),
                         color = OsTheme.colors.inkMuted,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
+                } else if (target == null && state.protectAsked) {
+                    state.passwordProblem?.let { problem ->
+                        Text(
+                            text = stringResource(passwordProblemRes(problem)),
+                            color = OsTheme.colors.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
                 }
 
                 if (target == null) {
@@ -568,12 +602,21 @@ fun ShareScreen(
                                 enabled = state.canExport && state.artifact?.parts == 1,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
-                                    val artifact = state.artifact ?: return@OsSecondaryButton
-                                    // Counted as handed off only when the print service took the file; a device with none says so.
-                                    if (printPdf(context, artifact.path, state.document?.title.orEmpty())) {
-                                        viewModel.onAction(ShareAction.HandedOff)
-                                    } else {
-                                        viewModel.onAction(ShareAction.ExportFailed("no_apps"))
+                                    if (viewModel.uiState.value.busy) return@OsSecondaryButton
+                                    viewModel.onAction(ShareAction.MarkBusy)
+                                    // Through buildNow, so a share protected with a password prints the protected copy, never the open one (A10b-103).
+                                    scope.launch {
+                                        val artifact = viewModel.buildNow()
+                                        if (artifact == null) {
+                                            viewModel.onAction(ShareAction.ClearBusy)
+                                            return@launch
+                                        }
+                                        // Counted as handed off only when the print service took the file; a device with none says so.
+                                        if (printPdf(context, artifact.path, state.document?.title.orEmpty())) {
+                                            viewModel.onAction(ShareAction.HandedOff)
+                                        } else {
+                                            viewModel.onAction(ShareAction.ExportFailed("no_apps"))
+                                        }
                                     }
                                 },
                             )
@@ -591,10 +634,19 @@ fun ShareScreen(
                             shareLabel(state.format)
                         },
                         icon = OsIcons.Share,
-                        enabled = state.canExport,
+                        // A saved place waits for the answer, and for a masked copy or a password to be dropped: it cannot carry them.
+                        // Save to phone can: the sheet saves the masked or protected file it built.
+                        enabled = when {
+                            savingHere -> state.canExport && state.artifact != null
+                            queued -> state.placeCanSend
+                            else -> state.canExport
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            if (chosen != null && queued) {
+                            if (savingHere) {
+                                val folder = usableFolder()
+                                if (folder != null) saveInto(folder) else saveWithoutFolder(default = null)
+                            } else if (chosen != null && queued) {
                                 // A saved place is sent through the queue. The place keeps the format and size the sheet shows
                                 // now, unless they are what it already was.
                                 val default = defaultFor(chosen, placeState.placeDefaults)
@@ -656,7 +708,7 @@ fun ShareScreen(
                 onPageSize = { viewModel.onAction(ShareAction.SetPageSize(it)) },
                 onQuality = { viewModel.onAction(ShareAction.SetQuality(it)) },
                 onTemplate = { viewModel.onAction(ShareAction.SetFilenameTemplate(it)) },
-                queued = chosen?.queued == true,
+                queued = chosen?.queued == true && !savingHere,
             )
             PresetRow(
                 state = state,
@@ -674,7 +726,7 @@ fun ShareScreen(
                     text = stringResource(R.string.os_feature_sendto_impl_change_folder),
                     onClick = {
                         savePending = false
-                        folderPicker.launch(null)
+                        folderPicker.launch(FolderPickerStart.uri)
                     },
                 )
             }
@@ -704,6 +756,32 @@ private fun WhereToStep(
 ) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth()) {
+        // The line on what the file will be, with its "Change" first: it is the one way to the adjust step for the system share, so it is not
+        // left below the places, where a short sheet scrolls it out of sight.
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val estimate = state.artifact?.let { Formatter.formatShortFileSize(context, it.sizeBytes) }
+                ?: stringResource(R.string.os_feature_sendto_impl_size_estimating).takeIf { state.estimating }
+                ?: "-"
+            Text(
+                text = stringResource(R.string.os_feature_sendto_impl_goes_as, goesAsNoun(state.format), estimate),
+                color = OsTheme.colors.inkMuted,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_change), onClick = onChange)
+        }
+        // Once the masked copy is chosen the offer closes, and nothing else on the sheet said which copy goes (DT7-C1).
+        if (state.masking) {
+            Text(
+                text = stringResource(R.string.os_feature_sendto_impl_goes_masked),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
         SheetLabel(stringResource(R.string.os_feature_sendto_impl_recent))
         FlowRow(
             Modifier.fillMaxWidth(),
@@ -720,22 +798,6 @@ private fun WhereToStep(
             SheetLabel(stringResource(R.string.os_feature_sendto_impl_saved_places))
             SavedPlaceRows(places = places, onSend = onSendPlace, onChange = onChangePlace)
         }
-
-        Row(
-            Modifier.fillMaxWidth().padding(top = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val estimate = state.artifact?.let { Formatter.formatShortFileSize(context, it.sizeBytes) }
-                ?: stringResource(R.string.os_feature_sendto_impl_size_estimating).takeIf { state.estimating }
-                ?: "-"
-            Text(
-                text = stringResource(R.string.os_feature_sendto_impl_goes_as, goesAsNoun(state.format), estimate),
-                color = OsTheme.colors.inkMuted,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_change), onClick = onChange)
-        }
     }
 }
 
@@ -744,12 +806,16 @@ private fun WhereToStep(
 private fun AdjustStep(
     state: ShareUiState,
     place: SavedPlace?,
+    /** True when Save to phone saves the file this sheet built (a masked or protected copy), so the share's own options apply to it. */
+    savingHere: Boolean,
     onAction: (ShareAction) -> Unit,
     onMore: () -> Unit,
 ) {
     // A saved place's file is built by the queue, which keeps the whole document and the place's own options: the pages, the
     // searchable text and the personal-numbers mask are the share's, and do not reach a place.
-    val queued = place?.queued == true
+    val queued = place?.queued == true && !savingHere
+    // Save to phone can take a masked or protected copy, so it shows both choices even while the queue would still send it.
+    val savesHere = place?.id == DestinationIds.FOLDER
     Column(Modifier.fillMaxWidth()) {
         val formats = SharePlaces.primaryFormats(state.document?.docType).let { if (state.format in it) it else it + state.format }
         SheetLabel(stringResource(R.string.os_feature_sendto_impl_format_title))
@@ -842,12 +908,12 @@ private fun AdjustStep(
         }
 
         // A10b-103: a password for this one share, PDF only, never saved. A saved place has its own password in its profile.
-        if (!queued && state.format == ExportFormat.PDF) {
+        if ((!queued || savesHere) && state.format == ExportFormat.PDF) {
             OneOffPasswordSection(state = state, onAction = onAction)
         }
 
         // The personal-numbers check: one calm line when nothing is found, the offer and the ticked list when something is.
-        if (!queued) {
+        if (!queued || savesHere) {
             if (state.shareSafeOffered || state.maskedCopy || state.piiFindings.isNotEmpty()) {
                 ShareSafeSection(
                     state = state,
@@ -864,13 +930,33 @@ private fun AdjustStep(
                     modifier = Modifier.padding(top = 12.dp),
                 )
             }
-        } else if (state.piiFindings.isNotEmpty() || state.shareSafeOffered) {
-            Text(
-                text = stringResource(R.string.os_feature_sendto_impl_share_safe_queue_note),
-                color = OsTheme.colors.inkMuted,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 12.dp),
-            )
+        } else {
+            // A saved place cannot carry a masked copy or this share's password, so its offer is only "Share as it is", and the note says
+            // where the numbers can be hidden instead. The offer is shown while it waits for the answer, and while a masked copy is on.
+            if (state.piiFindings.isNotEmpty() && (state.shareSafeOffered || state.maskedCopy)) {
+                ShareSafeOffer(
+                    findings = state.piiFindings,
+                    title = stringResource(R.string.os_feature_sendto_impl_share_safe_queue_title),
+                    onUseMasked = null,
+                    onUseOriginal = { onAction(ShareAction.UseOriginal) },
+                )
+            }
+            if (state.piiFindings.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.os_feature_sendto_impl_share_safe_queue_note),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            if (state.protectAsked) {
+                Text(
+                    text = stringResource(R.string.os_feature_sendto_impl_protect_not_for_place),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -1124,6 +1210,18 @@ internal fun shareMessageRes(key: String): Int = when (key) {
 
     "share_safe_none_selected" -> R.string.os_feature_sendto_impl_share_safe_none_selected
 
+    // A send that waits for the personal-numbers answer, or for the check to finish, says so rather than doing nothing (buildNow).
+    ShareViewModel.MESSAGE_CHOOSE_FIRST -> R.string.os_feature_sendto_impl_choose_first
+
+    ShareViewModel.MESSAGE_CHECKING -> R.string.os_feature_sendto_impl_share_safe_checking
+
+    // The one-off password's problem, as the password field names it (buildNow refuses the send with the same key).
+    PdfPasswords.REASON_EMPTY -> R.string.os_feature_sendto_impl_protect_empty
+
+    PdfPasswords.REASON_TOO_LONG -> R.string.os_feature_sendto_impl_protect_too_long
+
+    PdfPasswords.REASON_MISMATCH -> R.string.os_feature_sendto_impl_protect_mismatch
+
     "pages_outside" -> R.string.os_feature_sendto_impl_pages_outside
 
     "preset_save_failed" -> R.string.os_feature_sendto_impl_preset_save_failed
@@ -1143,7 +1241,6 @@ internal fun shareMessageRes(key: String): Int = when (key) {
 
     ShareViewModel.MESSAGE_PROTECT_FAILED -> R.string.os_feature_sendto_impl_protect_failed
 
-    ShareViewModel.MESSAGE_PROTECT_PARTS -> R.string.os_feature_sendto_impl_protect_parts
 
     else -> R.string.os_feature_sendto_impl_export_failed
 }

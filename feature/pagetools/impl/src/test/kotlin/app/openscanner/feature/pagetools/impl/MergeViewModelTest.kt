@@ -2,6 +2,7 @@
 package app.openscanner.feature.pagetools.impl
 
 import app.openscanner.core.common.OsError
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfOpenResult
@@ -35,9 +36,41 @@ class MergeViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun model(): MergeViewModel = MergeViewModel(tools, library)
+    private fun model(): MergeViewModel = MergeViewModel(SavedStateHandle(), tools, library)
 
     private fun MergeViewModel.add(id: String) = onAction(MergeAction.Add(DocumentId(id)))
+
+    @Test
+    fun `the list is kept in the saved state, and a new model has it back in its order with its ranges`() {
+        val handle = SavedStateHandle()
+        val first = MergeViewModel(handle, tools, library)
+        first.add("a")
+        first.add("b")
+        first.onAction(MergeAction.SetRange(1, "2"))
+        first.onAction(MergeAction.Move(1, -1))
+
+        val second = MergeViewModel(handle, tools, library)
+
+        assertThat(second.state.value.entries.map { it.documentId.value }).containsExactly("b", "a").inOrder()
+        assertThat(second.state.value.entries.first().range).isEqualTo("2")
+        assertThat(second.state.value.entries.first().pageCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a document unlocked before the list was kept needs its password again, and the password is not kept`() {
+        val handle = SavedStateHandle()
+        val first = MergeViewModel(handle, tools, library)
+        first.add("a")
+        first.onAction(MergeAction.Unlock(0, "locked-pw"))
+        assertThat(first.state.value.entries.single().locked).isFalse()
+
+        val second = MergeViewModel(handle, tools, library)
+
+        val entry = second.state.value.entries.single()
+        assertThat(entry.locked).isTrue()
+        assertThat(entry.password).isNull()
+        assertThat(handle.get<List<String>>(MergeViewModel.KEY_ENTRIES).orEmpty().joinToString()).doesNotContain("locked-pw")
+    }
 
     @Test
     fun `the picker offers the documents the library offers`() {

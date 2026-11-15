@@ -17,6 +17,12 @@ interface VersionStore {
 
     /** The ids of every document that has at least one version. */
     suspend fun documentIds(): List<String>
+
+    /**
+     * The bytes every version takes together. The default adds the rows up one document at a time; [RoomVersionStore] answers it with one
+     * query, so the Settings total does not read every version row.
+     */
+    suspend fun totalBytes(): Long = documentIds().sumOf { id -> list(id).sumOf { it.sizeBytes } }
 }
 
 /** A version row together with the file it points at. */
@@ -133,7 +139,7 @@ class DocumentVersions(
     suspend fun documentIds(): List<String> = store.documentIds()
 
     /** The bytes every document's versions take together: the total the retention setting shows. */
-    suspend fun totalStorageCost(): Long = documentIds().sumOf { storageCost(it) }
+    suspend fun totalStorageCost(): Long = store.totalBytes()
 
     /** The file a version keeps, or null when the version is unknown or its file is gone. Read by the History preview. */
     suspend fun fileOf(versionId: String): File? = store.get(versionId)?.let { File(it.path) }?.takeIf { it.isFile }

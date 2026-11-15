@@ -4,7 +4,12 @@ package app.openscanner.feature.pagetools.impl
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -14,6 +19,7 @@ import app.openscanner.core.designsystem.component.OsSkeletonPageStack
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.domain.pdf.PdfPasswords
 import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.PdfPermissions
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.WorkbenchJob
 import app.openscanner.core.ui.osAssistedViewModel
@@ -37,6 +43,21 @@ fun ProtectScreen(
         extras = documentId.asPdfExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // The permission switches are kept as text, so a process death does not reset them (R4). The passwords are never kept here: they
+    // are held in memory by the ViewModel only, as the copy needs them.
+    var typedPermissions by rememberSaveable { mutableStateOf("") }
+    val kept = remember { typedPermissions }
+    LaunchedEffect(Unit) {
+        val current = viewModel.state.value.permissions
+        if (current == PdfPermissions.ALL && kept.length == PermissionSwitch.entries.size) {
+            PermissionSwitch.entries.forEachIndexed { index, switch ->
+                viewModel.onAction(ProtectAction.SetPermission(switch, kept[index] == '1'))
+            }
+        }
+    }
+    LaunchedEffect(state.permissions) {
+        typedPermissions = PermissionSwitch.entries.joinToString("") { if (state.permissions.allows(it)) "1" else "0" }
+    }
     ProtectContent(
         state = state,
         onAction = viewModel::onAction,
@@ -199,14 +220,17 @@ private fun ColumnScope.ProtectAdvanced(state: ProtectUiState, onAction: (Protec
     }
 }
 
-private fun switchValue(state: ProtectUiState, switch: PermissionSwitch): Boolean = when (switch) {
-    PermissionSwitch.PRINT -> state.permissions.print
-    PermissionSwitch.PRINT_HIGH_QUALITY -> state.permissions.printHighQuality
-    PermissionSwitch.COPY -> state.permissions.copy
-    PermissionSwitch.MODIFY -> state.permissions.modify
-    PermissionSwitch.ANNOTATE -> state.permissions.annotate
-    PermissionSwitch.FILL_FORMS -> state.permissions.fillForms
-    PermissionSwitch.ASSEMBLE -> state.permissions.assemble
+private fun switchValue(state: ProtectUiState, switch: PermissionSwitch): Boolean = state.permissions.allows(switch)
+
+/** Whether [permissions] allows [switch]. */
+private fun PdfPermissions.allows(switch: PermissionSwitch): Boolean = when (switch) {
+    PermissionSwitch.PRINT -> print
+    PermissionSwitch.PRINT_HIGH_QUALITY -> printHighQuality
+    PermissionSwitch.COPY -> copy
+    PermissionSwitch.MODIFY -> modify
+    PermissionSwitch.ANNOTATE -> annotate
+    PermissionSwitch.FILL_FORMS -> fillForms
+    PermissionSwitch.ASSEMBLE -> assemble
 }
 
 private fun switchLabelRes(switch: PermissionSwitch): Int = when (switch) {

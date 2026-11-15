@@ -32,6 +32,7 @@ import app.openscanner.core.navigation.NavScoped
 import app.openscanner.core.navigation.NotesRoute
 import app.openscanner.core.navigation.PageViewerRoute
 import app.openscanner.core.navigation.PdfCopyRoute
+import app.openscanner.core.navigation.SettingsGroupRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.TableRoute
 import app.openscanner.core.navigation.VerifyRoute
@@ -39,6 +40,7 @@ import app.openscanner.core.navigation.ViewerRoute
 import app.openscanner.core.navigation.detailPaneMetadata
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsFileDropTarget
+import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.feature.document.impl.evidence.VerifyScreen
 import app.openscanner.feature.document.impl.pdfcopy.PdfCopyScreen
 import app.openscanner.feature.document.impl.table.TableScreen
@@ -107,6 +109,7 @@ class DocumentEntries(
                     ) {
                         DocumentScreenHost(
                             documentId = DocumentId(route.documentId),
+                            documents = documents,
                             // Back, not "go to the library": pushing the library on top left the stack growing on every visit.
                             onBack = { if (!navigator.back()) navigator.replaceAll(LibraryRoute) },
                             onShare = { navigator.goTo(ShareRoute(route.documentId)) },
@@ -133,6 +136,13 @@ class DocumentEntries(
                             onOpenVersions = { id -> navigator.goTo(DocumentHistoryRoute(id.value)) },
                             // Search in the document opens the page viewer on the matches, from the page the person is on.
                             onSearch = { pageId, query -> navigator.goTo(PageViewerRoute(route.documentId, pageId, query)) },
+                            // The Scanning and text room, at the reading languages row, for a page in a language this phone has no
+                            // reading for (round 4, O2); Back returns to the document.
+                            onOpenLanguages = {
+                                navigator.goTo(
+                                    SettingsGroupRoute(groupId = SettingsGroup.SCANNING.name, highlightEntryId = LANGUAGES_ENTRY),
+                                )
+                            },
                         )
                     }
                 }
@@ -167,6 +177,9 @@ class DocumentEntries(
                 startPageId = PageId(route.pageId),
                 query = route.query,
                 onBack = { navigator.back() },
+                onOpenLanguages = {
+                    navigator.goTo(SettingsGroupRoute(groupId = SettingsGroup.SCANNING.name, highlightEntryId = LANGUAGES_ENTRY))
+                },
             )
         }
     }
@@ -197,6 +210,7 @@ private fun OpenScanOrPdf(
 @Composable
 private fun DocumentScreenHost(
     documentId: DocumentId,
+    documents: DocumentRepository,
     onBack: () -> Unit,
     onShare: () -> Unit,
     onEdit: (String) -> Unit,
@@ -216,9 +230,12 @@ private fun DocumentScreenHost(
     onAllTools: () -> Unit,
     onOpenVersions: (DocumentId) -> Unit,
     onSearch: (pageId: String, query: String) -> Unit,
+    onOpenLanguages: () -> Unit,
 ) {
-    // What "Do more" offers for this document, worked out once for it: the top tools, the rest and the advanced ones (R6's seam).
-    val doMore by produceState<DoMoreOffer?>(initialValue = null, documentId, toolMenu) {
+    // What "Do more" offers for this document: the top tools, the rest and the advanced ones (R6's seam). The pipeline sets a scan's type
+    // after the screen has opened on it, and the offer depends on the type, so it is worked out again whenever the document changes.
+    val liveDocument by documents.observeDocument(documentId).collectAsStateWithLifecycle(initialValue = null)
+    val doMore by produceState<DoMoreOffer?>(initialValue = null, documentId, toolMenu, liveDocument) {
         value = toolMenu.doMoreFor(documentId)
     }
     // The layout the person last chose, so the screen opens the way they left it (Milestone R D9).
@@ -247,5 +264,9 @@ private fun DocumentScreenHost(
         onSearch = onSearch,
         layout = layout,
         onLayoutChange = { next -> scope.launch { viewStore.setLayout(next) } },
+        onOpenLanguages = onOpenLanguages,
     )
 }
+
+/** The reading languages row of the Recognition section (settings/RecognitionSection), which the room highlights. */
+private const val LANGUAGES_ENTRY = "recognition.languages"

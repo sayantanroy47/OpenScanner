@@ -41,6 +41,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -79,11 +80,16 @@ internal class MuPdfDocument private constructor(
     /** Actor-confined: the size of each page once read. */
     private val sizes = arrayOfNulls<PdfSize>(pageCount)
 
-    /** Actor-confined: the display list of each recently drawn page, least recently used dropped first. */
-    private val lists = BudgetCache<Int, Long>(
-        budget = DISPLAY_LIST_BUDGET,
-        sizeOf = { 1L },
-        onEvict = { _, list -> native.dropDisplayList(handle, list) },
+    /**
+     * Actor-confined: the display list of each recently drawn page, least recently used dropped first. The budget is in bytes, as the
+     * native side measures each list, so sixteen map or CAD pages of tens of megabytes each are not all kept (R06b-012). Each list
+     * weighs at least a sixteenth of the budget, so small lists are still kept sixteen at most, and at most the whole budget, so the
+     * list a tile is being drawn from is always kept.
+     */
+    private val lists = BudgetCache<Int, RecordedList>(
+        budget = DISPLAY_LIST_BUDGET_BYTES,
+        sizeOf = { it.bytes.coerceIn(DISPLAY_LIST_BUDGET_BYTES / DISPLAY_LIST_MAX_COUNT, DISPLAY_LIST_BUDGET_BYTES) },
+        onEvict = { _, list -> native.dropDisplayList(handle, list.pointer) },
     )
 
     /** The cookies of renders in flight, so [close] can stop them rather than wait for them. */
@@ -100,6 +106,24 @@ internal class MuPdfDocument private constructor(
      * written back into the original (a failed flatten would otherwise strip its fields on the next save), so saves refuse.
      */
     private var baked = false
+
+    /**
+     * True on a thread while it runs a block of this document's actor, so a deferred attachment read there reads directly instead of
+     * queuing behind itself (which would never return).
+     */
+    private val onActorThread = ThreadLocal<Boolean?>()
+
+    /** Actor-confined: the annotations whose attachment bytes were left out of a listing, which a removal must read first. */
+    private val handedOut = HashSet<AnnotationKey>()
+
+    /** The bytes of attachments removed from the document, kept for the annotations callers still hold (undo of a removal). */
+    private val removedAttachments = ConcurrentHashMap<AnnotationKey, ByteArray>()
+
+    /** Actor-confined: true once an attachment was deleted in memory and not yet written in full. */
+    private var removedBytes = false
+
+    /** Actor-confined: true once the file was written again in full; the open document is then behind the file and must be reopened. */
+    private var replaced = false
 
     override suspend fun pageSize(index: Int): PdfSize {
         checkPage(index)
@@ -150,12 +174,28 @@ internal class MuPdfDocument private constructor(
     override suspend fun addAttachment(name: String, mimeType: String, bytes: ByteArray): Boolean =
         onActor { tools.addAttachment(handle, name, mimeType, bytes) }
 
-    override suspend fun deleteAttachment(index: Int): Boolean = onActor { tools.deleteAttachment(handle, index) }
+    override suspend fun deleteAttachment(index: Int): Boolean = onActor {
+        val deleted = tools.deleteAttachment(handle, index)
+        if (deleted) removedBytes = true
+        deleted
+    }
 
+    /**
+     * Saves the edits into the file. A deleted attachment's bytes would stay in the file's earlier revision after an incremental save, so
+     * after a deletion the saved file is then written again in full, with the unused objects collected (R05-011). After that rewrite the
+     * open document no longer matches the file on disk, so it refuses further saves until it is reopened.
+     */
     override suspend fun saveEditsInPlace(): Boolean = onActor {
         val file = path ?: return@onActor false
-        if (baked) return@onActor false
-        tools.saveIncremental(handle, file)
+        if (baked || replaced) return@onActor false
+        if (!tools.saveIncremental(handle, file)) return@onActor false
+        if (!removedBytes) return@onActor true
+        val rewritten = tools.rewriteInFull(file)
+        if (rewritten) {
+            replaced = true
+            removedBytes = false
+        }
+        rewritten
     }
 
     override suspend fun pageUsage(index: Int): PdfPageUsage {
@@ -165,8 +205,42 @@ internal class MuPdfDocument private constructor(
 
     override suspend fun annotations(page: Int): List<PdfAnnotation> {
         checkPage(page)
-        return onActor { PdfAnnotationCodec.decode(annots.annotations(handle, page), page) }
+        // The listing leaves out the bytes of attachments; each one is read when it is first asked for (R05-017).
+        return onActor {
+            PdfAnnotationCodec.decode(annots.annotationsWithoutAttachments(handle, page), page) { id ->
+                handedOut += AnnotationKey(page, id)
+                val load: () -> ByteArray? = { attachmentBytesOf(page, id) }
+                load
+            }
+        }
     }
+
+    override suspend fun attachmentBytes(annotation: PdfAnnotation): ByteArray? {
+        val attachment = annotation.attachment ?: return null
+        if (attachment.isLoaded || annotation.id == 0) return attachment.bytes.takeIf { it.isNotEmpty() }
+        checkPage(annotation.page)
+        val read = onActor { readAttachment(annotation.page, annotation.id) }
+        return read?.takeIf { it.isNotEmpty() } ?: attachment.bytes.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * The bytes of attachment [id] on [page], for a [app.openscanner.engine.pdf.annot.PdfAttachment.deferred] read from this document.
+     * On the actor they are read straight away; from any other thread the read is queued on the actor and waited for, so no native
+     * call for the document ever runs off it. Null when they cannot be read, or the document is closed.
+     */
+    private fun attachmentBytesOf(page: Int, id: Int): ByteArray? {
+        if (onActorThread.get() == true) return readAttachment(page, id)
+        if (closed) return removedAttachments[AnnotationKey(page, id)]
+        return try {
+            runBlocking { onActor { readAttachment(page, id) } }
+        } catch (_: CancellationException) {
+            null
+        }
+    }
+
+    /** Actor-confined: the attachment's bytes, from the copy kept when it was removed or from the document. */
+    private fun readAttachment(page: Int, id: Int): ByteArray? =
+        removedAttachments[AnnotationKey(page, id)] ?: annots.attachmentOf(handle, page, id)?.takeIf { it.isNotEmpty() }
 
     override suspend fun add(annotation: PdfAnnotation): PdfAnnotation {
         checkPage(annotation.page)
@@ -200,8 +274,14 @@ internal class MuPdfDocument private constructor(
     override suspend fun remove(page: Int, id: Int): Boolean {
         checkPage(page)
         return onActor {
+            // An attachment whose bytes were left out of the listing is read before it goes, so the annotation the caller holds (to
+            // undo the removal) still has its audio once the document no longer does.
+            val key = AnnotationKey(page, id)
+            if (key in handedOut && !removedAttachments.containsKey(key)) {
+                annots.attachmentOf(handle, page, id)?.takeIf { it.isNotEmpty() }?.let { removedAttachments[key] = it }
+            }
             val removed = annots.remove(handle, page, id)
-            if (removed) changed(page)
+            if (removed) changed(page) else removedAttachments.remove(key)
             removed
         }
     }
@@ -402,6 +482,7 @@ internal class MuPdfDocument private constructor(
         // A document opened from a descriptor (from another app) has no path to write back to: the changes stay unsaved.
         val target = path ?: throw PdfAnnotationException("This PDF was opened from another app and cannot be saved in place")
         if (baked) throw PdfAnnotationException("This PDF was flattened in memory; reopen it before saving")
+        if (replaced) throw PdfAnnotationException("This PDF was written again after a deletion; reopen it before saving")
         if (!annots.saveIncremental(handle, target)) throw PdfAnnotationException(native.lastError(handle))
         true
     }
@@ -423,7 +504,7 @@ internal class MuPdfDocument private constructor(
                 try {
                     val cookieHandle = cookie.allocate()
                     ensureOpen()
-                    val list = displayList(request.page) ?: return@withContext null
+                    val list = displayList(request.page, cookieHandle) ?: return@withContext null
                     val bytes = native.renderTile(
                         handle,
                         list,
@@ -475,10 +556,16 @@ internal class MuPdfDocument private constructor(
         }
     }
 
-    /** Runs [block] on the actor, refusing when the document has been closed. */
+    /** Runs [block] on the actor, refusing when the document has been closed. The thread is marked as the actor's while it runs. */
     private suspend fun <T> onActor(block: () -> T): T = withContext(actor) {
         ensureOpen()
-        block()
+        val outer = onActorThread.get()
+        onActorThread.set(true)
+        try {
+            block()
+        } finally {
+            onActorThread.set(outer)
+        }
     }
 
     /** The UTF-8 bytes of [text], as the native calls take text. */
@@ -505,12 +592,15 @@ internal class MuPdfDocument private constructor(
         if (closed) throw CancellationException("The PDF was closed")
     }
 
-    /** Actor-confined: the display list of [page], recorded on first use; null when the page cannot be drawn. */
-    private fun displayList(page: Int): Long? {
-        lists[page]?.let { return it }
-        val list = native.displayList(handle, page)
+    /**
+     * Actor-confined: the display list of [page], recorded on first use under [cookie], so an abort (the render was cancelled) stops the
+     * recording. Null when the page cannot be drawn or the recording was stopped; a stopped list is never kept (R05-013).
+     */
+    private fun displayList(page: Int, cookie: Long): Long? {
+        lists[page]?.let { return it.pointer }
+        val list = native.displayListCancellable(handle, page, cookie)
         if (list == 0L) return null
-        lists.put(page, list)
+        lists.put(page, RecordedList(list, native.displayListBytes(handle, list)))
         return list
     }
 
@@ -519,7 +609,7 @@ internal class MuPdfDocument private constructor(
      * here (the cache does not drop on removal by itself), and the next tile of the page is recorded from the new state.
      */
     private fun changed(page: Int) {
-        lists.remove(page)?.let { native.dropDisplayList(handle, it) }
+        lists.remove(page)?.let { native.dropDisplayList(handle, it.pointer) }
     }
 
     private fun readSize(index: Int): PdfSize {
@@ -532,8 +622,11 @@ internal class MuPdfDocument private constructor(
     }
 
     companion object {
-        /** How many pages keep their display list. A list is a few kilobytes to a few megabytes; a tile is drawn from one. */
-        const val DISPLAY_LIST_BUDGET: Long = 16
+        /** How many bytes of display lists a document keeps. A list is a few kilobytes to tens of megabytes; a tile is drawn from one. */
+        const val DISPLAY_LIST_BUDGET_BYTES: Long = 64L * 1024 * 1024
+
+        /** How many display lists a document keeps at most, however small they are. */
+        const val DISPLAY_LIST_MAX_COUNT: Long = 16
 
         /**
          * Opens [source] on [actor], which must be a dispatcher of parallelism one owned by this document. Throws
@@ -649,3 +742,9 @@ internal class RenderCookie(private val native: PdfNative) {
         }
     }
 }
+
+/** A recorded display list: its native pointer, and about how many bytes it holds (0 when unknown). */
+internal class RecordedList(val pointer: Long, val bytes: Long)
+
+/** An annotation of a document by its page and object number. */
+internal data class AnnotationKey(val page: Int, val id: Int)

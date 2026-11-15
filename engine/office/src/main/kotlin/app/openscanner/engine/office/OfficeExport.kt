@@ -72,10 +72,37 @@ object OfficeExport {
         val cleaned = baseName.map { c ->
             if (c in FORBIDDEN || c.code < CONTROL_LIMIT) '-' else c
         }.joinToString("").replace(Regex("\\s+"), " ").trim().trim('.', ' ')
-        return cleaned.take(MAX_STEM).ifEmpty { "Document" }
+        return bounded(cleaned).trim().trimEnd('.').ifEmpty { "Document" }
+    }
+
+    /**
+     * [name] cut at a whole character to [MAX_STEM] characters and [MAX_STEM_BYTES] bytes of UTF-8. A file system holds 255 bytes of
+     * name: 120 characters of Chinese or Hindi are 360, and a note named after them could not be unzipped. A surrogate pair is never
+     * cut in half.
+     */
+    private fun bounded(name: String): String {
+        var end = 0
+        var bytes = 0
+        while (end < name.length) {
+            val codePoint = name.codePointAt(end)
+            val size = Character.charCount(codePoint)
+            val utf8 = when {
+                codePoint < 0x80 -> 1
+                codePoint < 0x800 -> 2
+                codePoint < 0x10000 -> 3
+                else -> 4
+            }
+            if (end + size > MAX_STEM || bytes + utf8 > MAX_STEM_BYTES) break
+            end += size
+            bytes += utf8
+        }
+        return name.substring(0, end)
     }
 
     private const val FORBIDDEN = "\\/:*?\"<>|"
     private const val CONTROL_LIMIT = 0x20
     private const val MAX_STEM = 120
+
+    /** The bytes a stem may take: a name is at most 255, less room for the extension. */
+    private const val MAX_STEM_BYTES = 200
 }

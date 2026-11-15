@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.pagetools.impl
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.launchSafely
@@ -27,6 +29,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /**
@@ -146,6 +151,12 @@ sealed interface PageOrganizeAction {
     data class DropAt(val position: Int) : PageOrganizeAction
 
     data object CancelPick : PageOrganizeAction
+
+    /** A long-press drag along the strip starts. Its moves, until [EndDrag], are one undo step, not one step a place. */
+    data object BeginDrag : PageOrganizeAction
+
+    /** The drag along the strip ends. */
+    data object EndDrag : PageOrganizeAction
 }
 
 /**
@@ -157,6 +168,8 @@ sealed interface PageOrganizeAction {
 @AssistedInject
 class PageOrganizeViewModel(
     @Assisted private val documentId: DocumentId,
+    /** The working order kept across a process death (R10b-014): the pages' places, turns and documents, never the file's bytes. */
+    @Assisted private val handle: SavedStateHandle,
     private val tools: PdfToolApi,
     /** The signatures placed on this document's pages, which follow the pages when the order changes (X7-006). */
     private val placements: SignaturePlacements,
@@ -171,9 +184,9 @@ class PageOrganizeViewModel(
     @ContributesIntoMap(AppScope::class, binding<ViewModelAssistedFactory>())
     fun interface Factory : ViewModelAssistedFactory {
         override fun create(extras: CreationExtras): PageOrganizeViewModel =
-            create(extras[PDF_DOCUMENT_ID] ?: error("PageOrganizeViewModel needs a document id"))
+            create(extras[PDF_DOCUMENT_ID] ?: error("PageOrganizeViewModel needs a document id"), extras.createSavedStateHandle())
 
-        fun create(@Assisted documentId: DocumentId): PageOrganizeViewModel
+        fun create(@Assisted documentId: DocumentId, @Assisted handle: SavedStateHandle): PageOrganizeViewModel
     }
 
     private val screen = MutableStateFlow(PageOrganizeUiState())
@@ -197,8 +210,24 @@ class PageOrganizeViewModel(
      */
     private var extractJob: Job? = null
 
+    /** Whether a drag along the strip is under way, and whether that drag has already taken its one undo step. */
+    private var dragging = false
+    private var dragStepTaken = false
+
+    /** True until the first open has read the working order kept before a process death, if any. */
+    private var restoreKept = true
+
     init {
         open(password = null)
+        // Every working order the file is open with is kept, so a screen made again after a process death starts from it (R10b-014).
+        viewModelScope.launchSafely("PageOrganizeViewModel.keep") {
+            // Only unsaved changes are kept: an order that is the file's own is read from the file again, so it is cleared, and a reopen
+            // after a save or a password never brings back an order made for an earlier version of the file.
+            screen.filter { it.status == OrganizeStatus.READY }
+                .map { if (it.pages == it.saved) null else encodeWorking(it.pages) }
+                .distinctUntilChanged()
+                .collect { working -> if (working == null) handle.remove<Any>(WORKING_KEY) else handle[WORKING_KEY] = ArrayList(working) }
+        }
         viewModelScope.launchSafely("PageOrganizeViewModel.init") {
             // The scan this document is the PDF copy of is not offered either: its pages are already here.
             val copyOfScan = tools.document(documentId)?.pdfCopyOf
@@ -240,6 +269,15 @@ class PageOrganizeViewModel(
             is PageOrganizeAction.PickUp -> pickUp(action.position)
             is PageOrganizeAction.DropAt -> dropAt(action.position)
             PageOrganizeAction.CancelPick -> screen.update { it.copy(picked = null) }
+            PageOrganizeAction.BeginDrag -> {
+                dragging = true
+                dragStepTaken = false
+            }
+
+            PageOrganizeAction.EndDrag -> {
+                dragging = false
+                dragStepTaken = false
+            }
         }
     }
 
@@ -252,12 +290,16 @@ class PageOrganizeViewModel(
                     history.clear()
                     insertedRotation.clear()
                     val pages = identityOf(result.opened.info)
+                    // A working order kept before the process was killed is what the person left: it is unsaved, so it shows as changes.
+                    // It is read once, at the first open; a later open (a password, a reload) starts from the file.
+                    val working = (if (restoreKept) restoreWorking(result.opened.info) else null) ?: pages
+                    restoreKept = false
                     // The library list comes from its own flow, so a reopen (after a password) keeps the picker's documents.
                     screen.update {
                         PageOrganizeUiState(
                             title = result.opened.title,
                             status = OrganizeStatus.READY,
-                            pages = pages,
+                            pages = working,
                             saved = pages,
                             library = it.library,
                             thumbPath = result.opened.thumbPath,
@@ -281,8 +323,12 @@ class PageOrganizeViewModel(
         if (current.status != OrganizeStatus.READY || (inserting.isNotEmpty() && !insertion)) return
         val next = change(current.pages)
         if (next == current.pages) return
-        if (history.size == MAX_UNDO_STEPS) history.removeFirst()
-        history.addLast(current.pages)
+        // The moves of one drag along the strip are one step: Undo takes the whole drag back, not one place at a time.
+        if (!(dragging && dragStepTaken)) {
+            if (history.size == MAX_UNDO_STEPS) history.removeFirst()
+            history.addLast(current.pages)
+        }
+        if (dragging) dragStepTaken = true
         // A position names a page only until the list changes, so a change clears the selection.
         screen.update { it.copy(pages = next, undoSteps = history.size, justSaved = false, selected = emptySet(), picked = null) }
     }
@@ -478,6 +524,50 @@ class PageOrganizeViewModel(
         }
     }
 
+    /** The working order as the saved state holds it, one record per page: document, source page, turn, and the turn of an inserted page's file. */
+    private fun encodeWorking(pages: List<OutputPage>): List<String> = pages.map { page ->
+        val document = page.document
+        listOf(
+            document?.value.orEmpty(),
+            page.sourceIndex.toString(),
+            page.rotation.toString(),
+            (if (document == null) 0 else (insertedRotation[document to page.sourceIndex] ?: 0)).toString(),
+        ).joinToString(FIELD_SEPARATOR)
+    }
+
+    /**
+     * The working order the saved state kept, when every record reads and fits the file (its own pages are in it, and the turns are whole
+     * quarter turns). Null when there is none, or when it does not fit: the file's own order is shown then.
+     */
+    private fun restoreWorking(info: PdfInfo): List<OutputPage>? {
+        val stored = handle.get<List<String>>(WORKING_KEY) ?: return null
+        val restored = ArrayList<OutputPage>(stored.size)
+        val rotations = HashMap<Pair<DocumentId, Int>, Int>()
+        for (text in stored) {
+            val fields = text.split(FIELD_SEPARATOR)
+            if (fields.size != WORKING_FIELDS) return null
+            val source = fields[1].toIntOrNull() ?: return null
+            val rotation = fields[2].toIntOrNull()?.takeIf { it in PageRotation.VALUES } ?: return null
+            val document = fields[0].ifEmpty { null }?.let { DocumentId(it) }
+            if (document == null) {
+                if (source != BLANK_PAGE_INDEX && source !in info.pages.indices) return null
+                restored += OutputPage(sourceIndex = source, rotation = rotation)
+            } else {
+                if (source < 0) return null
+                rotations[document to source] = fields[3].toIntOrNull() ?: 0
+                restored += OutputPage(sourceIndex = source, rotation = rotation, document = document)
+            }
+        }
+        insertedRotation.putAll(rotations)
+        return restored
+    }
+
+    /** The screen is gone: the document its pictures kept open is let go, so it is not held for a screen that is not there (R10b-009). */
+    override fun onCleared() {
+        thumbnails.release()
+        super.onCleared()
+    }
+
     /**
      * Moves the signatures placed on this document to the pages they now sit on, drops those on removed pages, and takes off those on
      * turned pages. Returns how many were taken off a turned page, for the saved line (X7-006).
@@ -492,6 +582,15 @@ class PageOrganizeViewModel(
     }
 
     companion object {
+        /** The saved-state key of the working order (R10b-014). */
+        const val WORKING_KEY = "pdf-organize.working"
+
+        /** The separator of the fields of one saved page record; it is never part of an id, a number or a turn. */
+        private const val FIELD_SEPARATOR = "\u001F"
+
+        /** The fields of one saved page record: document, source page, turn, and the file turn of an inserted page. */
+        private const val WORKING_FIELDS = 4
+
         /** The message for removing the last page of a document. */
         const val REASON_LAST_PAGE = "pdf_edit_last_page"
 

@@ -89,7 +89,8 @@ internal fun KitsContent(
 ) {
     // Saved, not remembered: a kit name being typed survives a rotation (library-organise #26).
     var name by rememberSaveable { mutableStateOf("") }
-    var template by remember { mutableStateOf<KitTemplate?>(null) }
+    // Saved with the name, so a rotation does not reset the template or the size limit chosen for the kit being made.
+    var template by rememberSaveable { mutableStateOf<KitTemplate?>(null) }
     var pendingAdd by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.added) {
         val sent = pendingAdd ?: return@LaunchedEffect
@@ -97,7 +98,7 @@ internal fun KitsContent(
         pendingAdd = null
     }
 
-    var cap by remember { mutableStateOf<Long?>(null) }
+    var cap by rememberSaveable { mutableStateOf<Long?>(null) }
     OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_shelves_impl_kits_title),
         onBack = onBack,

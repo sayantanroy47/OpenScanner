@@ -15,10 +15,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -85,13 +87,14 @@ internal fun ContactSheetContent(
 
 @Composable
 private fun ContactForm(draft: ContactDraft, onAdd: (ContactDraft) -> Unit, onShare: (ContactDraft) -> Unit) {
-    var name by remember(draft) { mutableStateOf(draft.name) }
-    var title by remember(draft) { mutableStateOf(draft.title) }
-    var company by remember(draft) { mutableStateOf(draft.company) }
-    var address by remember(draft) { mutableStateOf(draft.address) }
-    val phones = remember(draft) { mutableStateListOf(*draft.phones.map { it.number }.toTypedArray()) }
-    val emails = remember(draft) { mutableStateListOf(*draft.emails.toTypedArray()) }
-    val websites = remember(draft) { mutableStateListOf(*draft.websites.toTypedArray()) }
+    // Saved, not remembered: the person's corrections survive the process being killed in the background, not only a rotation.
+    var name by rememberSaveable(draft) { mutableStateOf(draft.name) }
+    var title by rememberSaveable(draft) { mutableStateOf(draft.title) }
+    var company by rememberSaveable(draft) { mutableStateOf(draft.company) }
+    var address by rememberSaveable(draft) { mutableStateOf(draft.address) }
+    val phones = rememberSaveable(draft, saver = StringListSaver) { draft.phones.map { it.number }.toMutableStateList() }
+    val emails = rememberSaveable(draft, saver = StringListSaver) { draft.emails.toMutableStateList() }
+    val websites = rememberSaveable(draft, saver = StringListSaver) { draft.websites.toMutableStateList() }
 
     Text(
         text = stringResource(R.string.os_feature_document_impl_contact_explainer),
@@ -140,6 +143,12 @@ private fun ContactForm(draft: ContactDraft, onAdd: (ContactDraft) -> Unit, onSh
         modifier = Modifier.fillMaxWidth(),
     )
 }
+
+/** The contact's editable list of values (numbers, addresses), kept across a process death with the rest of the form. */
+private val StringListSaver = listSaver<SnapshotStateList<String>, String>(
+    save = { it.toList() },
+    restore = { it.toMutableStateList() },
+)
 
 @Composable
 private fun Field(label: String, value: String, singleLine: Boolean = true, onChange: (String) -> Unit) {

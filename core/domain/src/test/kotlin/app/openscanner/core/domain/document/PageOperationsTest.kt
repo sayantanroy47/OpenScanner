@@ -292,4 +292,19 @@ class PageOperationsTest {
         assertThat(repository.page(pages[1])!!.recipe.filter).isEqualTo(oldLook)
         assertThat(repository.page(pages[2])!!.recipe.filter.id).isEqualTo(FilterIds.AUTO)
     }
+
+    @Test
+    fun two_moves_in_a_row_each_apply_and_each_undo_restores_its_own_order() = runTest {
+        val (documentId, pages) = document(3)
+        // Each move reads the order the previous one left, so a second tap moves the page again rather than repeating the first move.
+        val first = operations.move(documentId, pages[0], 1).getOrNull()!!
+        assertThat(repository.pages(documentId).map { it.id }).containsExactly(pages[1], pages[0], pages[2]).inOrder()
+        val second = operations.move(documentId, pages[0], 1).getOrNull()!!
+        assertThat(repository.pages(documentId).map { it.id }).containsExactly(pages[1], pages[2], pages[0]).inOrder()
+
+        second.undo()
+        assertThat(repository.pages(documentId).map { it.id }).containsExactly(pages[1], pages[0], pages[2]).inOrder()
+        first.undo()
+        assertThat(repository.pages(documentId).map { it.id }).containsExactly(pages[0], pages[1], pages[2]).inOrder()
+    }
 }

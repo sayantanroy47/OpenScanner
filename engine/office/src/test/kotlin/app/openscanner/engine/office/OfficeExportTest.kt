@@ -172,6 +172,21 @@ class OfficeExportTest {
     }
 
     @Test
+    fun a_long_name_in_a_script_of_wide_characters_fits_the_255_bytes_a_file_name_may_have() {
+        // 120 Chinese characters are 360 bytes of UTF-8: a note named after them could not be unzipped.
+        val stem = OfficeExport.fileStem("年".repeat(300))
+        assertThat(stem.toByteArray(Charsets.UTF_8).size).isAtMost(200)
+        assertThat(stem).isEqualTo("年".repeat(66))
+    }
+
+    @Test
+    fun a_cut_never_splits_an_emoji_in_half() {
+        val stem = OfficeExport.fileStem("a" + "😀".repeat(100))
+        assertThat(stem.toByteArray(Charsets.UTF_8).size).isAtMost(200)
+        assertThat(Character.isHighSurrogate(stem.last())).isFalse()
+    }
+
+    @Test
     fun a_name_with_a_quote_or_angle_bracket_is_cleaned() {
         assertThat(OfficeExport.fileStem("a\"b<c>d|e*f\\g")).isEqualTo("a-b-c-d-e-f-g")
     }

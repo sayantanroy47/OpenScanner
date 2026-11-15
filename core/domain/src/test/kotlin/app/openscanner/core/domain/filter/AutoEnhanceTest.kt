@@ -203,6 +203,25 @@ class AutoEnhanceTest {
     }
 
     @Test
+    fun `a grey photograph with high contrast is not made black and white`() {
+        // Measured on a grey Open Images photograph (R4 F1): near-binary by its histogram, but a tenth of it is dark against its light.
+        val photo = AutoEnhance.Stats(
+            mean = 205f, p05 = 10f, p95 = 250f, inkFraction = 0.12f, paperFraction = 0.7f, midToneFraction = 0.1f,
+            litInk = 0.1f, litMid = 0.09f,
+        )
+        assertThat(AutoEnhance.filterFor(photo)).isNotEqualTo(FilterIds.BLACK_AND_WHITE)
+        assertThat(AutoEnhance.filterFor(photo.copy(litInk = 0.03f))).isEqualTo(FilterIds.BLACK_AND_WHITE)
+    }
+
+    @Test
+    fun `only a tall strip is a receipt's shape`() {
+        assertThat(AutoEnhance.isStrip(80, 300)).isTrue()
+        // A wide page (a leaflet, a cheque, two pages side by side) is never a receipt once the page is upright.
+        assertThat(AutoEnhance.isStrip(300, 80)).isFalse()
+        assertThat(AutoEnhance.isStrip(2506, 1262)).isFalse()
+    }
+
+    @Test
     fun `a strip with colour or with a picture is not a receipt`() {
         val plain = statsOf(page(paper = 220, ink = 60, inkFraction = 0.05f, noise = 3))
         // A quarter of the page in the mid-tones: a picture or a tint, which print on a receipt does not have.

@@ -15,11 +15,15 @@ import java.util.zip.ZipOutputStream
  */
 object TableExport {
     private const val CSV_LINE_END = "\r\n"
+    private const val UTF8_BOM = "\uFEFF"
     private const val SHEET_NAME = "Table"
 
-    /** The table as CSV: a field with a comma, a quote or a line break is quoted, and its quotes doubled. */
+    /**
+     * The table as CSV: a field with a comma, a quote or a line break is quoted, and its quotes doubled. The file starts with the UTF-8
+     * byte-order mark, because Excel reads a CSV without one in the system code page, which garbles accented and non-Latin text.
+     */
     fun csv(table: PdfTable): ByteArray {
-        val out = StringBuilder()
+        val out = StringBuilder(UTF8_BOM)
         for (row in table.rows) {
             val width = table.columnCount
             val fields = (0 until width).map { row.getOrElse(it) { "" } }

@@ -67,10 +67,11 @@ object TotalFinder {
     private fun candidate(line: String, index: Int, count: Int): Candidate? {
         if (!TOTAL_LABEL.containsMatchIn(line)) return null
         if (NOT_THE_TOTAL.containsMatchIn(line)) return null
-        val amount = AMOUNT_TOKEN.findAll(line)
-            .mapNotNull { Amounts.parse(it.value.replace(GROUPING_SPACE, "")) }
-            .lastOrNull() ?: return null
         val inclusive = INCLUSIVE.containsMatchIn(line)
+        val amounts = AMOUNT_TOKEN.findAll(line).mapNotNull { Amounts.parse(it.value.replace(GROUPING_SPACE, "")) }.toList()
+        // A total written with its tax in is followed by the tax on it ("Gesamt 12,50 EUR inkl. 19% MwSt. 1,99"), so its first amount is
+        // the total and the tax after it is not. Any other total line is read at its last amount, the figure written after its items.
+        val amount = (if (inclusive) amounts.firstOrNull() else amounts.lastOrNull()) ?: return null
         if (PART_OF_TOTAL.containsMatchIn(line) && !STRONG_LABEL.containsMatchIn(line) && !inclusive) return null
         var confidence = BASE
         if (STRONG_LABEL.containsMatchIn(line)) confidence += STRONG_BONUS

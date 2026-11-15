@@ -41,6 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +112,7 @@ import app.openscanner.core.ui.keyboard.LocalShortcutDispatcher
 import app.openscanner.core.ui.keyboard.OnShortcut
 import app.openscanner.core.ui.keyboard.OsShortcut
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlin.math.abs
@@ -159,6 +162,8 @@ private fun ShellFrame(
     val undoHost = rememberUndoHost(snackbarHostState)
     // How far the dock reaches above the navigation bar: the first-frame fallback until ShellDock measures it (see there).
     var dockClearance by remember { mutableStateOf(DOCK_CLEARANCE_FALLBACK) }
+    // On a rail there is no dock to clear, but the work chip stands at the bottom centre and a list must scroll clear of it (R15b-001).
+    var railChipClearance by remember { mutableStateOf(0.dp) }
     // A background task that failed (A14-007) reports into FailureNotices, and nothing else collects it. Each notice is said once, in the
     // same snackbar queue as the undo, so a failed save is never silent. Notices wait in the channel until this collector is there.
     val failedMessage = stringResource(R.string.shell_background_failed)
@@ -329,6 +334,8 @@ private fun ShellFrame(
                                         actionScope = container.applicationScope,
                                         dockClearance = dockClearance,
                                         onDockMeasured = { measured -> dockClearance = measured },
+                                        railChipClearance = railChipClearance,
+                                        onRailChipMeasured = { measured -> railChipClearance = measured },
                                     )
                                 }
                             }
@@ -362,6 +369,8 @@ private fun ShellBody(
     actionScope: CoroutineScope,
     dockClearance: Dp,
     onDockMeasured: (Dp) -> Unit,
+    railChipClearance: Dp,
+    onRailChipMeasured: (Dp) -> Unit,
 ) {
     var slim by remember { mutableStateOf(false) }
     // A new destination always shows the whole dock.
@@ -385,14 +394,26 @@ private fun ShellBody(
         workLedger.items.map { items -> failedKeysOf(items) }.distinctUntilChanged()
     }.collectAsState(initial = emptySet())
     // The failures the person has dismissed from the failed row (A13a-022). They stay on the work sheet until they are dealt with.
-    var dismissedFailures by remember { mutableStateOf(emptySet<String>()) }
+    // Saved with the screen: a failure outlives a rotation and the app being put away (its job stays on WorkManager's list), so a
+    // dismissal that did not would bring the chip back each time.
+    var dismissedFailures by rememberSaveable(stateSaver = FailureKeysSaver) { mutableStateOf(emptySet<String>()) }
     val unacknowledged = failureKeys - dismissedFailures
     // Both chips open the one sheet, so its state lives here, above them.
     var sheetOpen by remember { mutableStateOf(false) }
     // The camera and a return review are full-screen tasks of their own: the failed row stays off them.
     val top = backStack.lastOrNull()
     val cameraOrReview = top is CameraRoute || top is ReturnRoute
-    val failedRow = failedChipShows(dockShown = dockVisible, cameraOrReview = cameraOrReview, unacknowledged = unacknowledged.size)
+    val failedRowWanted = failedChipShows(dockShown = dockVisible, cameraOrReview = cameraOrReview, unacknowledged = unacknowledged.size)
+    // The failed row is a message, so it leaves after the normal message time (DT2-029). It is not dismissed by that: the failure stays on the
+    // chip and the sheet until the person deals with it, and the row stays away on the other screens until the failures change.
+    var expiredFailures by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(unacknowledged, failedRowWanted) {
+        if (failedRowWanted && unacknowledged.isNotEmpty()) {
+            delay(FAILED_ROW_MILLIS)
+            expiredFailures = unacknowledged
+        }
+    }
+    val failedRow = failedRowWanted && !failedRowExpiredFor(unacknowledged, expiredFailures)
 
     // A failure on a screen with no dock (a document, a viewer) gets its own row under the status bar (A13a-022, D5-037): a failure is the
     // state the person must not miss, and a row above the screen covers no title or control. The running work does not take this row.
@@ -414,7 +435,12 @@ private fun ShellBody(
         ) {
             // The screens learn how far the bottom dock reaches over them (LocalDockClearance): none on a rail, and none where no dock is
             // drawn, so a screen never pads for a bar that is not there.
-            CompositionLocalProvider(LocalDockClearance provides (if (dockVisible && !rail) dockClearance else 0.dp)) {
+            val clearance = when {
+                !dockVisible -> 0.dp
+                rail -> railChipClearance
+                else -> dockClearance
+            }
+            CompositionLocalProvider(LocalDockClearance provides clearance) {
                 OpenScannerNavHost(
                     backStack = backStack,
                     installers = installers,
@@ -434,8 +460,10 @@ private fun ShellBody(
                 backStack = backStack,
                 glassState = glassState,
                 workLedger = workLedger,
+                dismissedFailures = dismissedFailures,
                 onOpenSheet = { sheetOpen = true },
                 onMeasured = onDockMeasured,
+                onRailChipMeasured = onRailChipMeasured,
             )
         }
     }
@@ -443,6 +471,8 @@ private fun ShellBody(
         WorkSheet(
             ledger = workLedger,
             actionScope = actionScope,
+            dismissed = dismissedFailures,
+            onDismissFailure = { key -> dismissedFailures = dismissedFailures + key },
             onDismiss = { sheetOpen = false },
         )
     }
@@ -462,8 +492,11 @@ private fun ShellDock(
     backStack: NavBackStack<NavKey>,
     glassState: GlassState,
     workLedger: WorkLedger,
+    /** The failures the person has dismissed: the chip does not count them (DT2-029). */
+    dismissedFailures: Set<String>,
     onOpenSheet: () -> Unit,
     onMeasured: (Dp) -> Unit,
+    onRailChipMeasured: (Dp) -> Unit,
 ) {
     val fan = rememberOrbFanState()
     val modes = orbModes()
@@ -485,15 +518,28 @@ private fun ShellDock(
     // The dock's real height, measured above the navigation bar (the screens pad for that bar themselves), and reported to the screens
     // through LocalDockClearance. A slimmed bar is 4 dp shorter, and a screen must not re-pad while its list scrolls, so only a bar at
     // rest is reported. The slim animation is not reported frame by frame either: the state changes once, when the bar settles.
+    // The work chip sits inside this measured height, so a chip that appears or goes is reported too (R15b-001). The bar's target is what
+    // settles: a bar that has slimmed is reported as its rest height, so the clearance does not change while a list scrolls.
     var dockHeightPx by remember { mutableIntStateOf(0) }
-    val barAtRest = abs((barHeight - DOCK_BAR_HEIGHT).value) < 0.5f
-    LaunchedEffect(barAtRest, dockHeightPx) {
-        if (barAtRest && dockHeightPx > 0) onMeasured(with(density) { dockHeightPx.toDp() } + DOCK_CLEARANCE_AIR)
+    val restingBar = if (slim) DOCK_BAR_SLIM_HEIGHT else DOCK_BAR_HEIGHT
+    val barAtRest = abs((barHeight - restingBar).value) < 0.5f
+    LaunchedEffect(barAtRest, dockHeightPx, slim) {
+        if (barAtRest && dockHeightPx > 0) {
+            onMeasured(restingDockClearance(with(density) { dockHeightPx.toDp() }, slim))
+        }
     }
-
     // The ledger's items, read live: the chip counts them.
     val items: List<WorkItem> by workLedger.items.collectAsState(initial = emptyList())
-    val counts = WorkCounts.of(items)
+    val counts = WorkCounts.of(itemsNotDismissed(items, dismissedFailures))
+
+    // On a rail the chip is the only thing a list must clear: reported while it shows, and 0 once it is gone (R15b-001).
+    var railChipPx by remember { mutableIntStateOf(0) }
+    val railChipShown = rail && counts.showsChip
+    LaunchedEffect(railChipShown, railChipPx) {
+        onRailChipMeasured(
+            if (railChipShown && railChipPx > 0) with(density) { railChipPx.toDp() } + RAIL_CHIP_CLEARANCE_AIR else 0.dp,
+        )
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -509,7 +555,7 @@ private fun ShellDock(
                 // three-button navigation the 48 dp bar ate the lower part of the fade and rows met the glass unsoftened (N1).
                 if (!rail) {
                     val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    DockFade(Modifier.align(Alignment.BottomCenter), height = DockFadeHeight + bar)
+                    DockFade(Modifier.align(Alignment.BottomCenter), height = DockFadeHeight + bar, base = bar)
                 }
                 // The scrim behind the open fan.
                 if (fan.openFraction > 0f) {
@@ -591,6 +637,7 @@ private fun ShellDock(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
+                            .onSizeChanged { railChipPx = it.height }
                             .padding(bottom = 16.dp),
                     )
                 }
@@ -651,5 +698,22 @@ private val DOCK_CLEARANCE_AIR = 8.dp
 private val DOCK_CLEARANCE_FALLBACK = 112.dp
 
 /** How far a list must move in one go before the dock slims or comes back, in pixels: a nudge does nothing. */
+/** Keeps the dismissed failures' ledger keys across a rotation and a return from the background. */
+private val FailureKeysSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })
+
 private const val SLIM_THRESHOLD = 6f
+
+/** How long the failed row stays on a screen with no dock: the normal message time, as an undo's window (DT2-029). */
+private const val FAILED_ROW_MILLIS = 8_000L
+
+/** The gap a rail's work chip keeps above the navigation bar (its bottom padding), which the clearance has to include. */
+private val RAIL_CHIP_CLEARANCE_AIR = 16.dp
+
+/**
+ * The clearance the screens pad by, given the dock's measured height (the bar, its 24 dp above and below, and the work chip when it shows).
+ * A slimmed bar is 4 dp shorter than at rest, so the figure adds that back: the clearance is the same whether the list is slimmed or not,
+ * and a list does not re-pad while it scrolls. Pure, so the rule is tested without a window (R15b-001).
+ */
+internal fun restingDockClearance(measuredDock: Dp, slim: Boolean): Dp =
+    measuredDock + (if (slim) DOCK_BAR_HEIGHT - DOCK_BAR_SLIM_HEIGHT else 0.dp) + DOCK_CLEARANCE_AIR
 

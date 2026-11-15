@@ -48,8 +48,12 @@ import java.io.File
  */
 class RecentDocumentsWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val recent = withContext(Dispatchers.IO) { recentOf(context) }
-        provideContent { RecentContent(context.packageName, recent) }
+        // App Lock hides the library inside the app, so the home screen shows neither titles nor covers while it is on, and nothing
+        // is read or decoded for it (R15b-004).
+        val container = (context.applicationContext as OpenScannerApplication).container
+        val locked = container.appLockController.isLockSet()
+        val recent = if (locked) emptyList() else withContext(Dispatchers.IO) { recentOf(context) }
+        provideContent { RecentContent(context.packageName, recent, locked = locked) }
     }
 
     private suspend fun recentOf(context: Context): List<WidgetDocument> {
@@ -85,7 +89,7 @@ class RecentDocumentsWidget : GlanceAppWidget() {
 internal class WidgetDocument(val id: String, val title: String, val pages: Int, val cover: Bitmap?)
 
 @Composable
-internal fun RecentContent(packageName: String, recent: List<WidgetDocument>) {
+internal fun RecentContent(packageName: String, recent: List<WidgetDocument>, locked: Boolean = false) {
     val context = androidx.glance.LocalContext.current
     Column(
         GlanceModifier
@@ -99,7 +103,13 @@ internal fun RecentContent(packageName: String, recent: List<WidgetDocument>) {
             style = TextStyle(color = INK, fontSize = 14.sp, fontWeight = FontWeight.Bold),
         )
         Spacer(GlanceModifier.height(8.dp))
-        if (recent.isEmpty()) {
+        if (locked) {
+            // Nothing of the library is drawn under the lock, even if the caller passed documents (R15b-004).
+            Text(
+                text = context.getString(R.string.widget_recent_locked),
+                style = TextStyle(color = INK_MUTED, fontSize = 12.sp),
+            )
+        } else if (recent.isEmpty()) {
             Text(
                 text = context.getString(R.string.widget_recent_empty),
                 style = TextStyle(color = INK_MUTED, fontSize = 12.sp),

@@ -81,7 +81,21 @@ class UndoHostTest {
     }
 
     @Test
-    fun ctrl_z_does_nothing_while_only_a_plain_snackbar_is_on_screen() = runTest {
+    fun an_undo_takes_the_screen_at_once_from_a_plain_message_that_would_hold_it() = runTest {
+        val hostState = SnackbarHostState()
+        val host = UndoHost(hostState, backgroundScope)
+        // A plain message that stays (a failure notice): before, the undo queued behind it and was missing for its whole time (DT2-029).
+        host.show("Something did not save. Try again.", duration = SnackbarDuration.Indefinite)
+        runCurrent()
+        host.showUndo("Deleted", "Undo") { }
+        runCurrent()
+
+        assertEquals("Deleted", hostState.currentSnackbarData?.visuals?.message)
+        assertEquals(8_000L, (hostState.currentSnackbarData?.visuals as? OsSnackbarVisuals)?.countdownMillis)
+    }
+
+    @Test
+    fun ctrl_z_runs_the_undo_that_took_the_screen_from_a_plain_message() = runTest {
         val hostState = SnackbarHostState()
         val host = UndoHost(hostState, backgroundScope)
         val undone = mutableListOf<String>()
@@ -90,11 +104,24 @@ class UndoHostTest {
         host.showUndo("Deleted", "Undo") { undone += "deleted" }
         runCurrent()
 
-        // The visible "Copied" has no undo, so Ctrl+Z passes on; the queued undo is not taken early.
-        assertFalse(host.undoLast())
+        // The undo is the one on screen now, so Ctrl+Z runs it, once.
+        assertTrue(host.undoLast())
         runCurrent()
 
-        assertEquals(emptyList<String>(), undone)
+        assertEquals(listOf("deleted"), undone)
+    }
+
+    @Test
+    fun a_plain_message_queued_after_an_undo_still_waits_for_it() = runTest {
+        val hostState = SnackbarHostState()
+        val host = UndoHost(hostState, backgroundScope)
+        host.showUndo("Deleted", "Undo") { }
+        runCurrent()
+        host.show("Copied")
+        runCurrent()
+
+        // The undo keeps its window; the plain message is not taken over it.
+        assertEquals("Deleted", hostState.currentSnackbarData?.visuals?.message)
     }
 
     @Test

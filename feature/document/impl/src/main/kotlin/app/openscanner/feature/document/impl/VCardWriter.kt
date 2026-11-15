@@ -20,7 +20,7 @@ internal object VCardWriter {
         val lines = mutableListOf("BEGIN:VCARD", "VERSION:3.0")
         val (given, family) = splitName(draft.name)
         lines += "N:" + listOf(family, given, "", "", "").joinToString(";") { ContentLines.escape(it) }
-        lines += "FN:" + ContentLines.escape(draft.name.ifBlank { draft.company })
+        lines += "FN:" + ContentLines.escape(displayName(draft))
         if (draft.company.isNotBlank()) lines += "ORG:" + ContentLines.escape(draft.company)
         if (draft.title.isNotBlank()) lines += "TITLE:" + ContentLines.escape(draft.title)
         draft.phones.forEach { phone ->
@@ -35,6 +35,17 @@ internal object VCardWriter {
         lines += "END:VCARD"
         return ContentLines.crlf(lines)
     }
+
+    /**
+     * What FN shows as the card's name: the name, then the company, then the first number, e-mail address, website or address. FN is
+     * required by vCard 3.0, so a card read as numbers only (no name, no company) still has a display name rather than an empty one.
+     */
+    internal fun displayName(draft: ContactDraft): String = listOf(draft.name, draft.company)
+        .firstOrNull { it.isNotBlank() }
+        ?: draft.phones.firstOrNull { it.number.isNotBlank() }?.number
+        ?: draft.emails.firstOrNull { it.isNotBlank() }
+        ?: draft.websites.firstOrNull { it.isNotBlank() }
+        ?: draft.address
 
     /** The given name and the family name: the last word is the family name, and the rest is the given name. */
     internal fun splitName(name: String): Pair<String, String> {

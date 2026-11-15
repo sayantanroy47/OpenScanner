@@ -88,7 +88,7 @@ class MlPageMaskTest {
     @Test
     fun the_shipped_file_is_the_one_measured() {
         PageMaskModel.SPEC.verified(maskFile.readBytes())
-        assertThat(maskFile.length()).isLessThan(3_000_000L)
+        assertThat(maskFile.length()).isLessThan(4_000_000L)
     }
 
     @Test
@@ -143,9 +143,39 @@ class MlPageMaskTest {
         assertThat(apart(judged.quad, f.fit!!)).isLessThan(2e-3f)
         // A mask file that fails its hash turns the judge off, and the still is found by the corner detector alone.
         var reason: String? = null
-        val broken = MlPageMask(runtime, { maskFile.readBytes() }, ModelSpec("page_mask_v1", "0".repeat(64))) { reason = it }
+        val broken = MlPageMask(runtime, { maskFile.readBytes() }, ModelSpec("page_mask_v2", "0".repeat(64))) { reason = it }
         assertThat(detector(broken).detectStill(f.frame).quad).isEqualTo(plain.quad)
         assertThat(broken.isAvailable).isFalse()
         assertThat(reason).isNotNull()
     }
+
+    @Test
+    fun the_judges_spread_is_how_far_the_other_outlines_are_from_the_one_it_picked() {
+        val model = mask()
+        val corners = detector(null)
+        fixtures().forEach { f ->
+            val answer = model.run(f.frame)!!
+            val regressor = corners.detectBlocking(f.frame)
+            val judged = MlStillJudge.pick(answer, regressor, f.frame.width, f.frame.height)
+            if (!judged.detection.isUsable) return@forEach
+            val fitted = MaskQuad.quad(answer.logits, MlPageMask.MASK, f.frame.width, f.frame.height)?.clippedToPicture()
+            val others = listOfNotNull(
+                fitted.takeIf { answer.presence >= 0.35f && judged.pick != MlStillJudge.Pick.MASK },
+                answer.head.takeIf { answer.presence >= 0.35f && judged.pick != MlStillJudge.Pick.HEAD },
+                regressor.quad.takeIf { regressor.isUsable && judged.pick != MlStillJudge.Pick.REGRESSOR },
+            ).filter { MlDocumentDetector.isConvex(it) && MlDocumentDetector.area(it) >= 0.02f }
+            val expected = others.maxOfOrNull { apart(judged.detection.quad, it) } ?: 0f
+            assertThat(judged.spread).isWithin(1e-5f).of(expected)
+        }
+    }
+
+    @Test
+    fun the_still_detector_tells_the_spread_of_the_outline_it_answered_and_of_no_other() = kotlinx.coroutines.test.runTest {
+        val f = fixtures()[5]
+        val ml = detector(mask())
+        val found = ml.detectStill(f.frame)
+        assertThat(ml.stillSpread(found.quad)).isNotNull()
+        assertThat(ml.stillSpread(Quad.FULL)).isNull()
+    }
 }
+

@@ -17,6 +17,7 @@ import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Tag
 import app.openscanner.core.model.TagId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -76,6 +77,18 @@ data class SearchUiState(
     val limit: Int = SearchViewModel.RESULT_LIMIT,
     /** What the person probably meant, when the question found nothing and the index knows a close word (A9-D05). */
     val suggestion: String? = null,
+    /**
+     * The question that produced [results], trimmed; empty when there are none. A result is opened and recorded under this question,
+     * not under the text typed since (R09b-014).
+     */
+    val answeredQuery: String = "",
+    /** True when the last question could not run. The screen offers Retry ([SearchAction.Retry]) rather than "nothing found" (R09c-013). */
+    val searchFailed: Boolean = false,
+    /**
+     * The document a delete from a result has just put in Trash, set only once the trash has succeeded, so the screen offers Undo
+     * ([SearchAction.Restore]) for a document that really is in Trash. Cleared by [SearchAction.DismissTrashed] or by a restore.
+     */
+    val lastTrashed: String? = null,
 ) {
     val filtering: Boolean get() = tagFilter != null || folderFilter != null
 
@@ -118,6 +131,9 @@ sealed interface SearchAction {
     data class Restore(val documentId: String) : SearchAction
 
     data object DismissMessage : SearchAction
+
+    /** The screen has offered Undo for [SearchUiState.lastTrashed] (or let it go): the offer is not made again. */
+    data object DismissTrashed : SearchAction
 
     /** Narrows the search to documents carrying [tag], or to every document for null (FR-LIB-007). */
     data class SetTagFilter(val tag: TagId?) : SearchAction
@@ -204,6 +220,11 @@ class SearchViewModel(
     private val documentsIn: suspend (folders: List<FolderId>?, tag: TagId?) -> List<DocumentId> = { _, _ -> emptyList() },
     /** A folder and every folder inside it, which is the set a folder filter covers. */
     private val folderAndDescendants: suspend (FolderId) -> List<FolderId> = { listOf(it) },
+    /**
+     * The ids of the live documents (not trashed, not drafts). When the library changes, a result whose document is not in this set is
+     * dropped from the list, in place: the other hits keep their order. Null leaves the list as it was (R09c-007).
+     */
+    private val liveDocumentIds: (suspend () -> Set<String>)? = null,
 ) : ViewModel() {
     private val state = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = state.asStateFlow()
@@ -215,9 +236,10 @@ class SearchViewModel(
 
     init {
         viewModelScope.launch {
+            // No distinctUntilChanged here: after a Clear, retyping the same words is a new question and must search again. The
+            // flow itself already drops a value equal to the one before it, so typing does not run a search twice (R09c-010).
             queryFlow
                 .debounce(DEBOUNCE_MS)
-                .distinctUntilChanged()
                 .collect { query -> run(query) }
         }
         viewModelScope.launch { refreshIndexCount() }
@@ -237,6 +259,18 @@ class SearchViewModel(
                 // The indexed-page count drives the "nothing scanned yet" message, so a first scan that lands while this screen is open
                 // must clear it without a Retry (A9b-003).
                 refreshIndexCount()
+                // A document trashed or deleted since the results were read leaves the list, in place (R09c-007). A failed read keeps
+                // the list as it is: the next library change tries again.
+                liveDocumentIds?.let { live ->
+                    val ids = try {
+                        live()
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (failure: Exception) {
+                        null
+                    }
+                    if (ids != null) state.value = state.value.keepingHits { it.documentId in ids }
+                }
                 val query = state.value.query.trim()
                 if (state.value.isSavedQuery && query.isNotEmpty()) run(query)
             }
@@ -253,6 +287,7 @@ class SearchViewModel(
                     openSmartFolderId = null,
                     limit = SearchViewModel.RESULT_LIMIT,
                     suggestion = null,
+                    searchFailed = false,
                 )
                 queryFlow.value = action.query
             }
@@ -276,7 +311,8 @@ class SearchViewModel(
             }
 
             is SearchAction.Open -> {
-                onOpen(action.documentId, action.pageId, state.value.query.trim())
+                // The question that found the hit, not the text typed since: the page is marked with those words (R09b-014).
+                onOpen(action.documentId, action.pageId, state.value.answeredQuery)
             }
 
             is SearchAction.Delete -> {
@@ -287,10 +323,10 @@ class SearchViewModel(
                         return@launch
                     }
                     // The result is removed from the list rather than re-searched: a re-search would move
-                    // every other hit under the user's finger, which is worse than a stale count.
-                    state.value = state.value.copy(
-                        results = state.value.results.filterNot { it.documentId == action.documentId },
-                    )
+                    // every other hit under the user's finger, which is worse than a stale count. The trash is published only now that it
+                    // has worked, so the Undo offered for it is true (R09b-015).
+                    state.value = state.value.keepingHits { it.documentId != action.documentId }
+                        .copy(lastTrashed = action.documentId)
                 }
             }
 
@@ -301,6 +337,7 @@ class SearchViewModel(
                         state.value = state.value.copy(messageKey = "error_restore_failed")
                         return@launch
                     }
+                    state.value = state.value.copy(lastTrashed = null)
                     // Searched again rather than put back by hand: the document returns where the question ranks it, and the list the
                     // person sees is the one the library would give now.
                     run(state.value.query.trim())
@@ -309,6 +346,10 @@ class SearchViewModel(
 
             SearchAction.DismissMessage -> {
                 state.value = state.value.copy(messageKey = null)
+            }
+
+            SearchAction.DismissTrashed -> {
+                state.value = state.value.copy(lastTrashed = null)
             }
 
             is SearchAction.SetTagFilter -> {
@@ -334,14 +375,20 @@ class SearchViewModel(
 
             is SearchAction.OpenFolder -> {
                 val row = state.value.smartFolders.firstOrNull { it.folder.id == action.id } ?: return
+                // A saved query runs as it was saved, over the whole library, because its chip counts it that way: a tag or folder chosen
+                // for some other question must not narrow its list. The question runs here too, since the query flow does not emit a
+                // question equal to the one already on screen, which would leave the narrowed results up.
                 state.value = state.value.copy(
                     query = row.folder.query,
                     openSmartFolderId = row.folder.id,
                     messageKey = null,
                     limit = SearchViewModel.RESULT_LIMIT,
                     suggestion = null,
+                    tagFilter = null,
+                    folderFilter = null,
                 )
                 queryFlow.value = row.folder.query
+                run(row.folder.query)
             }
 
             SearchAction.ShowMore -> {
@@ -381,6 +428,8 @@ class SearchViewModel(
                 parsed = null,
                 answer = null,
                 suggestion = null,
+                answeredQuery = "",
+                searchFailed = false,
             )
             return
         }
@@ -404,14 +453,34 @@ class SearchViewModel(
                 hasSearched = true,
                 messageKey = null,
                 suggestion = suggestion,
+                answeredQuery = trimmed,
+                searchFailed = false,
             )
         } else {
+            // A question that failed shows no results: the ones still on screen answer the question before this one, under its words. It is
+            // not "searched" either, so the empty state does not say "Nothing found" for a search that never ran; the snackbar says it failed.
             state.value.copy(
+                results = emptyList(),
+                parsed = null,
+                answer = null,
+                suggestion = null,
                 searching = false,
-                hasSearched = true,
+                hasSearched = false,
+                searchFailed = true,
+                answeredQuery = "",
                 messageKey = outcome.errorOrNull()?.messageKey ?: "error_search_failed",
             )
         }
+    }
+
+    /**
+     * The results that [keep] keeps, in their order and not re-ranked. When that removes hits and none is left, the question is not
+     * "searched" any more, so the empty state does not say that nothing matched (R09c-009).
+     */
+    private fun SearchUiState.keepingHits(keep: (SearchHit) -> Boolean): SearchUiState {
+        val kept = results.filter(keep)
+        if (kept.size == results.size) return this
+        return copy(results = kept, hasSearched = hasSearched && kept.isNotEmpty())
     }
 
     /** Reads every smart folder's count against the library as it is now. A folder whose query fails shows no count. */

@@ -21,7 +21,13 @@ import app.openscanner.core.model.StepKind
 import app.openscanner.core.model.TagId
 import app.openscanner.core.model.TextMatcher
 import app.openscanner.core.model.TextSubject
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * The automation being edited, as the sentence builder holds it while the person works (Milestone R, R.7, pick A2).
@@ -83,18 +89,33 @@ data class AutomationDraft(
 
     fun removingCondition(index: Int): AutomationDraft = copy(conditions = conditions.filterIndexed { i, _ -> i != index })
 
-    fun withStep(step: AutomationStep): AutomationDraft = copy(steps = steps + step)
+    /** The step added at the end of the list, which the run order then keeps in its place (copy steps first). */
+    fun withStep(step: AutomationStep): AutomationDraft = copy(steps = AutomationConversion.inRunOrder(steps + step))
+
+    /**
+     * Where a new step of [kind] lands in the list once the run order is kept. The list and the saved automation must show the same
+     * numbers, so the step sheet opens on this place.
+     */
+    fun indexOfNewStep(kind: StepKind): Int {
+        val probe = starter(kind)
+        return withStep(probe).steps.indexOfLast { it === probe }
+    }
 
     fun replacingStep(index: Int, step: AutomationStep): AutomationDraft =
         copy(steps = steps.mapIndexed { i, old -> if (i == index) step else old })
 
     fun removingStep(index: Int): AutomationDraft = copy(steps = steps.filterIndexed { i, _ -> i != index })
 
-    /** The step at [index] moved one place earlier ([up]) or later; a move past either end changes nothing. */
+    /**
+     * The step at [index] moved one place earlier ([up]) or later; a move past either end changes nothing. A copy step cannot move
+     * behind a step that changes the original, or the run order would put it back: such a move is the same draft, so the editor
+     * shows it as not possible.
+     */
     fun movingStep(index: Int, up: Boolean): AutomationDraft {
         val target = if (up) index - 1 else index + 1
         if (index !in steps.indices || target !in steps.indices) return this
-        return copy(steps = steps.toMutableList().apply { add(target, removeAt(index)) })
+        val moved = steps.toMutableList().apply { add(target, removeAt(index)) }
+        return copy(steps = AutomationConversion.inRunOrder(moved))
     }
 
     companion object {
@@ -149,10 +170,16 @@ data class AutomationDraft(
 
             is RuleCondition.FieldIs -> buildList {
                 val operand = condition.operand.trim()
+                // A date field compares its ordering with dates, as Compare.holds does; before and after only ever compare dates,
+                // so on any other field they would hold for nothing and the rule would never run (A11e).
+                val dated = condition.field == DATE_FIELD
                 when {
                     operand.isEmpty() -> add(DraftProblem.OPERAND_MISSING)
-                    condition.op == CompareOp.BEFORE || condition.op == CompareOp.AFTER ->
-                        if (Compare.date(operand) == null) add(DraftProblem.OPERAND_NOT_DATE)
+                    condition.op == CompareOp.BEFORE || condition.op == CompareOp.AFTER -> when {
+                        !dated -> add(DraftProblem.BEFORE_AFTER_NEEDS_DATE)
+                        Compare.date(operand) == null -> add(DraftProblem.OPERAND_NOT_DATE)
+                    }
+                    dated && condition.op in ORDERING -> if (Compare.date(operand) == null) add(DraftProblem.OPERAND_NOT_DATE)
                     condition.op in ORDERING && Compare.amount(operand) == null -> add(DraftProblem.OPERAND_NOT_NUMBER)
                 }
             }
@@ -177,10 +204,43 @@ data class AutomationDraft(
             -> emptyList()
         }
 
-        /** The comparisons that need a number. */
+        /** The comparisons that need a number (or, on the date field, a date). */
         private val ORDERING = setOf(CompareOp.LESS_THAN, CompareOp.AT_MOST, CompareOp.GREATER_THAN, CompareOp.AT_LEAST)
+
+        /** The field a document's date is read into (see [OfferedFields]). */
+        private const val DATE_FIELD = "DATE"
     }
 }
+
+private val keptJson = Json { ignoreUnknownKeys = true }
+
+private const val KEPT_NEW = "new"
+private const val KEPT_AUTOMATION = "automation"
+
+/**
+ * The draft as text, for the editor to keep in its saved state (R13b): a process death must not lose what the person typed. It is kept
+ * as the automation it would save as, and whether it is new, since a new one has no id until it is saved.
+ */
+internal fun keptDraftJson(draft: AutomationDraft): String = buildJsonObject {
+    put(KEPT_NEW, draft.id == null)
+    put(KEPT_AUTOMATION, keptJson.encodeToJsonElement(Automation.serializer(), draft.toAutomation(now = 0L, fallbackName = "")))
+}.toString()
+
+/**
+ * The draft [kept] holds, when it is for the automation [id] (null for a new one). Null when it cannot be read, or is for another
+ * automation, so the editor then opens the stored one as it would have.
+ */
+internal fun draftFromKept(kept: String, id: String?): AutomationDraft? = runCatching {
+    val root = keptJson.parseToJsonElement(kept).jsonObject
+    val isNew = root.getValue(KEPT_NEW).jsonPrimitive.boolean
+    val draft = AutomationDraft.of(keptJson.decodeFromJsonElement(Automation.serializer(), root.getValue(KEPT_AUTOMATION)))
+    when {
+        // A new draft's run stamp is set when it is saved, not when it was kept, so it is cleared as a new draft's is.
+        isNew && id == null -> draft.copy(id = null, lastRunAt = null, createdAt = 0L)
+        !isNew && id != null && draft.id?.value == id -> draft
+        else -> null
+    }
+}.getOrNull()
 
 /**
  * The automation to write for an edited automation, given the copy stored now ([stored]; null for a new one). The run stamp is the
@@ -204,6 +264,7 @@ enum class DraftProblem {
     OPERAND_MISSING,
     OPERAND_NOT_DATE,
     OPERAND_NOT_NUMBER,
+    BEFORE_AFTER_NEEDS_DATE,
     NO_TAG_CHOSEN,
     NO_FOLDER_CHOSEN,
     TEMPLATE_PROBLEM,

@@ -256,8 +256,10 @@ object MetadataExtractor {
         for (line in firstPage) {
             if (line.top >= TOP_THIRD) continue
             // A line that leads with the kind of document is its title, not its sender: `Invoice 7781` is never the issuer, but
-            // `Evergreen Insurance plc` is, because its kind word is not where the line starts.
-            if (ISSUER_REJECT.containsMatchIn(line.text) || KIND_LEADS.containsMatchIn(line.text)) continue
+            // `Evergreen Insurance plc` is, because its kind word is not where the line starts. A company whose own name leads with a
+            // kind word (`Insurance Partners Ltd`) is a sender too: its company suffix says so.
+            if (ISSUER_REJECT.containsMatchIn(line.text)) continue
+            if (KIND_LEADS.containsMatchIn(line.text) && !COMPANY_SUFFIX.containsMatchIn(line.text)) continue
             if (line.text.count(Char::isDigit) >= 3) continue
             val (start, end) = trimmedRange(line.text) ?: continue
             val name = line.text.substring(start, end)

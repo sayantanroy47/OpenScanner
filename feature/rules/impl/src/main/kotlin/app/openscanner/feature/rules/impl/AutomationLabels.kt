@@ -424,6 +424,7 @@ internal fun problemLabel(problem: DraftProblem): String = stringResource(
         DraftProblem.OPERAND_MISSING -> R.string.os_feature_rules_impl_problem_operand
         DraftProblem.OPERAND_NOT_DATE -> R.string.os_feature_rules_impl_problem_operand_date
         DraftProblem.OPERAND_NOT_NUMBER -> R.string.os_feature_rules_impl_problem_operand_number
+        DraftProblem.BEFORE_AFTER_NEEDS_DATE -> R.string.os_feature_rules_impl_problem_before_after_date
         DraftProblem.NO_TAG_CHOSEN -> R.string.os_feature_rules_impl_problem_tag
         DraftProblem.NO_FOLDER_CHOSEN -> R.string.os_feature_rules_impl_problem_folder
         DraftProblem.TEMPLATE_PROBLEM -> R.string.os_feature_rules_impl_problem_template

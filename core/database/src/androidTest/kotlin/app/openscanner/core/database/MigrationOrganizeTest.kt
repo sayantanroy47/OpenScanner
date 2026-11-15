@@ -5,6 +5,7 @@ import androidx.room3.testing.MigrationTestHelper
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +27,7 @@ class MigrationOrganizeTest {
     )
 
     @Test
-    fun migrate10To11KeepsEveryDocumentAndAddsTheOrganisingTables() {
+    fun migrate10To11KeepsEveryDocumentAndAddsTheOrganisingTables() = runTest {
         val before = helper.createDatabase(10)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
@@ -35,7 +36,7 @@ class MigrationOrganizeTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(11, true, MIGRATION_10_11)
+        val after = helper.runMigrationsAndValidate(11, listOf(MIGRATION_10_11))
 
         after.prepare("SELECT title, pinned, color, folderId FROM document WHERE id = 'd1'").use { row ->
             assertEquals(true, row.step())

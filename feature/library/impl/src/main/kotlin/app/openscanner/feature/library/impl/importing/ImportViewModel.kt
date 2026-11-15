@@ -74,6 +74,12 @@ enum class ImportPhase {
 }
 
 /**
+ * The pictures the crop check shows after an import: every one when "Check the crop" is on ([asked]), otherwise only those whose
+ * outline the import doubted. A picture taken with confidence, or a scan kept whole, is not asked about on its own account.
+ */
+internal fun pagesToCheck(pages: List<Page>, asked: Boolean): List<Page> = if (asked) pages else pages.filter { it.cropDoubtful }
+
+/**
  * One step of the crop check after an import: the picture [page] (its original, with [quad] over it), which of [count] it is,
  * and the outline the detector found ([found], the snap target and what "Found page" puts back; null when none was found).
  */
@@ -342,8 +348,11 @@ class ImportViewModel(
         } catch (_: Exception) {
             ScanningSettings.Default.checkCropAfterShot
         }
-        if (!asked && pages.none { it.cropDoubtful }) return false
-        checkPages = pages
+        // With "Check the crop" off only the outlines the import doubted are shown: a picture taken with confidence is not asked
+        // about, and a scan kept whole must not be shown under "No page edge was found" (DT5-A1-02).
+        val shown = pagesToCheck(pages, asked)
+        if (shown.isEmpty()) return false
+        checkPages = shown
         showCheck(0)
         return true
     }

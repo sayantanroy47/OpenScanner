@@ -84,13 +84,11 @@ class AnnotateReviewRulesTest {
     }
 
     @Test
-    fun the_status_filter_offers_every_status_but_none() {
-        assertThat(FILTER_STATUSES).containsExactly(
-            ReviewStatus.ACCEPTED,
-            ReviewStatus.REJECTED,
-            ReviewStatus.CANCELLED,
-            ReviewStatus.COMPLETED,
-        ).inOrder()
+    fun the_status_filter_offers_every_status_and_unreviewed_comments_have_their_own_word() {
+        // R07a-013: a comment nobody reviewed is a status the filter can show, named "Unreviewed" there.
+        assertThat(FILTER_STATUSES).containsExactlyElementsIn(ReviewStatus.entries)
+        assertThat(filterLabelResource(ReviewStatus.NONE)).isNotEqualTo(statusLabelResource(ReviewStatus.NONE))
+        assertThat(filterLabelResource(ReviewStatus.ACCEPTED)).isEqualTo(statusLabelResource(ReviewStatus.ACCEPTED))
     }
 
     @Test

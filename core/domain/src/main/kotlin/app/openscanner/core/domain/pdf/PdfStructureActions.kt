@@ -37,9 +37,11 @@ import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfLinkTarget
 import app.openscanner.engine.pdf.viewer.PdfOpenException
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -82,6 +84,21 @@ sealed interface SearchableResult {
     data class Failed(val reasonKey: String) : SearchableResult
 }
 
+/** What an undo of the last structure edit did. */
+enum class UndoOutcome {
+    /** The file is back as it was before the last edit. */
+    RESTORED,
+
+    /** There is no edit to undo. */
+    NOTHING_TO_UNDO,
+
+    /** The file was changed after the edit (or the edit has no record), so putting the backup back would lose that change. */
+    CHANGED_SINCE_EDIT,
+
+    /** The backup could not be put back; the file is as it was. */
+    FAILED,
+}
+
 /** The outcome of a structure edit (bookmarks, page labels). */
 sealed interface StructureResult {
     data object Saved : StructureResult
@@ -113,9 +130,9 @@ class PdfStructureActions(
     private val exporter: PdfExporter,
     private val recognizers: RecognizerRegistry,
 ) {
-    /** What each page's own text looks like. */
-    suspend fun textReport(file: File): PageTextReport = withContext(dispatchers.io) {
-        withDocument(file) { doc ->
+    /** What each page's own text looks like. [password] opens a protected file; it is used for the call and not kept. */
+    suspend fun textReport(file: File, password: String? = null): PageTextReport = withContext(dispatchers.io) {
+        withDocument(file, password) { doc ->
             val states = ArrayList<TextLayerState>(doc.pageCount)
             val texts = ArrayList<String>(doc.pageCount)
             for (index in 0 until doc.pageCount) {
@@ -139,9 +156,24 @@ class PdfStructureActions(
         mode: SearchableMode,
         languageTags: List<String>,
         sidecars: Set<SidecarFormat> = emptySet(),
+        /** Opens a protected file (R10c-011); used for this run only, never kept or logged. */
+        password: String? = null,
         onPage: (done: Int, total: Int) -> Unit = { _, _ -> },
-    ): SearchableResult = withContext(dispatchers.io) {
-        lockOf(file).withLock { searchable(file, mode, languageTags, sidecars, onPage) }
+    ): SearchableResult {
+        // The result is recorded the moment the file is replaced, so a Stop that lands after the swap is reported as the edit it was.
+        val outcome = SearchableOutcome()
+        return try {
+            withContext(dispatchers.io) {
+                lockOf(file).withLock { searchable(file, mode, languageTags, sidecars, password, onPage, outcome) }
+            }
+        } catch (cancelled: CancellationException) {
+            outcome.replaced ?: throw cancelled
+        }
+    }
+
+    /** Set once the PDF has been replaced, so a cancellation that comes after it is reported with the result, not as unchanged. */
+    private class SearchableOutcome {
+        var replaced: SearchableResult.Done? = null
     }
 
     private suspend fun searchable(
@@ -149,13 +181,15 @@ class PdfStructureActions(
         mode: SearchableMode,
         languageTags: List<String>,
         sidecars: Set<SidecarFormat>,
+        password: String?,
         onPage: (done: Int, total: Int) -> Unit,
+        outcome: SearchableOutcome,
     ): SearchableResult {
         val recognizer = recognizers.active() ?: return SearchableResult.Failed("ocr_unavailable")
         // A file that will not open stays a PdfOpenException, which the screen explains; any other failure reading a damaged
         // page's text is a failed edit, not a crash.
         val report = try {
-            textReport(file)
+            textReport(file, password)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (open: PdfOpenException) {
@@ -165,24 +199,38 @@ class PdfStructureActions(
         }
         val plan = SearchablePlanner.plan(mode, report.states)
         if (plan.pages.isEmpty()) return SearchableResult.NothingToDo
+        // Drawing every page again writes a new file without the original's encryption, so an encrypted file is refused for it rather
+        // than silently left unprotected (R10c-011). The incremental layers keep the encryption, so the other modes still run.
+        if (plan.strategy == SearchableStrategy.REWRITE && isEncrypted(file, password)) {
+            return SearchableResult.Failed(REASON_ENCRYPTED_REWRITE)
+        }
         val work = workingCopy(file) ?: return SearchableResult.Failed("searchable_failed")
         return try {
             val reads = when (plan.strategy) {
-                SearchableStrategy.INCREMENTAL -> addLayers(file, work, plan, recognizer, languageTags, onPage)
-                SearchableStrategy.REWRITE -> drawAgain(file, work, plan, recognizer, languageTags, onPage)
+                SearchableStrategy.INCREMENTAL -> addLayers(file, work, plan, recognizer, languageTags, password, onPage)
+                SearchableStrategy.REWRITE -> drawAgain(file, work, plan, recognizer, languageTags, password, onPage)
             }
             // The sidecars are written before the file is replaced, so one that cannot be written fails the whole edit and the PDF is
             // left as it was, rather than being replaced and reported as failed.
             val written = writeSidecars(file, sidecars, report, reads)
-            replaceFile(file, work)
+            try {
+                // The swap is not stopped half way: once it starts it finishes, so the file and the result always agree.
+                withContext(NonCancellable) { replaceFile(file, work) }
+            } catch (error: Throwable) {
+                // The PDF was not replaced, so the sidecars this run wrote are removed: they would describe a text layer the file lacks.
+                written.forEach { it.delete() }
+                throw error
+            }
             // The file is replaced; the lock of the write is held until here, so a second write waits for the new file.
-            SearchableResult.Done(
+            val done = SearchableResult.Done(
                 pagesRead = reads.filter { !it.failed }.map { it.index },
                 pagesKept = report.states.size - plan.pages.size,
                 garbledPages = report.garbledPages,
                 failedPages = reads.filter { it.failed }.map { it.index },
                 sidecars = written,
             )
+            outcome.replaced = done
+            done
         } catch (error: CancellationException) {
             work.delete()
             throw error
@@ -196,8 +244,8 @@ class PdfStructureActions(
      * The bookmarks the document's headings suggest (FR-AI-017). Only documents of [AutoBookmarks.MIN_PAGES] pages or more get
      * them. Nothing is written here; the person previews the list and saves it with [saveOutline].
      */
-    suspend fun autoBookmarks(file: File): AutoBookmarkProposal = withContext(dispatchers.io) {
-        withDocument(file) { doc ->
+    suspend fun autoBookmarks(file: File, password: String? = null): AutoBookmarkProposal = withContext(dispatchers.io) {
+        withDocument(file, password) { doc ->
             val pageCount = doc.pageCount
             if (!AutoBookmarks.eligible(pageCount)) {
                 return@withDocument AutoBookmarkProposal(eligible = false, entries = emptyList(), pageCount = pageCount)
@@ -211,8 +259,8 @@ class PdfStructureActions(
     }
 
     /** The document's bookmarks as the editor shows them. */
-    suspend fun outline(file: File): OutlineSnapshot = withContext(dispatchers.io) {
-        withDocument(file) { doc ->
+    suspend fun outline(file: File, password: String? = null): OutlineSnapshot = withContext(dispatchers.io) {
+        withDocument(file, password) { doc ->
             var unmapped = 0
             val entries = doc.outline().mapNotNull { item ->
                 val target = item.target
@@ -228,16 +276,16 @@ class PdfStructureActions(
     }
 
     /** Replaces the document's bookmarks with [entries]. Entries that point past the last page are dropped. */
-    suspend fun saveOutline(file: File, entries: List<OutlineEntry>): StructureResult =
-        edit(file) { editor -> editor.replaceOutline(Outline.normalise(entries.filter { it.pageIndex < editor.pageCount })) }
+    suspend fun saveOutline(file: File, entries: List<OutlineEntry>, password: String? = null): StructureResult =
+        edit(file, password) { editor -> editor.replaceOutline(Outline.normalise(entries.filter { it.pageIndex < editor.pageCount })) }
 
     /** Replaces the page labels with [ranges]. */
-    suspend fun savePageLabels(file: File, ranges: List<PageLabelRange>): StructureResult =
-        edit(file) { editor -> editor.replacePageLabels(ranges) }
+    suspend fun savePageLabels(file: File, ranges: List<PageLabelRange>, password: String? = null): StructureResult =
+        edit(file, password) { editor -> editor.replacePageLabels(ranges) }
 
     /** The page label ranges the document holds now, so the editor starts from them and a save keeps them. Nothing is written. */
-    suspend fun pageLabels(file: File): List<PageLabelRange> = withContext(dispatchers.io) {
-        val editor = editEngine.open(file)
+    suspend fun pageLabels(file: File, password: String? = null): List<PageLabelRange> = withContext(dispatchers.io) {
+        val editor = editEngine.open(file, password)
         try {
             editor.pageLabelRanges()
         } finally {
@@ -245,18 +293,53 @@ class PdfStructureActions(
         }
     }
 
-    /** Puts back the file as it was before the last edit. False when there is no such backup. */
-    suspend fun undoLastEdit(file: File): Boolean = withContext(dispatchers.io) {
+    /** Puts back the file as it was before the last edit. False when there is no such backup, or the file changed since the edit. */
+    suspend fun undoLastEdit(file: File): Boolean = undoLastEditOutcome(file) == UndoOutcome.RESTORED
+
+    /**
+     * Puts back the file as it was before the last structure edit, but only when the file is still the one that edit left. A page edit or
+     * another write since then would be lost by the backup, so it is refused with [UndoOutcome.CHANGED_SINCE_EDIT] instead.
+     */
+    suspend fun undoLastEditOutcome(file: File): UndoOutcome = withContext(dispatchers.io) {
         lockOf(file).withLock {
             val backup = backupOf(file)
-            if (!backup.exists()) return@withLock false
+            if (!backup.exists()) return@withLock UndoOutcome.NOTHING_TO_UNDO
+            // A backup with no record of the edit it belongs to (one made before records were kept) cannot be checked, so it is not put back.
+            val recorded = stampOf(file).takeIf { it.isFile }?.let { runCatching { it.readText(Charsets.UTF_8).trim() }.getOrNull() }
+            if (recorded == null || recorded != fingerprintOf(file)) return@withLock UndoOutcome.CHANGED_SINCE_EDIT
             try {
                 Files.move(backup.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                true
+                stampOf(file).delete()
+                UndoOutcome.RESTORED
             } catch (error: IOException) {
                 // The file is as it was: a move that fails has not replaced it, and the backup is still there to try again.
-                false
+                UndoOutcome.FAILED
             }
+        }
+    }
+
+    /** The size and time of the file as the last structure edit left it. */
+    private fun fingerprintOf(file: File): String = "${file.length()}@${file.lastModified()}"
+
+    /** The record of the last edit's fingerprint, beside the backup it belongs to. */
+    private fun stampOf(file: File): File = File(file.parentFile, "${file.name}.before.stamp")
+
+    /** Records what the file is now, so an undo can tell whether anything changed it since. A record that cannot be written is removed, so undo refuses. */
+    private fun recordEdit(file: File) {
+        try {
+            stampOf(file).writeText(fingerprintOf(file), Charsets.UTF_8)
+        } catch (error: IOException) {
+            stampOf(file).delete()
+        }
+    }
+
+    /** The number of pages of a PDF, read without any page text. */
+    suspend fun pageCount(file: File, password: String? = null): Int = withContext(dispatchers.io) {
+        val editor = editEngine.open(file, password)
+        try {
+            editor.pageCount
+        } finally {
+            editor.close()
         }
     }
 
@@ -275,13 +358,14 @@ class PdfStructureActions(
         plan: SearchablePlan,
         recognizer: TextRecognizer,
         languageTags: List<String>,
+        password: String?,
         onPage: (Int, Int) -> Unit,
     ): List<PageRead> {
-        val sizes = withDocument(file) { doc -> (0 until doc.pageCount).map { doc.pageSize(it) } }
+        val sizes = withDocument(file, password) { doc -> (0 until doc.pageCount).map { doc.pageSize(it) } }
         val reads = ArrayList<PageRead>(plan.pages.size)
-        val editor = editEngine.open(work)
+        val editor = editEngine.open(work, password)
         try {
-            rasterizer.withPages(file) { pages ->
+            rasterizer.withPages(file, password) { pages ->
                 plan.pages.forEachIndexed { step, index ->
                     onPage(step, plan.pages.size)
                     val read = read(pages, index, recognizer, languageTags)
@@ -307,13 +391,14 @@ class PdfStructureActions(
         plan: SearchablePlan,
         recognizer: TextRecognizer,
         languageTags: List<String>,
+        password: String?,
         onPage: (Int, Int) -> Unit,
     ): List<PageRead> {
-        val sizes = withDocument(file) { doc -> (0 until doc.pageCount).map { doc.pageSize(it) } }
+        val sizes = withDocument(file, password) { doc -> (0 until doc.pageCount).map { doc.pageSize(it) } }
         val folder = File(work.parentFile, "${work.name}.pages").apply { mkdirs() }
         try {
             val reads = ArrayList<PageRead>(plan.pages.size)
-            rasterizer.withPages(file) { renderer ->
+            rasterizer.withPages(file, password) { renderer ->
                 plan.pages.forEachIndexed { step, index ->
                     onPage(step, plan.pages.size)
                     reads += read(renderer, index, recognizer, languageTags) { picture ->
@@ -343,7 +428,7 @@ class PdfStructureActions(
                 textFor = { index -> layers[index] },
             )
             if (result is PdfWriteResult.Failed) throw IllegalStateException(result.reasonKey)
-            carryStructure(file, work)
+            carryStructure(file, work, password)
             return reads
         } finally {
             folder.deleteRecursively()
@@ -355,14 +440,14 @@ class PdfStructureActions(
      * is pictures and text only, so without this a FORCE run would silently drop the document's outline and its "i, ii, 1, 2" labels.
      * A failure here fails the whole run, and the original stays as it was, rather than replacing it with a file that lost them.
      */
-    private suspend fun carryStructure(original: File, rewritten: File) {
-        val entries = withDocument(original) { doc ->
+    private suspend fun carryStructure(original: File, rewritten: File, password: String?) {
+        val entries = withDocument(original, password) { doc ->
             doc.outline().mapNotNull { item ->
                 (item.target as? PdfLinkTarget.Page)?.takeIf { it.index >= 0 }
                     ?.let { target -> OutlineEntry(item.title, target.index, item.depth.coerceAtLeast(0)) }
             }
         }
-        val labels = editEngine.open(original).let { reader ->
+        val labels = editEngine.open(original, password).let { reader ->
             try {
                 reader.pageLabelRanges()
             } finally {
@@ -435,14 +520,16 @@ class PdfStructureActions(
     // ------------------------------------------------------------------ edits
 
     /** Runs [block] on an editor over a working copy, saves it incrementally, and moves it over the original. */
-    private suspend fun edit(file: File, block: suspend (PdfEditor) -> Unit): StructureResult = withContext(dispatchers.io) {
-        lockOf(file).withLock { editLocked(file, block) }
-    }
+    private suspend fun edit(file: File, password: String?, block: suspend (PdfEditor) -> Unit): StructureResult =
+        withContext(dispatchers.io) {
+            lockOf(file).withLock { editLocked(file, password, block) }
+        }
 
-    private suspend fun editLocked(file: File, block: suspend (PdfEditor) -> Unit): StructureResult {
+    private suspend fun editLocked(file: File, password: String?, block: suspend (PdfEditor) -> Unit): StructureResult {
         val work = workingCopy(file) ?: return StructureResult.Failed("pdf_edit_failed")
         try {
-            val editor = editEngine.open(work)
+            // The edit is saved incrementally into the copy, which keeps the file's own encryption: a protected file stays protected.
+            val editor = editEngine.open(work, password)
             try {
                 block(editor)
                 editor.saveIncrementally()
@@ -454,17 +541,39 @@ class PdfStructureActions(
         } catch (error: CancellationException) {
             work.delete()
             throw error
+        } catch (error: PdfOpenException) {
+            // The password was not given or not accepted: said so, not as a failed edit.
+            work.delete()
+            return StructureResult.Failed(
+                if (error.reason == PdfOpenFailure.WRONG_PASSWORD) REASON_WRONG_PASSWORD else REASON_PASSWORD_REQUIRED,
+            )
         } catch (error: Exception) {
             work.delete()
             return StructureResult.Failed("pdf_edit_failed")
         }
     }
 
+    /** Whether [file] is encrypted, as its editor reads it. A file the editor cannot open counts as encrypted, so nothing is dropped. */
+    private suspend fun isEncrypted(file: File, password: String?): Boolean {
+        val editor = try {
+            editEngine.open(file, password)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return true
+        }
+        try {
+            return editor.encrypted
+        } finally {
+            editor.close()
+        }
+    }
+
     /** The lock for writes to [file], shared with every other write of a PDF file (see [PdfFileLocks]). */
     private fun lockOf(file: File): Mutex = PdfFileLocks.of(file)
 
-    private suspend fun <T> withDocument(file: File, block: suspend (PdfDocument) -> T): T {
-        val document = pdfEngine.open(PdfSource.FilePath(file))
+    private suspend fun <T> withDocument(file: File, password: String? = null, block: suspend (PdfDocument) -> T): T {
+        val document = pdfEngine.open(PdfSource.FilePath(file), password)
         try {
             return block(document)
         } finally {
@@ -501,18 +610,28 @@ class PdfStructureActions(
             staged.delete()
         }
         Files.move(work.toPath(), original.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        recordEdit(original)
     }
 
     private fun PdfPageText.asString(): String = String(codePoints, 0, codePoints.size)
 
-    private companion object {
+    companion object {
+        /** Make searchable's FORCE mode draws the file anew, which would drop its encryption, so an encrypted file is refused for it. */
+        const val REASON_ENCRYPTED_REWRITE = "searchable_encrypted_rewrite"
+
+        /** A protected file was written without its password. */
+        const val REASON_PASSWORD_REQUIRED = "pdf_password_required"
+
+        /** The password given does not open the file. */
+        const val REASON_WRONG_PASSWORD = "pdf_wrong_password"
+
         /** The resolution a page is read at: what OCR reads well, and a bitmap a phone can hold for a letter-size page. */
-        const val OCR_DPI = 300
+        private const val OCR_DPI = 300
 
         /** The long edge of a page picture, which caps a poster-sized page as the rasterizer does. */
-        const val OCR_MAX_EDGE_PX = 3400
+        private const val OCR_MAX_EDGE_PX = 3400
 
         /** The form feed that separates pages in a TXT sidecar, as most text tools expect. */
-        const val PAGE_BREAK = "\u000C"
+        private const val PAGE_BREAK = "\u000C"
     }
 }

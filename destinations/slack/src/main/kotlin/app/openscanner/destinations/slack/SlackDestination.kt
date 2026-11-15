@@ -218,8 +218,10 @@ class SlackDestination internal constructor(
             }
 
             is Answer.Refused -> {
-                vault.delete(pendingKey)
-                SlackErrors.result(done.error, done.status, done.retryAfterMillis, log)
+                val result = SlackErrors.result(done.error, done.status, done.retryAfterMillis, log)
+                // A wait Slack asked for keeps the record too: the next attempt shares the uploaded file rather than uploading it again.
+                if (result !is UploadResult.Retry) vault.delete(pendingKey)
+                result
             }
 
             is Answer.Unreached -> done.result

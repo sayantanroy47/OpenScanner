@@ -140,13 +140,17 @@ sealed interface CameraStartResult {
  * One captured still, with the facts needed to put it the right way up and to find the viewfinder in it.
  *
  * The JPEG is the sensor's full picture: it is turned upright by its EXIF orientation when decoded, and the
- * view port the preview showed is the crop rectangle, in the still's raw coordinates (ARD 8).
+ * view port the preview showed is the crop rectangle, in the still's own coordinates (ARD 8).
+ *
+ * The contract with the view model, for the bytes of [jpeg]: [rotationDegrees] is how far those bytes turn clockwise to be upright,
+ * as their EXIF tag says. A still whose pixels were turned instead (see [Oriented.Turned]) is upright as it is, so it reports 0,
+ * and its [width], [height] and crop are those of the turned picture.
  */
 class CapturedStill(
     val jpeg: ByteArray,
     val width: Int,
     val height: Int,
-    /** How far the raw picture turns clockwise to be upright; agrees with the JPEG's EXIF orientation. */
+    /** How far the bytes turn clockwise to be upright, as their EXIF tag says; 0 for a still whose pixels were turned. */
     val rotationDegrees: Int,
     val cropLeft: Int,
     val cropTop: Int,
@@ -288,6 +292,9 @@ class CameraXFacade(
             analysis = analysisUseCase
             imageCapture = captureUseCase
             camera = bound
+            // A new binding starts on the camera's own focus: a lock taken on the last binding went with it, so the next shot may refocus.
+            focusLocked = false
+            lastFocusAtMillis = 0L
 
             val characteristics = bound.cameraInfo
             val maxZoom = characteristics.zoomState.value?.maxZoomRatio ?: 1f
@@ -533,17 +540,47 @@ class CameraXFacade(
                                 StillFocal.of(lens, shots.forTimestamp(image.imageInfo.timestamp), image.width, image.height)
                             }.getOrNull()
                         }
-                        CapturedStill(
-                            jpeg = ExifOrientation.ensure(bytes, rotation, context.cacheDir),
-                            width = image.width,
-                            height = image.height,
-                            rotationDegrees = rotation,
-                            cropLeft = crop.left,
-                            cropTop = crop.top,
-                            cropRight = crop.right,
-                            cropBottom = crop.bottom,
-                            focalOfLongEdge = focal,
-                        )
+                        // The still is stored upright: tagged with its rotation, or with its pixels turned. A still that could be made
+                        // neither way is a failed shot, reported so the person can take it again, never stored sideways.
+                        val oriented = ExifOrientation.ensure(bytes, rotation, context.cacheDir)
+                            ?: throw IllegalStateException("the still could not be turned upright")
+                        when (oriented) {
+                            is Oriented.Tagged -> CapturedStill(
+                                jpeg = oriented.jpeg,
+                                width = image.width,
+                                height = image.height,
+                                rotationDegrees = rotation,
+                                cropLeft = crop.left,
+                                cropTop = crop.top,
+                                cropRight = crop.right,
+                                cropBottom = crop.bottom,
+                                focalOfLongEdge = focal,
+                            )
+
+                            is Oriented.Turned -> {
+                                // The crop is turned with the pixels, so it stays on the page in the upright picture.
+                                val turned = ExifOrientation.turnRect(
+                                    crop.left,
+                                    crop.top,
+                                    crop.right,
+                                    crop.bottom,
+                                    rotation,
+                                    image.width,
+                                    image.height,
+                                )
+                                CapturedStill(
+                                    jpeg = oriented.jpeg,
+                                    width = oriented.width,
+                                    height = oriented.height,
+                                    rotationDegrees = 0,
+                                    cropLeft = turned[0],
+                                    cropTop = turned[1],
+                                    cropRight = turned[2],
+                                    cropBottom = turned[3],
+                                    focalOfLongEdge = focal,
+                                )
+                            }
+                        }
                     } catch (failure: Exception) {
                         // A still that cannot be read is a failed shot. Left unresumed, the shutter would wait for it
                         // for the rest of the session.

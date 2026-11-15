@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.home
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -11,6 +12,8 @@ import app.openscanner.core.model.HomeTileKind
 import app.openscanner.core.model.Ids
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -23,6 +26,12 @@ class HomeTileRepository(
     private val tiles: HomeTileDao,
     private val dispatchers: AppDispatchers,
 ) {
+    /**
+     * Every change to the order is a read of the positions followed by writes to them. One at a time: two pins at once would both take
+     * the position after the last tile, and a move read while another one writes would undo it.
+     */
+    private val order = Mutex()
+
     /** Every pinned tile in the order it sits on Home. */
     fun observeTiles(): Flow<List<HomeTile>> = tiles.observeAll().map { rows -> rows.mapNotNull(HomeTileEntity::toDomain) }
 
@@ -32,61 +41,52 @@ class HomeTileRepository(
     }
 
     /** Pins a target to the end of Home. Pinning something already pinned changes nothing. */
-    suspend fun pin(kind: HomeTileKind, targetId: String): OsResult<Unit> = withContext(dispatchers.io) {
-        if (targetId.isBlank()) return@withContext OsResult.failure(OsError.NotFound)
-        if (tiles.find(kind.storedName, targetId) != null) return@withContext OsResult.success(Unit)
-        runCatching {
-            tiles.insert(
-                HomeTileEntity(
-                    id = Ids.homeTile(),
-                    kind = kind.storedName,
-                    targetId = targetId,
-                    position = tiles.maxPosition() + 1,
-                ),
-            )
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_pin", it)) })
+    suspend fun pin(kind: HomeTileKind, targetId: String): OsResult<Unit> = order.withLock {
+        withContext(dispatchers.io) {
+            if (targetId.isBlank()) return@withContext OsResult.failure(OsError.NotFound)
+            if (tiles.find(kind.storedName, targetId) != null) return@withContext OsResult.success(Unit)
+            catchingUnlessCancelled {
+                // The highest position is read and the row written in one transaction (R14a-019), so two pins cannot share a place.
+                tiles.pinAtEnd(HomeTileEntity(id = Ids.homeTile(), kind = kind.storedName, targetId = targetId, position = 0))
+            }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_pin", it)) })
+        }
     }
 
     /** Takes a target off Home. Tiles after it move up so the positions stay in order. */
-    suspend fun unpin(kind: HomeTileKind, targetId: String): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            tiles.delete(kind.storedName, targetId)
-            renumber()
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_unpin", it)) })
+    suspend fun unpin(kind: HomeTileKind, targetId: String): OsResult<Unit> = order.withLock {
+        withContext(dispatchers.io) {
+            catchingUnlessCancelled {
+                // The delete and the closing of the gap are one transaction (R14a-019).
+                tiles.unpin(kind.storedName, targetId)
+            }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_unpin", it)) })
+        }
     }
 
     /**
      * Pins a target back at [position], the Undo of [unpin] (Milestone R, Y1): the tiles from there on move along one place.
      * Pinning something already pinned changes nothing.
      */
-    suspend fun pinAt(kind: HomeTileKind, targetId: String, position: Int): OsResult<Unit> = withContext(dispatchers.io) {
-        if (targetId.isBlank()) return@withContext OsResult.failure(OsError.NotFound)
-        if (tiles.find(kind.storedName, targetId) != null) return@withContext OsResult.success(Unit)
-        runCatching {
-            val rows = tiles.all()
-            val at = position.coerceIn(0, rows.size)
-            rows.drop(at).asReversed().forEach { row -> tiles.update(row.copy(position = row.position + 1)) }
-            tiles.insert(HomeTileEntity(id = Ids.homeTile(), kind = kind.storedName, targetId = targetId, position = at))
-            renumber()
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_pin", it)) })
+    suspend fun pinAt(kind: HomeTileKind, targetId: String, position: Int): OsResult<Unit> = order.withLock {
+        withContext(dispatchers.io) {
+            if (targetId.isBlank()) return@withContext OsResult.failure(OsError.NotFound)
+            if (tiles.find(kind.storedName, targetId) != null) return@withContext OsResult.success(Unit)
+            catchingUnlessCancelled {
+                // The shift of the later tiles and the insert are one transaction (R14a-019).
+                tiles.pinAt(HomeTileEntity(id = Ids.homeTile(), kind = kind.storedName, targetId = targetId, position = position), position)
+            }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_pin", it)) })
+        }
     }
 
     /** Moves one tile one place up (delta -1) or down (delta 1). A move past either end does nothing. */
-    suspend fun move(tileId: String, delta: Int): OsResult<Unit> = withContext(dispatchers.io) {
-        val rows = tiles.all()
-        val moved = HomeOrder.moved(rows.map { it.id }, tileId, delta) ?: return@withContext OsResult.success(Unit)
-        runCatching {
-            val byId = rows.associateBy { it.id }
-            moved.forEachIndexed { index, id ->
-                val row = byId.getValue(id)
-                if (row.position != index) tiles.update(row.copy(position = index))
-            }
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_move", it)) })
-    }
-
-    private suspend fun renumber() {
-        tiles.all().forEachIndexed { index, row ->
-            if (row.position != index) tiles.update(row.copy(position = index))
+    suspend fun move(tileId: String, delta: Int): OsResult<Unit> = order.withLock {
+        withContext(dispatchers.io) {
+            val rows = tiles.all()
+            val moved = HomeOrder.moved(rows.map { it.id }, tileId, delta) ?: return@withContext OsResult.success(Unit)
+            val row = rows.first { it.id == tileId }
+            catchingUnlessCancelled {
+                // Every position is rewritten in one transaction (R14a-019), so a failure part-way leaves no two tiles at one place.
+                tiles.move(row.kind, row.targetId, moved.indexOf(tileId))
+            }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_home_move", it)) })
         }
     }
 }

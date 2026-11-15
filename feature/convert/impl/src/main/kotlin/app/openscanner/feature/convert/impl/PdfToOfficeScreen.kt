@@ -4,6 +4,8 @@ package app.openscanner.feature.convert.impl
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,7 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.LocalDragOutSource
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.core.ui.rememberWorkbenchSheetState
@@ -67,20 +70,30 @@ fun PdfToOfficeContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val undoHost = LocalUndoHost.current
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onAction(PdfToOfficeAction.Picked(uri))
     }
-    // A save that fails removes the empty file the save dialog made under the chosen name.
-    val destination = remember(resolver) { SaveDestination(resolver) }
+    // A save that fails removes the empty file the save dialog made under the chosen name. Kept across a rotation, so a save that fails
+    // after one still removes its file.
+    val destination = rememberSaveable(resolver, saver = SaveDestination.saver(resolver)) { SaveDestination(resolver) }
     LaunchedEffect(state.phase) { destination.onPhase(state.phase) }
     // The file is created with the format's own type, so the launcher is made again when the format changes.
-    // The file the save made, as the system named it, for the Done card: the system may have changed the name (DF1-023).
-    val savedFile = remember { mutableStateOf<SavedFile?>(null) }
+    // The file the save made, as the system named it, for the Done card: the system may have changed the name (DF1-023). Kept across a rotation.
+    var savedName by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedFolder by rememberSaveable { mutableStateOf<String?>(null) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(state.format.mimeType)) { uri ->
         if (uri != null) {
-            destination.open(uri)?.let { stream ->
-                savedFile.value = SavedFile.of(resolver, uri)
+            val stream = destination.open(uri)
+            if (stream == null) {
+                // The provider would not open the file the dialog made: the person is told, rather than the tap doing nothing.
+                undoHost?.show(context.getString(R.string.os_feature_convert_impl_failure_write))
+            } else {
+                val saved = SavedFile.of(resolver, uri)
+                savedName = saved?.name
+                savedFolder = saved?.folder
                 onAction(PdfToOfficeAction.Save(stream))
             }
         }
@@ -141,8 +154,8 @@ fun PdfToOfficeContent(
             phase = state.phase,
             workingTitle = stringResource(R.string.os_feature_convert_impl_office_saving),
             // The Done card names the file as saved and its folder, and says "saved" only once (DF1-023).
-            doneTitle = savedFile.value?.name ?: stringResource(R.string.os_feature_convert_impl_office_done_title),
-            doneWhere = savedFile.value?.folder?.let { folder ->
+            doneTitle = savedName ?: stringResource(R.string.os_feature_convert_impl_office_done_title),
+            doneWhere = savedFolder?.let { folder ->
                 stringResource(R.string.os_feature_convert_impl_office_saved_in, folder)
             } ?: stringResource(R.string.os_feature_convert_impl_office_saved_elsewhere),
             fraction = progressFraction(state.progressDone, state.progressTotal),

@@ -179,7 +179,8 @@ sealed interface PdfPageImage {
  * One recognised word for the invisible text layer (FR-OCR-004).
  *
  * The boxes are in page-relative units, `[0, 1]` from the top-left, so an exporter can place the
- * text without knowing the page's pixel or point size.
+ * text without knowing the page's pixel or point size. The box is the word's upright extent on the page whatever way its text
+ * runs; [rotation] says which way that is.
  */
 data class PdfWord(
     val text: String,
@@ -189,6 +190,12 @@ data class PdfWord(
     val bottom: Float,
     /** 0-1; below a threshold an exporter may drop the word rather than write nonsense. */
     val confidence: Float = 1f,
+    /**
+     * The way the word's text runs, as a quarter turn clockwise on the page as shown: 0 left to right, 90 top to bottom, 180
+     * upside down (right to left), 270 bottom to top. The run is drawn along it, so selecting or searching a turned word
+     * highlights the word and not a sideways strip across it.
+     */
+    val rotation: Int = 0,
 )
 
 sealed interface PdfWriteResult {

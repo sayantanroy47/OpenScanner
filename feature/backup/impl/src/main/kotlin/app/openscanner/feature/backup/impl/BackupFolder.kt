@@ -28,6 +28,12 @@ interface BackupFolder {
 
     /** A stream that reads [id] back, to check it was stored whole; null when the provider will not open it. */
     fun open(id: String): InputStream?
+
+    /** Renames [id] to [name] and returns its id after (a provider may change it); null when the provider cannot rename. */
+    fun rename(id: String, name: String): String?
+
+    /** True when the provider says [id] can be renamed (R12b-012). */
+    fun supportsRename(id: String): Boolean
 }
 
 /** A folder picked with ACTION_OPEN_DOCUMENT_TREE, whose grant the picker persisted. */
@@ -74,6 +80,24 @@ class SafBackupFolder(
 
     override fun open(id: String): InputStream? =
         resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(treeUri, id))
+
+    override fun supportsRename(id: String): Boolean = runCatching {
+        resolver.query(
+            DocumentsContract.buildDocumentUriUsingTree(treeUri, id),
+            arrayOf(DocumentsContract.Document.COLUMN_FLAGS),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            cursor.moveToFirst() && !cursor.isNull(0) &&
+                (cursor.getInt(0) and DocumentsContract.Document.FLAG_SUPPORTS_RENAME) != 0
+        } ?: false
+    }.getOrDefault(false)
+
+    override fun rename(id: String, name: String): String? = runCatching {
+        DocumentsContract.renameDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(treeUri, id), name)
+            ?.let(DocumentsContract::getDocumentId)
+    }.getOrNull()
 
     companion object {
         /** A plain binary type, so no provider adds an extension of its own to the name. */

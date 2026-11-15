@@ -1072,6 +1072,58 @@ class PdfViewerViewModelTest {
     }
 
     @Test
+    fun a_remembered_password_is_kept_when_the_file_cannot_be_read_for_another_reason() = runTest(dispatcher) {
+        val library = FakeLibrary().apply { passwords["document:doc-1"] = "open-sesame" }
+        val model = viewModel(engine = FakeEngine(refuse = PdfOpenFailure.UNREADABLE), library = library)
+        advanceUntilIdle()
+
+        // The password was not refused, so it is still remembered; the file is said to be unreadable, not asked for a password.
+        assertThat(library.passwords).containsExactly("document:doc-1", "open-sesame")
+        assertThat(model.state.value.failure).isEqualTo(ViewerFailure.UNREADABLE)
+    }
+
+    @Test
+    fun a_refused_fill_save_then_leave_without_saving_closes_the_document_once_and_writes_nothing() = runTest(dispatcher) {
+        val pdf = FakeFormPdf(widgets = listOf(textField(1, "Name")))
+        val model = viewModel(engine = FakeEngine(document = pdf))
+        advanceUntilIdle()
+        model.onAction(PdfViewerAction.FillSign(FillSignAction.Activate(true)))
+        model.onAction(PdfViewerAction.FillSign(FillSignAction.Focus(1)))
+        model.onAction(PdfViewerAction.FillSign(FillSignAction.Draft("x")))
+        advanceUntilIdle()
+        pdf.failSaves = true
+
+        val answers = mutableListOf<Boolean>()
+        // The first Back tries the save: it is refused, so the screen stays and says so.
+        model.onAction(PdfViewerAction.LeaveFillSign { answers += it })
+        advanceUntilIdle()
+        assertThat(answers).isEqualTo(listOf(false))
+        assertThat(model.state.value.fillNotice).isEqualTo(FillNotice.NOT_SAVED)
+        assertThat(model.state.value.fillLeaveOpen).isFalse()
+
+        // The second Back asks what to do, with the sheet.
+        model.onAction(PdfViewerAction.LeaveFillSign { answers += it })
+        advanceUntilIdle()
+        assertThat(answers).isEqualTo(listOf(false, false))
+        assertThat(model.state.value.fillLeaveOpen).isTrue()
+
+        // Leave without saving: the screen is told to go, the sheet closes, and the document is closed here, once.
+        var left = 0
+        model.onAction(PdfViewerAction.LeaveFillWithoutSaving { left++ })
+        advanceUntilIdle()
+        assertThat(left).isEqualTo(1)
+        assertThat(model.state.value.fillLeaveOpen).isFalse()
+        assertThat(pdf.closes).isEqualTo(1)
+
+        // The screen goes. Saving is allowed again, so a save at teardown would be visible: none happens, and the document is not closed again.
+        pdf.failSaves = false
+        model.onCleared()
+        advanceUntilIdle()
+        assertThat(pdf.closes).isEqualTo(1)
+        assertThat(pdf.saves).isEqualTo(0)
+    }
+
+    @Test
     fun a_long_press_selects_the_word_under_the_finger() = runTest(dispatcher) {
         val model = viewModel(engine = FakeEngine(FakeDocument(text = mapOf(0 to "hello world"))))
         advanceUntilIdle()

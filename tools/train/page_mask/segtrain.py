@@ -134,6 +134,27 @@ def second_sheet(x, mfull, p, rate, gen):
     return x
 
 
+def photometric(x, rate, gen):
+    """S8: on a share of frames, a random gamma, contrast and brightness, a light blur and sensor noise, on the GPU. The pool's
+    frames were drawn once, so without this every pass shows the network the same pixels."""
+    b = x.shape[0]
+    dev = x.device
+    pick = (torch.rand(b, 1, 1, 1, generator=gen, device=dev) < rate).float()
+    u = (x + 1) / 2
+    gamma = torch.exp((torch.rand(b, 1, 1, 1, generator=gen, device=dev) * 2 - 1) * 0.5)
+    contrast = 0.6 + torch.rand(b, 1, 1, 1, generator=gen, device=dev) * 0.8
+    shift = (torch.rand(b, 1, 1, 1, generator=gen, device=dev) * 2 - 1) * 0.15
+    v = (u.clamp(1e-4, 1) ** gamma - 0.5) * contrast + 0.5 + shift
+    k = torch.tensor([1.0, 4.0, 6.0, 4.0, 1.0], device=dev)
+    k = (k[:, None] * k[None, :]) / 256.0
+    blurred = F.conv2d(F.pad(v, (2, 2, 2, 2), mode="replicate"), k.view(1, 1, 5, 5))
+    soft = (torch.rand(b, 1, 1, 1, generator=gen, device=dev) < 0.3).float()
+    v = soft * blurred + (1 - soft) * v
+    v = v + torch.randn(v.shape, generator=gen, device=dev) * torch.rand(b, 1, 1, 1, generator=gen, device=dev) * 0.04
+    y = v.clamp(0, 1) * 2 - 1
+    return pick * y + (1 - pick) * x
+
+
 def gaussian_target(coords, heat):
     sigma = 1.6 * heat / 48
     b = coords.shape[0]
@@ -182,6 +203,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--size", type=int, default=256)
     ap.add_argument("--lite", action="store_true")
+    ap.add_argument("--aug", type=float, default=0.0, help="S8: share of frames given extra light, contrast, blur and noise")
     a = ap.parse_args()
     torch.manual_seed(a.seed)
     dev = "cuda"
@@ -215,6 +237,8 @@ def main():
                 cc = torch.gather(cc, 1, idx.unsqueeze(2).expand(-1, 4, 2))
                 c = cc.reshape(-1, 8) * (p > 0).float().view(-1, 1)
             mt = F.avg_pool2d(mfull, 2)
+            if a.aug > 0:
+                x = photometric(x, a.aug, gen)
         with torch.autocast("cuda", dtype=torch.float16):
             co, pr, logits, mk = net(x)
         co, pr, logits, mk = co.float(), pr.float(), logits.float(), mk.float()

@@ -77,16 +77,8 @@ class FillLoupeTest {
 
     @Test
     fun `a region in the middle of the page is a square of the loupe's size centred on the point`() {
-        // Letter page, 612 by 792 points, at 1 pixel a point on screen: rendered at 2.5 pixels a point.
-        val tile = LoupeRegion.tileFor(
-            page = 2,
-            pointX = 300f,
-            pointY = 400f,
-            pageWidthPt = 612f,
-            pageHeightPt = 792f,
-            pixelsPerPoint = 1f,
-            diameterPx = 120,
-        )
+        // At 1 pixel a point on screen the region is rendered at 2.5 pixels a point.
+        val tile = LoupeRegion.tileFor(page = 2, pointX = 300f, pointY = 400f, pixelsPerPoint = 1f, diameterPx = 120)
         assertThat(tile.page).isEqualTo(2)
         assertThat(tile.scale).isEqualTo(2.5f)
         assertThat(tile.width).isEqualTo(120)
@@ -97,26 +89,48 @@ class FillLoupeTest {
     }
 
     @Test
-    fun `a point near the top or left edge keeps the square inside the page`() {
-        val tile = LoupeRegion.tileFor(0, pointX = 2f, pointY = 1f, pageWidthPt = 612f, pageHeightPt = 792f, pixelsPerPoint = 1f, diameterPx = 120)
-        assertThat(tile.left).isEqualTo(0)
-        assertThat(tile.top).isEqualTo(0)
-    }
-
-    @Test
-    fun `a point near the bottom or right edge keeps the square inside the page`() {
-        val tile = LoupeRegion.tileFor(0, pointX = 611f, pointY = 791f, pageWidthPt = 612f, pageHeightPt = 792f, pixelsPerPoint = 1f, diameterPx = 120)
-        // The page is 1530 by 1980 pixels at this scale: the square's last pixel is the page's last.
-        assertThat(tile.left).isEqualTo(1530 - 120)
-        assertThat(tile.top).isEqualTo(1980 - 120)
-    }
-
-    @Test
-    fun `a page smaller than the loupe at this scale still gives a square in its corner`() {
-        val tile = LoupeRegion.tileFor(0, pointX = 5f, pointY = 5f, pageWidthPt = 20f, pageHeightPt = 20f, pixelsPerPoint = 1f, diameterPx = 120)
-        assertThat(tile.left).isEqualTo(0)
-        assertThat(tile.top).isEqualTo(0)
+    fun `near the top left corner the square is still centred on the point, so the point is the loupe's centre`() {
+        // The point is at 5 pixels from the page's corner at this scale: the square runs past the page, whose far side is white.
+        val tile = LoupeRegion.tileFor(page = 0, pointX = 2f, pointY = 2f, pixelsPerPoint = 1f, diameterPx = 120)
+        assertThat(tile.left).isEqualTo(-55)
+        assertThat(tile.top).isEqualTo(-55)
         assertThat(tile.width).isEqualTo(120)
+        // The centre of the square is the point: left + half the diameter is the point at render scale.
+        assertThat(tile.left + 60).isEqualTo(5)
+        assertThat(tile.top + 60).isEqualTo(5)
+    }
+
+    @Test
+    fun `near the bottom right corner the square is still centred on the point`() {
+        // 610 by 790 points is 2 points from the page's far edges: at 2.5 pixels a point, 1525 and 1975 pixels.
+        val tile = LoupeRegion.tileFor(page = 0, pointX = 610f, pointY = 790f, pixelsPerPoint = 1f, diameterPx = 120)
+        assertThat(tile.left).isEqualTo(1465)
+        assertThat(tile.top).isEqualTo(1915)
+        assertThat(tile.left + 60).isEqualTo(1525)
+        assertThat(tile.top + 60).isEqualTo(1975)
+    }
+
+    @Test
+    fun `on a left edge the point is the loupe's centre even though the square reaches past the page`() {
+        val tile = LoupeRegion.tileFor(page = 0, pointX = 0f, pointY = 300f, pixelsPerPoint = 1f, diameterPx = 120)
+        assertThat(tile.left).isEqualTo(-60)
+        assertThat(tile.left + 60).isEqualTo(0)
+        assertThat(tile.top).isEqualTo(690)
+    }
+
+    @Test
+    fun `on a bottom edge the point is the loupe's centre even though the square reaches past the page`() {
+        // 792 points is the page's bottom edge: at 2.5 pixels a point, 1980 pixels.
+        val tile = LoupeRegion.tileFor(page = 0, pointX = 300f, pointY = 792f, pixelsPerPoint = 1f, diameterPx = 120)
+        assertThat(tile.top).isEqualTo(1920)
+        assertThat(tile.top + 60).isEqualTo(1980)
+    }
+
+    @Test
+    fun `a bigger screen scale draws the region at a bigger render scale`() {
+        val tile = LoupeRegion.tileFor(page = 0, pointX = 100f, pointY = 100f, pixelsPerPoint = 2f, diameterPx = 100)
+        assertThat(tile.scale).isEqualTo(5f)
+        assertThat(tile.left).isEqualTo(500 - 50)
     }
 
     // ---- placement -------------------------------------------------------------------------------------------------------
@@ -134,12 +148,5 @@ class FillLoupeTest {
     @Test
     fun `a loupe that just fits above the finger stays above it`() {
         assertThat(loupeOrigin(fingerX = 100f, fingerY = 136f, diameterPx = 120, gapPx = 16)).isEqualTo(40 to 0)
-    }
-
-    @Test
-    fun `a bigger screen scale draws the region at a bigger render scale`() {
-        val tile = LoupeRegion.tileFor(0, pointX = 100f, pointY = 100f, pageWidthPt = 612f, pageHeightPt = 792f, pixelsPerPoint = 2f, diameterPx = 100)
-        assertThat(tile.scale).isEqualTo(5f)
-        assertThat(tile.left).isEqualTo(500 - 50)
     }
 }

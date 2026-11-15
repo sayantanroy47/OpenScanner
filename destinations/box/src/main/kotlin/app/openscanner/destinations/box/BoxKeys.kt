@@ -59,6 +59,9 @@ object BoxReasons {
     /** Box does not accept the name. Not retried: the name needs changing. */
     const val NAME_REFUSED = "box_name_refused"
 
+    /** The file is over the account's per-file size limit (Box's file_size_limit_exceeded). Not retried: the file must be smaller. */
+    const val FILE_TOO_LARGE = "box_file_too_large"
+
     /** A file of the same name appeared while the upload was being prepared. The next attempt looks again. */
     const val CONFLICT = "box_conflict"
 

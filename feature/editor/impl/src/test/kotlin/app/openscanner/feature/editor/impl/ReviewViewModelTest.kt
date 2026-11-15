@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
@@ -150,9 +151,11 @@ class ReviewViewModelTest {
         id: DocumentId,
         start: PageId?,
         renderer: PageRenderer = this.renderer,
+        handle: SavedStateHandle = SavedStateHandle(),
     ): ReviewViewModel = ReviewViewModel(
         documentId = id,
         startPageId = start,
+        handle = handle,
         repository = repository,
         renderer = renderer,
         operations = PageOperations(repository),
@@ -214,6 +217,35 @@ class ReviewViewModelTest {
         assertThat(state.currentPage?.id).isEqualTo(retaken)
         assertThat(state.originalPath).isEqualTo(original.absolutePath)
         assertThat(state.quad).isEqualTo(found)
+    }
+
+    @Test
+    fun a_crop_being_dragged_comes_back_on_its_page_after_the_process_dies() = runTest {
+        val (id, pages) = document(1)
+        val handle = SavedStateHandle()
+        val first = viewModel(id, pages[0], handle = handle)
+        first.onAction(ReviewAction.EnterCrop)
+        val dragged = Quad(Point(0.3f, 0.2f), Point(0.7f, 0.2f), Point(0.7f, 0.8f), Point(0.3f, 0.8f))
+        first.onAction(ReviewAction.SetQuad(dragged))
+
+        // The process is killed and the screen is made again over the same saved state (R02-012).
+        val second = viewModel(id, pages[0], handle = handle)
+
+        assertThat(second.uiState.value.mode).isEqualTo(ReviewMode.CROP)
+        assertThat(second.uiState.value.quad).isEqualTo(dragged)
+    }
+
+    @Test
+    fun a_crop_that_was_left_is_not_put_back() = runTest {
+        val (id, pages) = document(1)
+        val handle = SavedStateHandle()
+        val first = viewModel(id, pages[0], handle = handle)
+        first.onAction(ReviewAction.EnterCrop)
+        first.onAction(ReviewAction.CancelCrop)
+
+        val second = viewModel(id, pages[0], handle = handle)
+
+        assertThat(second.uiState.value.mode).isEqualTo(ReviewMode.RESULT)
     }
 
     @Test
@@ -385,6 +417,104 @@ class ReviewViewModelTest {
 
         assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(captured)
         assertThat(repository.page(pages[1])!!.recipe.quad).isEqualTo(byHand)
+    }
+
+    @Test
+    fun auto_crop_again_onto_a_far_outline_has_the_automatic_turn_judged_again_and_keeps_a_turn_the_person_made() = runTest {
+        // R02-007: the same rule as a crop drawn by hand (S5-007). The model's turn was for the old outline.
+        val (id, pages) = document(2)
+        repository.updateRecipe(
+            pages[0],
+            repository.page(pages[0])!!.recipe.copy(rotation = 90, rotationSource = RotationSource.AUTO, orientationChecked = true),
+        )
+        repository.updateRecipe(
+            pages[1],
+            repository.page(pages[1])!!.recipe.copy(rotation = 90, rotationSource = RotationSource.USER, orientationChecked = true),
+        )
+        detection = Detection(moved, 0.9f, DetectionSource.ML)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.AutoCropUntouched)
+
+        val automatic = repository.page(pages[0])!!.recipe
+        assertThat(automatic.quad).isEqualTo(moved)
+        assertThat(automatic.rotation).isEqualTo(0)
+        assertThat(automatic.orientationChecked).isFalse()
+        val chosen = repository.page(pages[1])!!.recipe
+        assertThat(chosen.quad).isEqualTo(moved)
+        assertThat(chosen.rotation).isEqualTo(90)
+    }
+
+    @Test
+    fun a_page_picked_in_check_the_crops_opens_straight_in_the_crop_editor() = runTest {
+        // R02-013: "Tap a page to adjust it" lands on that page's corners, not on its result one tap away from them.
+        val (id, pages) = document(3)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.ShowCropCheck(true))
+
+        vm.onAction(ReviewAction.CropPage(2))
+
+        val shown = vm.uiState.value
+        assertThat(shown.cropCheckOpen).isFalse()
+        assertThat(shown.currentPage!!.id).isEqualTo(pages[2])
+        assertThat(shown.isCropping).isTrue()
+        assertThat(shown.quad).isEqualTo(captured)
+        assertThat(shown.edgesSearched).isTrue()
+    }
+
+    @Test
+    fun auto_crop_again_says_it_is_running_only_while_it_runs() = runTest {
+        val (id, pages) = document(2)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.AutoCropUntouched)
+
+        assertThat(vm.uiState.value.cropCheckRunning).isFalse()
+        assertThat(vm.uiState.value.cropCheckFound).isEqualTo(2)
+    }
+
+    @Test
+    fun the_crop_counts_as_changed_only_while_its_corners_differ_from_the_stored_crop() = runTest {
+        // R02-004: Back asks before dropping a crop only when there is something to drop.
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+
+        vm.onAction(ReviewAction.EnterCrop)
+        assertThat(vm.uiState.value.cropChanged).isFalse()
+
+        vm.onAction(ReviewAction.SetQuad(moved))
+        assertThat(vm.uiState.value.cropChanged).isTrue()
+
+        // Keep, the sheet's safe answer, is the editor's Done.
+        vm.onAction(ReviewAction.CommitCrop)
+        assertThat(vm.uiState.value.cropChanged).isFalse()
+        assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(moved)
+    }
+
+    @Test
+    fun discarding_a_changed_crop_puts_the_stored_one_back() = runTest {
+        val (id, pages) = document(1)
+        val vm = viewModel(id, pages[0])
+        vm.onAction(ReviewAction.EnterCrop)
+        vm.onAction(ReviewAction.SetQuad(moved))
+
+        vm.onAction(ReviewAction.CancelCrop)
+
+        assertThat(vm.uiState.value.isCropping).isFalse()
+        assertThat(vm.uiState.value.quad).isEqualTo(captured)
+        assertThat(repository.page(pages[0])!!.recipe.quad).isEqualTo(captured)
+    }
+
+    @Test
+    fun recropping_a_little_keeps_the_automatic_turn() {
+        val recipe = Recipe(quad = captured, capturedQuad = captured, rotation = 90, orientationChecked = true)
+        val nudged = Quad(Point(0.12f, 0.1f), Point(0.9f, 0.1f), Point(0.9f, 0.9f), Point(0.1f, 0.9f))
+
+        val next = recropped(recipe, nudged)
+
+        assertThat(next.quad).isEqualTo(nudged)
+        assertThat(next.rotation).isEqualTo(90)
+        assertThat(next.orientationChecked).isTrue()
     }
 
     @Test

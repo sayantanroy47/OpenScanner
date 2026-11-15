@@ -272,6 +272,8 @@
     <string name="os_feature_pagetools_impl_error_workbench_dpi">The resolution must be between 72 and 600 dpi.</string>
     <string name="os_feature_pagetools_impl_error_workbench_render">A page could not be drawn.</string>
     <string name="os_feature_pagetools_impl_error_workbench_images">The images could not be read.</string>
+    <string name="os_feature_pagetools_impl_error_workbench_no_images">The chosen pages have no images to extract. Nothing was saved.</string>
+    <string name="os_feature_pagetools_impl_error_workbench_images_undecodable">The images on the chosen pages could not be decoded. Nothing was saved.</string>
     <string name="os_feature_pagetools_impl_error_workbench_not_classified">Find the blank pages first, then remove or split at them.</string>
     <string name="os_feature_pagetools_impl_error_workbench_nothing_to_split">There is no break page to split at.</string>
     <string name="os_feature_pagetools_impl_error_workbench_separators">Separator sheets need the barcode reader, which is not available on this device.</string>
@@ -407,7 +409,12 @@
     <string name="os_feature_pagetools_impl_workbench_discard">Discard changes</string>
     <string name="os_feature_pagetools_impl_workbench_stamps_header">Stamps</string>
     <string name="os_feature_pagetools_impl_workbench_watermark_header">Watermark</string>
+    <string name="os_feature_pagetools_impl_expert_measuring">Measuring the size</string>
     <string name="os_feature_pagetools_impl_workbench_zip_done">The pages are unchanged. The ZIP holds their pictures.</string>
+    <plurals name="os_feature_pagetools_impl_workbench_zip_done_skipped">
+        <item quantity="one">The pages are unchanged. The ZIP holds their pictures, except %1$d that could not be decoded.</item>
+        <item quantity="other">The pages are unchanged. The ZIP holds their pictures, except %1$d that could not be decoded.</item>
+    </plurals>
     <string name="os_feature_pagetools_impl_organize_pick_up">Pick up page</string>
     <string name="os_feature_pagetools_impl_error_stopped">Stopped. Nothing was changed.</string>
     <string name="os_feature_pagetools_impl_workbench_footer_switch">Page numbers in the footer</string>

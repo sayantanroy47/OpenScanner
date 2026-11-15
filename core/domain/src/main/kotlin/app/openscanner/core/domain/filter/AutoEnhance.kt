@@ -323,7 +323,8 @@ object AutoEnhance {
         // contrast and no empty middle - the probe showed one being thresholded without it.
         stats.contrast > BINARY_CONTRAST &&
             stats.midToneFraction < MAX_MID_TONES_FOR_BINARY &&
-            stats.inkFraction < MAX_INK_FOR_BINARY -> {
+            stats.inkFraction < MAX_INK_FOR_BINARY &&
+            stats.litInk < MAX_LIT_INK_FOR_BINARY -> {
             FilterIds.BLACK_AND_WHITE
         }
 
@@ -361,8 +362,12 @@ object AutoEnhance {
     fun enhanceFor(stats: Stats, colourful: Boolean = false, strip: Boolean = false): Enhancement =
         Enhancement(filterId = filterFor(stats, colourful, strip), adjustments = adjustmentsFor(stats))
 
-    /** True when a page of [width] by [height] is longer than any sheet of paper: legal paper is 1.65 times as long as it is wide. */
-    fun isStrip(width: Int, height: Int): Boolean = max(width, height) >= RECEIPT_SHAPE * min(width, height)
+    /**
+     * True when an upright page of [width] by [height] is taller than any sheet of paper: legal paper is 1.65 times as long as it
+     * is wide. Only a tall strip counts: the filter runs after the page's turn, so an upright receipt is tall, while a wide one is a
+     * leaflet, a cheque or two pages side by side (R4 F1: 3 wide DocUNet pages, among them a card insert, were made Receipts).
+     */
+    fun isStrip(width: Int, height: Int): Boolean = height >= RECEIPT_SHAPE * width
 
     data class Enhancement(val filterId: String, val adjustments: Adjustments) {
         fun asFilterRef(strength: Float = 1f): FilterRef = FilterRef(id = filterId, strength = strength)
@@ -423,6 +428,13 @@ object AutoEnhance {
     private const val PAPER_LEVEL = 190
     private const val BINARY_CONTRAST = 200f
     private const val MAX_INK_FOR_BINARY = 0.35f
+
+    /**
+     * Above this share of ink against its own lighting the page is a picture, not print: 4 of 200 grey Open Images photographs
+     * (0.087 to 0.126) were thresholded to black and white (R4 F1). A dense text page can measure more (DocUNet photographs: median
+     * 0.039, 95th percentile 0.097) and then gets Magic Color, which keeps its print; a photograph made black and white is lost.
+     */
+    private const val MAX_LIT_INK_FOR_BINARY = 0.08f
 
     /** Above this much mid-tone content the page is not text on paper. */
     private const val MAX_MID_TONES_FOR_BINARY = 0.18f

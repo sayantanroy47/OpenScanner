@@ -184,8 +184,8 @@ class AppLockSettingsViewModelTest {
         vm.onAction(AppLockSettingsAction.Submit)
         type(newPin)
         vm.onAction(AppLockSettingsAction.Submit)
-        eventually { state().panel == SettingsPanel.Verify(SensitiveChange.ChangePin) }
-        assertEquals(SettingsPanel.Verify(SensitiveChange.ChangePin), state().panel)
+        eventually { state().panel == SettingsPanel.Verify(SensitiveChange.ChangePin, message = PinMessage.CheckExpired) }
+        assertEquals(SettingsPanel.Verify(SensitiveChange.ChangePin, message = PinMessage.CheckExpired), state().panel)
     }
 
     @Test

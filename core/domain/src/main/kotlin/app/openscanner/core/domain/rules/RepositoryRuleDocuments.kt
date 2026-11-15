@@ -85,6 +85,8 @@ class RepositoryRuleDocuments(
 
     override suspend fun folders(): Set<FolderId> = folderRepo.observeAll().first().map { it.id }.toSet()
 
+    override suspend fun liveTags(): Set<TagId> = tagRepo.observeAll().first().map { it.id }.toSet()
+
     // The writes below throw when the repository refuses them (a folder deleted since the plan, a database error). The engine then
     // leaves the entry PENDING, so the log does not claim a change that never happened (A11e).
     override suspend fun setFolder(id: DocumentId, folder: FolderId?) {

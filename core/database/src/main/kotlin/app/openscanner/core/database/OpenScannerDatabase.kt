@@ -223,11 +223,12 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * after this one may move [VERSION] without both.
          */
         /**
+         * Schema 31: an index on `ai_change.createdAt` for the AI history's newest-first list (R14c-017, see MigrationSchema31.kt).
          * Schema 30: no table change; the stored subtitles and the zero letterhead hashes are cleared (see MigrationSchema30.kt).
          * Schema 29: the PDF copy link, the import hash, the export size, the stored sort keys and the upload queue's foreign key
          * (the 2026-10-29 review, see MigrationSchema29.kt). Schema 28 was the automations (Milestone R, R.7).
          */
-        const val VERSION: Int = 30
+        const val VERSION: Int = 31
 
         const val NAME: String = "openscanner.db"
 
@@ -314,6 +315,8 @@ object DatabaseFactory {
                 MIGRATION_28_29,
                 // 29 -> 30 (A14-X, A9e-022): clears the stored subtitles and the zero letterhead hashes. See MigrationSchema30.kt.
                 MIGRATION_29_30,
+                // 30 -> 31 (R14c-017): the AI history's `ai_change.createdAt` index. See MigrationSchema31.kt.
+                MIGRATION_30_31,
             )
             .fallbackToDestructiveMigrationFrom(
                 // `dropAllTables = true`: Room 3 asks whether the fallback may drop *all* tables or only

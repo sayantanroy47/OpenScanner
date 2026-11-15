@@ -153,7 +153,7 @@ private fun CommentFilters(ui: AnnotateUi, authors: List<String>, onAction: (Pdf
         )
         FILTER_STATUSES.forEach { status ->
             OsChip(
-                text = stringResource(statusLabelResource(status)),
+                text = stringResource(filterLabelResource(status)),
                 selected = status in ui.commentStatuses,
                 onClick = {
                     val statuses = toggleStatus(ui.commentStatuses, status)
@@ -390,8 +390,15 @@ private fun CommentThread.holds(annotation: PdfAnnotation?): Boolean {
     return annotation.id == root.id || replies.any { it.id == annotation.id }
 }
 
-/** The statuses the filter offers: every review status but none, the state of a comment nobody has reviewed. */
-internal val FILTER_STATUSES: List<ReviewStatus> = ReviewStatus.entries.filter { it != ReviewStatus.NONE }
+/**
+ * The statuses the filter offers: every review status, the state of a comment nobody has reviewed too, so the list can show the
+ * comments still open (R07a-013).
+ */
+internal val FILTER_STATUSES: List<ReviewStatus> = ReviewStatus.entries.toList()
+
+/** The words the status filter names a status by: an unreviewed comment is "Unreviewed" there, where a thread's own status reads "No status". */
+internal fun filterLabelResource(status: ReviewStatus): Int =
+    if (status == ReviewStatus.NONE) ViewerR.string.os_feature_viewer_impl_annotate_filter_unreviewed else statusLabelResource(status)
 
 /** The statuses a thread can be set to, in the order its actions show them. */
 private val STATUS_CHOICES: List<ReviewStatus> = listOf(

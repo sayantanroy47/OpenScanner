@@ -139,6 +139,64 @@ class RestoreSwapTest {
     }
 
     @Test
+    fun `a format 2 restore brings only the settings a backup may carry, and the opened pictures wait to be sealed`() {
+        put(File(layout.settings, "appearance.json"), "old look")
+        put(File(layout.settings, "security.json"), "old lock")
+        put(File(layout.stagedSettings, "appearance.json"), "new look")
+        put(File(layout.stagedSettings, "naming.json"), "new naming")
+        // A crafted backup cannot bring the lock's settings: the swap moves only the allowed names (R12b-010).
+        put(File(layout.stagedSettings, "security.json"), "lock off")
+        put(File(layout.stagedSealed, "signatures/s1.png"), "picture")
+        swap.markPending()
+
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.APPLIED)
+
+        assertThat(File(layout.settings, "appearance.json").readText()).isEqualTo("new look")
+        assertThat(File(layout.settings, "naming.json").readText()).isEqualTo("new naming")
+        assertThat(File(layout.settings, "security.json").readText()).isEqualTo("old lock")
+        assertThat(File(layout.sealing, "signatures/s1.png").readText()).isEqualTo("picture")
+        assertThat(layout.staging.exists()).isFalse()
+    }
+
+    @Test
+    fun `a rolled back restore puts the replaced settings back and removes the ones this phone did not have`() {
+        put(File(layout.settings, "appearance.json"), "old look")
+        put(File(layout.stagedSettings, "appearance.json"), "new look")
+        put(File(layout.stagedSettings, "naming.json"), "new naming")
+        swap.markPending()
+        swap.applyIfAny()
+        repeat(RestoreSwap.MAX_UNCONFIRMED_STARTS) { swap.applyIfAny() }
+
+        assertThat(swap.applyIfAny()).isEqualTo(RestoreOutcome.ROLLED_BACK)
+
+        assertThat(File(layout.settings, "appearance.json").readText()).isEqualTo("old look")
+        assertThat(File(layout.settings, "naming.json").exists()).isFalse()
+    }
+
+    @Test
+    fun `opened pictures of a restore that was rolled back are deleted, not sealed`() {
+        put(File(layout.sealing, "signatures/s1.png"), "picture")
+        val content = RecordingContent()
+
+        RestoredSecrets.finish(layout, RestoreOutcome.ROLLED_BACK, content)
+
+        assertThat(layout.sealing.exists()).isFalse()
+        assertThat(content.put).isEmpty()
+    }
+
+    /** Records what would be sealed; nothing here needs a Keystore. */
+    private class RecordingContent : SealedContent {
+        val put = mutableListOf<String>()
+        override fun openBarcode(stored: String, id: String): String = stored
+        override suspend fun signaturePicture(assetId: String): ByteArray? = null
+        override fun isBarcodeSealed(stored: String, id: String): Boolean = true
+        override fun sealBarcode(plain: String, id: String): String = plain
+        override fun putSignature(assetId: String, png: ByteArray) {
+            put += assetId
+        }
+    }
+
+    @Test
     fun `a swap interrupted after the old library moved aside finishes at the next start`() {
         swap.markPending()
         // What a crash part way leaves: the old library already in the rollback, the journal at the second step.

@@ -69,6 +69,21 @@ class DueDateFinderTest {
     }
 
     @Test
+    fun an_invoice_date_beside_a_due_date_on_one_line_is_not_a_due_date() {
+        val found = find(page("Invoice date: 05.10.2026 Due date: 04.11.2026"))
+
+        assertThat(found.map { it.date }).containsExactly(LocalDate.of(2026, 11, 4))
+        assertThat(found.single().kind).isEqualTo(DueKind.DUE)
+    }
+
+    @Test
+    fun a_kind_word_before_one_date_does_not_make_the_next_date_on_the_line_that_kind() {
+        val found = find(page("Valid until 01.01.2030, issued 01.01.2020"))
+
+        assertThat(found.map { it.date }).containsExactly(LocalDate.of(2030, 1, 1))
+    }
+
+    @Test
     fun a_line_about_a_birth_is_never_a_due_date() {
         assertThat(find(page("Born 12.03.1980, payment due 17.10.2026"))).isEmpty()
         assertThat(find(page("Date of birth: 12 March 1980 valid until 2030"))).isEmpty()

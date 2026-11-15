@@ -36,6 +36,12 @@ interface RecipeDocuments {
 
     /** The most recent live documents, newest first, for "Run on…" opened with no documents chosen (R.7). */
     suspend fun recent(limit: Int): List<Document>
+
+    /**
+     * Gives back the copies [sourceFor] made for run [runId] when the run was never recorded, so they do not wait for the weekly
+     * sweep. A recorded run gives them back itself when it ends; nothing is given back here for it.
+     */
+    suspend fun release(runId: String) {}
 }
 
 /** [RecipeDocuments] over the app's document repository. */
@@ -53,6 +59,8 @@ class RepositoryRecipeDocuments(
     override suspend fun sourceFor(id: DocumentId, runId: String): File? = runSources.sourceFor(id, runId)
 
     override suspend fun recent(limit: Int): List<Document> = repository.observeRecent(limit).first()
+
+    override suspend fun release(runId: String) = runSources.release(runId)
 }
 
 /**

@@ -38,7 +38,7 @@ class MuPdfRemoveImagesDeviceTest {
         grey = InstrumentationRegistry.getInstrumentation().context.assets.open("gray64.jpg").use { it.readBytes() }
     }
 
-    private fun scanPdf(name: String, pages: Int): File {
+    private suspend fun scanPdf(name: String, pages: Int): File {
         val target = File(folder, name)
         val page = PdfPageImage.Jpeg(bytes = grey, widthPx = 64, heightPx = 64, widthPt = 612f, heightPt = 792f, components = 1)
         assertIs<PdfWriteResult.Written>(exporter.write(target.absolutePath, title = name, pages = List(pages) { page }))

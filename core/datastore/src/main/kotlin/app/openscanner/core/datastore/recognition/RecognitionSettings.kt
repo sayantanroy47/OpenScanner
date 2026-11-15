@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.datastore.recognition
 
+import app.openscanner.core.datastore.ValidatedSettings
 import kotlinx.serialization.Serializable
 
 /**
@@ -50,7 +51,15 @@ data class RecognitionSettings(
      * battery is not low. New scans are read at once either way: this is only the catching up.
      */
     val backfillWhileCharging: Boolean = true,
-) {
+) : ValidatedSettings<RecognitionSettings> {
+    /**
+     * The language list with no repeat or blank tag, and no more than [MAX_LANGUAGES] (R12a-010). The board enforces the bound when
+     * the person chooses, but a restored or edited file can hold more, which would download more recognisers than the bound allows.
+     */
+    override fun validated(): RecognitionSettings = copy(
+        languageTags = languageTags.filter { it.isNotBlank() }.distinct().take(MAX_LANGUAGES),
+    )
+
     companion object {
         val Default = RecognitionSettings()
 

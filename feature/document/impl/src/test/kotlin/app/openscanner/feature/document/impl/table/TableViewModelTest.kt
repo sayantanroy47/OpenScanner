@@ -226,4 +226,33 @@ class TableViewModelTest {
         assertThat(vm.uiState.value.empty).isTrue()
         assertThat(vm.uiState.value.table).isNull()
     }
+
+    @Test
+    fun a_deleted_row_comes_back_with_its_text_when_undone_and_the_page_keeps_it() = runTest {
+        val (vm, id) = viewModel()
+        vm.onAction(TableAction.Select(CellRef(1, 0)))
+
+        vm.onAction(TableAction.DeleteRow)
+        assertThat(vm.uiState.value.table!!.grid()).isEqualTo(listOf(listOf("Item", "Qty")))
+        assertThat(vm.uiState.value.undoable).isTrue()
+
+        vm.onAction(TableAction.Undo)
+
+        assertThat(vm.uiState.value.table!!.grid()).isEqualTo(listOf(listOf("Item", "Qty"), listOf("Cable", "3")))
+        assertThat(vm.uiState.value.undoable).isFalse()
+        assertThat(tables.tablesOf(repository.page(id)!!)!!.tables.single().grid())
+            .isEqualTo(listOf(listOf("Item", "Qty"), listOf("Cable", "3")))
+    }
+
+    @Test
+    fun an_add_or_an_edit_after_a_delete_leaves_nothing_to_undo() = runTest {
+        val (vm, _) = viewModel()
+        vm.onAction(TableAction.Select(CellRef(0, 0)))
+        vm.onAction(TableAction.DeleteColumn)
+        assertThat(vm.uiState.value.undoable).isTrue()
+
+        vm.onAction(TableAction.AddRowBelow)
+
+        assertThat(vm.uiState.value.undoable).isFalse()
+    }
 }

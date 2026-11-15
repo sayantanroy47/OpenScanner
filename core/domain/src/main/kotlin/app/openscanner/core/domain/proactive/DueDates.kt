@@ -47,8 +47,9 @@ object DueDateFinder {
         for (page in pages.sortedBy { it.pageIndex }) {
             for (line in linesOf(page)) {
                 if (BIRTH.containsMatchIn(line.text)) continue
-                val (kind, keywordAt) = kindOf(line.text) ?: continue
-                for (found in DateParser.find(line.text, locale, today)) {
+                val dates = DateParser.find(line.text, locale, today)
+                for ((index, found) in dates.withIndex()) {
+                    val (kind, keywordAt) = kindOf(line.text, dates, index) ?: continue
                     val box = line.boxOf(found.start, found.end) ?: continue
                     val parsed = DateParser.parseWhole(found.literal, locale, today) == found.date
                     if (!parsed || !Grounding.literalAt(page.text, box, found.literal)) continue
@@ -73,11 +74,27 @@ object DueDateFinder {
         return best.values.sortedWith(compareBy<DueCandidate>({ it.date }, { it.kind.ordinal }))
     }
 
-    /** The kind a line names and where its word starts, or null when the line names none. */
+    /** The kind a text names and where its word starts, or null when the text names none. */
     private fun kindOf(text: String): Pair<DueKind, Int>? {
         for (kind in PRIORITY) {
             val match = PATTERNS.getValue(kind).find(text) ?: continue
             return kind to match.range.first
+        }
+        return null
+    }
+
+    /**
+     * The kind of the date at [index] of a line, and where its word starts. A word belongs to the date it is written beside: the words
+     * before the date, from the previous date on (`Invoice date 05.10.2026 Due date 04.11.2026`, where `Due` is the second date's), and
+     * failing that, the words after it when it is the line's last date (`04.11.2026 (due)`). A date with neither is not a due date:
+     * the line's other date must not lend it its word.
+     */
+    private fun kindOf(text: String, dates: List<DateParser.Found>, index: Int): Pair<DueKind, Int>? {
+        val date = dates[index]
+        val from = dates.getOrNull(index - 1)?.end ?: 0
+        kindOf(text.substring(from, date.start))?.let { (kind, at) -> return kind to from + at }
+        if (index == dates.lastIndex) {
+            kindOf(text.substring(date.end))?.let { (kind, at) -> return kind to date.end + at }
         }
         return null
     }

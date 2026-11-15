@@ -638,6 +638,47 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun trashing_a_chosen_card_takes_it_out_of_the_choice() = runTest {
+        val a = document("A", 1)
+        val b = document("B", 1)
+        val viewModel = viewModel()
+
+        viewModel.onAction(LibraryAction.ToggleSelected(a))
+        viewModel.onAction(LibraryAction.ToggleSelected(b))
+        viewModel.onAction(LibraryAction.TrashDocument(a))
+        yield()
+
+        assertThat(repository.document(a)!!.isTrashed).isTrue()
+        assertThat(viewModel.state.value.selected).containsExactly(b)
+    }
+
+    @Test
+    fun changing_the_sort_clears_the_choice_because_the_new_order_may_not_show_it() = runTest {
+        row("beta", size = 10)
+        row("Alpha", size = 30)
+        val viewModel = viewModel()
+        viewModel.onAction(LibraryAction.ToggleSelected(DocumentId("beta")))
+        yield()
+
+        viewModel.onAction(LibraryAction.ChangeSort(LibrarySort(SortKey.SIZE, descending = true)))
+        yield()
+
+        assertThat(viewModel.state.value.selected).isEmpty()
+        assertThat(viewModel.state.value.selecting).isFalse()
+    }
+
+    @Test
+    fun a_tag_that_cannot_be_made_says_so_and_no_tag_appears() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.onAction(LibraryAction.CreateTag("   "))
+        yield()
+
+        assertThat(viewModel.state.value.tags).isEmpty()
+        assertThat(viewModel.state.value.notice?.kind).isEqualTo(NoticeKind.FAILED)
+    }
+
+    @Test
     fun an_empty_library_says_so_and_a_filter_that_matches_nothing_does_not() = runTest {
         val viewModel = viewModel()
         yield()

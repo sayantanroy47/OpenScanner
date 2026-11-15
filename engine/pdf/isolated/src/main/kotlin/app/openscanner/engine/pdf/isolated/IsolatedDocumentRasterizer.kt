@@ -74,8 +74,11 @@ class IsolatedDocumentRasterizer(
      * Keeps one worker document open for the whole of [block], so a loop over pages is one open and one close rather than one a
      * page. A file the worker cannot open renders every page as null, as [render] does.
      */
-    override suspend fun <T> withPages(file: File, block: suspend (PageRenderer) -> T): T =
-        withOpenDocument(file) { document ->
+    override suspend fun <T> withPages(file: File, block: suspend (PageRenderer) -> T): T = withPages(file, null, block)
+
+    /** As [withPages], for a file opened with [password] (R10c-011). */
+    override suspend fun <T> withPages(file: File, password: String?, block: suspend (PageRenderer) -> T): T =
+        withOpenDocument(file, password) { document ->
             val lock = Mutex()
             block(PageRenderer { index, dpi, maxLongEdgePx -> drawOn(document, lock) { drawPage(it, index, dpi, maxLongEdgePx) } })
         }
@@ -113,6 +116,8 @@ class IsolatedDocumentRasterizer(
     private suspend fun drawPage(document: PdfDocument, index: Int, dpi: Int, maxLongEdgePx: Int): RasterizedPage? =
         answerOrNull<RasterizedPage> {
             val frame = frameOf(document, index, dpi, maxLongEdgePx) ?: return@answerOrNull null
+            // The page's size comes from the file, so a hostile one must not allocate its picture here: the same cap as the RGB path.
+            if (frame.widthPx.toLong() * frame.heightPx * ARGB_BYTES_PER_PIXEL > MAX_RGB_BYTES) return@answerOrNull null
             val bitmap = Bitmap.createBitmap(frame.widthPx, frame.heightPx, Bitmap.Config.ARGB_8888)
             try {
                 val drawn = forEachTile(document, index, frame) { tile, left, top ->
@@ -171,9 +176,9 @@ class IsolatedDocumentRasterizer(
      * [block] ends. Opened on the rasterizer's dispatcher and not cancellable while it opens: a cancel as it returns would drop the
      * opened document unclosed.
      */
-    private suspend fun <T> withOpenDocument(file: File, block: suspend (PdfDocument?) -> T): T {
+    private suspend fun <T> withOpenDocument(file: File, password: String? = null, block: suspend (PdfDocument?) -> T): T {
         val document = try {
-            withContext(dispatcher + NonCancellable) { engine.open(PdfSource.FilePath(file)) }
+            withContext(dispatcher + NonCancellable) { engine.open(PdfSource.FilePath(file), password) }
         } catch (refused: PdfOpenException) {
             null
         }
@@ -209,6 +214,9 @@ class IsolatedDocumentRasterizer(
         const val MAX_RGB_BYTES: Long = 256L * 1024 * 1024
 
         private const val POINTS_PER_INCH = 72f
+
+        /** Bytes a pixel takes in the ARGB bitmap a JPEG page is drawn into. */
+        private const val ARGB_BYTES_PER_PIXEL: Long = 4L
 
         /**
          * Runs [draw] and answers null when the worker was lost during it: a lost worker is the same as a page that cannot be drawn.

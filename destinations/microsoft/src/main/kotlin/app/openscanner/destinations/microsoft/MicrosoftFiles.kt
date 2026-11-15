@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.net.URI
+import kotlin.random.Random
 
 /**
  * Where a file goes: a drive's root, and the folder under it.
@@ -61,7 +62,9 @@ internal class MicrosoftFiles(
         require(chunkBytes > 0 && chunkBytes % CHUNK_GRANULE == 0) { "Microsoft takes chunks in multiples of 320 KiB" }
     }
 
-    suspend fun upload(request: UploadRequest, location: MicrosoftLocation): UploadResult {
+    suspend fun upload(original: UploadRequest, location: MicrosoftLocation): UploadResult {
+        // OneDrive and SharePoint refuse some characters in a name (a colon, say): the file is written under the storable form of it.
+        val request = original.copy(displayName = storableName(original.displayName))
         val file = request.file
         if (!file.isFile) return UploadResult.Failed(MicrosoftReasons.FILE_MISSING)
         val total = file.length()
@@ -397,11 +400,12 @@ internal class MicrosoftFiles(
         if (this is UploadResult.Partial) copy(resumeToken = contentHash + SESSION_SEPARATOR + resumeToken) else this
 
     /**
-     * Waits before a transfer's next try inside the attempt: 1 s, 2 s, 4 s, capped, so a busy service is given a moment instead of the
-     * same request again straight away.
+     * Waits before a transfer's next try inside the attempt: 1 s, 2 s, 4 s, capped, plus up to half of that again at random, so a busy
+     * service is given a moment and this app's retries do not all arrive together at the same instant.
      */
     private suspend fun backoff(failures: Int) {
-        delay(minOf(RETRY_CAP_MILLIS, RETRY_BASE_MILLIS shl (failures - 1).coerceIn(0, MAX_BACKOFF_SHIFT)))
+        val base = RETRY_BASE_MILLIS shl (failures - 1).coerceIn(0, MAX_BACKOFF_SHIFT)
+        delay(minOf(RETRY_CAP_MILLIS, base + Random.nextLong(0L, base / 2 + 1)))
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -469,6 +473,20 @@ internal class MicrosoftFiles(
         const val RETRY_BASE_MILLIS = 1_000L
         const val RETRY_CAP_MILLIS = 16_000L
         private const val MAX_BACKOFF_SHIFT = 10
+
+        /** The characters OneDrive and SharePoint refuse in a file name, as Graph's naming rules list them. */
+        private const val UNSTORABLE_CHARS = "\"*:<>?/\\|"
+
+        /**
+         * [name] with each character OneDrive refuses replaced by `-`, and no trailing dot or space (which it also refuses). A name that
+         * is left empty is "Scan". Without this a document titled "Invoice: March" fails every send with a refusal.
+         */
+        internal fun storableName(name: String): String {
+            val cleaned = buildString {
+                for (c in name) append(if (c in UNSTORABLE_CHARS || c.isISOControl()) '-' else c)
+            }
+            return cleaned.trimEnd(' ', '.').ifEmpty { "Scan" }
+        }
 
         /** Separates a resume token's content hash from the session address. A hex hash never contains it. */
         private const val SESSION_SEPARATOR = "|"

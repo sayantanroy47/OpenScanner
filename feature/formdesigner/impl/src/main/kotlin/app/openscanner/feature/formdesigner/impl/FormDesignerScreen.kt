@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.IntOffset
 import app.openscanner.engine.pdf.form.PdfFormField
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.A4_ASPECT
 import app.openscanner.core.designsystem.component.ConfirmSheet
@@ -108,6 +110,8 @@ fun FormDesignerScreen(
         extras = documentId.asFormDesignerExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Leaving the screen keeps the unsaved changes in the working copy, so a process the system kills afterwards does not lose them (R11b-012).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onAction(FormDesignerAction.KeepDraft) }
     val resolver = LocalContext.current.contentResolver
     val exportName = stringResource(R.string.os_feature_formdesigner_impl_export_name)
     val title = stringResource(R.string.os_feature_formdesigner_impl_tool_title)
@@ -141,14 +145,16 @@ fun FormDesignerScreen(
     BackHandler(enabled = state.sheet != DesignSheet.NONE) { viewModel.onAction(FormDesignerAction.CloseSheet) }
 
     // Leaving with unsaved edits asks first: the edits are only in the open document, so leaving drops them.
+    // A change in the panel that is not applied yet is an edit too: Back would drop it without a word otherwise (R11b-002).
+    val leaveWithEdits =
+        state.status == DesignerStatus.READY && (state.dirty || state.hasUnappliedChange()) && state.sheet == DesignSheet.NONE
     val leave: () -> Unit = {
-        if (state.dirty) {
+        if (leaveWithEdits) {
             confirmLeave = true
         } else {
             onBack()
         }
     }
-    val leaveWithEdits = state.status == DesignerStatus.READY && state.dirty && state.sheet == DesignSheet.NONE
     BackHandler(enabled = leaveWithEdits) { confirmLeave = true }
 
     if (confirmDiscard) {
@@ -175,10 +181,18 @@ fun FormDesignerScreen(
         )
     }
     if (confirmLeave) {
+        // Only an unapplied panel change is at stake: the saved fields are unchanged, so the sheet names the panel change instead.
+        val onlyPanel = !state.dirty
         ConfirmSheet(
-            title = stringResource(R.string.os_feature_formdesigner_impl_discard_title),
-            consequence = stringResource(R.string.os_feature_formdesigner_impl_discard_body),
-            confirmLabel = stringResource(R.string.os_feature_formdesigner_impl_action_discard),
+            title = stringResource(
+                if (onlyPanel) R.string.os_feature_formdesigner_impl_unapplied_title else R.string.os_feature_formdesigner_impl_discard_title,
+            ),
+            consequence = stringResource(
+                if (onlyPanel) R.string.os_feature_formdesigner_impl_unapplied_body else R.string.os_feature_formdesigner_impl_discard_body,
+            ),
+            confirmLabel = stringResource(
+                if (onlyPanel) R.string.os_feature_formdesigner_impl_action_drop_change else R.string.os_feature_formdesigner_impl_action_discard,
+            ),
             keepLabel = stringResource(R.string.os_feature_formdesigner_impl_keep_editing),
             onConfirm = {
                 confirmLeave = false
@@ -735,6 +749,8 @@ private fun noticeText(notice: DesignNotice): String = when (notice) {
     DesignNotice.ExportFailed -> stringResource(R.string.os_feature_formdesigner_impl_notice_export_failed)
     DesignNotice.OrderSaved -> stringResource(R.string.os_feature_formdesigner_impl_notice_order_saved)
     DesignNotice.NothingFound -> stringResource(R.string.os_feature_formdesigner_impl_notice_nothing_found)
+    DesignNotice.DraftRestored -> stringResource(R.string.os_feature_formdesigner_impl_notice_draft_restored)
+    DesignNotice.DraftDropped -> stringResource(R.string.os_feature_formdesigner_impl_notice_draft_dropped)
     is DesignNotice.Failed -> stringResource(errorRes(notice.reasonKey))
 }
 

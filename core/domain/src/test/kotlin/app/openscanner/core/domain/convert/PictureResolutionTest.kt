@@ -60,4 +60,29 @@ class PictureResolutionTest {
         assertThat(withResolution(webp, 300).toList()).isEqualTo(webp.toList())
         assertThat(withResolution(png(), 0).toList()).isEqualTo(png().toList())
     }
+
+    /** A renderer of one A2 page (420 x 594 mm, 23.39 inches on its long side) that draws to the size asked and the cap given. */
+    private val a2 = app.openscanner.engine.pdf.RgbPageRenderer { _, dpi, maxLongEdgePx ->
+        val long = 23.386f * dpi
+        val scale = if (maxLongEdgePx > 0 && long > maxLongEdgePx) maxLongEdgePx / long else 1f
+        val height = Math.round(long * scale)
+        val width = Math.round(16.535f * dpi * scale)
+        app.openscanner.engine.pdf.RgbPage(width, height, ByteArray(width * height * 3))
+    }
+
+    @Test
+    fun a_page_cut_down_to_the_long_side_cap_is_tagged_with_the_resolution_it_was_drawn_at() = kotlinx.coroutines.test.runTest {
+        // 300 DPI asks for 7016 px; the cap draws 6000, which is 256.6 DPI. Tagged 300, the drawing printed 15 % short of A2. The same
+        // at a tenth of the size, so the test holds no 70 MB page: 30 DPI asks for 702 px, a cap of 600 draws it at 25.7 DPI.
+        val drawn = a2.renderRgb(0, 30, 600)!!
+
+        assertThat(drawnDpi(a2, 0, 30, 600, drawn)).isIn(25..26)
+    }
+
+    @Test
+    fun a_page_under_the_cap_keeps_the_resolution_it_was_asked_for() = kotlinx.coroutines.test.runTest {
+        val drawn = a2.renderRgb(0, 20, 600)!!
+
+        assertThat(drawnDpi(a2, 0, 20, 600, drawn)).isEqualTo(20)
+    }
 }

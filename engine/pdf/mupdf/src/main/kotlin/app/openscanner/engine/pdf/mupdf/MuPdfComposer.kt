@@ -81,6 +81,19 @@ class MuPdfComposer(
                 composition.onPage?.invoke(pageIndex + 1, composition.pages.size)
             }
 
+            // The outline comes with the pages, as an assembly writes it (R06a-010): its page indexes are already the output's. One that
+            // names a page the output does not have is left out rather than failing the whole job.
+            val bookmarks = composition.bookmarks.filter { it.pageIndex in composition.pages.indices }
+            if (bookmarks.isNotEmpty()) {
+                val titles = bookmarks.map { it.title }.toTypedArray()
+                val layout = IntArray(bookmarks.size * 2)
+                bookmarks.forEachIndexed { index, bookmark ->
+                    layout[2 * index] = bookmark.pageIndex
+                    layout[2 * index + 1] = bookmark.depth
+                }
+                check(NativePdfEdit.setBookmarks(session, output, titles, layout) == 0) { NativePdfEdit.lastError(session) }
+            }
+
             val protection = PdfEncryption.NONE
             check(
                 NativePdfEdit.save(
@@ -126,29 +139,41 @@ class MuPdfComposer(
                 else -> if (document < 0) return@withContext PdfImageExtraction.Failed(REASON_UNREADABLE)
             }
             var count = 0
+            var skipped = 0
             for (page in pages) {
                 ensureActive()
                 val listed = NativePdfEdit.listImages(session, document, page)
                 if (listed < 0) return@withContext PdfImageExtraction.Failed(REASON_UNREADABLE)
                 for (index in 0 until listed) {
-                    val bytes = NativePdfEdit.imageBytes(session, index)
-                        ?: return@withContext PdfImageExtraction.Failed(REASON_UNREADABLE)
+                    ensureActive()
+                    // A stream that is a whole JPEG or JPEG 2000 file is written as it is stored, so it keeps its quality. Any other
+                    // stream (Flate, LZW, CCITT, a chain of filters) is decoded and written as a PNG, because its stored bytes are no
+                    // image file a viewer opens (R10a-009). One that cannot be decoded (a stencil mask, an image over the size limit)
+                    // is counted as skipped, so the result can say so.
+                    val filter = NativePdfEdit.imageFilter(session, index)
+                    val stored = filter == FILTER_JPEG || filter == FILTER_JPEG2000
+                    val bytes = if (stored) NativePdfEdit.imageBytes(session, index) else NativePdfEdit.imagePng(session, index)
+                    if (bytes == null) {
+                        skipped++
+                        continue
+                    }
                     val geometry = NativePdfEdit.imageGeometry(session, index)
                     sink(
                         ExtractedImage(
                             page = page,
                             index = index,
-                            filter = NativePdfEdit.imageFilter(session, index),
+                            filter = filter,
                             widthPx = geometry[0],
                             heightPx = geometry[1],
                             bitsPerComponent = geometry[2],
                             bytes = bytes,
+                            png = !stored,
                         ),
                     )
                     count++
                 }
             }
-            PdfImageExtraction.Extracted(count)
+            PdfImageExtraction.Extracted(count, skipped)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (throwable: Throwable) {
@@ -237,6 +262,7 @@ class MuPdfComposer(
             digest.update("${page.widthPt}x${page.heightPt}:${page.pieces};".toByteArray(Charsets.UTF_8))
             digest.update(page.content)
         }
+        composition.bookmarks.forEach { digest.update("${it.title}@${it.pageIndex}/${it.depth};".toByteArray(Charsets.UTF_8)) }
         return digest.digest().copyOf(ID_BYTES)
     }
 
@@ -248,6 +274,8 @@ class MuPdfComposer(
 
     private companion object {
         const val ID_BYTES = 16
+        const val FILTER_JPEG = "DCTDecode"
+        const val FILTER_JPEG2000 = "JPXDecode"
         const val REASON_ENGINE = "pdf_engine_unavailable"
         const val REASON_UNREADABLE = "pdf_unreadable"
         const val REASON_READ = "pdf_image_read_failed"

@@ -391,7 +391,14 @@ internal class BoxClient(
             is Step.Ok -> listed.value
             is Step.Stop -> return listed.result
         }
-        return finishSession(resume.session, resume.partSize, request, total, parts)
+        val result = finishSession(resume.session, resume.partSize, request, total, parts)
+        // Box fixes a session's name when the session is made. A name taken since then makes the commit fail (409), and this session
+        // cannot write the file under the name chosen for this attempt, so it is abandoned and the file starts again.
+        return if (result is UploadResult.Retry && result.reasonKey == BoxReasons.CONFLICT) {
+            UploadResult.Retry(BoxReasons.SESSION_EXPIRED)
+        } else {
+            result
+        }
     }
 
     private suspend fun finishSession(
@@ -641,7 +648,8 @@ internal class BoxClient(
             code == "storage_limit_exceeded" || reply.code == HTTP_INSUFFICIENT_STORAGE ->
                 UploadResult.Failed(BoxReasons.STORAGE_FULL)
 
-            code == "item_name_invalid" -> UploadResult.Failed(BoxReasons.NAME_REFUSED)
+            code == "item_name_invalid" || code == "item_name_too_long" -> UploadResult.Failed(BoxReasons.NAME_REFUSED)
+            code == "file_size_limit_exceeded" -> UploadResult.Failed(BoxReasons.FILE_TOO_LARGE)
             reply.code == HTTP_TOO_MANY_REQUESTS -> UploadResult.Retry(BoxReasons.RATE_LIMITED, retryAfter)
             reply.code == HTTP_CONFLICT -> UploadResult.Retry(BoxReasons.CONFLICT)
             reply.code >= HTTP_SERVER_ERROR -> UploadResult.Retry(BoxReasons.UNAVAILABLE, retryAfter)

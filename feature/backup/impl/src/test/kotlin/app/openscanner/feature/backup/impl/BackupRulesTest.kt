@@ -9,6 +9,17 @@ import java.time.ZoneOffset
 /** Which backups a folder keeps, what a backup is called, and the passphrase hint (FR-SND-013). */
 class BackupRulesTest {
     @Test
+    fun `a backup being written has a name that is not a backup's, and only the app's partial names are swept`() {
+        val partial = BackupRetention.partialName("OpenScanner-2026-11-14.osbackup")
+        assertThat(BackupRetention.isBackupName(partial)).isFalse()
+        assertThat(BackupRetention.isPartialName(partial)).isTrue()
+        assertThat(BackupRetention.isPartialName("OpenScanner-2026-11-14 (1).osbackup.partial")).isTrue()
+        assertThat(BackupRetention.isPartialName("holiday.osbackup.partial")).isFalse()
+        assertThat(BackupRetention.finalName(partial)).isEqualTo("OpenScanner-2026-11-14.osbackup")
+        assertThat(BackupRetention.toDelete(List(7) { BackupFile("$it", partial, it.toLong()) })).isEmpty()
+    }
+
+    @Test
     fun `a folder keeps the newest five backups and deletes the rest`() {
         val backups = (1..8).map { day -> BackupFile("id$day", "OpenScanner-2026-10-0$day.osbackup", lastModified = day * 1000L) }
         val deleted = BackupRetention.toDelete(backups.shuffled())

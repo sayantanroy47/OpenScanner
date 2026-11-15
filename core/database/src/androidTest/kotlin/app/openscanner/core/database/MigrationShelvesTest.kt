@@ -5,6 +5,7 @@ import androidx.room3.testing.MigrationTestHelper
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -29,7 +30,7 @@ class MigrationShelvesTest {
     )
 
     @Test
-    fun migrate11To12KeepsEveryDocumentAndAddsTheShelfTables() {
+    fun migrate11To12KeepsEveryDocumentAndAddsTheShelfTables() = runTest {
         val before = helper.createDatabase(20)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
@@ -38,7 +39,7 @@ class MigrationShelvesTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(21, true, MIGRATION_20_21)
+        val after = helper.runMigrationsAndValidate(21, listOf(MIGRATION_20_21))
 
         after.prepare("SELECT title, sensitive, barcodeFormat FROM document WHERE id = 'card1'").use { row ->
             assertTrue(row.step())
@@ -55,7 +56,7 @@ class MigrationShelvesTest {
     }
 
     @Test
-    fun removingADocumentLeavesTheKitLineEmptyAndKeepsTheLine() {
+    fun removingADocumentLeavesTheKitLineEmptyAndKeepsTheLine() = runTest {
         val before = helper.createDatabase(20)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
@@ -63,7 +64,7 @@ class MigrationShelvesTest {
                 "VALUES ('d1', 'SCAN', 'Passport', 'passport', NULL, 2, 10, 0, NULL, 'passport', 'IDLE', 1, 2, NULL, 0, NULL)",
         )
         before.close()
-        val migrated = helper.runMigrationsAndValidate(21, true, MIGRATION_20_21)
+        val migrated = helper.runMigrationsAndValidate(21, listOf(MIGRATION_20_21))
         migrated.execSQL("INSERT INTO kit (id, name, template, sizeCapBytes, createdAt, updatedAt) VALUES ('k1', 'Visa', NULL, NULL, 1, 1)")
         migrated.execSQL(
             "INSERT INTO kit_item (id, kitId, label, templateKey, documentId, position, capBytes) " +
@@ -79,7 +80,7 @@ class MigrationShelvesTest {
     }
 
     @Test
-    fun aDeletedNoteStaysInTheTableUntilItIsPurged() {
+    fun aDeletedNoteStaysInTheTableUntilItIsPurged() = runTest {
         val before = helper.createDatabase(20)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
@@ -87,7 +88,7 @@ class MigrationShelvesTest {
                 "VALUES ('d3', 'SCAN', 'Letter', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 2, NULL, 0, NULL)",
         )
         before.close()
-        val migrated = helper.runMigrationsAndValidate(21, true, MIGRATION_20_21)
+        val migrated = helper.runMigrationsAndValidate(21, listOf(MIGRATION_20_21))
         migrated.execSQL(
             "INSERT INTO document_note (id, documentId, kind, body, audioPath, durationMs, createdAt, updatedAt, deletedAt) " +
                 "VALUES ('n1', 'd3', 'TEXT', 'words', NULL, NULL, 1, 1, 50)",
@@ -100,7 +101,7 @@ class MigrationShelvesTest {
     }
 
     @Test
-    fun aPersonAssignmentGoesWithItsPersonAndKeepsItsDocument() {
+    fun aPersonAssignmentGoesWithItsPersonAndKeepsItsDocument() = runTest {
         val before = helper.createDatabase(20)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
@@ -108,7 +109,7 @@ class MigrationShelvesTest {
                 "VALUES ('d2', 'SCAN', 'Car insurance', 'document', NULL, 1, 10, 0, NULL, 'document', 'IDLE', 1, 2, NULL, 0, NULL)",
         )
         before.close()
-        val migrated = helper.runMigrationsAndValidate(21, true, MIGRATION_20_21)
+        val migrated = helper.runMigrationsAndValidate(21, listOf(MIGRATION_20_21))
         migrated.execSQL("INSERT INTO person (id, kind, name, createdAt, updatedAt) VALUES ('p1', 'vehicle', 'Car', 1, 1)")
         migrated.execSQL("INSERT INTO document_person (documentId, personId, expiresAt, createdAt) VALUES ('d2', 'p1', 99, 1)")
         migrated.execSQL("DELETE FROM person WHERE id = 'p1'")

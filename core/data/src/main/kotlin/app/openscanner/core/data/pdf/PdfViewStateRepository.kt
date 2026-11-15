@@ -8,6 +8,8 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfViewMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
@@ -21,6 +23,12 @@ class PdfViewStateRepository(
     private val dispatchers: AppDispatchers,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
+    /**
+     * The two setters read the row, then write it back with their own field. Without this lock a trim change between the other setter's
+     * read and write is lost (R14b): both run on the IO dispatcher, so they can interleave.
+     */
+    private val writes = Mutex()
+
     fun observeViewMode(id: DocumentId): Flow<PdfViewMode> =
         dao.observe(id.value).map { row -> row?.let { PdfViewMode.fromName(it.viewMode) } ?: PdfViewMode.DEFAULT }
 
@@ -30,9 +38,11 @@ class PdfViewStateRepository(
 
     suspend fun setViewMode(id: DocumentId, mode: PdfViewMode) {
         withContext(dispatchers.io) {
-            // The trim flag is kept when the mode changes: the two are set separately and share one row.
-            val trim = dao.get(id.value)?.trimMargins ?: false
-            dao.upsert(PdfViewStateEntity(documentId = id.value, viewMode = mode.name, updatedAt = now(), trimMargins = trim))
+            writes.withLock {
+                // The trim flag is kept when the mode changes: the two are set separately and share one row.
+                val trim = dao.get(id.value)?.trimMargins ?: false
+                dao.upsert(PdfViewStateEntity(documentId = id.value, viewMode = mode.name, updatedAt = now(), trimMargins = trim))
+            }
         }
     }
 
@@ -43,9 +53,11 @@ class PdfViewStateRepository(
 
     suspend fun setTrimMargins(id: DocumentId, trim: Boolean) {
         withContext(dispatchers.io) {
-            val current = dao.get(id.value)
-            val mode = current?.viewMode ?: PdfViewMode.DEFAULT.name
-            dao.upsert(PdfViewStateEntity(documentId = id.value, viewMode = mode, updatedAt = now(), trimMargins = trim))
+            writes.withLock {
+                val current = dao.get(id.value)
+                val mode = current?.viewMode ?: PdfViewMode.DEFAULT.name
+                dao.upsert(PdfViewStateEntity(documentId = id.value, viewMode = mode, updatedAt = now(), trimMargins = trim))
+            }
         }
     }
 }

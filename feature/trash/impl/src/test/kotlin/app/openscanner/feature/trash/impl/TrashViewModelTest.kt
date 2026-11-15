@@ -194,4 +194,25 @@ class TrashViewModelTest {
         assertThat(viewModel.state.value.notice!!.kind).isEqualTo(TrashNotice.Kind.DELETE_FAILED)
         assertThat(viewModel.state.value.entries).hasSize(1)
     }
+
+    @Test
+    fun `an empty Trash that fails part-way says how many went, not that nothing did`() = runTest {
+        trashedDocument("Tenancy letter")
+        trash.add(TrashKinds.RULE, ownerRef = "r1", title = "Receipts to Money", payload = "{}")
+        // The document goes first; the delete of the rule's row then fails, so the empty stops with one thing removed.
+        val refusing = object : TrashItemDao by items {
+            override suspend fun delete(id: String): Int = throw IOException("No space left on device")
+        }
+        val viewModel = TrashViewModel(TrashRepository(refusing, repository, emptySet(), dispatchers, now = { 1_000L }))
+        backgroundScope.launch { viewModel.state.collect { } }
+        yield()
+
+        viewModel.onAction(TrashAction.AskEmpty)
+        viewModel.onAction(TrashAction.Confirm)
+        yield()
+
+        assertThat(viewModel.state.value.notice!!.kind).isEqualTo(TrashNotice.Kind.EMPTIED)
+        assertThat(viewModel.state.value.notice!!.count).isEqualTo(1)
+        assertThat(viewModel.state.value.entries).hasSize(1)
+    }
 }

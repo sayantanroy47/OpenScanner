@@ -79,7 +79,8 @@ internal fun PeopleContent(
         pendingAdd = null
     }
 
-    var kind by remember { mutableStateOf(PersonKind.PERSON) }
+    // Saved with the name, so a rotation does not reset the kind chosen for the entity being added.
+    var kind by rememberSaveable { mutableStateOf(PersonKind.PERSON) }
     var choosingKind by remember { mutableStateOf(false) }
     OsWorkbenchListFrame(
         title = stringResource(R.string.os_feature_shelves_impl_people_title),

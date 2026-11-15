@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -401,6 +402,22 @@ fun CropEditorSurface(
             }
         }
 
+        // The system's back gesture starts at the side edges of the screen, and a page that fills the photograph puts two corners
+        // there: a drag inward from such a corner was taken as Back, which left the crop editor and dropped the crop (R02-001).
+        // A box the size of the grab area sits on each corner and keeps the edge's gesture off it (four boxes stay inside the
+        // 200 dp an edge may exclude). The boxes take no touches, so the drag still reaches the surface.
+        if (bitmap != null) {
+            quad.points.forEach { point ->
+                val centre = viewport.toScreen(point)
+                Box(
+                    Modifier
+                        .offset { IntOffset((centre.x - handleTouchPx / 2f).roundToInt(), (centre.y - handleTouchPx / 2f).roundToInt()) }
+                        .size(HANDLE_TOUCH_TARGET)
+                        .systemGestureExclusion(),
+                )
+            }
+        }
+
         if (activeHandle != CropHandle.NONE && activeHandle != CropHandle.BODY) {
             CropLoupe(
                 imagePath = imagePath,
@@ -493,6 +510,10 @@ private fun CropLoupe(
     // half the picture: a window wider than the picture would make the bounds below cross, and coerceIn throws on that.
     val halfWidth = ((sizePx / LOUPE_MAGNIFICATION / viewport.width) / 2f).coerceAtMost(0.5f)
     val halfHeight = ((sizePx / LOUPE_MAGNIFICATION / viewport.height) / 2f).coerceAtMost(0.5f)
+    // The window is kept inside the picture, so near an edge it is not centred on the handle: the crosshair is drawn where the
+    // handle is in the window. Drawn at the lens's centre, it pointed up to half a lens away from a corner on the picture's edge
+    // (a page that fills the photograph, Full, Expand), and the person lined the corner up on the wrong spot (R02-002).
+    val window = loupeWindow(focus, halfWidth, halfHeight)
     var picture by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(region, focus) {
         val source = region ?: return@LaunchedEffect
@@ -500,10 +521,10 @@ private fun CropLoupe(
         // so the picture shown is the latest focus, not a queue of stale ones (a region decode cannot be stopped once begun).
         picture = withContext(loupeDecodes) {
             source.decode(
-                left = (focus.x - halfWidth).coerceIn(0f, 1f - 2 * halfWidth),
-                top = (focus.y - halfHeight).coerceIn(0f, 1f - 2 * halfHeight),
-                right = (focus.x + halfWidth).coerceIn(2 * halfWidth, 1f),
-                bottom = (focus.y + halfHeight).coerceIn(2 * halfHeight, 1f),
+                left = window.left,
+                top = window.top,
+                right = window.right,
+                bottom = window.bottom,
                 // The lens's own size: at half of it the decoder sampled the region down by two and the lens enlarged it again,
                 // so the corner it exists to show was soft.
                 targetPx = sizePx.roundToInt(),
@@ -518,12 +539,11 @@ private fun CropLoupe(
     Box(
         Modifier
             .offset {
+                // A box smaller than the lens (a split screen on its side) gave coerceIn an empty range, which throws: the
+                // first drag of a corner ended the app. The lens then sits at the box's start.
                 IntOffset(
-                    x.coerceIn(0f, boxSize.width - sizePx).roundToInt(),
-                    y.coerceIn(
-                        0f,
-                        boxSize.height - sizePx,
-                    ).roundToInt(),
+                    x.coerceIn(0f, (boxSize.width - sizePx).coerceAtLeast(0f)).roundToInt(),
+                    y.coerceIn(0f, (boxSize.height - sizePx).coerceAtLeast(0f)).roundToInt(),
                 )
             }
             .size(with(LocalDensity.current) { sizePx.toDp() })
@@ -547,14 +567,16 @@ private fun CropLoupe(
             )
         }
         Canvas(Modifier.fillMaxSize()) {
-            val c = Offset(size.width / 2f, size.height / 2f)
             val radius = size.minDimension / 2f
+            val lensCentre = Offset(size.width / 2f, size.height / 2f)
+            // The handle's place in the window, which is the lens's centre except near the picture's edges.
+            val c = Offset(window.crossX * size.width, window.crossY * size.height)
             // The lens: darker towards its rim, as curved glass is.
             drawCircle(
                 Brush.radialGradient(
                     0.62f to Color.Transparent,
                     1f to Color.Black.copy(alpha = 0.28f),
-                    center = c,
+                    center = lensCentre,
                     radius = radius,
                 ),
                 radius = radius,
@@ -584,6 +606,38 @@ private fun CropLoupe(
             drawCircle(accent, radius = 4.5f, center = c, style = Stroke(width = 1.5f))
         }
     }
+}
+
+/**
+ * The part of the picture the loupe shows, as fractions of the upright picture ([left] to [bottom]), and where the handle is in it
+ * ([crossX], [crossY], 0 to 1 across the lens).
+ */
+internal data class LoupeWindow(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val crossX: Float,
+    val crossY: Float,
+)
+
+/**
+ * The window of [halfWidth] by [halfHeight] (fractions of the picture, each at most a half) around [focus], kept inside the picture.
+ * Near an edge the window stops at it, and the handle is off the window's centre by as much as the window was held back.
+ */
+internal fun loupeWindow(focus: Point, halfWidth: Float, halfHeight: Float): LoupeWindow {
+    val width = (2f * halfWidth).coerceIn(0f, 1f)
+    val height = (2f * halfHeight).coerceIn(0f, 1f)
+    val left = (focus.x - halfWidth).coerceIn(0f, 1f - width)
+    val top = (focus.y - halfHeight).coerceIn(0f, 1f - height)
+    return LoupeWindow(
+        left = left,
+        top = top,
+        right = left + width,
+        bottom = top + height,
+        crossX = if (width > 0f) ((focus.x - left) / width).coerceIn(0f, 1f) else 0.5f,
+        crossY = if (height > 0f) ((focus.y - top) / height).coerceIn(0f, 1f) else 0.5f,
+    )
 }
 
 /** One thread for the loupe's region decodes: a decode that has begun runs to its end, so the next one waits behind it. */

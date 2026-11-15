@@ -2,6 +2,8 @@
 package app.openscanner.core.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -18,9 +20,11 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.theme.OsTheme
+import kotlin.math.roundToInt
 
 /*
  * The right-click menu (FR-UX-008: a mouse or trackpad on ChromeOS and DeX). A secondary press opens a menu at the
@@ -55,13 +59,20 @@ fun OsContextMenu(
     onDismiss: () -> Unit,
     items: List<OsContextItem>,
 ) {
-    val density = LocalDensity.current
     if (offset == null) return
-    val position = with(density) { DpOffset(offset.x.toDp(), offset.y.toDp()) }
+    // A menu opens below its anchor, and its offset is counted from the anchor's bottom: anchored on the whole card, a right-click
+    // at the card's top opened the menu a card's height below the pointer (R02-010). The anchor is a point at the pointer instead.
+    Box(Modifier.offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }.size(0.dp)) {
+        ContextMenuAt(onDismiss = onDismiss, items = items)
+    }
+}
+
+@Composable
+private fun ContextMenuAt(onDismiss: () -> Unit, items: List<OsContextItem>) {
     DropdownMenu(
         expanded = true,
         onDismissRequest = onDismiss,
-        offset = position,
+        offset = DpOffset.Zero,
         containerColor = OsTheme.colors.paper,
     ) {
         items.forEach { item ->

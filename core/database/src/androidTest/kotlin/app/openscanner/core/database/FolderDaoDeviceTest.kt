@@ -6,6 +6,7 @@ import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.openscanner.core.model.NameSortKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -63,6 +64,21 @@ class FolderDaoDeviceTest {
                 folderId = folderId,
             ),
         )
+    }
+
+    @Test
+    fun renamingAndColouringAFolderKeepTheParentItWasMovedTo() = runTest {
+        insertFolder("top", null)
+        insertFolder("f", null)
+        database.folderDao().setParent("f", "top")
+
+        assertEquals(1, database.folderDao().rename("f", "Renamed", NameSortKey.of("Renamed"), now = 5))
+        assertEquals(1, database.folderDao().setColor("f", "SAGE", now = 6))
+
+        val folder = database.folderDao().byId("f")
+        assertEquals("Renamed", folder?.name)
+        assertEquals("top", folder?.parentId)
+        assertEquals("SAGE", folder?.color)
     }
 
     @Test

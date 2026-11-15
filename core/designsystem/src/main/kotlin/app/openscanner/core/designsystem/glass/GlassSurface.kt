@@ -123,17 +123,12 @@ fun GlassSurface(
             .border(width = borderWidth, color = resolved.rim, shape = shape)
             // The inset highlight along the top edge (`inset 0 1px 0 var(--rimtop)`): light catching the rim.
             .drawWithContent {
-                drawContent()
-                val inset = minOf(size.height, size.width) / 2f
-                drawLine(
-                    color = resolved.rimTop,
-                    start = Offset(inset, 1.dp.toPx()),
-                    end = Offset(size.width - inset, 1.dp.toPx()),
-                    strokeWidth = 1.dp.toPx(),
-                )
                 // Light that follows tilt (idea board 07): a soft specular pool under the rim and a bright run of rim
                 // above it, both at the tilt light's position. Read here, in the draw phase, so tilting redraws the
                 // glass without recomposing what is on it.
+                // The pool is light on the glass, so it is drawn under what stands on the glass. Drawn over it, the pool
+                // washed out whatever sat at its place: at rest that was the dock's Find stop, which read as a paler,
+                // switched-off stop beside Tools and Settings (owner's screenshot, round 4).
                 val x = size.width * tilt.value
                 val reach = maxOf(size.width * 0.28f, 48.dp.toPx())
                 drawRect(
@@ -145,6 +140,14 @@ fun GlassSurface(
                         center = Offset(x, 0f),
                         radius = reach,
                     ),
+                )
+                drawContent()
+                val inset = minOf(size.height, size.width) / 2f
+                drawLine(
+                    color = resolved.rimTop,
+                    start = Offset(inset, 1.dp.toPx()),
+                    end = Offset(size.width - inset, 1.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
                 )
                 drawLine(
                     brush = Brush.horizontalGradient(

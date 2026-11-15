@@ -21,7 +21,8 @@ sealed interface PageSelection {
  */
 object PageRanges {
     fun parse(text: String, pageCount: Int): PageSelection {
-        val items = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        // A range copied from a document often has an en or em dash, which reads the same as a hyphen.
+        val items = text.replace('–', '-').replace('—', '-').split(',').map { it.trim() }.filter { it.isNotEmpty() }
         if (items.isEmpty()) return PageSelection.Invalid(REASON_EMPTY)
         val groups = ArrayList<List<Int>>(items.size)
         for (item in items) {

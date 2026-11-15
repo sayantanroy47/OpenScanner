@@ -126,6 +126,33 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun `a document that cannot be read is a failure to try again, not a document that is gone`() = runTest {
+        writeCurrent("PDF one")
+        versions.snapshotPdf("doc", "edit-pages")
+        val documents = FlakyHistoryDocuments(lease, failing = true)
+        val model = HistoryViewModel(
+            documentId = DocumentId("doc"),
+            documents = documents,
+            versions = versions,
+            editor = editor,
+            rasterizer = rasterizer,
+            dispatchers = TestDispatchers(eager = true),
+        )
+
+        assertThat(model.state.value.readFailed).isTrue()
+        assertThat(model.state.value.missing).isFalse()
+        assertThat(model.state.value.loading).isFalse()
+
+        documents.failing = false
+        model.onAction(HistoryAction.Retry)
+
+        assertThat(model.state.value.readFailed).isFalse()
+        assertThat(model.state.value.missing).isFalse()
+        assertThat(model.state.value.title).isEqualTo("Lease")
+        assertThat(model.state.value.versions).hasSize(1)
+    }
+
+    @Test
     fun `the storage the versions take is the sum of their sizes`() = runTest {
         writeCurrent("12345")
         versions.snapshotPdf("doc", "edit-pages")
@@ -531,5 +558,13 @@ class HistoryViewModelTest {
 
     private class FakeHistoryDocuments(private val document: Document?) : HistoryDocuments {
         override suspend fun document(id: DocumentId): Document? = document
+    }
+
+    /** Fails to read while [failing] is set, the way a busy database does. */
+    private class FlakyHistoryDocuments(private val document: Document?, var failing: Boolean) : HistoryDocuments {
+        override suspend fun document(id: DocumentId): Document? {
+            if (failing) error("the database is busy")
+            return document
+        }
     }
 }

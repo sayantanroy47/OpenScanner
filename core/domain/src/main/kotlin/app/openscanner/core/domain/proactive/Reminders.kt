@@ -148,16 +148,22 @@ class ReminderScheduler(
     }
 }
 
-/** Shows a reminder's notification. The app's wording lives there, so this module needs no strings. */
+/**
+ * Shows a reminder's notification. The app's wording lives there, so this module needs no strings.
+ *
+ * Returns true only when the notification was really posted. With notifications switched off or not allowed for the app the
+ * notifier returns false, and the reminder is not marked as fired (see [DueReminderWorker]).
+ */
 fun interface DueReminderNotifier {
-    fun show(data: ReminderData)
+    fun show(data: ReminderData): Boolean
 }
 
 /**
  * Fires one reminder: shows its notification (FR-AI-011). It runs when its delay has passed, without the app being open.
  *
  * Once shown, the reminder is marked [DueState.FIRED] in [store], so the list no longer reads "reminder set" and a second tap sets a
- * new one. Without a [store] the state is left as it was.
+ * new one. When the notifier could not post it (notifications denied), the reminder is left as it was, still set, rather than
+ * reported as fired that the person never saw. Without a [store] the state is left as it was.
  */
 class DueReminderWorker(
     context: Context,
@@ -169,7 +175,7 @@ class DueReminderWorker(
         val id = inputData.getLong(KEY_ID, NO_ID)
         if (id == NO_ID) return Result.failure()
         val source = ReminderSource.entries.firstOrNull { it.name == inputData.getString(KEY_SOURCE) } ?: ReminderSource.DUE
-        notifier.show(
+        val posted = notifier.show(
             ReminderData(
                 id = id,
                 kind = inputData.getString(KEY_KIND).orEmpty(),
@@ -179,6 +185,9 @@ class DueReminderWorker(
                 documentId = inputData.getString(KEY_DOCUMENT)?.takeIf { it.isNotEmpty() },
             ),
         )
+        // Not posted: the person was not told, so the reminder keeps its state. No retry: with notifications switched off a retry
+        // would only run again and fail again.
+        if (!posted) return Result.success()
         val now = System.currentTimeMillis()
         if (source == ReminderSource.ACTION) {
             store?.setActionState(id, DueState.FIRED, reminderAt = null, now = now)

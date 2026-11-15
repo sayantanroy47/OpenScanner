@@ -110,6 +110,24 @@ class MarkdownTest {
     }
 
     @Test
+    fun a_wrapped_list_item_keeps_its_continuation_line_in_the_item() {
+        // The second line of the first item is the rest of that item, so it is printed in the item, not after the list.
+        val text = Markdown.toSpans("- first item that\n  wraps here\n- second")
+
+        val lines = text.toString().lines()
+        assertThat(lines).hasSize(2)
+        assertThat(lines[0]).isEqualTo("• first item that wraps here")
+        assertThat(lines[1]).isEqualTo("• second")
+    }
+
+    @Test
+    fun a_paragraph_after_a_list_with_a_blank_line_is_not_part_of_the_item() {
+        val text = Markdown.toSpans("- item\n\nAfter the list.")
+
+        assertThat(text.toString()).isEqualTo("• item\nAfter the list.")
+    }
+
+    @Test
     fun a_block_quote_is_marked_with_a_quote_span() {
         val text = Markdown.toSpans("> A quoted line\n> and its end")
 

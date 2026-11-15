@@ -182,6 +182,22 @@ class SearchDaoDeviceTest {
     }
 
     @Test
+    fun shortScanAndExcerptFoldNonAsciiCase() = runTest {
+        add("p1", "d1", "Отчёт", "Жизнь и работа")
+        add("p2", "d2", "Other", "nothing relevant")
+        add("p3", "d3", "RÉSUMÉ", "plain text")
+
+        // The page holds a capitalised Cyrillic word, and the query is its lower-case two letters: lower() is ASCII-only, so only the
+        // spellings in caseSpellings() can match it.
+        val byLower = dao.scanShortAll("жи", scanned = 5000, limit = 50).single()
+        assertEquals("p1", byLower.pageId)
+        assertTrue(byLower.excerpt.contains("Жизнь"))
+        assertEquals("p1", dao.scanShortAll("ЖИ", scanned = 5000, limit = 50).single().pageId)
+        assertEquals("p1", dao.scanShortAll("Ра", scanned = 5000, limit = 50).single().pageId)
+        assertTrue(dao.scanShortAll("ré", scanned = 5000, limit = 50).single().titleMatched)
+    }
+
+    @Test
     fun theScanOnlyReadsTheMostRecentPages() = runTest {
         add("old", "d1", "Old", "needle in an old page", at = 1L)
         add("new", "d2", "New", "needle in a new page", at = 2L)

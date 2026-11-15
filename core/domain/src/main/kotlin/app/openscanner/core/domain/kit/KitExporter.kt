@@ -228,7 +228,8 @@ class KitExporter(
 
     companion object {
         /** `03 Passport photo.pdf`: the checklist position keeps the archive in the order the application asks for. */
-        fun entryName(index: Int, label: String): String = "%02d %s.%s".format(index + 1, label, ExportFormat.PDF.extension)
+        fun entryName(index: Int, label: String): String =
+            "%02d %s.%s".format(index + 1, FilenameTemplate.sanitise(label), ExportFormat.PDF.extension)
 
         /** The "(k of N)" part number, read from the last such group so a title that contains one does not win. */
         private val PART_NUMBER = Regex("""\((\d+) of \d+\)""")

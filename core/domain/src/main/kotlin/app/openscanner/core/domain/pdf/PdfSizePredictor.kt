@@ -7,6 +7,8 @@ import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfWriteResult
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.util.UUID
 import kotlin.math.roundToLong
@@ -37,14 +39,25 @@ class PdfSizePredictor(
      * The predicted size of the file that [source]'s pages make, written with [title] and [compression] (null for no
      * recompression). A source with no pages predicts zero.
      */
-    suspend fun predict(source: PdfSource, title: String, compression: PdfCompression?): Long {
+    suspend fun predict(
+        source: PdfSource,
+        title: String,
+        compression: PdfCompression?,
+        /** Told how many of the measurements are made, one file at a time; the last call is total of total. */
+        onProgress: PageProgress? = null,
+    ): Long {
         val count = source.pages.size
         if (count == 0) return 0L
-        val one = measure(source, listOf(source.pages[count / 2]), title, compression)
-        if (count == 1) return one
         val sampleCount = minOf(SAMPLE_PAGES, count)
+        // One file of a page is measured, then, for a longer source, the file of the sample pages.
+        val total = if (count == 1) 1 else 1 + sampleCount
+        onProgress?.invoke(0, total)
+        val one = measure(source, listOf(source.pages[count / 2]), title, compression)
+        onProgress?.invoke(1, total)
+        if (count == 1) return one
         val sampled = (0 until sampleCount).map { source.pages[it * count / sampleCount] }
         val many = measure(source, sampled, title, compression)
+        onProgress?.invoke(total, total)
         val slope = (many - one).toDouble() / (sampleCount - 1)
         if (slope <= 0.0) return (many.toDouble() * count / sampleCount).roundToLong()
         return (one + slope * (count - 1)).roundToLong().coerceAtLeast(one)
@@ -58,6 +71,8 @@ class PdfSizePredictor(
     ): Long {
         scratchDirectory.mkdirs()
         val target = File(scratchDirectory, "predict-${UUID.randomUUID()}.pdf")
+        // A Stop between measurements is taken here, so no further scratch file is written after it.
+        currentCoroutineContext().ensureActive()
         try {
             val result = editor.assemble(
                 PdfAssembly(

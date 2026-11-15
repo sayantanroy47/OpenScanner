@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.pagetools.impl
 
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.OutputPage
@@ -32,7 +33,7 @@ class PageOrganizeViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun organizer(pages: Int = 3) = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library).also {
+    private fun organizer(pages: Int = 3) = PageOrganizeViewModel(id, SavedStateHandle(), tools, FakeSignaturePlacements(), NoPageThumbnails, library).also {
         tools.inspectAnswer = { _, _ -> PdfOpenResult.Opened(testInfo(pages)) }
         it.onAction(PageOrganizeAction.Unlock(""))
     }
@@ -40,9 +41,22 @@ class PageOrganizeViewModelTest {
     private fun PageOrganizeViewModel.indexes(): List<Int> = state.value.pages.map { it.sourceIndex }
 
     @Test
+    fun `a working order is kept in the saved state, and a new model starts from it as unsaved changes`() {
+        val handle = SavedStateHandle()
+        tools.inspectAnswer = { _, _ -> PdfOpenResult.Opened(testInfo(3)) }
+        val first = PageOrganizeViewModel(id, handle, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
+        first.onAction(PageOrganizeAction.Move(position = 0, delta = 1))
+
+        val second = PageOrganizeViewModel(id, handle, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
+
+        assertThat(second.indexes()).containsExactly(1, 0, 2).inOrder()
+        assertThat(second.state.value.dirty).isTrue()
+    }
+
+    @Test
     fun `a document opens with its pages in the order the file has them`() {
         tools.inspectAnswer = { _, _ -> PdfOpenResult.Opened(testInfo(3)) }
-        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
+        val model = PageOrganizeViewModel(id, SavedStateHandle(), tools, FakeSignaturePlacements(), NoPageThumbnails, library)
 
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.READY)
         assertThat(model.state.value.title).isEqualTo("Contract")
@@ -56,7 +70,7 @@ class PageOrganizeViewModelTest {
             if (password == "pw") PdfOpenResult.Opened(testInfo(2)) else PdfOpenResult.PasswordRequired
         }
 
-        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
+        val model = PageOrganizeViewModel(id, SavedStateHandle(), tools, FakeSignaturePlacements(), NoPageThumbnails, library)
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.PASSWORD_REQUIRED)
 
         model.onAction(PageOrganizeAction.Move(0, 1))
@@ -71,7 +85,7 @@ class PageOrganizeViewModelTest {
     fun `a wrong password is reported and the document stays closed`() {
         tools.inspectAnswer = { _, _ -> PdfOpenResult.WrongPassword }
 
-        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
+        val model = PageOrganizeViewModel(id, SavedStateHandle(), tools, FakeSignaturePlacements(), NoPageThumbnails, library)
 
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.WRONG_PASSWORD)
         assertThat(model.state.value.pages).isEmpty()
@@ -81,7 +95,7 @@ class PageOrganizeViewModelTest {
     fun `a file that cannot be read shows its failure reason`() {
         tools.inspectAnswer = { _, _ -> PdfOpenResult.Unreadable("pdf_unreadable") }
 
-        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
+        val model = PageOrganizeViewModel(id, SavedStateHandle(), tools, FakeSignaturePlacements(), NoPageThumbnails, library)
 
         assertThat(model.state.value.status).isEqualTo(OrganizeStatus.FAILED)
         assertThat(model.state.value.errorKey).isEqualTo("pdf_unreadable")
@@ -116,6 +130,48 @@ class PageOrganizeViewModelTest {
         model.onAction(PageOrganizeAction.Move(position = 0, delta = 9))
 
         assertThat(model.indexes()).containsExactly(1, 2, 3, 4, 0).inOrder()
+    }
+
+    @Test
+    fun `the moves of one drag along the strip are one undoable step`() {
+        val model = organizer(pages = 5)
+
+        model.onAction(PageOrganizeAction.BeginDrag)
+        model.onAction(PageOrganizeAction.Move(position = 0, delta = 1))
+        model.onAction(PageOrganizeAction.Move(position = 1, delta = 1))
+        model.onAction(PageOrganizeAction.Move(position = 2, delta = 1))
+        model.onAction(PageOrganizeAction.EndDrag)
+
+        assertThat(model.indexes()).containsExactly(1, 2, 3, 0, 4).inOrder()
+        assertThat(model.state.value.undoSteps).isEqualTo(1)
+
+        model.onAction(PageOrganizeAction.Undo)
+
+        assertThat(model.indexes()).containsExactly(0, 1, 2, 3, 4).inOrder()
+    }
+
+    @Test
+    fun `a move made after a drag ends is a step of its own`() {
+        val model = organizer(pages = 4)
+
+        model.onAction(PageOrganizeAction.BeginDrag)
+        model.onAction(PageOrganizeAction.Move(position = 0, delta = 1))
+        model.onAction(PageOrganizeAction.EndDrag)
+        model.onAction(PageOrganizeAction.Move(position = 2, delta = -1))
+
+        assertThat(model.state.value.undoSteps).isEqualTo(2)
+    }
+
+    @Test
+    fun `a page picked up and dropped where it was changes nothing and leaves no pick behind`() {
+        val model = organizer()
+
+        model.onAction(PageOrganizeAction.PickUp(1))
+        model.onAction(PageOrganizeAction.DropAt(1))
+
+        assertThat(model.state.value.picked).isNull()
+        assertThat(model.indexes()).containsExactly(0, 1, 2).inOrder()
+        assertThat(model.state.value.undoSteps).isEqualTo(0)
     }
 
     @Test
@@ -228,7 +284,7 @@ class PageOrganizeViewModelTest {
     @Test
     fun `the password is passed to every save, since the file needs it to change`() {
         tools.inspectAnswer = { _, password -> if (password == "pw") PdfOpenResult.Opened(testInfo(2)) else PdfOpenResult.PasswordRequired }
-        val model = PageOrganizeViewModel(id, tools, FakeSignaturePlacements(), NoPageThumbnails, library)
+        val model = PageOrganizeViewModel(id, SavedStateHandle(), tools, FakeSignaturePlacements(), NoPageThumbnails, library)
         model.onAction(PageOrganizeAction.Unlock("pw"))
         model.onAction(PageOrganizeAction.Move(0, 1))
 

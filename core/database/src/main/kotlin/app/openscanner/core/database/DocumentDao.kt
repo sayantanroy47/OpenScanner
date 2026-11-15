@@ -77,7 +77,86 @@ interface DocumentDao {
     @Query("SELECT * FROM document WHERE id IN (:ids) AND trashedAt IS NULL AND isDraft = 0")
     suspend fun liveByIds(ids: List<String>): List<DocumentEntity>
 
-    /** How many documents there are in each state, for the diagnostics screen (M1 1.25-02). */
+    /**
+     * The live documents that meet the filters a question can decide without reading any text, newest-pinned first as [observeLive]
+     * orders them, at most [limit] of them (R14b item 2). The filters are the ones NaturalSearch and the smart folders use:
+     * [scoped] with [scopeIds] (the documents a search was given), [filterFolder] with [folderIds], [tagId], [docType] (the stored id),
+     * [pinnedOnly], and the creation time between [fromMillis] (inclusive) and [untilMillis] (exclusive), each null or false for "any".
+     * [scopeIds] and [folderIds] are kept under SQLite's bound-value limit by the caller, as the other id lists are.
+     */
+    @Query(
+        """
+        SELECT d.* FROM document d
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0
+          AND (:scoped = 0 OR d.id IN (:scopeIds))
+          AND (:filterFolder = 0 OR d.folderId IN (:folderIds))
+          AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
+          AND (:docType IS NULL OR d.docType = :docType)
+          AND (:pinnedOnly = 0 OR d.pinned = 1)
+          AND (:fromMillis IS NULL OR d.createdAt >= :fromMillis)
+          AND (:untilMillis IS NULL OR d.createdAt < :untilMillis)
+        ORDER BY d.pinned DESC, d.updatedAt DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun liveMatching(
+        scoped: Boolean,
+        scopeIds: List<String>,
+        filterFolder: Boolean,
+        folderIds: List<String>,
+        tagId: String?,
+        docType: String?,
+        pinnedOnly: Boolean,
+        fromMillis: Long?,
+        untilMillis: Long?,
+        limit: Int,
+    ): List<DocumentEntity>
+
+    /** How many live documents [liveMatching] would list with the same filters, counted by the database (R14b item 2). */
+    @Query(
+        """
+        SELECT COUNT(*) FROM document d
+        WHERE d.trashedAt IS NULL AND d.isDraft = 0
+          AND (:scoped = 0 OR d.id IN (:scopeIds))
+          AND (:filterFolder = 0 OR d.folderId IN (:folderIds))
+          AND (:tagId IS NULL OR d.id IN (SELECT dt.documentId FROM document_tag dt WHERE dt.tagId = :tagId))
+          AND (:docType IS NULL OR d.docType = :docType)
+          AND (:pinnedOnly = 0 OR d.pinned = 1)
+          AND (:fromMillis IS NULL OR d.createdAt >= :fromMillis)
+          AND (:untilMillis IS NULL OR d.createdAt < :untilMillis)
+        """,
+    )
+    suspend fun countLiveMatching(
+        scoped: Boolean,
+        scopeIds: List<String>,
+        filterFolder: Boolean,
+        folderIds: List<String>,
+        tagId: String?,
+        docType: String?,
+        pinnedOnly: Boolean,
+        fromMillis: Long?,
+        untilMillis: Long?,
+    ): Int
+
+    /**
+     * A change signal for the library that maps no rows (R09b-013): the live count and the newest change time. It re-runs whenever
+     * the `document` table changes, and emits two numbers, not every document. A title, a pin or a move moves [LibraryStampRow.latest];
+     * a first-line write does not (it leaves `updatedAt` alone, by design), so a consumer that needs that must read the rows.
+     */
+    @Query("SELECT COUNT(*) AS count, COALESCE(MAX(updatedAt), 0) AS latest FROM document WHERE trashedAt IS NULL AND isDraft = 0")
+    fun observeLibraryStamp(): Flow<LibraryStampRow>
+
+    /**
+     * How many live documents were created in each calendar month (`yyyy-MM`, in the device's time zone, as SQLite's `localtime` sees it),
+     * for the search screen's month tiles (R09b-013). One row per month that has documents, so the tiles read a few rows, not the library.
+     */
+    @Query(
+        "SELECT strftime('%Y-%m', createdAt / 1000, 'unixepoch', 'localtime') AS month, COUNT(*) AS count FROM document " +
+            "WHERE trashedAt IS NULL AND isDraft = 0 GROUP BY month ORDER BY month DESC",
+    )
+    fun observeCountByMonth(): Flow<List<MonthCountRow>>
+
+    /** How many live documents there are in each state, for the diagnostics screen (M1 1.25-02). */
     @Query("SELECT COUNT(*) FROM document WHERE trashedAt IS NULL AND isDraft = 0")
     suspend fun countLive(): Int
 
@@ -533,6 +612,18 @@ data class DocumentTypeCountRow(
     val count: Int,
 )
 
+/** [DocumentDao.observeLibraryStamp]: how many live documents there are, and when the newest of them last changed (epoch ms). */
+data class LibraryStampRow(
+    val count: Int,
+    val latest: Long,
+)
+
+/** One row of [DocumentDao.observeCountByMonth]: a calendar month as `yyyy-MM`, and how many live documents were created in it. */
+data class MonthCountRow(
+    val month: String,
+    val count: Int,
+)
+
 /**
  * The OCR filter of the library (FR-LIB-003), as SQL fragments the library queries share. It reads what the pipeline records:
  * a page's OCR record in `ocr_result` once its text is read, and the document's `processingState` while a read is queued or
@@ -594,6 +685,10 @@ interface PageDao {
 
     @Query("SELECT * FROM page WHERE id = :id")
     suspend fun byId(id: String): PageEntity?
+
+    /** Every page row, trashed and draft documents' too, in one read: the startup folder repair checks each page's files (R14a-024). */
+    @Query("SELECT * FROM page ORDER BY documentId, pageIndex")
+    suspend fun all(): List<PageEntity>
 
     /**
      * The pages whose text should be read, or read again (M1 1.21-03), in id order after [after]: pages of a live document
@@ -717,6 +812,23 @@ interface PageDao {
     @Query("DELETE FROM page WHERE id = :id")
     suspend fun delete(id: String)
 
+    /**
+     * Deletes several pages in one transaction and returns the rows that were removed (R14a-007): a failure part-way removes none of them,
+     * so the caller's undo list is always the list of what went. Ids that name no page are left out of the result.
+     */
+    @Transaction
+    suspend fun deleteAll(ids: List<String>): List<PageEntity> {
+        val rows = pagesWithIds(ids)
+        if (rows.isNotEmpty()) deleteWithIds(rows.map { it.id })
+        return rows
+    }
+
+    @Query("SELECT * FROM page WHERE id IN (:ids) ORDER BY documentId, pageIndex")
+    suspend fun pagesWithIds(ids: List<String>): List<PageEntity>
+
+    @Query("DELETE FROM page WHERE id IN (:ids)")
+    suspend fun deleteWithIds(ids: List<String>)
+
     @Query("DELETE FROM page WHERE documentId = :documentId")
     suspend fun deleteForDocument(documentId: String)
 
@@ -779,6 +891,14 @@ interface VersionDao {
 
     @Query("SELECT * FROM version ORDER BY createdAt ASC")
     suspend fun all(): List<VersionEntity>
+
+    /** The bytes every version takes, in one query: the total the retention setting shows (no row is read). */
+    @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM version")
+    suspend fun totalBytes(): Long
+
+    /** The ids of the documents that have at least one version, without reading the version rows. */
+    @Query("SELECT DISTINCT documentId FROM version")
+    suspend fun documentIds(): List<String>
 
     @Insert
     suspend fun insert(version: VersionEntity)

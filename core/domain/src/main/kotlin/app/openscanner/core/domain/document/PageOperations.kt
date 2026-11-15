@@ -76,13 +76,22 @@ class PageOperations(
      * the pipeline that read the text renders the page again itself. Returns true when the page was turned.
      */
     suspend fun turnUprightForText(pageId: PageId, clockwise: Int): Boolean = writes.withLock {
-        val page = repository.page(pageId) ?: return@withLock false
-        val recipe = page.recipe
-        if (recipe.rotationSource != RotationSource.AUTO || recipe.textTurnChecked) return@withLock false
         if (clockwise % QUARTER_TURN != 0 || Math.floorMod(clockwise, FULL_TURN) == 0) return@withLock false
-        val next = turned(recipe, clockwise, aspectOf(page)).copy(orientationChecked = true, textTurnChecked = true)
-        // Settled on its own, like the orientation model's turn: the document was not edited, so its "changed" time stays.
-        repository.updateRecipe(pageId, next, touch = false).isSuccess
+        val page = repository.page(pageId) ?: return@withLock false
+        if (page.recipe.rotationSource != RotationSource.AUTO || page.recipe.textTurnChecked) return@withLock false
+        var turnedNow = false
+        // Read and written under the repository's per-page recipe lock (R03a-014), so a crop written meanwhile is not lost. The checks
+        // are made again on the recipe read there. Settled on its own, like the orientation model's turn: the document was not edited,
+        // so its "changed" time stays.
+        val written = repository.transformRecipe(pageId, touch = false) { current ->
+            if (current.rotationSource != RotationSource.AUTO || current.textTurnChecked) {
+                current
+            } else {
+                turnedNow = true
+                turned(current, clockwise, aspectOf(page)).copy(orientationChecked = true, textTurnChecked = true)
+            }
+        }
+        written.isSuccess && turnedNow
     }
 
     private fun aspectOf(page: Page?): Float =
@@ -150,44 +159,54 @@ class PageOperations(
         // written back over with a recipe read before it.
         val before = pageIds.mapNotNull { repository.page(it) }
         if (before.isEmpty()) return@withLock OsResult.failure(OsError.NotFound)
-        val written = ArrayList<Pair<Page, Recipe>>(before.size)
+        // Each page: the recipe it had and the one it has now, read and written under the page's lock by transformRecipe.
+        val written = ArrayList<Triple<PageId, Recipe, Recipe>>(before.size)
         before.forEach { page ->
-            val next = page.recipe.copy(filter = filter, adjust = adjust)
-            val error = repository.updateRecipe(page.id, next).errorOrNull()
+            var previous: Recipe? = null
+            var applied: Recipe? = null
+            val error = repository.transformRecipe(page.id) { current ->
+                previous = current
+                current.copy(filter = filter, adjust = adjust).also { applied = it }
+            }.errorOrNull()
             if (error != null) {
                 // All or nothing: the pages already given the look go back to what they had, so a failure part way does not
                 // leave a half-changed selection that no undo can reach.
-                written.forEach { (done, _) -> repository.updateRecipe(done.id, done.recipe) }
+                written.forEach { (done, was, _) -> repository.transformRecipe(done) { was } }
                 return@withLock OsResult.failure(error)
             }
-            written += page to next
+            written += Triple(page.id, checkNotNull(previous), checkNotNull(applied))
         }
         val documents = before.map { it.documentId }.distinct()
         documents.forEach(processing::request)
         OsResult.success(
             UndoToken(UndoToken.Operation.FILTER) {
-                val reverted = written.map { (page, applied) -> revert(page.id, applied, page.recipe) }
+                val reverted = written.map { (page, was, now) -> revert(page, now, was) }
                 documents.forEach(processing::request)
                 firstFailure(reverted)
             },
         )
     }
 
-    /** Moves the page [delta] places within its document. */
-    suspend fun move(documentId: DocumentId, pageId: PageId, delta: Int): OsResult<UndoToken> {
+    /**
+     * Moves the page [delta] places within its document. Read and write happen under the recipe lock, so two moves started by quick
+     * taps each see the order the other left: a second tap moves the page again instead of repeating the first move.
+     */
+    suspend fun move(documentId: DocumentId, pageId: PageId, delta: Int): OsResult<UndoToken> = writes.withLock {
         val before = repository.pages(documentId).map { it.id }
         val from = before.indexOf(pageId)
-        if (from < 0) return OsResult.failure(OsError.NotFound)
+        if (from < 0) return@withLock OsResult.failure(OsError.NotFound)
         val to = (from + delta).coerceIn(0, before.lastIndex)
-        if (to == from) return OsResult.failure(OsError.Failed("error_nothing_to_do"))
+        if (to == from) return@withLock OsResult.failure(OsError.Failed("error_nothing_to_do"))
         val after = before.toMutableList().apply { add(to, removeAt(from)) }
-        repository.reorderPages(documentId, after).errorOrNull()?.let { return OsResult.failure(it) }
+        repository.reorderPages(documentId, after).errorOrNull()?.let { return@withLock OsResult.failure(it) }
         processing.request(documentId)
-        return OsResult.success(
+        OsResult.success(
             UndoToken(UndoToken.Operation.MOVE) {
-                val back = repository.reorderPages(documentId, before)
-                processing.request(documentId)
-                back
+                writes.withLock {
+                    val back = repository.reorderPages(documentId, before)
+                    processing.request(documentId)
+                    back
+                }
             },
         )
     }
@@ -228,15 +247,22 @@ class PageOperations(
         change: (Recipe) -> Recipe,
     ): OsResult<UndoToken> = writes.withLock {
         // One read-and-write at a time: two operations started together (a filter settling while a turn is written) would each
-        // read the same recipe and the second write would undo the first.
+        // read the same recipe and the second write would undo the first. The read, the change and the write go through the
+        // repository's transformRecipe, which holds the same per-page lock as every other recipe write (a crop saved by the
+        // capture path, for one), so no write made elsewhere can fall between this read and this write.
         val page: Page = repository.page(pageId) ?: return@withLock OsResult.failure(OsError.NotFound)
-        val previous = page.recipe
-        val applied = change(previous)
-        repository.updateRecipe(pageId, applied).errorOrNull()?.let { return@withLock OsResult.failure(it) }
+        var previous: Recipe? = null
+        var applied: Recipe? = null
+        repository.transformRecipe(pageId) { current ->
+            previous = current
+            change(current).also { applied = it }
+        }.errorOrNull()?.let { return@withLock OsResult.failure(it) }
+        val before = checkNotNull(previous)
+        val after = checkNotNull(applied)
         processing.request(page.documentId)
         OsResult.success(
             UndoToken(operation) {
-                val back = revert(pageId, applied, previous)
+                val back = revert(pageId, after, before)
                 processing.request(page.documentId)
                 back
             },
@@ -251,8 +277,9 @@ class PageOperations(
      * has been changed again since, and every other part is left as it is stored now.
      */
     private suspend fun revert(pageId: PageId, applied: Recipe, previous: Recipe): OsResult<Unit> = writes.withLock {
-        val current = repository.page(pageId)?.recipe ?: return@withLock OsResult.failure(OsError.NotFound)
-        repository.updateRecipe(pageId, reverted(current, applied, previous))
+        // Read and written under the repository's per-page lock, as changeRecipe is: a write made between the read and the write
+        // would otherwise be overwritten by the undo.
+        repository.transformRecipe(pageId) { current -> reverted(current, applied, previous) }
     }
 }
 

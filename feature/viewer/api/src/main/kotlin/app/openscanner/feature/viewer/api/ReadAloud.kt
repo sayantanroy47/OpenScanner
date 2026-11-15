@@ -347,6 +347,9 @@ class AndroidSpeaker(context: Context) : Speaker {
     /** The language the engine was last set to, so it is changed only when the text changes language. */
     private var appliedLocale: Locale? = null
 
+    /** The voice the engine was last given by name, or null for its own. Choosing the default again must reach the engine. */
+    private var appliedVoice: String? = null
+
     /**
      * The engine reports from its own thread, and the controller is read and written on the main thread only. Every report is
      * posted to the main thread in the order it arrives, so the controller never sees two of them at once.
@@ -398,12 +401,15 @@ class AndroidSpeaker(context: Context) : Speaker {
         takeFocus()
         // The text's own language is spoken with its own voice, where the engine has one; the device language otherwise (A7b-015).
         val locale = ReadAloudPlan.languageOf(text) ?: Locale.getDefault()
-        if (locale != appliedLocale) {
+        // Setting the language also gives the engine that language's own voice, so a voice chosen before is replaced by it when the
+        // person chooses the default (null) again; a named voice is then set after the language.
+        if (locale != appliedLocale || voice != appliedVoice) {
             if (tts.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) tts.setLanguage(Locale.getDefault())
             appliedLocale = locale
+            appliedVoice = voice
+            if (voice != null) tts.voices?.firstOrNull { it.name == voice }?.let { tts.voice = it }
         }
         tts.setSpeechRate(rate)
-        if (voice != null) tts.voices?.firstOrNull { it.name == voice }?.let { tts.voice = it }
         // A refused speech is not reported by the engine, so the controller is told now rather than waiting for a finish that never comes.
         if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.ERROR) onMain { it.onFailed(id) }
     }

@@ -106,7 +106,8 @@ class ImageMark(val jpeg: PdfPiece.Jpeg, val widthPt: Float) {
 
 /**
  * A watermark (FR-PDF-013): either text or an image, drawn [rotationDegrees] counter-clockwise at [opacity], either one mark in the
- * middle of the page or tiled across it. It sits behind the page's content unless [overContent] is set.
+ * middle of the page or tiled across it. It sits over the page's content unless [overContent] is cleared: behind a scan's opaque picture
+ * a mark would not show at all, so over is the default.
  */
 data class WatermarkMark(
     val text: String?,
@@ -114,7 +115,7 @@ data class WatermarkMark(
     val fontSize: Float = 48f,
     val rotationDegrees: Float = 45f,
     val opacity: Float = 0.25f,
-    val overContent: Boolean = false,
+    val overContent: Boolean = true,
     val tiled: Boolean = false,
     val font: StampFont = StampFont.HELVETICA,
 ) {
@@ -163,11 +164,16 @@ sealed interface WorkbenchPlan {
         val bookmarks: List<PdfBookmark> = emptyList(),
     ) : WorkbenchPlan
 
-    /** Pages drawn by a composer: [sources] are the files, [pieces] the shared pages and images, and [pages] the output in order. */
+    /**
+     * Pages drawn by a composer: [sources] are the files, [pieces] the shared pages and images, and [pages] the output in order.
+     * [bookmarks] are the outline moved to the output's pages, for a job that keeps one output page per page in order (stamps, Bates
+     * numbers, a watermark, an overlay); an N-up or booklet sheet holds several pages out of order, so those keep none (R06a-010).
+     */
     data class Composition(
         val sources: List<PdfCompositionSource>,
         val pieces: List<PdfPiece>,
         val pages: List<ComposedPage>,
+        val bookmarks: List<PdfBookmark> = emptyList(),
     ) : WorkbenchPlan
 }
 
@@ -329,7 +335,9 @@ object WorkbenchPlanner {
                 },
             )
         }
-        return WorkbenchPlan.Composition(compositionSources, pieces, composed)
+        // A Pages layout writes one sheet per job page in the job's order, so the outline moves exactly as an assembly moves it.
+        val bookmarks = if (job.layout == WorkbenchLayout.Pages) outlineOf(job, byId) else emptyList()
+        return WorkbenchPlan.Composition(compositionSources, pieces, composed, bookmarks)
     }
 
     /** One output page of a [WorkbenchLayout.Pages] job: the page as it displays, its part, and the overlay if any. */
@@ -484,7 +492,11 @@ object WorkbenchPlanner {
         }
     }
 
-    /** The displayed frame of [page] when it shows [rotation]: its own box, with the sides swapped for a quarter turn. */
+    /**
+     * The displayed frame of [page] when it shows [rotation]. [PdfPageInfo] is the page as its source shows it, with its own /Rotate and
+     * /UserUnit already applied (the native reader reports the crop box as the viewer shows it), so the frame is its size, with the sides
+     * swapped for a quarter turn from the rotation it already shows.
+     */
     private fun frameOf(page: PdfPageInfo, rotation: Int): Box {
         val turned = PageGeometry.normalise(rotation - page.rotation).let { it == 90 || it == 270 }
         return if (turned) Box(0f, 0f, page.heightPt, page.widthPt) else Box(0f, 0f, page.widthPt, page.heightPt)

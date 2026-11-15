@@ -30,10 +30,13 @@ class SafeSavingTest {
 
     private fun exporter(failOn: Int? = null): JpegExporter {
         var written = 0
-        return JpegExporter(TestDispatchers(eager = true)) { file, bytes ->
-            if (written++ == failOn) throw IOException("the process was killed here")
-            file.writeBytes(bytes)
-        }
+        return JpegExporter(
+            TestDispatchers(eager = true),
+            writeFile = { file, bytes ->
+                if (written++ == failOn) throw IOException("the process was killed here")
+                file.writeBytes(bytes)
+            },
+        )
     }
 
     @Test

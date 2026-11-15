@@ -36,9 +36,16 @@ object MrzFinder {
     fun find(page: OcrPageResult): MrzData? = find(page.lines)
 
     fun find(lines: List<OcrLine>): MrzData? {
+        // A line with no usable box has no top to sort by, so it keeps the top of the line before it (the page is in reading order):
+        // taken as 0 it would sort to the top of the page and put the zone's lines out of order.
+        var top = 0f
         val candidates = lines
-            .sortedBy { line -> line.bounds?.get(1) ?: 0f }
-            .mapNotNull { clean(it.text) }
+            .map { line ->
+                if (line.words.any { it.hasUsableBox }) top = line.bounds?.get(1) ?: top
+                top to line
+            }
+            .sortedBy { (lineTop, _) -> lineTop }
+            .mapNotNull { (_, line) -> clean(line.text) }
         var best: MrzData? = null
         var bestScore = 0
         for (format in MrzFormat.entries) {

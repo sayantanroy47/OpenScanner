@@ -83,6 +83,7 @@
     <string name="os_feature_settings_impl_storage_kept">Originals, searchable text, versions and voice notes are kept. They are yours, so they are never cleared from here.</string>
     <string name="os_feature_settings_impl_version_title">Version</string>
     <string name="os_feature_settings_impl_source_title">Source code</string>
+    <string name="os_feature_settings_impl_source_open_failed">No app on this phone can open that link.</string>
     <string name="os_feature_settings_impl_licenses_title">Open-source licences</string>
     <string name="os_feature_settings_impl_licenses_subtitle">Third-party notices for everything in this build</string>
 
@@ -140,7 +141,7 @@
     <string name="os_feature_settings_impl_privacy_pack_removed">Language pack deleted. You can download it again at any time.</string>
     <string name="os_feature_settings_impl_privacy_refresh">Refresh</string>
     <string name="os_feature_settings_impl_privacy_allow_downloads">Allow language pack downloads</string>
-    <string name="os_feature_settings_impl_privacy_allow_downloads_subtitle">Language packs are the only thing this app downloads. Text recognition runs on the device.</string>
+    <string name="os_feature_settings_impl_privacy_allow_downloads_subtitle">Language packs and scanning models are the only things this app downloads. Text recognition runs on the device.</string>
     <string name="os_feature_settings_impl_privacy_packs_title">Language packs</string>
     <string name="os_feature_settings_impl_privacy_pack_remove">Delete</string>
     <string name="os_feature_settings_impl_naming_title">Naming</string>

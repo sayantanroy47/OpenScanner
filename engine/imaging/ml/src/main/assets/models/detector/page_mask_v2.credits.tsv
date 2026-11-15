@@ -1,4 +1,4 @@
-# Photographs used to train page_mask_v1 (S4, 2026-11-05; tools/train/page_mask/segtrain.py on S2's fair pool). One line per set.
+# Photographs used to train page_mask_v2 (S8, 2026-11-15; tools/train/page_mask/segtrain.py --width 1.25 --steps 40000 --aug 0.5 on S2's fair pool). One line per set.
 # Columns: set, licence, count, attribution, link. The same sets as page_corners_v3 less S1's held-out photographs (Mendeley 309,
 # SmartDoc *005 frames). The Open Images photographs (CC BY 2.0, 19,675 of them) are credited one by one in page_corners_v3.credits.tsv beside this file.
 cord	CC-BY-4.0	279	Park et al., CORD: A Consolidated Receipt Dataset for Post-OCR Parsing (NAVER Clova), CC BY 4.0	https://github.com/clovaai/cord

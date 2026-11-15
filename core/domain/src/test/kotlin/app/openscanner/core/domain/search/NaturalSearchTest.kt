@@ -370,6 +370,59 @@ class NaturalSearchTest {
         assertThat(spreadByDocument(ranked, 3).map { it.pageId }).containsExactly("a1", "a2", "a3").inOrder()
     }
 
+    @Test
+    fun `a type word that is also a plain word finds the document that holds both words`() = runTest {
+        // "table" names the table type, but this club letter is typed as a document, so "table tennis" must still find it.
+        add("d7", "Table tennis club", "document", LocalDate.of(2025, 6, 2), "Table tennis club membership.")
+
+        val results = search.ask("table tennis").getOrNull()!!
+
+        assertThat(results.parsed.filters).hasSize(1)
+        assertThat(results.hits.map { it.pageId }).containsExactly("p7")
+    }
+
+    @Test
+    fun `a name that starts with a type word is found by its words`() = runTest {
+        // "Bill" names the receipt type; the letter is not a receipt, and it holds "Bill Smith" as plain words.
+        add("d7", "Bill Smith letter", "document", LocalDate.of(2025, 6, 2), "Letter from Bill Smith about the lease.")
+
+        assertThat(search.ask("Bill Smith").getOrNull()!!.hits.map { it.pageId }).containsExactly("p7")
+    }
+
+    @Test
+    fun `the documents the type word filters to come first, then the documents that hold the word as plain text`() = runTest {
+        libraryOfSix()
+        add("d7", "IKEA copy", "document", LocalDate.of(2025, 6, 2), "IKEA receipt copy, kept for the warranty.")
+
+        val hits = search.ask("IKEA receipt").getOrNull()!!.hits
+
+        // d1, d2 and d4 are receipts that hold IKEA; d7 is a document that holds both words as plain text, so it follows them.
+        assertThat(hits.map { it.pageId }).containsExactly("p1", "p2", "p4", "p7").inOrder()
+    }
+
+    @Test
+    fun `a left-out word is found only where a word starts with it`() = runTest {
+        add("d7", "Current account", "document", LocalDate.of(2025, 6, 2), "Current account statement.")
+        add("d8", "Rental agreement", "document", LocalDate.of(2025, 6, 2), "Rental agreement for the flat.")
+        add("d9", "Parent letter", "document", LocalDate.of(2025, 6, 2), "Parent letter for school.")
+
+        // "rent" leaves out "Rental", where it starts a word, and keeps "Current" and "Parent", where it is only inside one.
+        assertThat(search.ask("without rent").getOrNull()!!.hits.map { it.pageId }).containsExactly("p7", "p9")
+    }
+
+    @Test
+    fun `a question with a filter reads past the first word matches to find the document the filter keeps`() = runTest {
+        // The fake index answers in the order its pages were added, so the one 2019 receipt is the 251st word match.
+        repeat(250) { index ->
+            add("d${100 + index}", "IKEA $index", "receipt", LocalDate.of(2025, 6, 2), "IKEA receipt $index.")
+        }
+        add("d999", "IKEA old", "receipt", LocalDate.of(2019, 3, 4), "IKEA receipt from 2019.")
+
+        val results = search.ask("IKEA in 2019").getOrNull()!!
+
+        assertThat(results.hits.map { it.documentId }).containsExactly("d999")
+    }
+
     /** Adds one more page of text to a document already added, indexed the way [add] indexes its page. */
     private suspend fun addExtraPage(documentId: String, title: String, pageId: String, pageIndex: Int, text: String) {
         words.addPage(pageId, documentId, text, title, 0L)

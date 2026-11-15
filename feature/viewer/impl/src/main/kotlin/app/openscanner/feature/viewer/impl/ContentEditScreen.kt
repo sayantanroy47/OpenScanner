@@ -9,17 +9,26 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -30,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -50,9 +62,11 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -61,6 +75,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.R as DesignSystemR
@@ -84,6 +99,9 @@ import kotlin.math.roundToInt
 
 /** The font sizes the text tool offers, in points. */
 private val TEXT_SIZE_CHOICES: List<Float> = listOf(9f, 12f, 18f, 24f)
+
+/** A chip is a touch target of at least 48 dp, though it is drawn as a pill of its own height. */
+private val CHIP_TOUCH_HEIGHT = 48.dp
 
 /**
  * The content editor (phase 5.5, FR-PDF-012): a page of the PDF, with its lines of text and its pictures outlined. The person taps a
@@ -118,22 +136,24 @@ fun ContentEditScreen(
         }
     }
     // Changes waiting to be saved are asked about before they go: a back press (or the close button) dropped them without a word.
+    // Typed text not yet added to the changes counts too (DT5-A5-03).
     var confirmLeave by remember { mutableStateOf(false) }
+    val unsaved = state.unsavedCount
     val leave: () -> Unit = {
-        if (state.queued.isNotEmpty()) {
+        if (unsaved > 0) {
             confirmLeave = true
         } else {
             onBack()
         }
     }
-    BackHandler(enabled = state.queued.isNotEmpty()) { confirmLeave = true }
+    BackHandler(enabled = unsaved > 0) { confirmLeave = true }
     if (confirmLeave) {
         ConfirmSheet(
             title = stringResource(R.string.os_feature_viewer_impl_content_edit_discard_title),
             consequence = pluralStringResource(
                 R.plurals.os_feature_viewer_impl_content_edit_discard_message,
-                state.queued.size,
-                state.queued.size,
+                unsaved,
+                unsaved,
             ),
             confirmLabel = stringResource(R.string.os_feature_viewer_impl_content_edit_discard),
             keepLabel = stringResource(R.string.os_feature_viewer_impl_content_edit_keep_editing),
@@ -151,23 +171,158 @@ fun ContentEditScreen(
         modifier = modifier,
         onBack = leave,
     ) { contentModifier ->
-        Column(contentModifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            when (state.status) {
-                ContentEditStatus.LOADING -> ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_busy))
+        BoxWithConstraints(contentModifier.fillMaxSize()) {
+            // A phone on its side (or a wide tablet) has no height for the page above the bar: Save, Undo and the message alone took all
+            // of it, and the page and the kinds of change were not shown at all (DT6-A5c). There the page and the bar sit side by side.
+            val sideBySide = maxWidth >= SIDE_BY_SIDE_MIN_WIDTH && maxWidth > maxHeight
+            // The bar's own controls scroll inside this share of the height, so at 200 % text or with the keyboard up the bar never
+            // takes the whole screen and the page stays in sight.
+            val barControlsMax = maxHeight * BAR_CONTROLS_SHARE
+            val pagePart: @Composable (Modifier, Float) -> Unit = { partModifier, pageShare ->
+                BoxWithConstraints(partModifier) {
+                    // Upright, the page is never taller than the part of the screen it scrolls in, so there is always room beside or
+                    // around it to scroll by: in the redaction mode a drag on the page draws a box and does not scroll. Side by side the
+                    // part is short, so the page may be taller than it; its width then leaves room beside it to scroll by.
+                    val pageMax = maxHeight * pageShare
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        when (state.status) {
+                            ContentEditStatus.LOADING -> ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_busy))
 
-                ContentEditStatus.PASSWORD_REQUIRED, ContentEditStatus.WRONG_PASSWORD -> ContentPasswordGate(
-                    status = state.status,
-                    onOpen = { viewModel.onAction(ContentEditAction.Unlock(it)) },
+                            ContentEditStatus.PASSWORD_REQUIRED, ContentEditStatus.WRONG_PASSWORD -> ContentPasswordGate(
+                                status = state.status,
+                                onOpen = { viewModel.onAction(ContentEditAction.Unlock(it)) },
+                            )
+
+                            ContentEditStatus.FAILED -> ContentErrorLine(reasonKey = state.errorKey.orEmpty())
+
+                            ContentEditStatus.READY -> ContentEditBody(state = state, pageMaxHeight = pageMax, onAction = viewModel::onAction)
+                        }
+                    }
+                }
+            }
+            // The kinds of change, the chosen kind's own controls (the text field, Choose picture) and Save stay at the bottom,
+            // outside the page's scrolling part. They used to follow the page inside it: a page fills the screen, and in the redaction
+            // mode a drag on the page draws a box and does not scroll, so Save could not be reached (DT4-C8); and the text field of Add
+            // text sat below the page, out of sight, so a tap on the page seemed to do nothing (DT5-A5-03).
+            val barPart: @Composable (Modifier, Boolean) -> Unit = { partModifier, wholeBarScrolls ->
+                if (state.status == ContentEditStatus.READY) {
+                    ContentEditBar(
+                        state = state,
+                        fontBytes = fontBytes,
+                        controlsMaxHeight = barControlsMax,
+                        onAction = viewModel::onAction,
+                        onPickPicture = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        modifier = partModifier,
+                        wholeBarScrolls = wholeBarScrolls,
+                    )
+                }
+            }
+            if (sideBySide) {
+                Row(Modifier.fillMaxSize()) {
+                    pagePart(Modifier.weight(PAGE_SIDE_WEIGHT).fillMaxHeight(), PAGE_SIDE_SHARE)
+                    barPart(Modifier.weight(BAR_SIDE_WEIGHT).fillMaxHeight(), true)
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    pagePart(Modifier.weight(1f).fillMaxWidth(), PAGE_VIEWPORT_SHARE)
+                    barPart(Modifier.fillMaxWidth(), false)
+                }
+            }
+        }
+    }
+}
+
+/** From this width, a body wider than it is tall shows the page and the bar side by side. A phone held upright is narrower. */
+private val SIDE_BY_SIDE_MIN_WIDTH = 560.dp
+
+/** How the width is shared side by side: the page's part and the bar's part. */
+private const val PAGE_SIDE_WEIGHT = 0.52f
+private const val BAR_SIDE_WEIGHT = 0.48f
+
+/** Side by side, the page may be this many times as tall as its short part; it scrolls, with room beside it to scroll by. */
+private const val PAGE_SIDE_SHARE = 2f
+
+/** The share of the screen's body the bar's scrolling controls may take; Save under them is always shown. */
+private const val BAR_CONTROLS_SHARE = 0.4f
+
+/** The share of its scrolling part the page may take at most, so the part can always be scrolled from outside the page. */
+private const val PAGE_VIEWPORT_SHARE = 0.85f
+
+/**
+ * The bar under the page: the kinds of change, the hint and controls of the chosen kind, the messages, Save (which asks first when a
+ * redaction is waiting) and Undo of the last save. The upper part scrolls inside [controlsMaxHeight]; Save stays shown under it.
+ * Beside the page (see wholeBarScrolls) the bar scrolls as one.
+ */
+@Composable
+private fun ContentEditBar(
+    state: ContentEditUiState,
+    fontBytes: ByteArray?,
+    controlsMaxHeight: Dp,
+    onAction: (ContentEditAction) -> Unit,
+    onPickPicture: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** True beside the page (a phone on its side): the whole bar scrolls as one, Save included, as there is no height to pin it in. */
+    wholeBarScrolls: Boolean = false,
+) {
+    val locked = state.busy
+    // Removing what is under a redaction box is not undone by a later edit, so the save asks first (A4b-014).
+    var confirmRedaction by rememberSaveable { mutableStateOf(false) }
+    val redacting = state.queued.any { it is PendingEdit.Redact }
+    val confirming = confirmRedaction && redacting
+    Column(if (wholeBarScrolls) modifier.verticalScroll(rememberScrollState()) else modifier) {
+        val controls = if (wholeBarScrolls) {
+            Modifier.fillMaxWidth()
+        } else {
+            Modifier.fillMaxWidth().heightIn(max = controlsMaxHeight).verticalScroll(rememberScrollState())
+        }
+        Column(controls) {
+            ModeChips(mode = state.mode, enabled = !locked, onMode = { onAction(ContentEditAction.SetMode(it)) })
+            ContentIntro(stringResource(modeHintRes(state.mode)))
+            ModePanel(state = state, enabled = !locked, onAction = onAction, onPickPicture = onPickPicture)
+        }
+        ContentEditMessages(state)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 8.dp)) {
+            if (confirming) {
+                // The question takes the place of Save and Undo, so the bar stays short enough for a small screen and large text.
+                Text(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_redact_confirm),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.ink,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-
-                ContentEditStatus.FAILED -> ContentErrorLine(reasonKey = state.errorKey.orEmpty())
-
-                ContentEditStatus.READY -> ContentEditBody(
-                    state = state,
-                    fontBytes = fontBytes,
-                    onAction = viewModel::onAction,
-                    onPickPicture = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_redact_remove),
+                    onClick = {
+                        confirmRedaction = false
+                        fontBytes?.let { onAction(ContentEditAction.Save(it)) }
+                    },
+                    enabled = !locked && fontBytes != null,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
+                OsSecondaryButton(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_redact_keep),
+                    onClick = { confirmRedaction = false },
+                    enabled = !locked,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            } else {
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_save),
+                    onClick = {
+                        if (redacting) confirmRedaction = true else fontBytes?.let { onAction(ContentEditAction.Save(it)) }
+                    },
+                    // Typed text not yet added to the changes is saved with them (DT5-A5-03).
+                    enabled = !locked && (state.queued.isNotEmpty() || state.hasDraft) && fontBytes != null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (state.canUndo) {
+                    OsSecondaryButton(
+                        text = stringResource(R.string.os_feature_viewer_impl_content_edit_undo),
+                        onClick = { onAction(ContentEditAction.Undo) },
+                        enabled = !locked,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
             }
         }
     }
@@ -176,69 +331,36 @@ fun ContentEditScreen(
 @Composable
 private fun ContentEditBody(
     state: ContentEditUiState,
-    fontBytes: ByteArray?,
+    pageMaxHeight: Dp,
     onAction: (ContentEditAction) -> Unit,
-    onPickPicture: () -> Unit,
 ) {
     val locked = state.busy
-    // Removing what is under a redaction box is not undone by a later edit, so the save asks first (A4b-014).
-    var confirmRedaction by rememberSaveable { mutableStateOf(false) }
-    val redacting = state.queued.any { it is PendingEdit.Redact }
     ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_intro))
-    PageSwitcher(state = state, enabled = !locked, onShow = { onAction(ContentEditAction.ShowPage(it)) })
+    PageSwitcher(state = state, enabled = !locked && !state.pageLoading, onShow = { onAction(ContentEditAction.ShowPage(it)) })
     PageCanvas(
         state = state,
+        maxHeight = pageMaxHeight,
         onTap = { x, y -> onAction(ContentEditAction.Tap(x, y)) },
         onRedact = { left, top, right, bottom -> onAction(ContentEditAction.DrawRedaction(left, top, right, bottom)) },
     )
-    ModeChips(mode = state.mode, enabled = !locked, onMode = { onAction(ContentEditAction.SetMode(it)) })
-    ContentIntro(stringResource(modeHintRes(state.mode)))
-    ModePanel(state = state, enabled = !locked, onAction = onAction, onPickPicture = onPickPicture)
     AccessibleTargets(state = state, enabled = !locked, onAction = onAction)
     QueueList(state = state, enabled = !locked, onAction = onAction)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        OsPrimaryButton(
-            text = stringResource(R.string.os_feature_viewer_impl_content_edit_save),
-            onClick = {
-                if (redacting) confirmRedaction = true else fontBytes?.let { onAction(ContentEditAction.Save(it)) }
-            },
-            enabled = !locked && state.queued.isNotEmpty() && fontBytes != null,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (confirmRedaction && redacting) {
-            Text(
-                text = stringResource(R.string.os_feature_viewer_impl_content_edit_redact_confirm),
-                style = MaterialTheme.typography.bodyMedium,
-                color = OsTheme.colors.ink,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            OsPrimaryButton(
-                text = stringResource(R.string.os_feature_viewer_impl_content_edit_redact_remove),
-                onClick = {
-                    confirmRedaction = false
-                    fontBytes?.let { onAction(ContentEditAction.Save(it)) }
-                },
-                enabled = !locked && fontBytes != null,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_viewer_impl_content_edit_redact_keep),
-                onClick = { confirmRedaction = false },
-                enabled = !locked,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-        }
-        if (state.canUndo) {
-            OsSecondaryButton(
-                text = stringResource(R.string.os_feature_viewer_impl_content_edit_undo),
-                onClick = { onAction(ContentEditAction.Undo) },
-                enabled = !locked,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-        }
-    }
+}
+
+/** What the last save or the reopened draft has to say, shown beside Save so it is seen where the tap was made. */
+@Composable
+private fun ContentEditMessages(state: ContentEditUiState) {
     if (state.applied) {
         ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_saved))
+    }
+    if (state.restoredNotKept > 0) {
+        ContentErrorLine(
+            text = pluralStringResource(
+                R.plurals.os_feature_viewer_impl_content_edit_restore_dropped,
+                state.restoredNotKept,
+                state.restoredNotKept,
+            ),
+        )
     }
     state.missingGlyph?.let { character ->
         ContentErrorLine(text = stringResource(R.string.os_feature_viewer_impl_content_edit_missing_glyph, character))
@@ -315,7 +437,12 @@ private fun AccessibleTargets(state: ContentEditUiState, enabled: Boolean, onAct
 
 /** The page as drawn, with its text lines and pictures outlined and the chosen ones filled. A tap is reported in page points. */
 @Composable
-private fun PageCanvas(state: ContentEditUiState, onTap: (Float, Float) -> Unit, onRedact: (Float, Float, Float, Float) -> Unit) {
+private fun PageCanvas(
+    state: ContentEditUiState,
+    maxHeight: Dp,
+    onTap: (Float, Float) -> Unit,
+    onRedact: (Float, Float, Float, Float) -> Unit,
+) {
     val pageWidth = state.pageWidthPt
     val pageHeight = state.pageHeightPt
     if (pageWidth <= 0f || pageHeight <= 0f) return
@@ -339,11 +466,21 @@ private fun PageCanvas(state: ContentEditUiState, onTap: (Float, Float) -> Unit,
     val accent = OsTheme.colors.accent
     val ink = OsTheme.colors.ink
     val description = stringResource(R.string.os_feature_viewer_impl_content_edit_page_cd, state.pageIndex + 1)
+    // The page is brought fully into sight when a place, a line or a picture is chosen, and again when the keyboard or the bar takes
+    // height away, so the marker of Add text stays visible above the text field (DT5-A5-03).
+    val inSight = remember { BringIntoViewRequester() }
+    val chosen = state.placeX != null || state.selectedLine != null || state.selectedImage != null
+    LaunchedEffect(state.placeX, state.placeY, state.selectedLine, state.selectedImage, maxHeight) {
+        if (chosen) inSight.bringIntoView()
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
+            .heightIn(max = maxHeight)
+            .wrapContentWidth(Alignment.CenterHorizontally)
             .aspectRatio(pageWidth / pageHeight)
+            .bringIntoViewRequester(inSight)
             .onSizeChanged { widthPx = it.width }
             .pointerInput(pageWidth, pageHeight) {
                 detectTapGestures { offset ->
@@ -354,22 +491,27 @@ private fun PageCanvas(state: ContentEditUiState, onTap: (Float, Float) -> Unit,
             .then(
                 if (state.mode == ContentEditMode.REDACT) {
                     Modifier.pointerInput(pageWidth, pageHeight) {
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                dragStart = offset
-                                dragNow = offset
-                            },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                dragNow = change.position
-                            },
-                            onDragEnd = {
+                        awaitEachGesture {
+                            // The box starts where the finger went down, not where the drag was recognised past the touch slop: the
+                            // box used to begin a few points late, and the letters the finger started on stayed (DT5-A5-02).
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var started: PointerInputChange?
+                            do {
+                                started = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                            } while (started != null && !started.isConsumed)
+                            if (started == null) return@awaitEachGesture
+                            dragStart = down.position
+                            dragNow = started.position
+                            // The box being drawn is cleared however the drag ends, also when a change of mode cancels it.
+                            try {
+                                val ended = drag(started.id) { change ->
+                                    change.consume()
+                                    dragNow = change.position
+                                }
                                 val start = dragStart
                                 val end = dragNow
-                                dragStart = null
-                                dragNow = null
                                 val scale = widthPx.toFloat() / pageWidth
-                                if (start != null && end != null && scale > 0f) {
+                                if (ended && start != null && end != null && scale > 0f) {
                                     onRedact(
                                         minOf(start.x, end.x) / scale,
                                         minOf(start.y, end.y) / scale,
@@ -377,12 +519,11 @@ private fun PageCanvas(state: ContentEditUiState, onTap: (Float, Float) -> Unit,
                                         maxOf(start.y, end.y) / scale,
                                     )
                                 }
-                            },
-                            onDragCancel = {
+                            } finally {
                                 dragStart = null
                                 dragNow = null
-                            },
-                        )
+                            }
+                        }
                     }
                 } else {
                     Modifier
@@ -466,6 +607,7 @@ private fun ModeChips(mode: ContentEditMode, enabled: Boolean, onMode: (ContentE
                 onClick = { onMode(candidate) },
                 selected = mode == candidate,
                 enabled = enabled,
+                modifier = Modifier.heightIn(min = CHIP_TOUCH_HEIGHT),
             )
         }
     }
@@ -480,8 +622,9 @@ private fun ModePanel(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         when (state.mode) {
-            ContentEditMode.ADD_TEXT -> {
-                TextDraft(state = state, enabled = enabled, onAction = onAction)
+            // The field comes once the place is chosen, focused with the keyboard up, so the text is typed straight after the tap.
+            ContentEditMode.ADD_TEXT -> if (state.placeX != null && state.placeY != null) {
+                TextDraft(state = state, enabled = enabled, focusKey = state.placeX to state.placeY, onAction = onAction)
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -492,6 +635,7 @@ private fun ModePanel(
                             onClick = { onAction(ContentEditAction.SetDraftSize(sizePt)) },
                             selected = state.draftSizePt == sizePt,
                             enabled = enabled,
+                            modifier = Modifier.heightIn(min = CHIP_TOUCH_HEIGHT),
                         )
                     }
                 }
@@ -505,7 +649,7 @@ private fun ModePanel(
 
             ContentEditMode.EDIT_TEXT -> {
                 if (state.selectedLine != null) {
-                    TextDraft(state = state, enabled = enabled, onAction = onAction)
+                    TextDraft(state = state, enabled = enabled, focusKey = state.selectedLine, onAction = onAction)
                     Text(
                         text = stringResource(R.string.os_feature_viewer_impl_content_edit_run_warning),
                         style = MaterialTheme.typography.bodySmall,
@@ -551,14 +695,27 @@ private fun ModePanel(
     }
 }
 
+/**
+ * The text field of Add text and Edit text. Each new [focusKey] (a new place, another line) focuses it and raises the keyboard; the
+ * bar's scrolling part then brings the focused field into sight.
+ */
 @Composable
-private fun TextDraft(state: ContentEditUiState, enabled: Boolean, onAction: (ContentEditAction) -> Unit) {
+private fun TextDraft(state: ContentEditUiState, enabled: Boolean, focusKey: Any?, onAction: (ContentEditAction) -> Unit) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusKey) {
+        if (enabled) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
     OsTextField(
         value = state.draftText,
         onValueChange = { onAction(ContentEditAction.SetDraftText(it)) },
         label = stringResource(R.string.os_feature_viewer_impl_content_edit_text_label),
         enabled = enabled,
         singleLine = false,
+        modifier = Modifier.focusRequester(focus),
     )
 }
 

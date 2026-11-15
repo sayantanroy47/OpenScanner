@@ -277,12 +277,14 @@ private fun VerifyPanel(
             onDigit = { onAction(AppLockSettingsAction.Digit(it)) },
             onDelete = { onAction(AppLockSettingsAction.Delete) },
             enabled = !panel.busy && panel.message !is PinMessage.Waiting,
-        )
-        OsPrimaryButton(
-            text = stringResource(R.string.os_feature_applock_impl_confirm),
-            onClick = { onAction(AppLockSettingsAction.Submit) },
-            enabled = !panel.busy && PinPolicy.isValid(panel.entry),
-            modifier = Modifier.fillMaxWidth(),
+            below = {
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_applock_impl_confirm),
+                    onClick = { onAction(AppLockSettingsAction.Submit) },
+                    enabled = !panel.busy && PinPolicy.isValid(panel.entry),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
         )
         OsTextButton(
             text = stringResource(R.string.os_feature_applock_impl_cancel),
@@ -330,14 +332,16 @@ private fun ChoosePinPanel(
         PinPad(
             onDigit = { onAction(AppLockSettingsAction.Digit(it)) },
             onDelete = { onAction(AppLockSettingsAction.Delete) },
-        )
-        OsPrimaryButton(
-            text = stringResource(
-                if (again) R.string.os_feature_applock_impl_choose_save else R.string.os_feature_applock_impl_choose_next,
-            ),
-            onClick = { onAction(AppLockSettingsAction.Submit) },
-            enabled = PinPolicy.isValid(panel.entry),
-            modifier = Modifier.fillMaxWidth(),
+            below = {
+                OsPrimaryButton(
+                    text = stringResource(
+                        if (again) R.string.os_feature_applock_impl_choose_save else R.string.os_feature_applock_impl_choose_next,
+                    ),
+                    onClick = { onAction(AppLockSettingsAction.Submit) },
+                    enabled = PinPolicy.isValid(panel.entry),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
         )
         OsTextButton(
             text = stringResource(R.string.os_feature_applock_impl_cancel),

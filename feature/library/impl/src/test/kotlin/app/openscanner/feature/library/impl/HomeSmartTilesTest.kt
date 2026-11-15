@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.library.impl
 
+import app.openscanner.core.domain.search.SearchHit
+import app.openscanner.core.domain.search.SearchSource
 import app.openscanner.core.domain.search.SmartFolder
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -34,6 +36,22 @@ class HomeSmartTilesTest {
     fun aFolderWithNoHitsShowsZeroNotNothing() {
         val counts = runBlocking { smartCounts(listOf(folder("f1", "passports"))) { 0 } }
         assertEquals(0, counts["f1"])
+    }
+
+    @Test
+    fun aTileCountsDocumentsNotTheirPages() {
+        fun hit(page: String, document: String) = SearchHit(
+            pageId = page,
+            documentId = document,
+            title = "IKEA",
+            snippet = "",
+            rank = 0.0,
+            matchedInTitle = false,
+            source = SearchSource.WORD,
+        )
+        // Three matching pages of one receipt and one page of another are two documents, as the folder lists them.
+        assertEquals(2, documentCount(listOf(hit("p1", "d1"), hit("p2", "d1"), hit("p3", "d1"), hit("p4", "d2"))))
+        assertEquals(0, documentCount(emptyList()))
     }
 
     @Test

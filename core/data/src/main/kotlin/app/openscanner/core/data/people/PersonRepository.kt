@@ -4,6 +4,7 @@ package app.openscanner.core.data.people
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.writeResult
 import app.openscanner.core.data.document.toDomain
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.database.DocumentDao
@@ -60,7 +61,7 @@ class PersonRepository(
     /** Creates an entity of [kind]. A blank or over-long name is refused. */
     suspend fun create(name: String, kind: PersonKind): OsResult<Person> = withContext(dispatchers.io) {
         val clean = PersonName.clean(name) ?: return@withContext OsResult.failure(OsError.Failed("error_person_name"))
-        runCatching {
+        writeResult("error_person_save") {
             val stamp = now()
             val row = PersonEntity(
                 id = Ids.person().value,
@@ -78,22 +79,20 @@ class PersonRepository(
                 createdAt = Instant.fromEpochMilliseconds(stamp),
                 updatedAt = Instant.fromEpochMilliseconds(stamp),
             )
-        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_person_save", it)) })
+        }
     }
 
     /** Renames an entity. */
     suspend fun rename(id: PersonId, name: String): OsResult<Unit> = withContext(dispatchers.io) {
         val row = people.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         val clean = PersonName.clean(name) ?: return@withContext OsResult.failure(OsError.Failed("error_person_name"))
-        runCatching { people.update(row.copy(name = clean, updatedAt = now())) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_person_save", it)) })
+        writeResult("error_person_save") { people.update(row.copy(name = clean, updatedAt = now())); Unit }
     }
 
     /** Deletes an entity. Its assignments go with it; the documents themselves stay. The screen asks first. */
     suspend fun delete(id: PersonId): OsResult<Unit> = withContext(dispatchers.io) {
         if (people.byId(id.value) == null) return@withContext OsResult.failure(OsError.NotFound)
-        runCatching { people.delete(id.value) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_person_delete", it)) })
+        writeResult("error_person_delete") { people.delete(id.value); Unit }
     }
 
     /**
@@ -155,9 +154,10 @@ class PersonRepository(
             row != null && row.trashedAt == null
         }
         if (live.isEmpty()) return@withContext OsResult.failure(OsError.NotFound)
-        runCatching {
+        writeResult("error_person_assign") {
             val stamp = now()
-            people.assign(
+            // The links and their expiry are one transaction (R14b-C11).
+            people.assignWithExpiry(
                 live.map { id ->
                     DocumentPersonEntity(
                         documentId = id.value,
@@ -166,17 +166,15 @@ class PersonRepository(
                         createdAt = stamp,
                     )
                 },
+                expiresAt?.toEpochMilliseconds(),
             )
-            if (expiresAt != null) {
-                live.forEach { id -> people.setExpiry(id.value, person.value, expiresAt.toEpochMilliseconds()) }
-            }
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_person_assign", it)) })
+            Unit
+        }
     }
 
     /** Takes one document off an entity. */
     suspend fun unassign(document: DocumentId, person: PersonId): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { people.unassign(document.value, person.value) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_person_assign", it)) })
+        writeResult("error_person_assign") { people.unassign(document.value, person.value); Unit }
     }
 
     /** Sets or clears the expiry date of one assignment. The assignment must exist. */
@@ -185,8 +183,7 @@ class PersonRepository(
             if (people.assignment(document.value, person.value) == null) {
                 return@withContext OsResult.failure(OsError.NotFound)
             }
-            runCatching { people.setExpiry(document.value, person.value, expiresAt?.toEpochMilliseconds()) }
-                .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_person_expiry", it)) })
+            writeResult("error_person_expiry") { people.setExpiry(document.value, person.value, expiresAt?.toEpochMilliseconds()); Unit }
         }
 }
 

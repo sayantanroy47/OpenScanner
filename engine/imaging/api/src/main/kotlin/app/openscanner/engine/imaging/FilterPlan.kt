@@ -77,7 +77,7 @@ object FilterPlan {
         (adjust.brightness != 0f || adjust.contrast != 0f) && FilterOp.Binarize !in plan
 
     private fun base(id: String): List<FilterOp> = when (id) {
-        // The colour looks take the shadow model first (S6-D01, SH1).
+        // The colour and paper looks take the shadow model first (S6-D01, SH1, R4 F1-D01); B&W keeps the classic pass.
         FilterIds.MAGIC_COLOR -> listOf(
             FilterOp.WhiteBalance(1f), FilterOp.Shadows(1f, learned = true), FilterOp.Whiten(1f),
             FilterOp.Saturate(1.15f), FilterOp.Unsharp(0.35f, 1),
@@ -91,13 +91,15 @@ object FilterPlan {
 
         FilterIds.ECO -> listOf(FilterOp.Whiten(0.5f), FilterOp.Saturate(0.6f))
 
+        // Whiteboard and Receipt take the shadow model too (R4 F1-D01, Jung real shadows, delta-E inside the shadow: 7.72 -> 6.62
+        // and 5.72 -> 5.41); on a page where it finds no shadow the look is byte for byte what the classic pass makes.
         FilterIds.WHITEBOARD -> listOf(
-            FilterOp.WhiteBalance(1f), FilterOp.Shadows(1f), FilterOp.Whiten(1f),
+            FilterOp.WhiteBalance(1f), FilterOp.Shadows(1f, learned = true), FilterOp.Whiten(1f),
             FilterOp.Saturate(1.3f), FilterOp.Unsharp(0.4f, 1),
         )
 
         FilterIds.RECEIPT -> listOf(
-            FilterOp.Shadows(1f), FilterOp.Whiten(1f), FilterOp.Gray, FilterOp.Unsharp(0.4f, 1),
+            FilterOp.Shadows(1f, learned = true), FilterOp.Whiten(1f), FilterOp.Gray, FilterOp.Unsharp(0.4f, 1),
         )
 
         FilterIds.ID_CARD -> listOf(FilterOp.WhiteBalance(0.7f), FilterOp.Unsharp(0.4f, 1))

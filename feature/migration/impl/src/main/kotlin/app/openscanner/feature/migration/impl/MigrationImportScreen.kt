@@ -92,14 +92,15 @@ fun MigrationImportContent(
     }
     val primaryLabel = when (state.phase) {
         MigrationPhase.CHOOSE -> stringResource(R.string.os_feature_migration_impl_choose_folder)
-        MigrationPhase.SUMMARY -> stringResource(R.string.os_feature_migration_impl_start)
+        // A source whose every file was imported before has nothing to start; the summary offers to import them again.
+        MigrationPhase.SUMMARY -> if (state.job?.plan?.items.isNullOrEmpty()) null else stringResource(R.string.os_feature_migration_impl_start)
         MigrationPhase.DONE -> stringResource(R.string.os_feature_migration_impl_done)
         MigrationPhase.STOPPED -> stringResource(R.string.os_feature_migration_impl_resume)
         else -> null
     }
     val onPrimary: (() -> Unit)? = when (state.phase) {
         MigrationPhase.CHOOSE -> { { folderPicker.launch(null) } }
-        MigrationPhase.SUMMARY -> { { onAction(MigrationImportAction.Start) } }
+        MigrationPhase.SUMMARY -> if (state.job?.plan?.items.isNullOrEmpty()) null else { { onAction(MigrationImportAction.Start) } }
         MigrationPhase.STOPPED -> { { onAction(MigrationImportAction.Resume) } }
         MigrationPhase.DONE -> onBack
         else -> null
@@ -152,6 +153,7 @@ fun MigrationImportContent(
                         keepInNewFolder = state.keepInNewFolder,
                         folderName = ResourceMigrationLabels(context).folderName(ScanApp.valueOf(scanJob.plan.app)),
                         onKeep = { onAction(MigrationImportAction.KeepInNewFolder(it)) },
+                        onIncludeImported = { onAction(MigrationImportAction.IncludeImported) },
                     )
                 }
 
@@ -218,9 +220,27 @@ private fun FoundSummary(
     keepInNewFolder: Boolean,
     folderName: String,
     onKeep: (Boolean) -> Unit,
+    onIncludeImported: () -> Unit,
 ) {
     val context = LocalContext.current
-    val summary = job.plan.summary()
+    val summary = job.plan.summary(job.alreadyImported)
+    // Files an earlier import brought in are left out and said so first, with the way to bring them in again (R12b-013).
+    if (summary.alreadyImported > 0) {
+        Text(
+            text = if (job.plan.items.isEmpty()) {
+                pluralStringResource(R.plurals.os_feature_migration_impl_summary_all_imported, summary.alreadyImported, summary.alreadyImported)
+            } else {
+                pluralStringResource(R.plurals.os_feature_migration_impl_summary_already, summary.alreadyImported, summary.alreadyImported)
+            },
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OsTextButton(
+            text = stringResource(R.string.os_feature_migration_impl_include_imported),
+            onClick = onIncludeImported,
+        )
+        if (job.plan.items.isEmpty()) return
+    }
     Text(
         text = if (summary.app == ScanApp.UNKNOWN && summary.apps.size > 1) {
             stringResource(R.string.os_feature_migration_impl_summary_apps, summary.apps.joinToString(", ") { it.label })

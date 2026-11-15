@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -508,7 +509,8 @@ private fun MillimetreField(value: String, label: String, onChange: (String) -> 
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = Modifier.size(width = 104.dp, height = 64.dp),
+        // A width only: the field takes the height its label and text need, which a fixed 64 dp cut off at a large font size.
+        modifier = Modifier.width(104.dp),
     )
 }
 

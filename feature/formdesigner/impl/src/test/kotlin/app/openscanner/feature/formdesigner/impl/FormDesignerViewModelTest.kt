@@ -629,6 +629,43 @@ class FormDesignerViewModelTest {
     }
 
     @Test
+    fun `a draft the session restored is said so, and the designer is dirty until it is saved`() {
+        api.session.restoredDraft = true
+        val model = model()
+
+        assertThat(model.state.value.notice).isEqualTo(DesignNotice.DraftRestored)
+        assertThat(model.state.value.dirty).isTrue()
+        model.onAction(FormDesignerAction.Save)
+        assertThat(model.state.value.dirty).isFalse()
+    }
+
+    @Test
+    fun `a draft that was dropped because the file changed is said so, and the designer starts clean`() {
+        api.session.droppedDraft = true
+        val model = model()
+
+        assertThat(model.state.value.notice).isEqualTo(DesignNotice.DraftDropped)
+        assertThat(model.state.value.dirty).isFalse()
+    }
+
+    @Test
+    fun `a file opened with no draft says nothing about one`() {
+        val model = model()
+
+        assertThat(model.state.value.notice).isNull()
+        assertThat(model.state.value.dirty).isFalse()
+    }
+
+    @Test
+    fun `the screen stopping keeps the unsaved changes in the working copy`() {
+        val model = model()
+        model.onAction(FormDesignerAction.KeepDraft)
+
+        assertThat(api.session.keeps).isEqualTo(1)
+        assertThat(api.session.calls).doesNotContain("save")
+    }
+
+    @Test
     fun `the sort by position reads a row left to right, though its fields' tops differ a little`() {
         api.session.put(
             widget(1, 0, "Right", FormFieldType.TEXT, PdfRect(200f, 100f, 300f, 120f)),
@@ -638,6 +675,49 @@ class FormDesignerViewModelTest {
         model.onAction(FormDesignerAction.OpenSheet(DesignSheet.TAB_ORDER))
         model.onAction(FormDesignerAction.SortOrderByPosition)
         assertThat(model.state.value.orderRows.map { it.name }).containsExactly("Left", "Right").inOrder()
+    }
+
+    @Test
+    fun `tapping another field while the panel holds an unapplied name asks first, and keeps the name until the person decides`() {
+        api.session.put(
+            widget(1, 0, "Name", FormFieldType.TEXT, PdfRect(10f, 10f, 110f, 30f)),
+            widget(2, 0, "Email", FormFieldType.TEXT, PdfRect(10f, 50f, 110f, 70f)),
+        )
+        val model = model()
+        model.onAction(FormDesignerAction.Tapped(50f, 20f))
+        model.onAction(FormDesignerAction.EditDraft(model.state.value.draft!!.copy(name = "Renamed")))
+
+        model.onAction(FormDesignerAction.Tapped(50f, 60f))
+        assertThat(model.state.value.leaving).isEqualTo(FormDesignerAction.Tapped(50f, 60f))
+        assertThat(model.state.value.selectedId).isEqualTo(1)
+        assertThat(model.state.value.draft!!.name).isEqualTo("Renamed")
+
+        model.onAction(FormDesignerAction.KeepEditing)
+        assertThat(model.state.value.leaving).isNull()
+        assertThat(model.state.value.draft!!.name).isEqualTo("Renamed")
+
+        model.onAction(FormDesignerAction.Tapped(50f, 60f))
+        model.onAction(FormDesignerAction.LeaveAnyway)
+        assertThat(model.state.value.selectedId).isEqualTo(2)
+        assertThat(model.state.value.draft!!.name).isEqualTo("Email")
+    }
+
+    @Test
+    fun `placing a second radio box keeps the boxes being made, and does not ask`() {
+        val model = model()
+        model.onAction(FormDesignerAction.SelectTool(DesignTool.RADIO))
+        model.onAction(FormDesignerAction.Dragged(10f, 10f, 30f, 30f))
+        model.onAction(FormDesignerAction.Dragged(50f, 10f, 70f, 30f))
+        assertThat(model.state.value.leaving).isNull()
+        assertThat(model.state.value.pendingOptions).hasSize(2)
+    }
+
+    @Test
+    fun `a new field typed but not applied counts as a change, and so do radio boxes not yet made`() {
+        val typed = FormDesignerUiState(draft = FieldDraft.new(DesignTool.TEXT, 0, PdfRect(0f, 0f, 100f, 20f), "Name1"))
+        assertThat(typed.hasUnappliedChange()).isTrue()
+        assertThat(FormDesignerUiState().hasUnappliedChange()).isFalse()
+        assertThat(FormDesignerUiState(pendingOptions = listOf(PdfRect(0f, 0f, 10f, 10f))).hasUnappliedChange()).isTrue()
     }
 
     private companion object {

@@ -263,6 +263,95 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun `a format 2 backup carries the chosen settings and the signature pictures, and says so`() {
+        write("datastore/settings/appearance.json", "{\"themeMode\":\"dark\"}".toByteArray())
+        write("datastore/settings/security.json", "{\"lockEnabled\":true}".toByteArray())
+        val picture = Random(9).nextBytes(2_000)
+        val out = ByteArrayOutputStream()
+        BackupArchive.write(
+            out,
+            passphrase.toCharArray(),
+            database,
+            filesRoot,
+            meta(),
+            TEST_ITERATIONS,
+            settings = BackupArchive.settingsFiles(filesRoot),
+            pictures = mapOf(BackupArchive.signatureEntry("sig-1") to picture),
+            parts = listOf(BackupArchive.PART_SETTINGS, BackupArchive.PART_SIGNATURES, BackupArchive.PART_BARCODES),
+        )
+
+        val manifest = restore(out.toByteArray())
+
+        assertThat(manifest.format).isEqualTo(2)
+        assertThat(manifest.parts).containsExactly("settings", "signatures", "barcodes")
+        val paths = manifest.entries.map { it.path }
+        assertThat(paths).contains("files/datastore/settings/appearance.json")
+        // The lock's settings are never carried (R12b-010).
+        assertThat(paths).doesNotContain("files/datastore/settings/security.json")
+        assertThat(File(staging, "files/.backup/signatures/sig-1.png").readBytes()).isEqualTo(picture)
+    }
+
+    @Test
+    fun `a page the database names that is deleted while the backup streams fails it, and an unnamed one is left out`() {
+        val page = File(filesRoot, "docs/d2/notes/n.m4a")
+        val named = File(filesRoot, "docs/d1/pages/p1/original.jpg")
+        fun backUpDeleting(victim: File, referenced: Set<String>) {
+            var deleted = false
+            BackupArchive.write(
+                ByteArrayOutputStream(),
+                passphrase.toCharArray(),
+                database,
+                filesRoot,
+                meta(),
+                TEST_ITERATIONS,
+                referenced = referenced,
+            ) { _, _ ->
+                // Deleted once the database is in, before the library files are read: the person emptied Trash meanwhile.
+                if (!deleted) {
+                    deleted = true
+                    victim.delete()
+                }
+            }
+        }
+        backUpDeleting(page, referenced = setOf(named.absolutePath))
+        assertThat(page.exists()).isFalse()
+
+        val error = assertFailsWith<BackupException> { backUpDeleting(named, referenced = setOf(named.absolutePath)) }.error
+        assertThat(error).isEqualTo(BackupError.LIBRARY_CHANGED)
+    }
+
+    @Test
+    fun `an entry of a newer format is refused as a newer format, and the same entry in this format as damaged`() {
+        val db = database.readBytes()
+        val future = "parts/new-thing.bin" to byteArrayOf(1, 2)
+        fun sealed(format: Int) = sealZip(
+            listOf(
+                BackupArchive.DATABASE_ENTRY to db,
+                future,
+                BackupArchive.MANIFEST to BackupManifest.json.encodeToString(
+                    BackupManifest.serializer(),
+                    manifestValue(BackupArchive.DATABASE_ENTRY to db).copy(format = format),
+                ).toByteArray(),
+            ),
+        )
+        assertThat(failure(sealed(BackupArchive.MANIFEST_FORMAT + 1))).isEqualTo(BackupError.UNSUPPORTED_FORMAT)
+        assertThat(failure(sealed(BackupArchive.MANIFEST_FORMAT))).isEqualTo(BackupError.VERIFY_FAILED)
+        assertThat(File(staging, "parts").exists()).isFalse()
+    }
+
+    @Test
+    fun `a format 1 backup is still read`() {
+        val db = database.readBytes()
+        val manifest = BackupManifest.json.encodeToString(
+            BackupManifest.serializer(),
+            manifestValue(BackupArchive.DATABASE_ENTRY to db).copy(format = 1),
+        ).toByteArray()
+        val read = restore(sealZip(listOf(BackupArchive.DATABASE_ENTRY to db, BackupArchive.MANIFEST to manifest)))
+        assertThat(read.format).isEqualTo(1)
+        assertThat(read.parts).isEmpty()
+    }
+
+    @Test
     fun `only relative paths under db and files are safe`() {
         assertThat(BackupArchive.isSafePath(BackupArchive.DATABASE_ENTRY)).isTrue()
         assertThat(BackupArchive.isSafePath("files/docs/a/b.jpg")).isTrue()

@@ -116,19 +116,24 @@ class SuggestionActions(
      * filled. Recorded as an AI change with its source `AUTO`. False when the proposal could not be applied, and it then waits in the
      * inbox instead.
      */
-    suspend fun applyAutomatically(documentId: DocumentId, proposal: Proposal): Boolean {
+    suspend fun applyAutomatically(documentId: DocumentId, proposal: Proposal): Boolean = gate.withLock {
         val fieldId = SuggestionKinds.fieldIdOf(proposal.kind)
-        return when {
+        when {
             proposal.kind == SuggestionKinds.CORRESPONDENT -> {
-                val target = proposal.targetId ?: return false
+                val target = proposal.targetId ?: return@withLock false
+                // Read now, not when the proposal was made: the pipeline's snapshot can be older than a filing the person has since made,
+                // and that choice stands. The proposal then waits in the inbox instead of overwriting it.
                 val before = correspondents.correspondentOf(documentId).orEmpty()
+                if (before.isNotEmpty()) return@withLock false
                 correspondents.assign(documentId, target)
                 store.recordChange(documentId, proposal.kind, ChangeSource.AUTO, before, target, suggestionId = null)
                 true
             }
             fieldId != null -> {
+                // The same for a field: a value the person typed since the snapshot is not overwritten by the text.
                 val before = fields.valuesOf(documentId)[fieldId]?.value.orEmpty()
-                if (!fields.setValue(documentId, fieldId, proposal.value, ValueSource.AUTO)) return false
+                if (before.isNotEmpty()) return@withLock false
+                if (!fields.setValue(documentId, fieldId, proposal.value, ValueSource.AUTO)) return@withLock false
                 val after = fields.valuesOf(documentId)[fieldId]?.value.orEmpty()
                 store.recordChange(documentId, proposal.kind, ChangeSource.AUTO, before, after, suggestionId = null)
                 true
@@ -203,25 +208,25 @@ class SuggestionActions(
             }
             SuggestionKinds.CORRESPONDENT -> {
                 correspondents.assign(documentId, change.oldValue.ifEmpty { null })
-                forgetIfTaught(change, SuggestionKinds.CORRESPONDENT)
+                unlearn(change, SuggestionKinds.CORRESPONDENT)
                 true
             }
             SuggestionKinds.FOLDER -> {
                 val folder = change.oldValue.ifEmpty { null }?.let(::FolderId)
                 val result = documents.moveToFolder(listOf(documentId), folder)
-                forgetIfTaught(change, SuggestionKinds.FOLDER)
+                unlearn(change, SuggestionKinds.FOLDER)
                 result.isSuccess
             }
             SuggestionKinds.TAG -> {
                 // Only a tag this change added is taken off again; one the document already had stays.
                 val ok = change.oldValue.isNotEmpty() ||
                     tags.unassign(listOf(documentId), listOf(TagId(change.newValue))).isSuccess
-                forgetIfTaught(change, SuggestionKinds.TAG)
+                unlearn(change, SuggestionKinds.TAG)
                 ok
             }
             SuggestionKinds.TYPE -> {
                 val result = documents.setDocumentType(documentId, DocumentType.fromId(change.oldValue), confidence = null)
-                forgetIfTaught(change, SuggestionKinds.TYPE)
+                unlearn(change, SuggestionKinds.TYPE)
                 result.isSuccess
             }
             else -> {
@@ -320,9 +325,18 @@ class SuggestionActions(
     private suspend fun issuerKeyOf(documentId: DocumentId): String? =
         extracted.valueOf(documentId, MetadataField.ISSUER)?.value?.let(CorrespondentKey::of)?.takeIf { it.isNotEmpty() }
 
-    /** Forgets what a filing taught, but only when the person made it: an automatic change taught nothing. */
-    private suspend fun forgetIfTaught(change: AiChange, kind: String) {
-        if (change.source == ChangeSource.ACCEPTED) classifier.forget(change.documentId, kind)
+    /**
+     * Takes back what a filing taught, but only when the person made it: an automatic change taught nothing. The document's earlier accepted
+     * filing of the same kind, when it still stands, is taught again, so the lesson it gave survives the later filing being undone. With no
+     * earlier filing, the example goes.
+     */
+    private suspend fun unlearn(change: AiChange, kind: String) {
+        if (change.source != ChangeSource.ACCEPTED) return
+        val earlier = store.changesOf(change.documentId)
+            .dropWhile { it.id != change.id }
+            .drop(1)
+            .firstOrNull { it.kind == kind && it.source == ChangeSource.ACCEPTED && !it.isUndone }
+        if (earlier != null) learn(change.documentId, kind, earlier.newValue) else classifier.forget(change.documentId, kind)
     }
 
     private fun refused(): OsResult<String?> = OsResult.failure(OsError.Failed(REFUSED))

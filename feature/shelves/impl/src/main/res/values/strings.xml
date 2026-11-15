@@ -114,6 +114,9 @@
     <string name="os_feature_shelves_impl_kit_delete">Delete kit</string>
     <string name="os_feature_shelves_impl_kit_in_trash">Kit in Trash. Its documents stay in your library.</string>
     <string name="os_feature_shelves_impl_kit_share_failed">The kit could not be shared. Try again.</string>
+    <!-- What a kit export left out (FR-LIB-017): the labels of the lines, comma-separated. -->
+    <string name="os_feature_shelves_impl_kit_export_skipped">These lines have no document, so the file leaves them out: %1$s. Give each one a document and share again.</string>
+    <string name="os_feature_shelves_impl_kit_export_over_cap">These documents could not be made as small as their limit, so the file holds them at their smallest: %1$s.</string>
     <string name="os_feature_shelves_impl_trash_kind_kit">Kit</string>
     <string name="os_feature_shelves_impl_kit_item_passport_photo">Passport photo</string>
     <string name="os_feature_shelves_impl_kit_item_passport_bio_page">Passport photo page</string>
@@ -139,6 +142,8 @@
     <string name="os_feature_shelves_impl_notes_add_text">Add note</string>
     <string name="os_feature_shelves_impl_notes_record">Record voice note</string>
     <string name="os_feature_shelves_impl_notes_stop">Stop recording</string>
+    <!-- Throws the recording in progress away. Leaving the screen keeps it instead (R09c-008). -->
+    <string name="os_feature_shelves_impl_notes_cancel_recording">Discard recording</string>
     <string name="os_feature_shelves_impl_notes_mic_denied">OpenScanner needs the microphone to record a voice note. Allow it in Settings.</string>
     <string name="os_feature_shelves_impl_notes_record_failed">The microphone could not start. Another app or a call may be using it. Try again in a moment.</string>
     <string name="os_feature_shelves_impl_notes_record_lost">The recording could not be kept. Record it again.</string>

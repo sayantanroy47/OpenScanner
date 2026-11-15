@@ -48,6 +48,21 @@ constexpr float kPaperColourHi = 60.f;
 // (a few levels of offset on luminance 30) is not taken for colour.
 constexpr float kDarkColourFloor = 48.f;
 
+// Soft black and white (binarizeSoft): the S-curve's ends as shares of the span from the local ink level to the paper, the span
+// under which a neighbourhood counts as bare paper, and the share of the paper under which a pixel is black wherever it is.
+constexpr float kSoftLo = 0.5f;
+constexpr float kSoftHi = 0.75f;
+constexpr float kSoftPaper = 0.85f;
+constexpr float kSoftFlat = 0.15f;
+constexpr float kSoftBlack = 0.4f;
+// Before the curve the soft black and white lifts the detail at the scale of a small glyph's strokes (an unsharp mask of
+// kSoftSharpen, Gaussian sigma kSoftSharpenScale of the window: 1.6 px on an A4 300 dpi page, 0.7 px on a phone-screen render, so
+// preview and export look alike). R4 F2: blurred small dense print (a 300 dpi magazine scan, kanji 28 px tall with furigana) had
+// the gaps inside its strokes no brighter than the curve's dark end, so dense kanji closed into blots and thin strokes and
+// furigana broke up; lifting the gaps above their neighbourhood and the thin strokes below it keeps both.
+constexpr float kSoftSharpen = 3.f;
+constexpr float kSoftSharpenScale = 0.019f;
+
 inline uint8_t clamp8(float v) {
     return v <= 0.f ? 0 : (v >= 255.f ? 255 : static_cast<uint8_t>(v + 0.5f));
 }
@@ -756,12 +771,125 @@ void binarize(const Image& im, int window) {
     }
 }
 
+// One pass of a running minimum of radius r along a line of n values read with [stride] (van Herk / Gil-Werman: three
+// comparisons a value whatever r is), edges clamped. [in] and [out] may not overlap; [g] and [h] are scratch of n + 2r.
+void minLine(const float* in, float* out, int n, int stride, int r, std::vector<float>& g, std::vector<float>& h) {
+    const int k = 2 * r + 1;
+    const int m = n + 2 * r;
+    const int padded = ((m + k - 1) / k) * k;
+    g.resize(static_cast<size_t>(padded));
+    h.resize(static_cast<size_t>(padded));
+    auto at = [&](int i) { return in[static_cast<size_t>(std::clamp(i - r, 0, n - 1)) * stride]; };
+    for (int b = 0; b < padded; b += k) {
+        g[b] = at(b);
+        for (int i = b + 1; i < b + k; ++i) g[i] = std::min(g[i - 1], at(i));
+        h[b + k - 1] = at(b + k - 1);
+        for (int i = b + k - 2; i >= b; --i) h[i] = std::min(h[i + 1], at(i));
+    }
+    for (int x = 0; x < n; ++x) out[static_cast<size_t>(x) * stride] = std::min(h[x], g[x + 2 * r]);
+}
+
+// Gaussian blur of a float plane in place, separable, edges clamped; scratch is a line and a ring of 2r+1 rows.
+void gaussBlur(std::vector<float>& plane, int w, int h, float sigma) {
+    const int r = std::max(1, static_cast<int>(std::ceil(3.f * sigma)));
+    std::vector<float> k(static_cast<size_t>(2 * r + 1));
+    float total = 0.f;
+    for (int i = -r; i <= r; ++i) total += k[static_cast<size_t>(i + r)] = std::exp(-0.5f * i * i / (sigma * sigma));
+    for (float& v : k) v /= total;
+    std::vector<float> line(static_cast<size_t>(std::max(w, h)));
+    for (int y = 0; y < h; ++y) {
+        float* row = &plane[static_cast<size_t>(y) * w];
+        std::copy(row, row + w, line.begin());
+        for (int x = 0; x < w; ++x) {
+            float acc = 0.f;
+            for (int i = -r; i <= r; ++i) acc += k[static_cast<size_t>(i + r)] * line[static_cast<size_t>(std::clamp(x + i, 0, w - 1))];
+            row[x] = acc;
+        }
+    }
+    std::vector<float> acc(static_cast<size_t>(w));
+    std::vector<float> ring(static_cast<size_t>(2 * r + 1) * w);
+    // Vertical pass over a ring of the 2r+1 source rows around the row being written.
+    auto src = [&](int y) { return &ring[static_cast<size_t>(((y % (2 * r + 1)) + (2 * r + 1)) % (2 * r + 1)) * w]; };
+    int loaded = -1;
+    for (int y = 0; y < h; ++y) {
+        while (loaded < std::min(y + r, h - 1)) { ++loaded; std::copy(&plane[static_cast<size_t>(loaded) * w], &plane[static_cast<size_t>(loaded) * w] + w, src(loaded)); }
+        std::fill(acc.begin(), acc.end(), 0.f);
+        for (int i = -r; i <= r; ++i) {
+            const int yy = std::clamp(y + i, 0, h - 1);
+            const float* s = src(yy);
+            const float kv = k[static_cast<size_t>(i + r)];
+            for (int x = 0; x < w; ++x) acc[x] += kv * s[x];
+        }
+        std::copy(acc.begin(), acc.end(), &plane[static_cast<size_t>(y) * w]);
+    }
+}
+
+// Soft black and white, the look's picture (R4 F1): each pixel is placed between the ink level around it (a running minimum
+// over the window, blurred) and the paper under the same light (the lighting background), then put through a steep S-curve
+// from kSoftLo to kSoftHi of that span. Strokes keep their shape and an anti-aliased edge where a threshold at the page's own
+// resolution filled the counters of small or soft print and merged its letters (DocUNet: OCR word recall of the hard look 0.744
+// against 0.834 for the photo). A neighbourhood with no ink worth the name keeps the pixel's own share of the paper, so bare
+// paper stays white, and anything darker than kSoftBlack of the paper is black wherever it is. The hard threshold above stays
+// for one-bit exports, which need it.
+void binarizeSoft(const Image& im, int window) {
+    const int w = im.width, h = im.height;
+    if (w < 2 || h < 2) return;
+    const Background bg = background(im);
+    const float paper = bg.paperLevel();
+    const int r = std::max(1, window / 2);
+    std::vector<float> lo(static_cast<size_t>(w) * h);
+    std::vector<float> tmp(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* p = im.at(0, y);
+        float* row = &tmp[static_cast<size_t>(y) * w];
+        for (int x = 0; x < w; ++x, p += 4) row[x] = static_cast<float>(luma(p));
+    }
+    {
+        std::vector<float> g, hh;
+        for (int y = 0; y < h; ++y) minLine(&tmp[static_cast<size_t>(y) * w], &lo[static_cast<size_t>(y) * w], w, 1, r, g, hh);
+        for (int x = 0; x < w; ++x) minLine(&lo[x], &tmp[x], h, w, r, g, hh);
+    }
+    lo.swap(tmp);
+    {
+        std::vector<float> scratch;
+        boxBlur(lo, w, h, r, scratch);
+    }
+    // The page's luminance, blurred, in the plane the running minimum no longer needs: the unsharp mask's other half.
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* p = im.at(0, y);
+        float* blurred = &tmp[static_cast<size_t>(y) * w];
+        for (int x = 0; x < w; ++x, p += 4) blurred[x] = static_cast<float>(luma(p));
+    }
+    gaussBlur(tmp, w, h, std::max(0.3f, kSoftSharpenScale * static_cast<float>(window)));
+    std::vector<float> row(w);
+    const float flat = kSoftFlat * paper;
+    for (int y = 0; y < h; ++y) {
+        backgroundRow(bg, y, h, row);
+        uint8_t* p = im.at(0, y);
+        const float* low = &lo[static_cast<size_t>(y) * w];
+        const float* blurred = &tmp[static_cast<size_t>(y) * w];
+        for (int x = 0; x < w; ++x, p += 4) {
+            const float own = static_cast<float>(luma(p));
+            const float lum = own + kSoftSharpen * (own - blurred[x]);
+            const float top = std::max(row[x], 60.f);
+            const float span = top - low[x];
+            float t = std::clamp((lum - low[x]) / std::max(span, 1.f), 0.f, 1.f);
+            if (span < flat) t = std::max(t, std::clamp(lum / top, 0.f, 1.f));
+            float u = lum < kSoftBlack * top ? 0.f : smoothstep(t, kSoftLo, kSoftHi);
+            // Paper is white: anything on the paper side of kSoftPaper of the paper under the same light, a faint crease or the
+            // camera's speckle, goes to pure white; the grey ramp is left only inside the stroke edges.
+            if (lum >= kSoftPaper * top) u = 1.f;
+            p[0] = p[1] = p[2] = clamp8(u * 255.f);
+        }
+    }
+}
+
 }  // namespace
 
 extern "C" {
 
 // op: 0 gray, 1 whiteBalance, 2 shadows, 3 whiten, 4 unsharp(amount, radius), 5 binarize(window), 6 saturate,
-// 7 shadows after the shadow model (capped at the paper, SH1)
+// 7 shadows after the shadow model (capped at the paper, SH1), 8 soft black and white for the look's picture (window)
 JNIEXPORT jint JNICALL
 Java_app_openscanner_engine_imaging_filters_NativeFilters_nativeApply(JNIEnv* env, jclass, jobject bitmap, jint op,
                                                                       jfloat a, jfloat b) {
@@ -777,7 +905,7 @@ Java_app_openscanner_engine_imaging_filters_NativeFilters_nativeApply(JNIEnv* en
     jint status = 0;
     // The radius and the window are cast to int: a NaN or a value past int's range is undefined there, and a huge radius made
     // the blur's ring of 2 * radius rows overflow or ask for gigabytes (M2-021). The limits are far above any real use.
-    if ((op == 4 && !(b >= 0.f && b <= 1024.f)) || (op == 5 && !(a >= 1.f && a <= 65535.f))) {
+    if ((op == 4 && !(b >= 0.f && b <= 1024.f)) || ((op == 5 || op == 8) && !(a >= 1.f && a <= 65535.f))) {
         AndroidBitmap_unlockPixels(env, bitmap);
         return -4;
     }
@@ -791,6 +919,7 @@ Java_app_openscanner_engine_imaging_filters_NativeFilters_nativeApply(JNIEnv* en
             case 5: binarize(im, static_cast<int>(a)); break;
             case 6: saturate(im, a); break;
             case 7: removeShadows(im, a, true); break;
+            case 8: binarizeSoft(im, static_cast<int>(a)); break;
             default: status = -4; break;
         }
     } catch (const std::bad_alloc&) {

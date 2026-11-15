@@ -115,6 +115,8 @@
     <!-- Notices, after an action -->
     <string name="os_feature_formdesigner_impl_notice_saved">Saved.</string>
     <string name="os_feature_formdesigner_impl_notice_discarded">Changes discarded.</string>
+    <string name="os_feature_formdesigner_impl_notice_draft_restored">Unsaved changes from before were brought back. Save keeps them in the file.</string>
+    <string name="os_feature_formdesigner_impl_notice_draft_dropped">Unsaved changes from before were dropped, because the file has changed since.</string>
     <string name="os_feature_formdesigner_impl_notice_deleted">Field deleted.</string>
     <string name="os_feature_formdesigner_impl_notice_added">Added %1$d.</string>
     <string name="os_feature_formdesigner_impl_notice_added_skipped">Added %1$d. Skipped %2$d that do not fit the form\'s rules.</string>

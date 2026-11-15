@@ -14,8 +14,19 @@ import java.io.File
  * ready. The engine is one per process; each [open] gives its own [PdfEditor].
  */
 interface PdfEditEngine {
-    /** Opens [file] for editing. Throws [PdfEditException] when it is not a PDF this engine can change. */
+    /**
+     * Opens [file] for editing. Throws [PdfEditException] when it is not a PDF this engine can change, and
+     * [app.openscanner.engine.pdf.viewer.PdfOpenException] when it needs a password to open.
+     */
     suspend fun open(file: File): PdfEditor
+
+    /**
+     * Opens [file] for editing with [password] (R10c-011), held only for this call. Throws
+     * [app.openscanner.engine.pdf.viewer.PdfOpenException] when the file needs a password that was not given or the one given is refused.
+     * An editor of an encrypted file saves incrementally with the file's own encryption; [PdfEditor.encrypted] says it is one. A fake
+     * that has no passwords keeps this default.
+     */
+    suspend fun open(file: File, password: String?): PdfEditor = open(file)
 }
 
 /**
@@ -27,6 +38,9 @@ interface PdfEditEngine {
  */
 interface PdfEditor {
     val pageCount: Int
+
+    /** True when the file is encrypted. Its incremental save keeps the encryption; a caller that writes the file anew must refuse it. */
+    val encrypted: Boolean get() = false
 
     /**
      * Adds an invisible text layer for page [index]: each word drawn at its box (in the page's own fractions, see [PdfWord]),

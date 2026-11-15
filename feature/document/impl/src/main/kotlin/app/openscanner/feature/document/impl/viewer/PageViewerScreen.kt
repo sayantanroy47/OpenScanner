@@ -15,6 +15,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,12 +38,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,11 +83,14 @@ import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.core.ui.rememberPendingDelete
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrSelection
 import app.openscanner.engine.ocr.OcrWord
+import app.openscanner.engine.ocr.UnreadScript
 import app.openscanner.feature.document.impl.DecodedPages
 import app.openscanner.feature.document.impl.R
+import app.openscanner.feature.document.impl.unreadScriptPackRes
 import app.openscanner.feature.viewer.api.AndroidSpeaker
 import app.openscanner.feature.viewer.api.ReadAloudController
 import app.openscanner.feature.viewer.api.ReadAloudStatus
@@ -113,6 +120,8 @@ fun PageViewerScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     query: String = "",
+    /** Opens the reading languages in Settings, for a page in a language this phone has no reading for (round 4, O2). */
+    onOpenLanguages: () -> Unit = {},
 ) {
     val viewModel = osAssistedViewModel<PageViewerViewModel>(
         key = "viewer-${documentId.value}",
@@ -130,6 +139,25 @@ fun PageViewerScreen(
         if (!viewModel.state.value.loading) viewModel.onAction(PageViewerAction.Show(pagerState.currentPage))
     }
 
+    // A saved correction can be taken back from the snackbar the standard undo host shows (R08c-013). The correction's serial is
+    // kept across a turn of the phone, so the same correction is not offered twice.
+    val editUndo = rememberPendingDelete()
+    val editedMessage = stringResource(R.string.os_feature_document_impl_viewer_text_changed)
+    val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    var offeredEdit by rememberSaveable { mutableStateOf(0L) }
+    LaunchedEffect(state.undo?.serial) {
+        val undo = state.undo ?: return@LaunchedEffect
+        if (undo.serial != offeredEdit) {
+            offeredEdit = undo.serial
+            editUndo.offer(
+                message = editedMessage,
+                undoLabel = undoLabel,
+                onCommit = {},
+                onUndo = { viewModel.onAction(PageViewerAction.UndoEdit) },
+            )
+        }
+    }
+
     fun copy(text: String) {
         scope.launch { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("OpenScanner", text))) }
     }
@@ -137,7 +165,11 @@ fun PageViewerScreen(
     // Read aloud speaks the text the recogniser read on the page on show (G-002), with the same controller and speech engine the PDF
     // reader uses. A controller is made for one page's text and closed (its engine released) when the page or the screen changes.
     val context = LocalContext.current
-    val pageText = state.result?.let { app.openscanner.engine.ocr.OcrText.of(it) }?.takeIf { it.isNotBlank() }
+    // Worked out once per page's text, not on every recomposition: a selection drag recomposes the screen many times a second.
+    val pageText = remember(state.result) {
+        state.result?.let { app.openscanner.engine.ocr.OcrText.of(it) }?.takeIf { it.isNotBlank() }
+    }
+    val doubtfulWords = remember(state.result) { state.doubtful }
     val speech = remember(pageText) {
         pageText?.let { ReadAloudController(AndroidSpeaker(context.applicationContext), listOf(it)) }
     }
@@ -187,7 +219,7 @@ fun PageViewerScreen(
                             result = state.results[page.id].takeIf { index == state.index },
                             selection = state.selection.takeIf { index == state.index },
                             highlights = state.highlights[page.id].orEmpty(),
-                            doubtful = state.doubtful.takeIf { index == state.index && state.proofreading }.orEmpty(),
+                            doubtful = doubtfulWords.takeIf { index == state.index && state.proofreading }.orEmpty(),
                             checking = state.checking.takeIf { index == state.index },
                             onPress = { x, y -> viewModel.onAction(PageViewerAction.Press(x, y)) },
                             onTap = { x, y -> viewModel.onAction(PageViewerAction.Tap(x, y)) },
@@ -196,34 +228,47 @@ fun PageViewerScreen(
                         )
                     }
                 }
-                Box(
-                    if (pagesHeight != null) Modifier.weight(1f).fillMaxWidth() else Modifier,
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    ViewerBar(
-                        hasText = state.result?.isEmpty == false,
-                        reading = state.reading,
-                        selectedText = state.selectedText,
-                        pageText = pageText,
-                        speaking = speaking.status.takeIf { speech != null },
-                        onSpeak = {
-                            when (speaking.status) {
-                                ReadAloudStatus.SPEAKING -> speech?.pause()
-                                ReadAloudStatus.PAUSED -> speech?.resume()
-                                else -> speech?.play()
-                            }
-                        },
-                        onStopSpeaking = { speech?.stop() },
-                        onCopy = ::copy,
-                        onSelectAll = { viewModel.onAction(PageViewerAction.SelectAll) },
-                        onClear = { viewModel.onAction(PageViewerAction.ClearSelection) },
-                        onEdit = { viewModel.onAction(PageViewerAction.OpenEditor) },
-                        proofreading = state.proofreading,
-                        doubtfulCount = state.doubtful.size,
-                        onToggleProofreading = { viewModel.onAction(PageViewerAction.ToggleProofreading) },
-                        onNextDoubtful = { viewModel.onAction(PageViewerAction.NextDoubtful) },
-                    )
+                // A document with no pages (its pages were taken away while it was open): there is no page to read or copy from.
+                if (state.pages.isNotEmpty()) {
+                    Box(
+                        if (pagesHeight != null) Modifier.weight(1f).fillMaxWidth() else Modifier,
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        ViewerBar(
+                            hasText = state.result?.isEmpty == false,
+                            unreadScript = state.result?.unreadScript,
+                            onOpenLanguages = onOpenLanguages,
+                            reading = state.reading,
+                            selectedText = state.selectedText,
+                            pageText = pageText,
+                            speaking = speaking.status.takeIf { speech != null },
+                            onSpeak = {
+                                when (speaking.status) {
+                                    ReadAloudStatus.SPEAKING -> speech?.pause()
+                                    ReadAloudStatus.PAUSED -> speech?.resume()
+                                    else -> speech?.play()
+                                }
+                            },
+                            onStopSpeaking = { speech?.stop() },
+                            onCopy = ::copy,
+                            onSelectAll = { viewModel.onAction(PageViewerAction.SelectAll) },
+                            onClear = { viewModel.onAction(PageViewerAction.ClearSelection) },
+                            onEdit = { viewModel.onAction(PageViewerAction.OpenEditor) },
+                            proofreading = state.proofreading,
+                            doubtfulCount = doubtfulWords.size,
+                            onToggleProofreading = { viewModel.onAction(PageViewerAction.ToggleProofreading) },
+                            onNextDoubtful = { viewModel.onAction(PageViewerAction.NextDoubtful) },
+                        )
+                    }
                 }
+            }
+            if (!state.loading && state.pages.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.os_feature_document_impl_empty_title),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                )
             }
             state.checkingWord?.let { word ->
                 // The sheet holds the text typed into its field, so another word tapped while it is open needs a new
@@ -275,14 +320,30 @@ private fun ViewerPage(
             DecodedPages.load(path, DECODE_EDGE) { UprightBitmap.decodeFile(path, maxEdge = DECODE_EDGE)?.asImageBitmap() }
         }
     }
-    val image = bitmap
+    val base = bitmap
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var box by remember { mutableStateOf(IntSize.Zero) }
+    // Past DETAIL_ZOOM_AT the page is decoded again at a larger edge, so small print stays sharp when the person zooms in. The
+    // detail is dropped when the scale comes back under the threshold or the page leaves the composition; the decode restarts (the
+    // old one is cancelled) only when the page or that threshold changes, not on every pinch frame.
+    val zoomedIn by remember { derivedStateOf { scale > DETAIL_ZOOM_AT } }
+    val detail by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path, zoomedIn) {
+        value = null
+        if (!zoomedIn) return@produceState
+        value = withContext(Dispatchers.IO) {
+            val (width, height) = UprightBitmap.sizeOf(path) ?: return@withContext null
+            // Never above the source: a source no bigger than the base decode is already as sharp as it can be.
+            val edge = minOf(DETAIL_EDGE, maxOf(width, height))
+            if (edge <= DECODE_EDGE) return@withContext null
+            DecodedPages.load(path, edge) { UprightBitmap.decodeFile(path, maxEdge = edge)?.asImageBitmap() }
+        }
+    }
+    val image = detail ?: base
     if (image == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    var box by remember { mutableStateOf(IntSize.Zero) }
     val label = stringResource(R.string.os_feature_document_impl_cd_page_image)
 
     // Opened from a search result: zoom once onto the first word that matched, so the person lands on it rather than
@@ -546,9 +607,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.wordPath(
 }
 
 /** Copy, select all, edit: what can be done with the text of the page on screen. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ViewerBar(
     hasText: Boolean,
+    /** Set when the page is in a script the recogniser did not read (round 4, O2). */
+    unreadScript: UnreadScript?,
+    onOpenLanguages: () -> Unit,
     reading: Boolean,
     selectedText: String?,
     pageText: String?,
@@ -573,6 +638,21 @@ private fun ViewerBar(
                 style = MaterialTheme.typography.bodySmall,
             )
 
+            // A page in a language this phone has no reading for says so, and opens the reading languages (round 4, O2).
+            !hasText && unreadScript != null -> Column {
+                val pack = unreadScriptPackRes(unreadScript.script)
+                Text(
+                    text = if (pack == null) {
+                        stringResource(R.string.os_feature_document_impl_text_unread_script)
+                    } else {
+                        stringResource(R.string.os_feature_document_impl_text_unread_script_named, stringResource(pack))
+                    },
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OsTextButton(text = stringResource(R.string.os_feature_document_impl_languages_label), onClick = onOpenLanguages)
+            }
+
             !hasText -> Text(
                 text = stringResource(R.string.os_feature_document_impl_viewer_no_text),
                 color = OsTheme.colors.inkMuted,
@@ -589,9 +669,11 @@ private fun ViewerBar(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                Row(
+                // A flow row: each action keeps its whole label and moves to the next line when the phone is narrow. A plain row gave the
+                // labels whatever width was left, and "Copy all" broke into three lines (DT2-010).
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (selectedText != null) {
                         OsTextButton(
@@ -816,6 +898,10 @@ private const val DASH_ON = 4
 private const val DASH_OFF = 3
 private val SHEET_RADIUS = 24.dp
 private const val DECODE_EDGE = 2000
+
+/** The longest edge a zoomed page is decoded at (as in the pager), and the scale past which it is. */
+private const val DETAIL_EDGE = 4096
+private const val DETAIL_ZOOM_AT = 2f
 private const val MAX_SCALE = 5f
 private const val DOUBLE_TAP_SCALE = 2.5f
 

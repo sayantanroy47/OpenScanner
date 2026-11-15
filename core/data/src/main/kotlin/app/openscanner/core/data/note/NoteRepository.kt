@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.note
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -12,6 +13,8 @@ import app.openscanner.core.model.DocumentNote
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.NoteId
 import app.openscanner.core.model.NoteKind
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -44,7 +47,7 @@ class NoteRepository(
     /** Adds a typed note. A blank note, or one longer than [NoteText.MAX_LENGTH], is refused. */
     suspend fun addText(document: DocumentId, body: String): OsResult<DocumentNote> = withContext(dispatchers.io) {
         val clean = NoteText.clean(body) ?: return@withContext OsResult.failure(OsError.Failed("error_note_text"))
-        runCatching {
+        catchingUnlessCancelled {
             val stamp = now()
             val row = NoteEntity(
                 id = Ids.note().value,
@@ -69,7 +72,7 @@ class NoteRepository(
         val row = notes.byId(note.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         if (row.kind != NoteKind.TEXT.name) return@withContext OsResult.failure(OsError.Failed("error_note_not_text"))
         val clean = NoteText.clean(body) ?: return@withContext OsResult.failure(OsError.Failed("error_note_text"))
-        runCatching { notes.update(row.copy(body = clean, updatedAt = now())) }
+        catchingUnlessCancelled { notes.update(row.copy(body = clean, updatedAt = now())) }
             .fold({ OsResult.success(row.body.orEmpty()) }, { OsResult.failure(OsError.Failed("error_note_save", it)) })
     }
 
@@ -105,23 +108,46 @@ class NoteRepository(
             }.fold(
                 { OsResult.success(it) },
                 { throwable ->
-                    fileStore.deleteFile(target.absolutePath)
+                    // The recording goes even when the add was cancelled: the delete runs outside the cancelled job, then the
+                    // cancel is passed on rather than reported as a failed save.
+                    withContext(NonCancellable) { fileStore.deleteFile(target.absolutePath) }
+                    if (throwable is CancellationException) throw throwable
                     OsResult.failure(OsError.Failed("error_note_save", throwable))
                 },
             )
         }
 
+    /**
+     * Deletes the voice-note recordings that no note row names (R14a-017): [addVoice] writes the file before its row, so a death
+     * between the two leaves a recording nothing lists. A file written less than [graceMillis] ago is kept, as it may belong to an add
+     * running now. Meant for the startup sweep; returns how many files were removed.
+     */
+    suspend fun sweepOrphanRecordings(graceMillis: Long = ORPHAN_GRACE_MILLIS): Int = withContext(dispatchers.io) {
+        val cutoff = now() - graceMillis
+        val candidates = fileStore.documentDirectories()
+            .flatMap { dir -> File(dir, "notes").listFiles().orEmpty().filter { it.isFile && it.lastModified() < cutoff } }
+        if (candidates.isEmpty()) return@withContext 0
+        // The ids are read after the listing: a row written in between names a file that is then kept.
+        val known = notes.allIds().toSet()
+        candidates.count { file -> file.nameWithoutExtension !in known && file.delete() }
+    }
+
+    private companion object {
+        /** How old a recording with no row must be before the sweep removes it: longer than any add takes. */
+        const val ORPHAN_GRACE_MILLIS: Long = 10 * 60 * 1000L
+    }
+
     /** Hides a note, keeping its row and recording so [restore] can show it again. */
     suspend fun delete(note: NoteId): OsResult<Unit> = withContext(dispatchers.io) {
         if (notes.byId(note.value) == null) return@withContext OsResult.failure(OsError.NotFound)
-        runCatching { notes.markDeleted(note.value, now()) }
+        catchingUnlessCancelled { notes.markDeleted(note.value, now()) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_note_delete", it)) })
     }
 
     /** Shows a deleted note again: the undo of [delete]. */
     suspend fun restore(note: NoteId): OsResult<Unit> = withContext(dispatchers.io) {
         if (notes.byId(note.value) == null) return@withContext OsResult.failure(OsError.NotFound)
-        runCatching { notes.unmarkDeleted(note.value) }
+        catchingUnlessCancelled { notes.unmarkDeleted(note.value) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_note_restore", it)) })
     }
 
@@ -155,7 +181,7 @@ object NoteText {
 internal fun NoteEntity.toDomain(): DocumentNote = DocumentNote(
     id = NoteId(id),
     documentId = DocumentId(documentId),
-    kind = runCatching { NoteKind.valueOf(kind) }.getOrDefault(NoteKind.TEXT),
+    kind = catchingUnlessCancelled { NoteKind.valueOf(kind) }.getOrDefault(NoteKind.TEXT),
     body = body,
     audioPath = audioPath,
     durationMs = durationMs,

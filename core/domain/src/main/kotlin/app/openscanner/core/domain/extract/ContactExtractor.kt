@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.extract
 
+import app.openscanner.core.domain.proactive.EntityFinder
 import app.openscanner.engine.ocr.OcrLine
 import app.openscanner.engine.ocr.OcrPageResult
 import kotlinx.serialization.Serializable
@@ -83,6 +84,8 @@ object ContactExtractor {
         val websites = LinkedHashSet<String>()
         val phones = ArrayList<ContactPhone>()
         val consumed = HashSet<Int>()
+        // What is left of each line once its contact details are taken out (a name printed beside its e-mail address is still a name).
+        val left = Array(rows.size) { rows[it].text }
 
         rows.forEachIndexed { i, row ->
             var rest = row.text
@@ -94,13 +97,22 @@ object ContactExtractor {
             emails += rowEmails
             websites += rowSites
             phones += rowPhones
-            // A line that was only contact details is not the name, the title or the company.
+            // A line that was only contact details is not the name, the title or the company. The exception is what is left of a line
+            // once its contact details are out, when that is a name beside its e-mail address, or a company beside its phone number.
             val hasContact = rowEmails.isNotEmpty() || rowSites.isNotEmpty() || rowPhones.isNotEmpty()
-            if (hasContact && isMostlyContact(row.text)) consumed += i
+            val mostlyContact = hasContact && isMostlyContact(row.text)
+            val cleaned = if (hasContact) withoutContact(row.text) else row.text
+            // A street left over from an address line (`+44 20 7946 0958 Baker Street`) is not a name, and an address line is read by addressOf.
+            val keepsName = mostlyContact && isNameLike(cleaned) && !hasStreetWord(cleaned)
+            val keepsCompany = hasContact && COMPANY_SUFFIX.containsMatchIn(cleaned)
+            if (keepsName || keepsCompany) left[i] = cleaned
+            else if (mostlyContact && !isAddressLine(row.text)) consumed += i
         }
 
         val address = addressOf(rows, consumed)
         val remaining = rows.withIndex().filter { it.index !in consumed }
+            .map { IndexedValue(it.index, Row(left[it.index], it.value.height)) }
+            .filter { it.value.text.isNotEmpty() }
         val name = pickName(remaining)
         val nameIndex = name?.index
         val title = pickTitle(remaining, nameIndex)
@@ -129,14 +141,30 @@ object ContactExtractor {
     private fun phonesIn(text: String): List<ContactPhone> {
         val result = ArrayList<ContactPhone>()
         PHONE.findAll(text).forEach { match ->
-            val digits = digitsOf(match.value)
+            val shown = text.substring(match.range.first, phoneEnd(text, match)).trim()
+            val digits = digitsOf(shown)
             if (digits.length !in MIN_DIGITS..MAX_DIGITS) return@forEach
             // A date or a postal code is not a number someone calls: dates have two separators of one kind and few digits.
-            if (DATE.matches(match.value.trim())) return@forEach
+            if (DATE.matches(shown)) return@forEach
             val before = text.substring(0, match.range.first).takeLast(LABEL_WINDOW)
-            result += ContactPhone(match.value.trim().trimEnd('-', '.', ' '), labelOf(before))
+            result += ContactPhone(shown.trimEnd('-', '.', ' '), labelOf(before))
         }
         return result
+    }
+
+    /** Where the phone number [match] of [text] ends: at its last digit, or before a house number that a street address begins with. */
+    private fun phoneEnd(text: String, match: MatchResult): Int =
+        EntityFinder.cutBeforeStreet(text, match.range.first, match.range.last + 1)
+
+    /** The text with its phone numbers taken out; a number cut before a street address leaves the address in place. */
+    private fun withoutPhones(text: String): String {
+        val out = StringBuilder()
+        var at = 0
+        PHONE.findAll(text).forEach { match ->
+            out.append(text, at, match.range.first).append(' ')
+            at = phoneEnd(text, match)
+        }
+        return out.append(text, at, text.length).toString()
     }
 
     private fun labelOf(before: String): PhoneLabel {
@@ -172,13 +200,20 @@ object ContactExtractor {
         val from = if (joins) before else first
         val lines = (from..last).filter { it !in consumed }
         consumed += lines
-        return lines.joinToString(", ") { rows[it].text.trim().trimEnd(',') }
+        // A phone number on an address line is not part of the address.
+        return lines.map { withoutPhones(rows[it].text).trim().trimEnd(',') }.filter { it.isNotEmpty() }.joinToString(", ")
     }
 
-    private fun isAddressLine(text: String): Boolean =
-        STREET.containsMatchIn(text) ||
-            (POSTAL.containsMatchIn(text) && text.any { it.isLetter() }) ||
-            (ADDRESS_WORDS.containsMatchIn(text) && text.any { it.isDigit() })
+    private fun isAddressLine(text: String): Boolean {
+        // The digits of a phone number are not a postal code (`98765` in `+91 98765 43210`), so the line is read without its numbers.
+        val line = withoutPhones(text)
+        return hasStreetWord(line) ||
+            (POSTAL.containsMatchIn(line) && line.any { it.isLetter() }) ||
+            (ADDRESS_WORDS.containsMatchIn(line) && line.any { it.isDigit() })
+    }
+
+    /** True when [text] has a street word. An honorific opening the line (`Dr. Jane Doe`) is not the street abbreviation `Dr.`. */
+    private fun hasStreetWord(text: String): Boolean = STREET.containsMatchIn(text.replace(LEADING_HONORIFIC, " "))
 
     private fun looksLikeAddressContinuation(text: String): Boolean =
         text.any { it.isDigit() } && text.length < CONTINUATION_MAX && !PHONE.containsMatchIn(text)
@@ -210,12 +245,20 @@ object ContactExtractor {
         return others.filter { it.value.text.any { c -> c.isLetter() } }.maxByOrNull { it.value.height }
     }
 
+    /** The line with its contact details, their labels and the separators between them taken out. */
+    private fun withoutContact(text: String): String = withoutPhones(text)
+        .replace(EMAIL, " ").replace(WEBSITE, " ").replace(LABELS, " ")
+        .replace(SEPARATORS, " ").replace(SPACES, " ").trim()
+
     private fun isNameLike(text: String): Boolean {
         if (text.any { it.isDigit() } || text.contains('@')) return false
         val words = text.split(' ').filter { it.isNotEmpty() }
         if (words.size !in 2..MAX_NAME_WORDS) return false
-        if (TITLE_WORDS.containsMatchIn(text) && words.size > 2) return false
-        return words.all { word -> word.first().isLetter() && (word.first().isUpperCase() || word.length <= 3) }
+        // An honorific before the name (`Dr. Jane Doe`) is not what makes a line a title.
+        val bare = words.filterNot { it.trimEnd('.').lowercase() in HONORIFICS }
+        if (TITLE_WORDS.containsMatchIn(text) && bare.size > 2) return false
+        // A script with no capitals (Arabic, Devanagari) has no lower-case letters to mark a word as lower case, so only those are refused.
+        return words.all { word -> word.first().isLetter() && (!word.first().isLowerCase() || word.length <= 3) }
     }
 
     // ---- patterns --------------------------------------------------------------------------------------------------
@@ -227,13 +270,23 @@ object ContactExtractor {
     private const val MAX_NAME_WORDS = 4
     private const val NAME_HEIGHT_SHARE = 0.9f
 
+    private val HONORIFICS = setOf("dr", "prof")
+    private val LEADING_HONORIFIC = Regex("""(?iu)^\s*(?:dr|prof)\.?\s+""")
+    private val SEPARATORS = Regex("""[|•·;,]+""")
+    private val SPACES = Regex("""\s+""")
+
     private val EMAIL = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}""")
     private val WEBSITE = Regex(
         """(?iu)\b(?:https?://|www\.)[^\s,;]+|""" +
             """\b[a-z0-9][a-z0-9\-]*(?:\.[a-z0-9\-]+)*\.(?:com|org|net|io|co|in|uk|de|fr|""" +
             """info|biz|app|dev|ai|us|ca|au|eu|me|edu|gov)(?:/[^\s,;]*)?\b""",
     )
-    private val PHONE = Regex("""(?<![\w@])(?:\+\s?\d|\(\s?\d|\d)[\d\s().\-]{5,}\d(?![\w@])""")
+    /**
+     * A phone number as it is written: a run of digits, or a plus and a country code, or a national prefix of up to eight digits (`07700`),
+     * then at most four groups of up to eight digits,
+     * each set off by a space, dot, dash or bracket. The groups stop at a word, so an extension (`ext 12`, `x12`) is not in the number.
+     */
+    private val PHONE = Regex("""(?<![\w@])(?:\+?\d{7,15}|(?:\+\(?\d{1,4}\)?|\(?\d{1,8}\)?)(?:[ \t .\-]+\(?\d{1,8}\)?){1,4})(?![\w@])""")
     private val DATE = Regex("""\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}""")
     private val LABELS = Regex(
         """(?iu)\b(?:tel|telephone|phone|ph|mob|mobile|cell|fax|office|direct|email|e-mail|web|www|m|t|f|p|e|w)""" +

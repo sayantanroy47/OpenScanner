@@ -38,6 +38,13 @@ interface PdfAnnotationDocument {
      */
     suspend fun flatten(): Boolean
 
+    /**
+     * The bytes of [annotation]'s attachment, read from the document without blocking the caller's thread when they were not read with
+     * the page (R05-017); null when it has none or they cannot be read. A document that lists attachments with their bytes keeps
+     * this default.
+     */
+    suspend fun attachmentBytes(annotation: PdfAnnotation): ByteArray? = annotation.attachment?.bytes?.takeIf { it.isNotEmpty() }
+
     /** The characters of a page with their quads, for choosing text to mark up. */
     suspend fun textQuads(page: Int): PdfTextQuads
 

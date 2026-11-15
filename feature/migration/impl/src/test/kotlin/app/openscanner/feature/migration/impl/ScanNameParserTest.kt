@@ -192,6 +192,14 @@ class ScanNameParserTest {
         assertThat(parse("CamScanner 10-12-2025 14.32 Invoice (2)").remainder).isEqualTo("Invoice")
     }
 
+    @Test
+    fun underscoreCounterAfterTheStampIsNotATitle() {
+        // CamScanner's second picture is "14.32_1": the counter is not the title "1", and the title falls back to the app's.
+        val name = parse("CamScanner 10-12-2025 14.32_1.jpg")
+        assertThat(name.remainder).isEmpty()
+        assertThat(name.datedAtMillis).isEqualTo(at(2025, 10, 12, 14, 32))
+    }
+
     // Plain names
 
     @Test

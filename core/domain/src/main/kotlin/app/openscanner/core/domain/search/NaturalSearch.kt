@@ -17,7 +17,6 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.DocumentType
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -52,7 +51,8 @@ data class NaturalResults(
  *    fused. A question that is only filters has no words, so its candidates are every live document.
  * 3. **Keep what meets the filters.** A candidate is dropped when its document is trashed, a draft, or fails a filter.
  *    Only the candidates' documents are read, in one query a few hundred at a time (X7-019): a question with words never reads the
- *    whole library. A question that is only filters still reads every live document, because every one is a candidate.
+ *    whole library. A question that is only filters has the database select the documents that meet its type, pinned and date
+ *    filters (R14b-C02); only the amount and exclusion filters read text, and only of those documents.
  * 4. **Answer from the best pages.** [AnswerComposer] takes the best sentence from the top pages, with their page numbers.
  *
  * @param queryVector the question's embedding, or null when no embedding model has produced one. Null is the state every
@@ -90,7 +90,10 @@ class NaturalSearch(
 
         // The candidates grow with the limit: a "Show more" past the candidate count would otherwise list no more than it did (A9-D04).
         // They grow by the per-document share too, so the first pages of several documents can fill the limit (A9b-D04).
-        val candidates = maxOf(CANDIDATES, limit * PER_DOCUMENT_FIRST)
+        // A filter is applied after the words, so a question with filters reads a wider pool: a document the filter keeps can rank below
+        // the first CANDIDATES word matches (a 2019 receipt among two hundred IKEA receipts) and would otherwise never be seen.
+        val pool = if (parsed.hasFilters) FILTERED_CANDIDATES else CANDIDATES
+        val candidates = maxOf(pool, limit * PER_DOCUMENT_FIRST)
         val wordHits: List<SearchHit> =
             if (text.isBlank()) emptyList() else words.search(text, candidates, within).getOrThrow()
         val vectorHits: List<VectorHit> =
@@ -104,35 +107,71 @@ class NaturalSearch(
             }
 
         val hits: List<SearchHit> = if (text.isBlank()) {
-            filterOnly(parsed, allLive(scope), limit)
+            filterOnly(parsed, textFreeCandidates(parsed, scope, limit.takeUnless { parsed.needsText }), limit)
         } else {
             wordAndVectorHits(parsed, scope, wordHits, vectorHits, limit)
         }
 
-        // A question made only of filter words is also a question of words: "invoice" asks for invoices, and when no document is
-        // one (none was classified, or the one the person means is just called that) it is searched again as plain words, so the
-        // document titled "invoice", or with the word on a page, is still found rather than "Nothing found". A question with words
-        // of its own ("total passports") keeps its filters strictly: nothing found is then the answer.
-        // A question whose only filters leave words out ("without IKEA") is not a question of the words it leaves out, so it has no fallback.
-        if (hits.isEmpty() && parsed.hasFilters && text.isBlank() && parsed.filters.any { it !is SearchFilter.Exclude }) {
-            val plain = ParsedQuery(raw = query, text = query, filters = emptyList())
-            val plainHits = words.search(query, candidates, within).getOrThrow()
-            val fallback = wordAndVectorHits(plain, scope, plainHits, emptyList(), limit)
-            // The reading stays on screen (what the filters were), with the documents the words found under it.
-            if (fallback.isNotEmpty()) return NaturalResults(parsed, fallback, answerFrom(query, fallback))
+        // A type word is read as a filter: "invoice" is the receipt type, "bill", "table", "book" and "photo" are types too. A document
+        // of another type that holds the word is then left out ("table tennis" would miss a club letter typed as a document). So the
+        // question is read a second time with each type word as plain words, the other filters still strict. The documents the
+        // filtered reading finds come first, and the plain reading's documents follow them. A question whose only type words are plain
+        // words ("Bill Smith") is answered by that second reading alone. A question whose only filters leave words out ("without IKEA")
+        // has no type word and no second reading.
+        val typeWords = parsed.filters.filterIsInstance<SearchFilter.OfType>().map { it.source }
+        if (typeWords.isEmpty()) {
+            val answer = if (text.isBlank()) null else answerFrom(text, hits)
+            return NaturalResults(parsed, hits, answer)
         }
+        val plainText = (typeWords + parsed.text).filter { it.isNotBlank() }.joinToString(" ")
+        val plain = ParsedQuery(raw = query, text = plainText, filters = parsed.filters.filterNot { it is SearchFilter.OfType })
+        val plainWordHits = words.search(plainText, candidates, within).getOrThrow()
+        val plainHits = wordAndVectorHits(plain, scope, plainWordHits, vectorHits, limit)
+        val union = spreadByDocument(hits + plainHits.filter { plainHit -> hits.none { it.pageId == plainHit.pageId } }, limit)
 
-        val answer = if (text.isBlank()) null else answerFrom(text, hits)
-        return NaturalResults(parsed, hits, answer)
+        // The answer is drawn from the filtered reading when it has documents, and from the plain words when only they do.
+        val answer = if (hits.isNotEmpty()) {
+            if (text.isBlank()) null else answerFrom(text, union)
+        } else {
+            answerFrom(plainText, union)
+        }
+        return NaturalResults(parsed, union, answer)
     }
 
     /**
-     * Every live document, narrowed to [scope] when a tag or folder filter is chosen: the candidates of a question that is only filters,
-     * and the only path that reads the whole library.
+     * The candidates of a question that is only filters: the live documents, narrowed to [scope], that meet the filters which read no text,
+     * selected by the database (R14b-C02) rather than by reading the whole library. The SQL narrows to a superset (an unknown type, or a
+     * scope too long to bind, is left to memory); [filterOnly] still applies every filter to what comes back. In the library's order,
+     * pinned first and newest change first. [limit] is the most the caller can use, or null when the text filters still have to run.
      */
-    private suspend fun allLive(scope: Set<String>?): Map<String, DocumentEntity> {
-        val all = documents.observeLive().first().associateBy { it.id }
-        return if (scope == null) all else all.filterKeys { it in scope }
+    private suspend fun textFreeCandidates(parsed: ParsedQuery, scope: Set<String>?, limit: Int? = null): List<DocumentEntity> {
+        if (scope?.isEmpty() == true) return emptyList()
+        val types = parsed.filters.filterIsInstance<SearchFilter.OfType>().map { it.type }.distinct()
+        // Two different types cannot both hold for one document.
+        if (types.size > 1) return emptyList()
+        // fromId reads every unrecognised stored id as UNKNOWN, so an UNKNOWN filter is not one stored value: it is left to memory.
+        val docType = types.singleOrNull()?.takeIf { it != DocumentType.UNKNOWN }?.id
+        val dates = parsed.filters.filterIsInstance<SearchFilter.ScannedBetween>()
+        val from: LocalDate? = dates.mapNotNull { it.from }.maxOrNull()
+        val to: LocalDate? = dates.mapNotNull { it.to }.minOrNull()
+        if (from != null && to != null && from.isAfter(to)) return emptyList()
+        // Local start-of-day bounds in the zone subjectOf reads the creation date in; the end is exclusive, the day after [to].
+        val fromMillis = from?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
+        val untilMillis = to?.plusDays(1)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
+        val bindScope = scope != null && scope.size <= IN_CLAUSE_LIMIT
+        val rows = documents.liveMatching(
+            scoped = bindScope,
+            scopeIds = if (bindScope) scope.orEmpty().toList() else emptyList(),
+            filterFolder = false,
+            folderIds = emptyList(),
+            tagId = null,
+            docType = docType,
+            pinnedOnly = parsed.filters.any { it is SearchFilter.Pinned },
+            fromMillis = fromMillis,
+            untilMillis = untilMillis,
+            limit = if (limit == null || (scope != null && !bindScope) || (docType == null && types.isNotEmpty())) Int.MAX_VALUE else limit,
+        )
+        return if (scope == null || bindScope) rows else rows.filter { it.id in scope }
     }
 
     /** The live documents among [ids], narrowed to [scope]: read a chunk at a time, so a search reads only the documents its hits name. */
@@ -143,8 +182,8 @@ class NaturalSearch(
     }
 
     /** A question that is only filters: every live document that meets them, newest first, each with its first page. */
-    private suspend fun filterOnly(parsed: ParsedQuery, live: Map<String, DocumentEntity>, limit: Int): List<SearchHit> {
-        val accepted = acceptedDocuments(parsed, live.values.toList(), limit)
+    private suspend fun filterOnly(parsed: ParsedQuery, candidates: List<DocumentEntity>, limit: Int): List<SearchHit> {
+        val accepted = acceptedDocuments(parsed, candidates, limit)
         if (accepted.isEmpty()) return emptyList()
         // One query for the first pages of every accepted document, rather than one per document (library-organise #23).
         val firstPages = accepted.map { it.id }.chunked(IN_CLAUSE_LIMIT)
@@ -285,7 +324,8 @@ class NaturalSearch(
                 emptySet()
             } else {
                 val folded = WordText.fold(document.title + "\n" + text)
-                excluded.filterTo(HashSet()) { folded.contains(it) }
+                // Only where a word starts with the excluded word: "rent" is found in "rental", not in "current".
+                excluded.filterTo(HashSet()) { WordText.startsAWord(folded, it) }
             }
             document.id to TextFacts(
                 amounts = if (parsed.needsAmounts) MoneyText.amountsIn(text) else emptyList(),
@@ -324,6 +364,9 @@ class NaturalSearch(
     companion object {
         /** Word candidates read before filtering, so a narrow filter still has enough to choose from. */
         const val CANDIDATES: Int = 200
+
+        /** Word candidates read before filtering when the question has filters, since a filter can keep a page the words rank far down. */
+        const val FILTERED_CANDIDATES: Int = 500
 
         /** Vector candidates read before fusing. */
         const val VECTOR_CANDIDATES: Int = 20

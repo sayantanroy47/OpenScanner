@@ -72,7 +72,8 @@ object StagedDatabase {
     }
 
     /**
-     * Empties, from a backup's copy of the database, the rows whose contents stay on this phone, then compacts the copy.
+     * Empties, from a backup's copy of the database, the rows whose contents stay on this phone, then compacts the copy. The
+     * fallback when this phone's sealed contents cannot be opened for the backup ([openSealedRows] is the usual way, R12b-010).
      *
      * The barcode history's text is sealed under a key in this phone's Keystore, which no other phone has and a reinstall does
      * not keep. A signature's picture is sealed in the secret store under its row's id, and a backup does not carry it either
@@ -86,6 +87,113 @@ object StagedDatabase {
             connection.execSQL("DELETE FROM signature_placement")
             connection.execSQL("DELETE FROM signature_asset")
             connection.execSQL("VACUUM")
+        }
+    }
+
+    /**
+     * Every text value in [file] that is a path under [root]: the library files the database names (R12b-011). A backup that cannot
+     * read one of these files must not be kept, since its database would list a page or a PDF it does not carry.
+     */
+    fun referencedPaths(file: File, root: String): Set<String> {
+        val prefix = root.trimEnd('/') + "/"
+        val found = HashSet<String>()
+        open(file).use { connection ->
+            textColumns(connection).forEach { (table, column) ->
+                val sql = "SELECT \"${column.quoted()}\" FROM \"${table.quoted()}\" WHERE substr(\"${column.quoted()}\", 1, ?) = ?"
+                connection.prepare(sql).use { statement ->
+                    statement.bindLong(1, prefix.length.toLong())
+                    statement.bindText(2, prefix)
+                    while (statement.step()) found += statement.getText(0)
+                }
+            }
+        }
+        return found
+    }
+
+    /** The barcode history rows of [file], as (id, stored text). */
+    fun barcodeRows(file: File): List<Pair<String, String>> = open(file).use { connection ->
+        connection.prepare("SELECT id, text FROM barcode_scan").use { statement ->
+            val rows = ArrayList<Pair<String, String>>()
+            while (statement.step()) rows += statement.getText(0) to statement.getText(1)
+            rows
+        }
+    }
+
+    /** The id of every signature library entry in [file]. */
+    fun signatureAssetIds(file: File): List<String> = open(file).use { connection ->
+        connection.prepare("SELECT id FROM signature_asset").use { statement ->
+            val ids = ArrayList<String>()
+            while (statement.step()) ids += statement.getText(0)
+            ids
+        }
+    }
+
+    /**
+     * Makes a backup's copy carry its sealed rows in the form the sealed archive keeps them (R12b-010): each barcode row's text is
+     * replaced by [barcodes]' opened text, and a row whose text did not open (null) goes; each signature entry in [assetsWithout]
+     * (its picture could not be read) goes with its placements. The copy is then compacted, so the sealed text left in its free pages
+     * goes too. Runs in one transaction.
+     */
+    fun openSealedRows(file: File, barcodes: Map<String, String?>, assetsWithout: Collection<String>) {
+        open(file).use { connection ->
+            connection.execSQL("BEGIN IMMEDIATE")
+            try {
+                barcodes.forEach { (id, text) ->
+                    if (text == null) {
+                        connection.prepare("DELETE FROM barcode_scan WHERE id = ?").use { it.bindText(1, id); it.step() }
+                    } else {
+                        connection.prepare("UPDATE barcode_scan SET text = ? WHERE id = ?").use {
+                            it.bindText(1, text)
+                            it.bindText(2, id)
+                            it.step()
+                        }
+                    }
+                }
+                deleteAssets(connection, assetsWithout)
+                connection.execSQL("COMMIT")
+            } catch (failure: Throwable) {
+                runCatching { connection.execSQL("ROLLBACK") }
+                throw failure
+            }
+            connection.execSQL("VACUUM")
+        }
+    }
+
+    /**
+     * Seals again, under this phone's key, the barcode rows of a restored [file] whose text is in the clear (R12b-010): [seal] turns
+     * a row's text and id into the stored form, [isSealed] says a row needs nothing. Signature entries in [assetsWithout], whose
+     * picture could not be put in this phone's secret store, go with their placements. Run before Room opens the database.
+     */
+    fun sealRestoredRows(
+        file: File,
+        isSealed: (text: String, id: String) -> Boolean,
+        seal: (text: String, id: String) -> String,
+        assetsWithout: Collection<String>,
+    ) {
+        val rows = barcodeRows(file).filterNot { (id, text) -> isSealed(text, id) }
+        open(file).use { connection ->
+            connection.execSQL("BEGIN IMMEDIATE")
+            try {
+                rows.forEach { (id, text) ->
+                    connection.prepare("UPDATE barcode_scan SET text = ? WHERE id = ?").use {
+                        it.bindText(1, seal(text, id))
+                        it.bindText(2, id)
+                        it.step()
+                    }
+                }
+                deleteAssets(connection, assetsWithout)
+                connection.execSQL("COMMIT")
+            } catch (failure: Throwable) {
+                runCatching { connection.execSQL("ROLLBACK") }
+                throw failure
+            }
+        }
+    }
+
+    private fun deleteAssets(connection: SQLiteConnection, ids: Collection<String>) {
+        ids.forEach { id ->
+            connection.prepare("DELETE FROM signature_placement WHERE assetId = ?").use { it.bindText(1, id); it.step() }
+            connection.prepare("DELETE FROM signature_asset WHERE id = ?").use { it.bindText(1, id); it.step() }
         }
     }
 

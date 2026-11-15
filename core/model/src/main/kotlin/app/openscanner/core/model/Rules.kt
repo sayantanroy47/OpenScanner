@@ -339,4 +339,20 @@ object RuleCodec {
         if (text.isNullOrBlank()) return emptyList()
         return runCatching { json.decodeFromString(ListSerializer(RuleChange.serializer()), text) }.getOrDefault(emptyList())
     }
+
+    /**
+     * The actions in [text], or null when there is text and none of it reads. [decodeActions] gives an empty list for that, and an entry
+     * planned with an empty list applies as "done" with nothing done (R14c-019). A caller that writes an entry must use this one, and hold
+     * the entry instead of writing it when it is null.
+     */
+    fun decodeActionsOrNull(text: String?): List<RuleAction>? {
+        if (text.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString(ListSerializer(RuleAction.serializer()), text) }.getOrNull()
+    }
+
+    /** The changes in [text], or null when there is text and none of it reads; see [decodeActionsOrNull]. */
+    fun decodeChangesOrNull(text: String?): List<RuleChange>? {
+        if (text.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString(ListSerializer(RuleChange.serializer()), text) }.getOrNull()
+    }
 }

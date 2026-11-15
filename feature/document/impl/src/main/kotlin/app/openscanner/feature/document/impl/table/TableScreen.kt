@@ -166,6 +166,7 @@ internal fun TableContent(
                         if (state.tables.size > 1) TablePicker(state, onAction)
                         Toolbar(
                             onAction = onAction,
+                            undoable = state.undoable,
                             onReadAgain = {
                                 if (state.userEdited) confirmReread = true else onAction(TableAction.ReadAgain)
                             },
@@ -232,7 +233,7 @@ private fun TablePicker(state: TableUiState, onAction: (TableAction) -> Unit) {
 }
 
 @Composable
-private fun Toolbar(onAction: (TableAction) -> Unit, onReadAgain: () -> Unit) {
+private fun Toolbar(onAction: (TableAction) -> Unit, undoable: Boolean, onReadAgain: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -260,6 +261,12 @@ private fun Toolbar(onAction: (TableAction) -> Unit, onReadAgain: () -> Unit) {
             text = stringResource(R.string.os_feature_document_impl_table_delete_column),
             onClick = { onAction(TableAction.DeleteColumn) },
         )
+        if (undoable) {
+            OsChip(
+                text = stringResource(R.string.os_feature_document_impl_table_undo),
+                onClick = { onAction(TableAction.Undo) },
+            )
+        }
         OsChip(
             text = stringResource(R.string.os_feature_document_impl_table_read_again),
             onClick = onReadAgain,
@@ -269,10 +276,13 @@ private fun Toolbar(onAction: (TableAction) -> Unit, onReadAgain: () -> Unit) {
 
 @Composable
 private fun Grid(table: Table, state: TableUiState, onAction: (TableAction) -> Unit, modifier: Modifier) {
-    val grid = table.grid()
+    // Worked out once per table, not on every recomposition (a selection or a keystroke recomposes the whole grid).
+    val grid = remember(table) { table.grid() }
     Column(
         modifier
             .fillMaxWidth()
+            // The screen does not pad its bottom (padNavigationBar = false), so the grid keeps its last rows above the bar itself.
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 8.dp),

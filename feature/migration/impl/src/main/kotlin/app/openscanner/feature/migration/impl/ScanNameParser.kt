@@ -189,10 +189,12 @@ object ScanNameParser {
      */
     private fun cleanRemainder(app: ScanApp, raw: String): String {
         val separated = if (app == ScanApp.UNKNOWN) raw else raw.replace('_', ' ')
-        return separated
+        val cleaned = separated
             .replace(duplicate, "")
             .replace(spaces, " ")
             .trim(' ', '-', '.', '_')
             .trim()
+        // A bare number after the stamp is a page counter: CamScanner writes "14.32_1.jpg" for its second picture, and "1" is no title.
+        return if (cleaned.all { it.isDigit() }) "" else cleaned
     }
 }

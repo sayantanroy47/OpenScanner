@@ -32,6 +32,9 @@ import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.core.data.signature.SignatureAssetRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +43,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Fill & Sign for one open PDF (M4 4.1, FR-FRM-001 to FR-FRM-005, FR-SIG-005).
@@ -65,6 +69,10 @@ internal class FillSignSession(
     active: Boolean,
     private val onPageWritten: (Int) -> Unit,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    /** Called when a flatten could not replace the file: the document is then read again from the file, so the screen matches it. */
+    private val onFlattenRefused: () -> Unit = {},
+    /** Where the scanned values are read: background work, off the action lock, so a focus never waits for them. */
+    private val scanReadContext: CoroutineContext = Dispatchers.Default,
 ) {
     private val mutable = MutableStateFlow(FillSignUi(active = active))
 
@@ -91,14 +99,21 @@ internal class FillSignSession(
      */
     private var documentStale = false
 
+    /**
+     * True once [abandon] has run: the document was replaced under the viewer, so nothing more is written from it and the actions still
+     * queued are not run.
+     */
+    private var abandoned = false
+
     private var pageCount = 0
     private var scripts = FormScripts(emptyList(), emptyList())
 
     /**
-     * The values read off the library's scans, by profile-field name, offered when the profile has none for a field. Read on
-     * the first text field focused: the scans are many reads, so the form does not wait for them when it opens.
+     * The values read off the library's scans, by profile-field name, offered when the profile has none for a field. Read in the
+     * background once the form has loaded (or at the first text field focused): a focus shows at once, and the suggestions come when the
+     * read is done. Started at most once per session.
      */
-    private var scanned: Map<String, ScannedValue>? = null
+    private var scannedRead: Deferred<Map<String, ScannedValue>>? = null
 
     /** The words of each page, read once for the labels beside fields. Bounded: a page not kept is read again when it is needed. */
     private val wordCache = boundedCache<Int, List<PageWord>>(WORD_CACHE_PAGES)
@@ -120,7 +135,9 @@ internal class FillSignSession(
                     OsLog.w("FillSignSession", "the form could not be read: ${failed.javaClass.simpleName}")
                 }
             }
-            for (action in actions) lock.withLock { reduceOrSay(action) }
+            // Outside the action lock: the scans are read in the background, so the actions sent meanwhile are not held up by them.
+            if (state.value.fields.any { it.type == FormFieldType.TEXT }) startScannedRead()
+            for (action in actions) lock.withLock { if (!abandoned) reduceOrSay(action) }
         }
     }
 
@@ -151,21 +168,79 @@ internal class FillSignSession(
      */
     suspend fun finish(): Boolean {
         actions.close()
-        return lock.withLock {
-            while (true) {
-                val action = actions.tryReceive().getOrNull() ?: break
-                try {
-                    reduce(action)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failed: Exception) {
-                    OsLog.w("FillSignSession", "a queued action failed on close: ${failed.javaClass.simpleName}")
-                }
+        return lock.withLock { if (abandoned) true else settleLocked() }
+    }
+
+    /**
+     * Writes what is unsaved, the draft included, after the actions sent before it. The session stays open: this is the save when the
+     * screen stops and when the person leaves. False when a write was refused or failed; the refusal is then the message on screen, and the
+     * values stay in the session, so nothing is lost while the screen is open.
+     */
+    suspend fun saveUnsaved(): Boolean = lock.withLock { if (abandoned) true else settleLocked() }
+
+    /**
+     * Runs the queued actions, commits the draft and saves. A failure the writes do not expect is a refused save here: it must not escape,
+     * because the caller closes the document after this (a throw would end that coroutine before the document and its place are released).
+     */
+    private suspend fun settleLocked(): Boolean {
+        while (true) {
+            val action = actions.tryReceive().getOrNull() ?: break
+            try {
+                reduce(action)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                OsLog.w("FillSignSession", "a queued action failed on close: ${failed.javaClass.simpleName}")
             }
+        }
+        return try {
             val committed = commitDraftIfChanged()
             val flushed = flush()
+            if (committed && !flushed) mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
             committed && flushed
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            OsLog.w("FillSignSession", "saving did not write: ${failed.javaClass.simpleName}")
+            mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
+            false
         }
+    }
+
+    /** Reads the scanned values in the background, once per session. Never throws: a read that fails offers nothing. */
+    private fun startScannedRead(): Deferred<Map<String, ScannedValue>> = scannedRead ?: scope.async(scanReadContext) {
+        try {
+            library.scannedValues()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            OsLog.w("FillSignSession", "the scans could not be read: ${failed.javaClass.simpleName}")
+            emptyMap()
+        }
+    }.also { scannedRead = it }
+
+    /**
+     * Drops what is not yet written, without writing it. Used when the file was replaced under the viewer: the document held here is then
+     * not the file, and saving it would put its old pages back over the new file. Queued actions are dropped too. True when there was
+     * unsaved work to drop; nothing is counted after a flatten, whose pages are already in the file it replaced.
+     */
+    suspend fun abandon(): Boolean {
+        actions.close()
+        return lock.withLock {
+            val unsaved = !documentStale && (annotations.hasUnsavedChanges() || draftPending())
+            abandoned = true
+            while (actions.tryReceive().isSuccess) {
+                // Dropped: the document they would be written into is closing.
+            }
+            unsaved
+        }
+    }
+
+    /** True when what is typed into the focused text field is not yet in the form. */
+    private fun draftPending(): Boolean {
+        val ui = state.value
+        val field = ui.focused ?: return false
+        return field.type == FormFieldType.TEXT && ui.draft != field.value
     }
 
     private suspend fun load() {
@@ -379,27 +454,17 @@ internal class FillSignSession(
     }
 
     /** The scanned values, read from the library the first time they are needed and kept for the rest of the session. */
-    private suspend fun scannedValues(): Map<String, ScannedValue> = scanned ?: library.scannedValues().also { scanned = it }
-
+    /**
+     * Shows the focus at once. The suggestions are the profile's values, plus the scanned values once their background read is done: a read
+     * still running does not hold the focus, the keyboard or the draft, and it fills the suggestions in when it ends, for the field that is
+     * still focused.
+     */
     private suspend fun showFocus(field: PdfFormField) {
         val printed = labelOf(field)
         val text = field.type == FormFieldType.TEXT
         val profile = state.value.profile
-        val suggestions = if (text) {
-            val hint = FieldHint(name = field.name, tooltip = field.tooltip, label = printed.orEmpty())
-            val read = scannedValues()
-            // The profile is offered first; a scanned value stands in for a profile entry that is not kept.
-            ProfileMatching.suggest(hint).mapNotNull { suggestion ->
-                val name = suggestion.field.name
-                val kept = profile[name]?.takeIf { it.isNotBlank() }
-                when {
-                    kept != null -> FillSuggestion(name, kept)
-                    else -> read[name]?.let { FillSuggestion(name, it.value, scanned = true, source = it.source) }
-                }
-            }
-        } else {
-            emptyList()
-        }
+        val pending = if (text) startScannedRead() else null
+        val ready = pending?.takeIf { it.isCompleted && !it.isCancelled }?.getCompleted()
         // A password field's values are never offered again: they are not kept as recent entries (A12b-018).
         val recent = if (text && !field.password) library.recentEntries(field.name) else emptyList()
         mutable.update {
@@ -407,10 +472,38 @@ internal class FillSignSession(
                 focusedId = field.id,
                 focusedLabel = printed?.takeIf { label -> label.isNotBlank() } ?: field.name,
                 draft = if (text) field.value else "",
-                suggestions = suggestions,
+                suggestions = suggestionsFor(field, printed, profile, ready.orEmpty()),
                 recent = recent,
                 pendingText = null,
             )
+        }
+        if (pending != null && ready == null) {
+            scope.launch {
+                val read = pending.await()
+                // Only this field's suggestions are changed; what is typed in the draft is left as it is.
+                mutable.update { ui ->
+                    if (ui.focusedId == field.id) ui.copy(suggestions = suggestionsFor(field, printed, ui.profile, read)) else ui
+                }
+            }
+        }
+    }
+
+    /** The suggestions for a text field: the profile first, a scanned value standing in for a profile entry that is not kept. */
+    private fun suggestionsFor(
+        field: PdfFormField,
+        printed: String?,
+        profile: Map<String, String>,
+        read: Map<String, ScannedValue>,
+    ): List<FillSuggestion> {
+        if (field.type != FormFieldType.TEXT) return emptyList()
+        val hint = FieldHint(name = field.name, tooltip = field.tooltip, label = printed.orEmpty())
+        return ProfileMatching.suggest(hint).mapNotNull { suggestion ->
+            val name = suggestion.field.name
+            val kept = profile[name]?.takeIf { it.isNotBlank() }
+            when {
+                kept != null -> FillSuggestion(name, kept)
+                else -> read[name]?.let { FillSuggestion(name, it.value, scanned = true, source = it.source) }
+            }
         }
     }
 
@@ -551,6 +644,8 @@ internal class FillSignSession(
                 pageSizes = mapOf(item.page to (size.width to size.height)),
             )
         }
+        // The focused field's typed value is written with the pictures, as applyToPages does (see there).
+        if (!commitDraftIfChanged()) return
         if (!flush()) {
             mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
             return
@@ -658,6 +753,9 @@ internal class FillSignSession(
             mutable.update { it.copy(message = FillSignMessage.NO_PAGES) }
             return
         }
+        // What is typed in the focused field goes into the file with the stamp, not after it: the document is reopened from the file
+        // once the stamp is written, and a value left only in the open document would then be saved over the stamp.
+        if (!commitDraftIfChanged()) return
         if (!flush()) {
             mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
             return
@@ -734,10 +832,13 @@ internal class FillSignSession(
             // A copy left half made is not kept: nothing reads it, and it would sit beside the document.
             target.delete()
             mutable.update { it.copy(message = FillSignMessage.WRITE_FAILED) }
+            onFlattenRefused()
             return
         }
         val replaced = library.replaceFile(documentId, target)
         mutable.update { it.copy(message = if (replaced) FillSignMessage.FLATTENED else FillSignMessage.WRITE_FAILED) }
+        // The open document holds the baked pages, but the file was not replaced: it is read again from the file, so the screen matches it.
+        if (!replaced) onFlattenRefused()
     }
 
     private suspend fun saveProfile(values: Map<String, String>) {

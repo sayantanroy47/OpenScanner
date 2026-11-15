@@ -7,6 +7,7 @@ import app.openscanner.core.database.SignatureDao
 import app.openscanner.core.database.SignaturePlacementEntity
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.security.secrets.SecretStore
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -87,7 +88,14 @@ class SignatureRepository(
                 heightPx = heightPx,
                 createdAt = now(),
             )
-            dao.upsertAsset(row)
+            try {
+                dao.upsertAsset(row)
+            } catch (failure: Throwable) {
+                // No row, so no entry lists the picture: it must not stay sealed on disk with nothing pointing at it (R11c-012).
+                // The removal runs even when the add was cancelled, then the failure or the cancel goes on.
+                withContext(NonCancellable) { runCatching { secrets.remove(pictureName(id)) } }
+                throw failure
+            }
             assetOf(row)
         }
     }
@@ -156,9 +164,26 @@ class SignatureRepository(
         withContext(dispatchers.io) { dao.deletePlacement(id) }
     }
 
-    /** Drops every pending placement of a document, once they have been written into its file. */
+    /**
+     * Drops every pending placement of a document, once they have been written into its file.
+     *
+     * The signatures are already in the file when this runs, so placements left pending would be written a second time by a retry
+     * (R11c-003). The clear therefore runs even when the caller is cancelled (the person leaving the screen just after the write),
+     * and a failed attempt is tried once more before the failure is passed on.
+     */
     suspend fun clearPlacements(documentId: DocumentId) {
-        withContext(dispatchers.io) { dao.clearPlacements(documentId.value) }
+        withContext(NonCancellable + dispatchers.io) {
+            try {
+                dao.clearPlacements(documentId.value)
+            } catch (first: Exception) {
+                try {
+                    dao.clearPlacements(documentId.value)
+                } catch (second: Exception) {
+                    second.addSuppressed(first)
+                    throw second
+                }
+            }
+        }
     }
 
     private fun assetOf(row: SignatureAssetEntity) = SignatureAssetRecord(

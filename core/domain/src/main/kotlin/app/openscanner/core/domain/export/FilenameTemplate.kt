@@ -126,8 +126,34 @@ object FilenameTemplate {
             .trim()
             .trimEnd('.')
         val safe = if (cleaned.isEmpty()) "Scan" else cleaned
-        val bounded = if (safe.length <= MAX_LENGTH) safe else safe.substring(0, MAX_LENGTH).trim()
+        val bounded = bounded(safe, MAX_LENGTH, MAX_BYTES)
         return if (bounded.uppercase() in RESERVED) "${bounded}_" else bounded
+    }
+
+    /**
+     * [name] cut to at most [maxChars] characters and [maxBytes] bytes of UTF-8, at a whole character. A file system holds 255 bytes
+     * of name, not 255 characters: 120 characters of Hindi or Chinese are 360 bytes, and a page file named after them ("…_001.jpg")
+     * could not be created at all, so the export failed. The cut is never inside a surrogate pair, which would leave half an emoji.
+     */
+    internal fun bounded(name: String, maxChars: Int, maxBytes: Int): String {
+        var end = 0
+        var chars = 0
+        var bytes = 0
+        while (end < name.length) {
+            val codePoint = name.codePointAt(end)
+            val size = Character.charCount(codePoint)
+            val utf8 = when {
+                codePoint < 0x80 -> 1
+                codePoint < 0x800 -> 2
+                codePoint < 0x10000 -> 3
+                else -> 4
+            }
+            if (chars + size > maxChars || bytes + utf8 > maxBytes) break
+            end += size
+            chars += size
+            bytes += utf8
+        }
+        return if (end == name.length) name else name.substring(0, end).trim()
     }
 
     /** Appends the format's extension once, so "report.pdf" never becomes "report.pdf.pdf". */
@@ -145,6 +171,12 @@ object FilenameTemplate {
     }
 
     private const val MAX_LENGTH = 120
+
+    /**
+     * The most bytes a name is, in UTF-8: the 255 a file system allows, less room for what is added to it (" (10 of 10).pdf",
+     * "_0001.png", " (2)").
+     */
+    private const val MAX_BYTES = 200
     private const val DATE_PATTERN = "yyyy-MM-dd"
     private const val TIME_PATTERN = "HHmmss"
     // The closing brace is escaped: Android's regex engine (ICU) rejects a bare `}`, which the JVM's accepts, and a pattern that

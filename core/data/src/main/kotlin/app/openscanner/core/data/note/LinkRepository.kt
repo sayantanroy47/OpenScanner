@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.note
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -47,7 +48,7 @@ class LinkRepository(
         if (left == null || right == null || left.trashedAt != null || right.trashedAt != null) {
             return@withContext OsResult.failure(OsError.NotFound)
         }
-        runCatching {
+        catchingUnlessCancelled {
             val stamp = now()
             links.link(
                 listOf(
@@ -60,7 +61,7 @@ class LinkRepository(
 
     /** Removes the link between two documents, in both directions. */
     suspend fun unlink(first: DocumentId, second: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { links.unlinkBoth(first.value, second.value) }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_link_remove", it)) })
+        catchingUnlessCancelled { links.unlinkBoth(first.value, second.value) }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_link_remove", it)) })
     }
 }
 

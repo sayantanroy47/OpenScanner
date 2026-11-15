@@ -3,6 +3,7 @@ package app.openscanner.feature.viewer.impl
 
 import androidx.compose.ui.geometry.Offset
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -77,5 +78,40 @@ class ViewerSelectionTest {
         val s = PdfViewerState(loading = false)
 
         assertThat(selectionOf(s, Offset(1f, 1f), Offset(50f, 50f))).isNull()
+    }
+
+    @Test
+    fun a_drag_on_a_trimmed_page_is_in_the_whole_page_points_not_the_content_box() {
+        // The content box starts 72 points in from the page's corner, and the page is laid out at the box's size.
+        val box = PdfRect(72f, 72f, 540f, 720f)
+        val layout = ViewerLayout.build(
+            mode = PdfViewMode.CONTINUOUS,
+            pageCount = 1,
+            sizeOf = { PdfSize(box.width, box.height) },
+            viewportWidth = 400f,
+            viewportHeight = 800f,
+            zoom = 1f,
+        )
+        val s = PdfViewerState(
+            loading = false,
+            pageCount = 1,
+            layout = layout,
+            viewportWidth = 400f,
+            viewportHeight = 800f,
+            sizes = mapOf(0 to letter),
+            scroll = Scroll(0f, 0f),
+            trimMargins = true,
+            trimBoxes = mapOf(0 to box),
+        )
+        val frame = layout.framesIn(0f, 0f, 400f, 800f).first()
+        val scale = layout.pixelsPerPoint
+
+        val selection = selectionOf(s, Offset(frame.left + 10f, frame.top + 10f), Offset(frame.left + 110f, frame.top + 60f))!!
+
+        // The table is read from the page's own text, so the drag's corners are 72 points further in than the box's own corner.
+        assertThat(selection.second.left).isWithin(0.5f).of(72f + 10f / scale)
+        assertThat(selection.second.top).isWithin(0.5f).of(72f + 10f / scale)
+        assertThat(selection.second.right).isWithin(0.5f).of(72f + 110f / scale)
+        assertThat(selection.second.bottom).isWithin(0.5f).of(72f + 60f / scale)
     }
 }

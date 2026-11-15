@@ -43,6 +43,7 @@ import app.openscanner.core.designsystem.theme.MotionTokens
 import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.ThemeMode
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.CrashReportRoute
 import app.openscanner.core.navigation.DocumentRoute
@@ -199,7 +200,11 @@ class MainActivity : FragmentActivity() {
             androidx.compose.runtime.LaunchedEffect(seen) {
                 // The first screen the person will see is decided and on its way: the platform's "fully drawn" time for the
                 // start-up measurement (M1 1.26-04).
-                if (seen != null) reportFullyDrawn()
+                if (seen != null) {
+                    reportFullyDrawn()
+                    // The library in the system's search starts once the first screen is on its way, never on the cold-start path (FR-INT-006).
+                    container.applicationScope.launch { (application as OpenScannerApplication).graphOrNull()?.also { it.libraryAppSearch.start() } }
+                }
                 if (FirstRun.shouldShow(seen, restored)) {
                     container.navigator.replaceAll(OnboardingRoute)
                 } else if (seen == true && !askedForARoute && !restored && withContext(Dispatchers.IO) { crashReportToOffer() }) {
@@ -251,11 +256,19 @@ class MainActivity : FragmentActivity() {
                         current.first { it is OnboardingRoute }
                         current.first { it !is OnboardingRoute }
                     }
+                    // A document the route names must still be live: a shortcut can outlive the document it opens (R15a-004). This is resolved
+                    // before pendingRoute is cleared, because clearing it restarts this effect and would cancel the navigation (R15a-005).
+                    val openable = withContext(Dispatchers.IO) {
+                        LaunchRoutes.openableRoute(route) { id ->
+                            runCatching { container.documentRepository.document(DocumentId(id))?.isTrashed == false }.getOrDefault(false)
+                        }
+                    }
                     pendingRoute = null
-                    when (route) {
-                        is CameraRoute -> container.navigator.replaceAll(route)
-                        is DocumentRoute -> container.navigator.replaceAll(LibraryRoute, route)
-                        else -> container.navigator.goTo(route)
+                    when (openable) {
+                        is CameraRoute -> container.navigator.replaceAll(openable)
+                        is DocumentRoute -> container.navigator.replaceAll(LibraryRoute, openable)
+                        LibraryRoute -> container.navigator.replaceAll(LibraryRoute)
+                        else -> container.navigator.goTo(openable)
                     }
                 }
             }

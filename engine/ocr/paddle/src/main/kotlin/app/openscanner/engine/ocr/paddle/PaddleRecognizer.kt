@@ -96,6 +96,8 @@ class PaddleRecognizer(
             recogniser = CtcRecogniser(
                 runtime, model.readModel, model.spec, model.readDictionary(), batchSize = recognitionBatch,
             ),
+            // Only the bundled Latin model's nonsense on other scripts was measured (round 4, O2); a pack's reading is kept as read.
+            judgesScript = model.id == LATIN_ID,
         )
     }
 
@@ -129,16 +131,35 @@ class PaddleRecognizer(
                     bitmap.recycle()
                 }
 
-                val pipeline = pipelineFor(model)
                 val region = request.region?.takeIf { it.isValid }
                 // Asked between the stages of the pipeline, so a cancelled request stops at the next stage instead of running on.
                 val checkCancelled: () -> Unit = { ensureActive() }
-                val result = if (region != null) {
-                    pipeline.recogniseRegion(image, region, request.pageId, tag, engine, engineVersion, checkCancelled)
-                } else {
-                    pipeline.recognise(image, request.pageId, tag, engine, engineVersion, checkCancelled)
+                val read = { using: RecModel, usingTag: String ->
+                    val pipeline = pipelineFor(using)
+                    if (region != null) {
+                        pipeline.recogniseRegion(image, region, request.pageId, usingTag, engine, engineVersion, checkCancelled)
+                    } else {
+                        pipeline.recognise(image, request.pageId, usingTag, engine, engineVersion, checkCancelled)
+                    }
                 }
-                if (result.isEmpty) OcrOutcome.NoText else OcrOutcome.Recognised(result)
+                var result = read(model, tag)
+                if (result.unreadScript != null) {
+                    // The page is in a script the first language's model does not read (round 4, O2). Another language the person
+                    // asked for may have a model that does, so each of those is tried in turn; the first that reads text wins. The
+                    // unread result records the languages tried, so adding a language later reads the page again.
+                    for ((other, otherTag) in others(request.languageTags, model)) {
+                        val again = read(other, otherTag)
+                        if (!again.isEmpty) {
+                            result = again
+                            break
+                        }
+                    }
+                    result.unreadScript?.let { unread ->
+                        result = result.copy(unreadScript = unread.copy(languages = request.languageTags))
+                    }
+                }
+                // A page in an unread script is not a page with no text: it is handed back, without lines, so it is recorded as such.
+                if (result.isEmpty && result.unreadScript == null) OcrOutcome.NoText else OcrOutcome.Recognised(result)
             } catch (cancelled: CancellationException) {
                 // A cancelled run is not a failed page: it must reach the coroutine that cancelled it.
                 throw cancelled
@@ -170,12 +191,26 @@ class PaddleRecognizer(
         return null
     }
 
+    /** The models other than [read] that read one of [tags], each with the first tag it reads, in the order the tags are asked. */
+    private fun others(tags: List<String>, read: RecModel): List<Pair<RecModel, String>> {
+        val available = models()
+        val found = LinkedHashMap<String, Pair<RecModel, String>>()
+        for (tag in tags) {
+            val language = tag.substringBefore('-').substringBefore('_').lowercase()
+            val model = available.firstOrNull { language in it.languages } ?: continue
+            if (model.id != read.id && model.id !in found) found[model.id] = model to tag
+        }
+        return found.values.toList()
+    }
+
     companion object {
         const val ENGINE = "paddleocr"
         // 3: words carry alternatives and the page a sharpness (M1 1.21); a page read by 2 is read again by the backfill.
         // 4: a page upside down or on its side is read the right way round, and lines with no letter or digit are dropped (A3-001,
         // A3-002, round 3): pages read by 3 may hold nonsense from a turned page, so the backfill reads them again.
-        const val ENGINE_VERSION = "pp-ocrv5-mobile-4"
+        // 5: line boxes sized as PaddleOCR sizes them, and short items in boxes taller than wide read upright (round 4, O1): pages
+        // read by 4 lost single figures and read more words wrongly, so the backfill reads them again.
+        const val ENGINE_VERSION = "pp-ocrv5-mobile-5"
         const val DEFAULT_TAG = "en"
         const val LATIN_ID = "latin"
 

@@ -58,6 +58,13 @@ class DocumentTablesStage(
     }
 
     /**
+     * The tables of [page] as its picture is now: the record, read again first when the picture changed after it was written (a
+     * crop, a turn, a filter) and no person has edited it. The table screen opens with this, so it never shows the grid of an
+     * older picture while the background read is still waiting (R08c-006).
+     */
+    suspend fun currentTablesOf(page: Page): TableDocument? = recognizeIfNeeded(page) ?: tablesOf(page)
+
+    /**
      * The tables of [page], read now: from its text and its lines. Replaces what was recorded, **including a person's edits**,
      * so only a person asking for it ("read the table again") calls this with [force].
      */
@@ -99,7 +106,8 @@ class DocumentTablesStage(
     /** The lines that draw a grid on [page]'s picture, found on a copy no bigger than [LOOK_EDGE] on its long side. */
     private fun rulingOf(page: Page): app.openscanner.engine.ocr.table.Ruling? {
         val bytes = runCatching { File(page.renderPath ?: page.originalPath).readBytes() }.getOrNull() ?: return null
-        val image = codec.decode(bytes) ?: return null
+        // Decoded at the size it is read at: a full-size page (a 50-megapixel photograph) is never held in memory for a grid of lines.
+        val image = codec.decode(bytes, LOOK_EDGE) ?: return null
         val grey = shrunkGrey(image)
         return RulingDetector.detect(grey.first, grey.second, grey.third)
     }

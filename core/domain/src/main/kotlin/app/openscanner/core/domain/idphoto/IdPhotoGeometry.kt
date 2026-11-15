@@ -82,7 +82,11 @@ object IdPhotoGeometry {
         share * PERCENT >= preset.headMinPercent - TOLERANCE && share * PERCENT <= preset.headMaxPercent + TOLERANCE
 
     const val MIN_ZOOM = 0.5f
-    const val MAX_ZOOM = 8f
+    /**
+     * The closest zoom. A small face in a large photograph needs a frame much smaller than the photograph (a 60 px face in a 1200 px picture
+     * is framed at about 12), so the ceiling is high enough that a face framed from its box is shown as framed, not clamped short of it.
+     */
+    const val MAX_ZOOM = 32f
     private const val ROOM_ABOVE = 0.32f
     private const val EYE_LINE_IN_HEAD = 0.45f
     private const val PERCENT = 100f

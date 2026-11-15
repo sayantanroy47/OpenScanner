@@ -53,4 +53,12 @@ class PdfWorkerProtocolTest {
     fun `an empty tile converts to no pixels`() {
         assertThat(IsolatedDocumentRasterizer.argbOf(RenderedTile(0, 0, ByteArray(0)))).isEmpty()
     }
+
+    @Test
+    fun `an open request names whether a password was given, and never prints it`() {
+        val request = PdfWorkerRequest.Open(requestId = 7, descriptor = { error("not called") }, password = "hunter2")
+        assertThat(request.toString()).doesNotContain("hunter2")
+        assertThat(request.toString()).contains("passwordGiven=true")
+        assertThat(PdfWorkerRequest.Open(requestId = 8, descriptor = { error("not called") }).toString()).contains("passwordGiven=false")
+    }
 }

@@ -160,26 +160,34 @@ private fun WorkbenchContent(
 ) {
     var mode by rememberSaveable { mutableStateOf(PageMode.ORDER) }
     // The mode the screen shows follows the tab the view model holds, so a route that opens a stamping tool opens its mode.
+    // The order tab is order; the stamps tab is page numbers, or the watermark when that is the mode chosen; the layout and scan tabs
+    // are reached from Advanced, so they open the order mode.
     LaunchedEffect(state.tab) {
-        mode = when {
-            state.tab == WorkbenchTab.ORDER -> PageMode.ORDER
-            mode == PageMode.ORDER -> PageMode.NUMBERS
-            else -> mode
+        mode = when (state.tab) {
+            WorkbenchTab.ORDER -> PageMode.ORDER
+            WorkbenchTab.STAMPS -> if (mode == PageMode.WATERMARK) PageMode.WATERMARK else PageMode.NUMBERS
+            WorkbenchTab.LAYOUT, WorkbenchTab.SCAN -> PageMode.ORDER
         }
     }
     var confirmDiscard by remember { mutableStateOf(false) }
     // Leaving with changes asks first, as the organizer does: the grid and the forms are only in this screen until Run writes them.
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
+    // A write that is running is not left: leaving would cancel it part way. Stop ends it.
     val leave: () -> Unit = {
-        if (state.hasChanges) confirmLeave = true else onBack()
+        when {
+            state.busy -> Unit
+            state.hasChanges -> confirmLeave = true
+            else -> onBack()
+        }
     }
-    BackHandler(enabled = state.hasChanges) { confirmLeave = true }
+    BackHandler(enabled = state.hasChanges || state.busy) { leave() }
     val first = state.pages.firstOrNull()
     val working = workingJobOrNull(
         title = stringResource(R.string.os_feature_pagetools_impl_workbench_working),
         busy = state.busy,
         done = state.progressDone,
         total = state.progressTotal,
+        onStop = { onAction(PageWorkbenchAction.Stop) },
     )
     val job: WorkbenchJob = when {
         state.failedWrite -> WorkbenchJob.Failed(
@@ -203,7 +211,15 @@ private fun WorkbenchContent(
 
         state.doneCount != null -> WorkbenchJob.Done(
             title = stringResource(R.string.os_feature_pagetools_impl_workbench_images_done, state.doneCount ?: 0),
-            whereItWent = stringResource(R.string.os_feature_pagetools_impl_workbench_zip_done),
+            whereItWent = if (state.skippedCount > 0) {
+                pluralStringResource(
+                    R.plurals.os_feature_pagetools_impl_workbench_zip_done_skipped,
+                    state.skippedCount,
+                    state.skippedCount,
+                )
+            } else {
+                stringResource(R.string.os_feature_pagetools_impl_workbench_zip_done)
+            },
         )
 
         state.resultDocumentIds.isNotEmpty() -> WorkbenchJob.Done(

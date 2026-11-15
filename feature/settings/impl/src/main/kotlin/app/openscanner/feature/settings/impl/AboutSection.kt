@@ -18,6 +18,7 @@ import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingEntry
 import app.openscanner.core.ui.SettingKind
@@ -82,9 +83,11 @@ class AboutSection(
     @Composable
     override fun Content(modifier: Modifier, highlightEntryId: String?) {
         val context = LocalContext.current
+        val undoHost = LocalUndoHost.current
         val version = rememberVersionName(context)
         // The build's own source address (A11c-020): the repository, or the release page the build names.
         val sourceUrl = stringResource(R.string.os_feature_settings_impl_source_url)
+        val openFailed = stringResource(R.string.os_feature_settings_impl_source_open_failed)
 
         // The board's rows carry no icons; a chevron marks the ones that go somewhere.
         OsSettingsSectionFrame(title = title(), modifier = modifier, art = PaperCutArt.ABOUT) {
@@ -98,7 +101,8 @@ class AboutSection(
                 title = stringResource(R.string.os_feature_settings_impl_source_title),
                 subtitle = sourceAddressShown(sourceUrl),
                 trailing = { Icon(OsIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                onClick = { openSourceLink(context, sourceUrl) },
+                // A phone with no app for a web address says so, rather than the tap doing nothing.
+                onClick = { if (!openSourceLink(context, sourceUrl)) undoHost?.show(openFailed) },
                 modifier = Modifier.settingsRowHighlight("about.source", highlightEntryId),
             )
             OsDivider()
@@ -132,13 +136,13 @@ private fun rememberVersionName(context: android.content.Context): String =
 
 private const val UNKNOWN_VERSION = "—"
 
-private fun openSourceLink(context: android.content.Context, url: String) {
-    runCatching {
-        context.startActivity(
-            android.content.Intent(
-                android.content.Intent.ACTION_VIEW,
-                url.toUri(),
-            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
-}
+/** Opens [url] in the app that handles web addresses. False when none does, so the screen can say so. */
+private fun openSourceLink(context: android.content.Context, url: String): Boolean = runCatching {
+    context.startActivity(
+        android.content.Intent(
+            android.content.Intent.ACTION_VIEW,
+            url.toUri(),
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+    true
+}.getOrDefault(false)

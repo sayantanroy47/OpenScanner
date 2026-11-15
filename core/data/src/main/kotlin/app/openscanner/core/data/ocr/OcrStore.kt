@@ -10,6 +10,7 @@ import app.openscanner.core.database.OcrResultDao
 import app.openscanner.core.database.OcrResultEntity
 import app.openscanner.core.database.PageDao
 import app.openscanner.core.database.SearchDao
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
@@ -53,8 +54,12 @@ class OcrStore(
         userEdited: Boolean,
         text: String,
     ): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            val page = pages.byId(pageId) ?: return@runCatching
+        try {
+            val page = pages.byId(pageId) ?: return@withContext OsResult.success(Unit)
+            // The index first and the OCR row last (R14b). OcrResultDao's row is what says "this page is read": the OCR backfill
+            // lists the pages that have no row. A death between the two writes must leave the page without a row, so it is read
+            // again; the other order would leave a page with a row and no words, which the backfill never looks at again.
+            index(pageId, page.documentId, text)
             results.upsert(
                 OcrResultEntity(
                     pageId = pageId,
@@ -67,8 +72,13 @@ class OcrStore(
                     createdAt = now(),
                 ),
             )
-            index(pageId, page.documentId, text)
-        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_ocr_save", it)) })
+            OsResult.success(Unit)
+        } catch (cancellation: CancellationException) {
+            // A cancelled save is not a failed one: the caller must stop, not record an OCR error for the page.
+            throw cancellation
+        } catch (failure: Exception) {
+            OsResult.failure(OsError.Failed("error_ocr_save", failure))
+        }
     }
 
     /** Re-indexes one page with [text], leaving exactly one row for it. */

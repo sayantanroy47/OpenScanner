@@ -2,6 +2,8 @@
 package app.openscanner.core.designsystem.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -29,6 +31,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -46,11 +49,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.R
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -209,17 +214,30 @@ fun UndoCountdownRing(windowMillis: Long, key: Any?, modifier: Modifier = Modifi
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
         }
-        Text(
-            text = seconds.toString(),
-            color = ink,
-            style = MaterialTheme.typography.labelSmall.tabular(),
-        )
+        // The number is decorative (TalkBack reads the offer's own words), and it sits in a fixed 24 dp ring. At 200 % text it grew to
+        // 22 sp and ran past the ring's edge, so its size is capped; the offer's message and Undo still take the full text size.
+        val density = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density, ringNumberFontScale(density.fontScale)),
+        ) {
+            Text(
+                text = seconds.toString(),
+                color = ink,
+                style = MaterialTheme.typography.labelSmall.tabular(),
+            )
+        }
     }
 }
 
 private val RING_SIZE = 24.dp
 private val RING_STROKE = 2.5.dp
 private const val TICK_MILLIS = 1_000L
+
+/** The largest font scale the number in an undo ring is drawn at: enough to read, small enough to stay inside the 24 dp ring. */
+private const val RING_NUMBER_MAX_FONT_SCALE = 1.2f
+
+/** The font scale the ring's number is drawn at, for the person's own [fontScale]. Pure, so the cap is tested on the JVM. */
+internal fun ringNumberFontScale(fontScale: Float): Float = minOf(fontScale, RING_NUMBER_MAX_FONT_SCALE)
 private const val MILLIS_PER_SECOND = 1000.0
 
 /** The whole seconds an undo window still has, rounded up, so the number on the ring is never 0 while time is left. Never negative. */
@@ -292,6 +310,10 @@ class UndoHost(
         val offer = UndoOffer(onUndo)
         val window = windowMillis(windowMillis)
         val job = scope.launch {
+            // An undo is the message the person must be able to act on, so a plain message on screen (a failure notice, a "saved" line)
+            // gives way to it at once, rather than holding the undo for that message's whole time (DT2-029). An undo already on screen is
+            // not touched: it keeps its own window, and this one waits behind it as before.
+            hostState.currentSnackbarData?.takeIf { (it.visuals as? OsSnackbarVisuals)?.undoOffer == null }?.dismiss()
             val result = hostState.showSnackbar(
                 OsSnackbarVisuals(
                     message = message,
@@ -370,6 +392,17 @@ fun rememberUndoHost(hostState: SnackbarHostState): UndoHost {
 }
 
 /**
+ * How a banner arrives: a fade and a slide down, or nothing when the person asked for reduced motion (the app's switch or the
+ * system's "Remove animations"). Without the check a banner still faded and slid under reduce motion.
+ */
+internal fun osBannerEnter(animate: Boolean): EnterTransition =
+    if (animate) fadeIn() + slideInVertically { -it / 2 } else EnterTransition.None
+
+/** How a banner leaves; see [osBannerEnter]. */
+internal fun osBannerExit(animate: Boolean): ExitTransition =
+    if (animate) fadeOut() + slideOutVertically { -it / 2 } else ExitTransition.None
+
+/**
  * A banner that appears over content: the processing indicator, the resume card and the
  * "Add pages to last document?" prompt all use this shape (FR-CAP-010, FR-LIB-008).
  *
@@ -383,10 +416,11 @@ fun OsBanner(
     onDismiss: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val animate = OsTheme.motion.animationsEnabled
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + slideInVertically { -it / 2 },
-        exit = fadeOut() + slideOutVertically { -it / 2 },
+        enter = osBannerEnter(animate),
+        exit = osBannerExit(animate),
         modifier = modifier,
     ) {
         Box(

@@ -56,6 +56,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -68,6 +69,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
@@ -127,14 +130,27 @@ fun PdfViewerScreen(
         key = "pdf-viewer-${source.passwordKey}",
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Going to the background writes the unsaved Fill & Sign values, so they are not lost if the process goes (R07b-007). The
+    // write runs in the ViewModel's scope, so the stop does not cancel it.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) viewModel.onAction(PdfViewerAction.FillSaveOnStop)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(startFillSign) {
         if (startFillSign) viewModel.onAction(PdfViewerAction.FillSign(FillSignAction.Activate(true)))
     }
     // A search hit opens its page with the words marked (ViewerRoute.page and query, A9-D02). Once the document is read the page is shown
     // and the words are searched for, so each place is drawn on the page. Done once for this screen, so a later return to it does not jump.
     var openedAtHit by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.loading, startPage, startQuery) {
-        if (state.loading || openedAtHit || (startPage == null && startQuery.isNullOrBlank())) return@LaunchedEffect
+    // The hit is opened only once the pages are laid out and every page is sized: a jump before the layout exists is dropped, and one made
+    // before the sizes of the pages ahead are read lands on another page once they are (the pages are placed from their sizes).
+    val pagesReady = !state.loading && state.layout != null && state.sizes.size >= state.pageCount
+    LaunchedEffect(pagesReady, startPage, startQuery) {
+        if (!pagesReady || openedAtHit || (startPage == null && startQuery.isNullOrBlank())) return@LaunchedEffect
         openedAtHit = true
         startPage?.let { viewModel.onAction(PdfViewerAction.GoTo(it)) }
         startQuery?.takeIf { it.isNotBlank() }?.let {
@@ -289,6 +305,34 @@ fun PdfViewerScreen(
                 OsTextButton(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_annotations_discarded_dismiss),
                     onClick = { viewModel.onAction(PdfViewerAction.DismissDiscardNotice) },
+                )
+            }
+        }
+        // Fill & Sign could not write to the file: the person is told until they dismiss it (R07b-007, R07b-013).
+        state.fillNotice?.let { notice ->
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 108.dp, start = 16.dp, end = 16.dp)
+                    .background(OsTheme.colors.surfaceRaised, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(
+                        when (notice) {
+                            FillNotice.NOT_SAVED -> ViewerR.string.os_feature_viewer_impl_fill_not_saved
+                            FillNotice.FLATTEN_REFUSED -> ViewerR.string.os_feature_viewer_impl_fill_flatten_refused
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OsTheme.colors.ink,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                OsTextButton(
+                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotations_discarded_dismiss),
+                    onClick = { viewModel.onAction(PdfViewerAction.DismissFillNotice) },
                 )
             }
         }
@@ -447,18 +491,20 @@ fun PdfViewerContent(
     val mode = modeOf(state)
     // A mode is left with the header's back arrow or the system back (R.14d2): annotate returns to reading; Fill and sign is opened as
     // its own tool, so leaving it leaves the screen, and the session saves what is unsaved when the screen goes.
+    // Leaving Fill and sign writes what is unsaved first; a write that is refused keeps the screen, with the refusal on it (R07b-012).
     val leaveMode: () -> Unit = {
         when (mode) {
             ViewerMode.ANNOTATE -> onAction(PdfViewerAction.Annotate(AnnotateAction.Activate(false)))
-            ViewerMode.FILL_SIGN, null -> onBack()
+            ViewerMode.FILL_SIGN -> onAction(PdfViewerAction.LeaveFillSign { saved -> if (saved) onBack() })
+            null -> onBack()
         }
     }
-    BackHandler(enabled = mode == ViewerMode.ANNOTATE) { leaveMode() }
+    BackHandler(enabled = mode == ViewerMode.ANNOTATE || mode == ViewerMode.FILL_SIGN) { leaveMode() }
     // Back closes the layer on top before it leaves a mode or the screen, as a tap on its close control does: a link question, a panel,
     // the search bar, a text selection, a fill sheet, then annotate's pending text and comments list. Without this a system Back with a
     // panel open left the document. Search counts as open even when the chrome is hidden (A7a-D04): Back closes it quietly, one press.
     val searchOpen = state.search.open && mode == null
-    val fillSheetOpen = state.fill.datePickerOpen || state.fill.profileOpen || state.fill.applyOpen
+    val fillSheetOpen = state.fill.datePickerOpen || state.fill.profileOpen || state.fill.applyOpen || state.fillLeaveOpen
     val annotateLayerOpen = mode == ViewerMode.ANNOTATE && (state.annotate.pending != null || state.annotate.listOpen)
     val layerOpen = state.externalLink != null || state.panel != null || searchOpen || state.selection != null ||
         fillSheetOpen || annotateLayerOpen
@@ -468,6 +514,7 @@ fun PdfViewerContent(
             state.panel != null -> onAction(PdfViewerAction.ShowPanel(null))
             searchOpen -> onAction(PdfViewerAction.Search(open = false))
             state.selection != null -> onAction(PdfViewerAction.ClearSelection)
+            state.fillLeaveOpen -> onAction(PdfViewerAction.ShowFillLeave(false))
             state.fill.datePickerOpen -> onAction(PdfViewerAction.FillSign(FillSignAction.ShowDatePicker(false)))
             state.fill.profileOpen -> onAction(PdfViewerAction.FillSign(FillSignAction.ShowProfile(false)))
             state.fill.applyOpen -> onAction(PdfViewerAction.FillSign(FillSignAction.ShowApply(false)))
@@ -606,6 +653,16 @@ fun PdfViewerContent(
             }
             if (state.fill.datePickerOpen) {
                 FillDatePicker(state = state, onAction = onAction)
+            }
+            // A refused save: the person chooses to save again, to leave without saving, or to stay (R07b-012).
+            if (state.fillLeaveOpen) {
+                FillLeaveSheet(
+                    glass = glass,
+                    onSaveAgain = { onAction(PdfViewerAction.FillSaveAgain { saved -> if (saved) onBack() }) },
+                    onLeaveWithoutSaving = { onAction(PdfViewerAction.LeaveFillWithoutSaving { onBack() }) },
+                    onStay = { onAction(PdfViewerAction.ShowFillLeave(false)) },
+                    modifier = Modifier.align(Alignment.Center),
+                )
             }
             state.annotate.pending?.let { pending ->
                 AnnotatePendingPanel(

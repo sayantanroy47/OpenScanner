@@ -13,7 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +29,7 @@ import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.convert.ArchivalFormat
 import app.openscanner.core.domain.convert.ArchivalOptions
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.core.ui.rememberWorkbenchSheetState
@@ -63,18 +67,31 @@ fun ArchivalImagesContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val undoHost = LocalUndoHost.current
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onAction(ArchivalImagesAction.Picked(uri))
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) onAction(ArchivalImagesAction.SavePngFiles(FolderPictureSink(resolver, tree)))
     }
-    // A TIFF that fails to save is removed again, so no empty file is left under the name the person chose.
-    val tiffDestination = remember(resolver) { SaveDestination(resolver) }
+    // A TIFF that fails to save is removed again, so no empty file is left under the name the person chose. Kept across a rotation.
+    val tiffDestination = rememberSaveable(resolver, saver = SaveDestination.saver(resolver)) { SaveDestination(resolver) }
     LaunchedEffect(state.phase) { tiffDestination.onPhase(state.phase) }
+    // The name the system gave the TIFF, for the Done card: the system may have changed it (DF1-023).
+    var savedTiffName by rememberSaveable { mutableStateOf<String?>(null) }
     val tiffSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/tiff")) { uri ->
-        if (uri != null) tiffDestination.open(uri)?.let { onAction(ArchivalImagesAction.SaveTiff(it)) }
+        if (uri != null) {
+            val stream = tiffDestination.open(uri)
+            if (stream == null) {
+                // The provider would not open the file the dialog made: the person is told, rather than the tap doing nothing.
+                undoHost?.show(context.getString(R.string.os_feature_convert_impl_failure_write))
+            } else {
+                savedTiffName = SavedFile.of(resolver, uri)?.name
+                onAction(ArchivalImagesAction.SaveTiff(stream))
+            }
+        }
     }
 
     val working = state.phase == ConvertPhase.Working
@@ -134,11 +151,14 @@ fun ArchivalImagesContent(
         job = convertJob(
             phase = state.phase,
             workingTitle = stringResource(R.string.os_feature_convert_impl_archival_working),
-            doneTitle = stringResource(R.string.os_feature_convert_impl_archival_done_title),
-            doneWhere = if (isPng) {
-                pluralStringResource(R.plurals.os_feature_convert_impl_archival_saved_png, state.saved, state.saved)
-            } else {
-                pluralStringResource(R.plurals.os_feature_convert_impl_archival_saved_tiff, state.saved, state.saved)
+            doneTitle = when {
+                state.stopped -> stringResource(R.string.os_feature_convert_impl_pdf_stopped_title)
+                else -> savedTiffName ?: stringResource(R.string.os_feature_convert_impl_archival_done_title)
+            },
+            doneWhere = when {
+                state.stopped -> pluralStringResource(R.plurals.os_feature_convert_impl_pdf_stopped_folder, state.saved, state.saved)
+                isPng -> pluralStringResource(R.plurals.os_feature_convert_impl_archival_saved_png, state.saved, state.saved)
+                else -> pluralStringResource(R.plurals.os_feature_convert_impl_archival_saved_tiff, state.saved, state.saved)
             },
             fraction = progressFraction(state.progressDone, state.progressTotal),
             count = progressCount(state.progressDone, state.progressTotal),
@@ -148,6 +168,7 @@ fun ArchivalImagesContent(
                 onBack()
             },
             onTryAgain = startSave,
+            onStop = { onAction(ArchivalImagesAction.Stop) },
         ),
         sheetState = rememberWorkbenchSheetState(),
         advancedInside = listOf(

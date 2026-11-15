@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.OsError
@@ -41,7 +43,9 @@ import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.PageSize
+import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
+import app.openscanner.core.model.Recipe
 import app.openscanner.core.ui.crop.CropEditor
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RecipeOpIds
@@ -160,6 +164,8 @@ data class ReviewUiState(
     val cropCheckOpen: Boolean = false,
     /** How many pages the last "Auto-crop all again" set the edges of; null until it has run. */
     val cropCheckFound: Int? = null,
+    /** True while "Auto-crop all again" works through the pages: its button says so and cannot be pressed again (R02-013). */
+    val cropCheckRunning: Boolean = false,
     /**
      * True when the document was imported (a picture or file brought in, not shot in the camera). An imported page cannot be
      * retaken in the camera, so its grade suggests checking the crop instead (S5-005).
@@ -201,6 +207,12 @@ data class ReviewUiState(
     val pageCount: Int get() = pages.size
     val hasPages: Boolean get() = pages.isNotEmpty()
     val isCropping: Boolean get() = mode == ReviewMode.CROP
+
+    /**
+     * True in the crop editor once the corners are not where the page's stored crop has them: leaving now would drop what the person
+     * drew, so Back asks first (R02-004). A page with no stored crop is the whole picture.
+     */
+    val cropChanged: Boolean get() = isCropping && currentPage != null && quad != (currentPage?.recipe?.quad ?: Quad.FULL)
 }
 
 /** The swatch files of one page's crop: each look's id to the picture of [pageId] as that look makes it (S6-D02). */
@@ -309,6 +321,9 @@ sealed interface ReviewAction {
 
     /** Finds the edges again for every page whose crop was never set by hand (G-004). */
     data object AutoCropUntouched : ReviewAction
+
+    /** From "Check the crops": closes it and opens page [index] straight in the crop editor (R02-013). */
+    data class CropPage(val index: Int) : ReviewAction
     /** Reverses the operation [token] came from; the screen passes it back because it showed the snackbar. */
     data class Undo(val token: UndoToken) : ReviewAction
     data object DismissUndo : ReviewAction
@@ -332,6 +347,8 @@ sealed interface ReviewAction {
 class ReviewViewModel(
     @Assisted private val documentId: DocumentId,
     @Assisted private val startPageId: PageId?,
+    /** The screen's saved state: the crop being dragged is kept in it, so a process death brings it back (R02-012). */
+    @Assisted private val handle: SavedStateHandle,
     private val repository: DocumentRepository,
     private val renderer: PageRenderer,
     private val operations: PageOperations,
@@ -349,9 +366,10 @@ class ReviewViewModel(
         override fun create(extras: CreationExtras): ReviewViewModel = create(
             documentId = extras.get(DOCUMENT_ID) ?: error("ReviewViewModel needs $DOCUMENT_ID"),
             startPageId = extras.get(START_PAGE_ID),
+            handle = extras.createSavedStateHandle(),
         )
 
-        fun create(@Assisted documentId: DocumentId, @Assisted startPageId: PageId?): ReviewViewModel
+        fun create(@Assisted documentId: DocumentId, @Assisted startPageId: PageId?, @Assisted handle: SavedStateHandle): ReviewViewModel
     }
 
     /**
@@ -362,6 +380,19 @@ class ReviewViewModel(
         val DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
 
         val START_PAGE_ID: CreationExtras.Key<PageId> = object : CreationExtras.Key<PageId> {}
+
+        // What a process death keeps of a crop being dragged (R02-012): its page, and the quad as eight numbers.
+        private const val KEY_CROP_PAGE = "cropPage"
+        private const val KEY_CROP_QUAD = "cropQuad"
+
+        private fun quadText(quad: Quad): String = quad.points.flatMap { listOf(it.x, it.y) }.joinToString(",")
+
+        private fun quadOf(text: String): Quad? {
+            val values = text.split(",").mapNotNull { it.toFloatOrNull() }
+            if (values.size != 8) return null
+            val corners = values.chunked(2).map { Point(it[0], it[1]) }
+            return Quad(corners[0], corners[1], corners[2], corners[3])
+        }
 
         /** Each tap of "include more" grows the crop by this fraction of the page. */
         const val EXPAND_STEP = 0.02f
@@ -413,8 +444,33 @@ class ReviewViewModel(
     /** The swatches being made, if one is running; a change of crop or page cancels it. */
     private var swatchJob: Job? = null
 
+    /** The "Auto-crop all again" run, while it works through the pages; a second tap meanwhile does nothing. */
+    private var autoCropJob: Job? = null
+
+    /**
+     * The crop the process was editing when it died, read once when the ViewModel is made, before the save below clears the handle
+     * (R02-012). It is put back after the page has loaded, and then forgotten.
+     */
+    private var savedCrop: Pair<PageId, Quad>? = handle.get<String>(KEY_CROP_PAGE)?.let { page ->
+        handle.get<String>(KEY_CROP_QUAD)?.let { text -> quadOf(text) }?.let { PageId(page) to it }
+    }
+
     init {
         viewModelScope.launchSafely("ReviewViewModel.init") { load() }
+        viewModelScope.launchSafely("ReviewViewModel.init") {
+            // The crop being dragged is kept in the handle, and removed when the crop is left, so only a crop in progress is restored.
+            state.map { s -> if (s.mode == ReviewMode.CROP && !s.loading) s.currentPage?.id?.let { it to s.quad } else null }
+                .distinctUntilChanged()
+                .collect { crop ->
+                    if (crop == null) {
+                        handle.remove<String>(KEY_CROP_PAGE)
+                        handle.remove<String>(KEY_CROP_QUAD)
+                    } else {
+                        handle[KEY_CROP_PAGE] = crop.first.value
+                        handle[KEY_CROP_QUAD] = quadText(crop.second)
+                    }
+                }
+        }
         viewModelScope.launchSafely("ReviewViewModel.init") {
             // Pages changed from outside this screen are picked up: a retake opens the camera over the Review, and the camera
             // swaps the new page in for the old one and comes back here. Without this the Review went on showing the page
@@ -487,6 +543,16 @@ class ReviewViewModel(
             )
         }
         applyPage(pages.getOrNull(index), render = true)
+        restoreCrop()
+    }
+
+    /** Puts back the crop the process was editing, on its page and with the quad the person had; the detector then looks again (R02-012). */
+    private fun restoreCrop() {
+        val (page, quad) = savedCrop ?: return
+        savedCrop = null
+        if (state.value.currentPage?.id != page) return
+        state.update { it.copy(mode = ReviewMode.CROP, quad = quad, edgesSearched = false) }
+        viewModelScope.launchSafely("ReviewViewModel.onAction") { detectOnOriginal() }
     }
 
     fun onAction(action: ReviewAction) {
@@ -809,7 +875,45 @@ class ReviewViewModel(
             }
 
             ReviewAction.AutoCropUntouched -> {
-                viewModelScope.launchSafely("ReviewViewModel.onAction") { autoCropUntouched() }
+                // One run at a time: the button shows nothing while the detector works through the pages, and a second tap ran
+                // the detector over every page again beside the first, with two undos racing for the snackbar (R02-008).
+                if (autoCropJob?.isActive != true) {
+                    state.update { it.copy(cropCheckRunning = true) }
+                    autoCropJob = viewModelScope.launchSafely("ReviewViewModel.onAction") {
+                        try {
+                            autoCropUntouched()
+                        } finally {
+                            state.update { it.copy(cropCheckRunning = false) }
+                        }
+                    }
+                }
+            }
+
+            is ReviewAction.CropPage -> {
+                viewModelScope.launchSafely("ReviewViewModel.onAction") {
+                    // The page is opened as a tap on it in the stack opens it, and then the crop editor on it, in one step: the crop
+                    // check's "tap a page to adjust it" used to land on the page's result, one more tap away from its corners.
+                    state.update { it.copy(messageKey = null) }
+                    commitCrop()
+                    commitAppearance()
+                    state.update {
+                        it.copy(
+                            cropCheckOpen = false,
+                            currentIndex = action.index.coerceIn(0, (it.pageCount - 1).coerceAtLeast(0)),
+                            summaryOpen = false,
+                            resultPath = null,
+                            mode = ReviewMode.RESULT,
+                        )
+                    }
+                    val page = state.value.currentPage
+                    applyPage(page, render = false)
+                    if (page == null) return@launchSafely
+                    state.update { it.copy(mode = ReviewMode.CROP, edgesSearched = false) }
+                    // The page's render is made meanwhile, so a crop left unchanged returns to the page drawn, not to its thumbnail;
+                    // the crop editor draws the original and does not wait for it.
+                    viewModelScope.launchSafely("ReviewViewModel.cropPageRender") { renderCurrent(page) }
+                    detectOnOriginal()
+                }
             }
 
             is ReviewAction.Undo -> {
@@ -954,16 +1058,7 @@ class ReviewViewModel(
         val quad = state.value.quad
         // A page with no detected edges shows the whole picture, and its recipe holds no quad: that is no change to record.
         if ((page.recipe.quad ?: Quad.FULL) == quad) return true
-        val token = operations.updateRecipe(page.id, UndoToken.Operation.CROP) { recipe ->
-            val next = recipe.copy(quad = quad)
-            // A crop that moved a corner a long way is another outline, and the turn the model gave the old one belongs to that object.
-            // Its turn is judged again; a turn the person made is theirs and stays (S5-007).
-            if (recipe.rotationSource == RotationSource.AUTO && movedEnoughToJudgeAgain(recipe.quad ?: Quad.FULL, quad)) {
-                next.copy(rotation = 0, straighten = 0f, orientationChecked = false, textTurnChecked = false)
-            } else {
-                next
-            }
-        }.getOrNull()
+        val token = operations.updateRecipe(page.id, UndoToken.Operation.CROP) { recipe -> recropped(recipe, quad) }.getOrNull()
         if (token == null) {
             state.update { it.copy(messageKey = "error_recipe_write") }
             return false
@@ -984,8 +1079,10 @@ class ReviewViewModel(
             if (page.recipe.quad != page.recipe.capturedQuad) continue
             // The same call the crop editor makes on its own picture: the detector moves the work off the main thread itself.
             val found = stillDetector.detect(page.originalPath)?.quad ?: continue
+            // The same rule as a crop drawn by hand: an outline that moved far is another object, and its automatic turn is judged
+            // again on it (S5-007). Without it the page kept the turn the model gave the old outline (R02-007).
             val token = operations.updateRecipe(page.id, UndoToken.Operation.CROP) {
-                it.copy(quad = found, capturedQuad = found)
+                recropped(it, found).copy(capturedQuad = found)
             }.getOrNull() ?: continue
             tokens += token
         }
@@ -1221,6 +1318,19 @@ private const val RECROP_SHARE = 0.10f
 
 /** The diagonal of the whole picture in its own fractions, the unit a quad is written in. */
 private val PICTURE_DIAGONAL = sqrt(2f)
+
+/**
+ * [recipe] cropped to [quad]. A crop that moved a corner a long way is another outline, and the turn the model gave the old one
+ * belongs to that object: its turn is judged again. A turn the person made is theirs and stays (S5-007).
+ */
+internal fun recropped(recipe: Recipe, quad: Quad): Recipe {
+    val next = recipe.copy(quad = quad)
+    return if (recipe.rotationSource == RotationSource.AUTO && movedEnoughToJudgeAgain(recipe.quad ?: Quad.FULL, quad)) {
+        next.copy(rotation = 0, straighten = 0f, orientationChecked = false, textTurnChecked = false)
+    } else {
+        next
+    }
+}
 
 /** True when some corner of [to] moved from its place in [from] by more than [RECROP_SHARE] of the picture's diagonal (S5-007). */
 internal fun movedEnoughToJudgeAgain(from: Quad, to: Quad): Boolean {

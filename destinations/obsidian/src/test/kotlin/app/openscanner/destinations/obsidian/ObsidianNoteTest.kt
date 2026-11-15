@@ -43,6 +43,13 @@ class ObsidianNoteTest {
     }
 
     @Test
+    fun aLongNameKeepsItsExtension() {
+        val cut = ObsidianNote.sanitize("x".repeat(200) + ".pdf")
+        assertThat(cut).hasLength(120)
+        assertThat(cut).endsWith(".pdf")
+    }
+
+    @Test
     fun tagsLoseTheirHashAndSpacesAndDuplicates() {
         assertThat(ObsidianNote.tagsOf(listOf(" #tax ", "home office", "tax", "", "a/b", "x:y")))
             .containsExactly("tax", "home-office", "a/b", "x-y").inOrder()

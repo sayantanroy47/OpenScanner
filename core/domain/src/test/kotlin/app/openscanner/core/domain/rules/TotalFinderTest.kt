@@ -30,6 +30,12 @@ class TotalFinderTest {
     }
 
     @Test
+    fun `a total that gives its tax too is the amount before the tax, not the tax`() {
+        assertThat(TotalFinder.find(listOf("Gesamt 12,50 EUR inkl. 19% MwSt. 1,99"))?.value).isEqualTo("12.50")
+        assertThat(TotalFinder.find(listOf("Total 12.50 (incl. 19% VAT 1.99)"))?.value).isEqualTo("12.50")
+    }
+
+    @Test
     fun `an amount in european notation is read as a number`() {
         assertThat(TotalFinder.find(listOf("Gesamt 1.299,50 EUR"))?.value).isEqualTo("1299.50")
     }

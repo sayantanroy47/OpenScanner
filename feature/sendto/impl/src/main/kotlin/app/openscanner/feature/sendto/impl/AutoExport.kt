@@ -74,8 +74,10 @@ class AutoExportCoordinator(
             val current = live.associate { it.id.value to AutoExportPolicy.Snapshot(it.updatedAt, it.processingState) }
             val config = settings.get()
             if (config.autoExport && config.defaultFolderUri != null) {
+                // A document marked sensitive is kept behind the app lock (FR-LIB-016): the provider and the system's search leave it out too, so
+                // it is never written to a folder other apps can read by itself.
                 live.filter { doc ->
-                    AutoExportPolicy.isDue(seen[doc.id.value], current.getValue(doc.id.value), baselined)
+                    !doc.sensitive && AutoExportPolicy.isDue(seen[doc.id.value], current.getValue(doc.id.value), baselined)
                 }.forEach { doc ->
                     // One document that cannot be queued (a database error, say) is logged and skipped, so the watcher carries on with the
                     // rest and stays alive for the next save. A cancellation is not swallowed.

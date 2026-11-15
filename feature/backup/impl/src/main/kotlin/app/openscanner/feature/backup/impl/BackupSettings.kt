@@ -54,6 +54,11 @@ data class BackupSettings(
      * is never sent again: the newest backup in the cloud would open only with a passphrase the person may have forgotten.
      */
     val pendingPassphraseId: String? = null,
+    /**
+     * The document a backup started from the screen is being written to, until it is saved or removed (R12b-012). A process killed
+     * mid-write leaves it set, and the next backup removes that unfinished file before it starts.
+     */
+    val writingUri: String? = null,
 ) {
     val scheduleValue: BackupSchedule get() = BackupSchedule.entries.firstOrNull { it.name == schedule } ?: BackupSchedule.OFF
 
@@ -74,6 +79,7 @@ object BackupReasons {
     const val SIGN_IN = "sign_in"
     const val UPLOAD_FAILED = "upload_failed"
     const val GAVE_UP = "gave_up"
+    const val LIBRARY_CHANGED = "library_changed"
 }
 
 /** The backup's settings and its passphrase, in one place (FR-SND-013). */

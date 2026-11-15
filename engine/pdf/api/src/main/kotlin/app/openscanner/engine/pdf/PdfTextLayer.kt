@@ -4,6 +4,7 @@ package app.openscanner.engine.pdf
 import app.openscanner.engine.ocr.OcrLine
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrWord
+import kotlin.math.abs
 
 /**
  * Turning recognised words into the PDF's invisible text layer (FR-OCR-004).
@@ -53,27 +54,69 @@ object PdfTextLayer {
     private fun wordsOf(line: OcrLine, minimumConfidence: Float): List<PdfWord> {
         val usable = line.words
             .filter { it.hasUsableBox && it.text.isNotBlank() && it.confidence >= minimumConfidence }
-            .sortedBy { it.bounds[0] }
+            .map { it to rotationOf(it) }
+            // Along the text: left to right, or down, up or right to left for a turned word, so the run order is reading order.
+            .sortedBy { (word, turn) -> alongText(word.bounds, turn) }
         if (usable.isEmpty()) return emptyList()
 
-        return usable.map { word ->
+        return usable.map { (word, turn) ->
             val box = word.bounds
-            val height = box[3] - box[1]
-            // Grow the box vertically so a word without ascenders or descenders still gets a font size
-            // that covers its real extent. Clamped to the page so a box at the very top or bottom does
-            // not extend past it.
-            val padding = height * VERTICAL_PADDING
-            val top = (box[1] - padding).coerceAtLeast(0f)
-            val bottom = (box[3] + padding).coerceAtMost(1f)
-            PdfWord(
-                text = word.text,
-                left = box[0].coerceIn(0f, 1f),
-                top = top,
-                right = box[2].coerceIn(0f, 1f),
-                bottom = bottom.coerceAtLeast(top + MINIMUM_HEIGHT),
-                confidence = word.confidence,
-            )
+            val sideways = turn == QUARTER || turn == THREE_QUARTERS
+            // Grow the box across the text so a word without ascenders or descenders still gets a font size that covers its real
+            // extent: vertically for a word that runs across the page, horizontally for one that runs down or up it. Clamped to
+            // the page so a box at an edge does not extend past it.
+            val padding = (if (sideways) box[2] - box[0] else box[3] - box[1]) * VERTICAL_PADDING
+            if (sideways) {
+                val left = (box[0] - padding).coerceAtLeast(0f)
+                val right = (box[2] + padding).coerceAtMost(1f)
+                PdfWord(
+                    text = word.text,
+                    left = left,
+                    top = box[1].coerceIn(0f, 1f),
+                    right = right.coerceAtLeast(left + MINIMUM_HEIGHT),
+                    bottom = box[3].coerceIn(0f, 1f),
+                    confidence = word.confidence,
+                    rotation = turn,
+                )
+            } else {
+                val top = (box[1] - padding).coerceAtLeast(0f)
+                val bottom = (box[3] + padding).coerceAtMost(1f)
+                PdfWord(
+                    text = word.text,
+                    left = box[0].coerceIn(0f, 1f),
+                    top = top,
+                    right = box[2].coerceIn(0f, 1f),
+                    bottom = bottom.coerceAtLeast(top + MINIMUM_HEIGHT),
+                    confidence = word.confidence,
+                    rotation = turn,
+                )
+            }
         }
+    }
+
+    /**
+     * The way [word]'s text runs, as a quarter turn clockwise (see [PdfWord.rotation]). The recogniser gives a word's corners in
+     * the text's own order (its top-left, then its top-right), so the first edge points along the text; a word whose box is
+     * taller than wide but whose first edge runs across the page is a short upright word (a "2" in a table cell), not a turned one.
+     */
+    internal fun rotationOf(word: OcrWord): Int {
+        val corners = word.corners
+        if (corners.size != CORNERS) return 0
+        val dx = corners[1].x - corners[0].x
+        val dy = corners[1].y - corners[0].y
+        return when {
+            abs(dx) >= abs(dy) -> if (dx >= 0f) 0 else HALF
+            dy > 0f -> QUARTER
+            else -> THREE_QUARTERS
+        }
+    }
+
+    /** A sort key along the text of a word with [box] turned [turn]: where its text starts, in reading order. */
+    private fun alongText(box: FloatArray, turn: Int): Float = when (turn) {
+        QUARTER -> box[1]
+        HALF -> -box[2]
+        THREE_QUARTERS -> -box[3]
+        else -> box[0]
     }
 
     /**
@@ -120,4 +163,8 @@ object PdfTextLayer {
     /** Each side; small enough that a grown box still overlaps its word by more than 0.8 (see [overlapOf]). */
     private const val VERTICAL_PADDING = 0.08f
     private const val MINIMUM_HEIGHT = 1e-3f
+    private const val CORNERS = 4
+    private const val QUARTER = 90
+    private const val HALF = 180
+    private const val THREE_QUARTERS = 270
 }

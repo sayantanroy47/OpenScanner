@@ -184,7 +184,12 @@ fun OsDoneCard(
         if ((nextStep != null && onNextStep != null) || onUndo != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
                 if (nextStep != null && onNextStep != null) {
-                    OsSecondaryButton(text = nextStep, onClick = onNextStep)
+                    // It takes what the Undo button leaves, and wraps its words: at 200 % text the two side by side ran past the card's edge.
+                    OsSecondaryButton(
+                        text = nextStep,
+                        onClick = onNextStep,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                 }
                 if (onUndo != null) {
                     OsTextButton(text = stringResource(R.string.os_core_designsystem_done_undo), onClick = onUndo)
@@ -285,7 +290,12 @@ fun OsFailureCard(
 @Composable
 private fun FailureDetails(details: String) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().animateContentSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    // The details open by growing their box, which is motion: under reduce motion they open at once.
+    val animate = OsTheme.motion.animationsEnabled
+    Column(
+        Modifier.fillMaxWidth().then(if (animate) Modifier.animateContentSize() else Modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         OsTextButton(
             text = stringResource(
                 if (open) R.string.os_core_designsystem_failure_hide_details else R.string.os_core_designsystem_failure_show_details,

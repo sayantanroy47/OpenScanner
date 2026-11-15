@@ -26,6 +26,7 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -112,6 +113,29 @@ class SearchViewModelTest {
             docIds: List<String>,
         ): List<ScanHitRow> = substrings
 
+        // The spelled queries behind SearchDao's two defaults (R14c-001); this fake answers the defaults itself.
+        override suspend fun searchSubstringSpelled(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+            v1: String,
+            v2: String,
+            v3: String,
+            v4: String,
+        ): List<ScanHitRow> = searchSubstring(match, v1, limit, filtered, docIds)
+
+        override suspend fun scanShortSpelled(
+            v1: String,
+            v2: String,
+            v3: String,
+            v4: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = scanShort(v1, scanned, limit, filtered, docIds)
+
         override suspend fun scanShort(
             query: String,
             scanned: Int,
@@ -155,6 +179,10 @@ class SearchViewModelTest {
         documentsIn: suspend (List<FolderId>?, TagId?) -> List<DocumentId> = { _, _ -> emptyList() },
         folderAndDescendants: suspend (FolderId) -> List<FolderId> = { listOf(it) },
         onRestore: suspend (DocumentId) -> OsResult<Unit> = { OsResult.success(Unit) },
+        smartFolders: Flow<List<SmartFolder>> = flowOf(emptyList()),
+        libraryChanges: Flow<Unit> = emptyFlow(),
+        liveDocumentIds: (suspend () -> Set<String>)? = null,
+        onDelete: suspend (DocumentId) -> OsResult<Unit> = { OsResult.success(Unit) },
     ): SearchViewModel {
         val provider = SearchProvider(dao, TestDispatchers())
         val store = FakeDocumentStore()
@@ -171,16 +199,17 @@ class SearchViewModelTest {
         return SearchViewModel(
             searchProvider = provider,
             search = natural,
-            smartFolders = flowOf(emptyList()),
-            libraryChanges = emptyFlow(),
+            smartFolders = smartFolders,
+            libraryChanges = libraryChanges,
             onSaveFolder = { name, query -> OsResult.success(SmartFolder("f1", name, query, 0L)) },
             onRemoveFolder = { OsResult.success(Unit) },
-            onDelete = { OsResult.success(Unit) },
+            onDelete = onDelete,
             onRestore = onRestore,
             onOpen = onOpen,
             catalog = catalog,
             documentsIn = documentsIn,
             folderAndDescendants = folderAndDescendants,
+            liveDocumentIds = liveDocumentIds,
         )
     }
 
@@ -272,6 +301,30 @@ class SearchViewModelTest {
 
         assertThat(asked.last()).containsExactly(FolderId("top"), FolderId("child"))
         assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d1")
+    }
+
+    @Test
+    fun `opening_a_smart_folder_lists_what_its_count_says_even_under_a_tag_filter`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        val viewModel = viewModel(
+            dao,
+            documentsIn = { _, _ -> listOf(DocumentId("d1")) },
+            smartFolders = flowOf(listOf(SmartFolder("f1", "Invoices", "total", 0L))),
+        )
+        viewModel.onAction(SearchAction.SetQuery("other words"))
+        viewModel.onAction(SearchAction.SetTagFilter(TagId("tax")))
+        advanceUntilIdle()
+        // The chip counts the folder's query over the whole library: two hits.
+        assertThat(viewModel.uiState.value.smartFolders.single().count).isEqualTo(2)
+
+        viewModel.onAction(SearchAction.OpenFolder("f1"))
+        advanceUntilIdle()
+
+        // The list agrees with the chip: the tag chosen for another question does not narrow the saved query.
+        val state = viewModel.uiState.value
+        assertThat(state.tagFilter).isNull()
+        assertThat(state.results.map { it.documentId }).containsExactly("d1", "d2").inOrder()
+        assertThat(state.openSmartFolderId).isEqualTo("f1")
     }
 
     @Test
@@ -429,6 +482,117 @@ class SearchViewModelTest {
         // reassuring "nothing found" for a search that did not run.
         val state = viewModel.uiState.value
         assertThat(state.messageKey).isNotNull()
+    }
+
+    @Test
+    fun `a question that fails does not keep the previous question's results on screen`() = runTest {
+        val base = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
+        var broken = false
+        val dao = object : SearchDao by base {
+            override suspend fun searchWords(
+                match: String,
+                limit: Int,
+                filtered: Boolean,
+                docIds: List<String>,
+            ): List<SearchHitRow> = if (broken) error("the database is gone") else base.searchWords(match, limit, filtered, docIds)
+        }
+        val viewModel = viewModel(dao)
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.results).hasSize(2)
+
+        broken = true
+        viewModel.onAction(SearchAction.SetQuery("total due"))
+        advanceUntilIdle()
+
+        // The list is not the answer to "total due": it is the answer to "total", so it is not shown under the new words.
+        val state = viewModel.uiState.value
+        assertThat(state.results).isEmpty()
+        assertThat(state.messageKey).isNotNull()
+        assertThat(state.searching).isFalse()
+        // A failed search is not an empty one: "Nothing found" would tell the person their words matched nothing.
+        assertThat(state.isEmptyResult).isFalse()
+        assertThat(state.searchFailed).isTrue()
+    }
+
+    @Test
+    fun `a document trashed elsewhere leaves the results in place, keeping their order`() = runTest {
+        val dao = FakeSearchDao(
+            words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice"), wordHit("p3", "d3", "Invoice")),
+        )
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+        val live = mutableSetOf("d1", "d2", "d3")
+        val viewModel = viewModel(dao, libraryChanges = changes, liveDocumentIds = { live.toSet() })
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d1", "d2", "d3").inOrder()
+
+        live.remove("d2")
+        changes.tryEmit(Unit)
+        advanceUntilIdle()
+
+        // Not re-ranked: the hits that are left keep the order they had.
+        assertThat(viewModel.uiState.value.results.map { it.documentId }).containsExactly("d1", "d3").inOrder()
+    }
+
+    @Test
+    fun `retyping the words after a Clear searches again`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
+        val viewModel = viewModel(dao)
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+
+        viewModel.onAction(SearchAction.Clear)
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.results).hasSize(1)
+    }
+
+    @Test
+    fun `deleting the last hit leaves the prompt, not a Nothing found that says no page has the words`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
+        val viewModel = viewModel(dao)
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+
+        viewModel.onAction(SearchAction.Delete("d1"))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertThat(state.results).isEmpty()
+        assertThat(state.isEmptyResult).isFalse()
+        assertThat(state.lastTrashed).isEqualTo("d1")
+    }
+
+    @Test
+    fun `a delete that fails publishes no trash, so no Undo is offered for a document still in the library`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
+        val viewModel = viewModel(dao, onDelete = { OsResult.failure(OsError.NotFound) })
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+
+        viewModel.onAction(SearchAction.Delete("d1"))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertThat(state.lastTrashed).isNull()
+        assertThat(state.messageKey).isEqualTo("error_delete_failed")
+        assertThat(state.results.map { it.documentId }).containsExactly("d1")
+    }
+
+    @Test
+    fun `a hit is opened under the question that found it, not the words typed since`() = runTest {
+        val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice")))
+        var opened: String? = null
+        val viewModel = viewModel(dao, onOpen = { _, _, query -> opened = query })
+        viewModel.onAction(SearchAction.SetQuery("total"))
+        advanceUntilIdle()
+
+        viewModel.onAction(SearchAction.SetQuery("total due"))
+        viewModel.onAction(SearchAction.Open("d1", "p1"))
+
+        assertThat(opened).isEqualTo("total")
     }
 
     @Test

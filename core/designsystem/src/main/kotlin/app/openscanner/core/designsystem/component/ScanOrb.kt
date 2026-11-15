@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -55,6 +57,7 @@ import app.openscanner.core.designsystem.glass.TILT_LIGHT_REST
 import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
+import kotlin.math.roundToInt
 
 /**
  * The Scan orb (PRD §12).
@@ -267,7 +270,7 @@ fun OsDockSlot(
             }
             .osFocusRing(interaction, RoundedCornerShape(OsTheme.shape.chip)),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
             // The current stop shows the Fold family's one saffron detail (idea board 01).
@@ -287,10 +290,23 @@ fun OsDockSlot(
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                 maxLines = 1,
                 modifier = Modifier
-                    .graphicsLayer { alpha = labelAlpha }
+                    // The label's room closes as the label fades, so in the slimmed dock the icon and its dot sit together in
+                    // the middle of the bar. Kept open, the icon stood at the top of the bar and the dot at its bottom edge,
+                    // with the faded label's gap between them (owner's screenshot, round 4).
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val gap = DOCK_SLOT_GAP.roundToPx()
+                        val shown = labelAlpha.coerceIn(0f, 1f)
+                        layout(placeable.width, ((placeable.height + gap) * shown).roundToInt()) {
+                            placeable.place(0, (gap * shown).roundToInt())
+                        }
+                    }
+                    // Gone before its room has closed far enough to bring it onto the dot.
+                    .graphicsLayer { alpha = labelAlpha * labelAlpha }
                     .clearAndSetSemantics { },
             )
         }
+        Spacer(Modifier.height(DOCK_SLOT_GAP))
         Box(
             Modifier
                 .size(4.dp)
@@ -299,6 +315,9 @@ fun OsDockSlot(
         )
     }
 }
+
+/** The space between a dock stop's icon, its label and its dot. */
+private val DOCK_SLOT_GAP = 4.dp
 
 /** How far across the orb its highlight travels for the tilt light's whole range. */
 private const val ORB_TILT_TRAVEL = 0.55f

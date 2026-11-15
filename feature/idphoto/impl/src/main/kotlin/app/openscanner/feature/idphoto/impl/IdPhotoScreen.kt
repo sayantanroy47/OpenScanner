@@ -4,6 +4,7 @@ package app.openscanner.feature.idphoto.impl
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -72,12 +73,15 @@ import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.share.SaveToPhone
+import app.openscanner.engine.imaging.PixelImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * The passport and ID photo maker (M1 1.20-02, FR-EDT-020).
@@ -203,8 +207,14 @@ private fun BoxScope.FramePage(state: IdPhotoUiState, onAction: (IdPhotoAction) 
     val preset = state.preset
     val crop = state.crop
     if (preset != null && crop != null) {
+        // The chosen background is drawn over the picture, so the frame is the photo Make will give (R11b-007). The white or colour
+        // preview is only for the background and preset it was made for; Keep shows the picture as it is.
+        val preview = state.framePreview?.takeIf {
+            state.background != BackgroundOption.KEEP && it.background == state.background && it.presetId == state.presetId
+        }
         FrameEditor(
             path = state.sourcePath,
+            pixels = preview?.image,
             sourceWidth = state.sourceWidth,
             sourceHeight = state.sourceHeight,
             crop = crop,
@@ -548,6 +558,7 @@ private fun NudgeRow(onAction: (IdPhotoAction) -> Unit) {
 @Composable
 private fun FrameEditor(
     path: String?,
+    pixels: PixelImage?,
     sourceWidth: Int,
     sourceHeight: Int,
     crop: CropRect,
@@ -556,8 +567,12 @@ private fun FrameEditor(
     onZoom: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val picture by produceState<ImageBitmap?>(initialValue = null, path) {
-        value = path?.let { withContext(Dispatchers.IO) { decodeSampled(it) } }
+    val picture by produceState<ImageBitmap?>(initialValue = null, path, pixels) {
+        value = if (pixels != null) {
+            withContext(Dispatchers.Default) { pixelsToBitmap(pixels) }
+        } else {
+            path?.let { withContext(Dispatchers.IO) { decodeSampled(it) } }
+        }
     }
     val guide = IdPhotoGeometry.guide(preset)
     val latestCrop by rememberUpdatedState(crop)
@@ -681,8 +696,14 @@ private fun sizeText(preset: IdPhotoPreset): String = stringResource(
     millimetres(preset.heightMm),
 )
 
-private fun millimetres(value: Float): String =
-    if (value % 1f < ROUND_EPS || value % 1f > 1f - ROUND_EPS) value.toInt().toString() else "%.1f".format(value)
+/**
+ * A size in millimetres as the guide shows it: a whole number when the size is within [ROUND_EPS] of one (34.97 is 35, not 34, since
+ * `toInt` cuts the fraction off), otherwise one decimal.
+ */
+internal fun millimetres(value: Float): String {
+    val whole = value.roundToInt()
+    return if (abs(value - whole) < ROUND_EPS) whole.toString() else "%.1f".format(value)
+}
 
 private fun backgroundLabel(option: BackgroundOption): Int = when (option) {
     BackgroundOption.PRESET -> R.string.os_feature_idphoto_impl_background_preset
@@ -714,6 +735,17 @@ private fun messageText(message: IdPhotoMessage): Int = when (message) {
  * The picture shrunk until its long side is about [MAX_EDGE], which is plenty for a screen, and **upright**: an untouched
  * camera page's picture is its original, whose turn is in its EXIF tag, and the frame is measured on the upright picture.
  */
+/** The pixels of a picture as a bitmap the frame can draw (R11b-007). */
+private fun pixelsToBitmap(image: PixelImage): ImageBitmap {
+    val argb = IntArray(image.width * image.height)
+    for (y in 0 until image.height) {
+        for (x in 0 until image.width) {
+            argb[y * image.width + x] = OPAQUE or (image.red(x, y) shl 16) or (image.green(x, y) shl 8) or image.blue(x, y)
+        }
+    }
+    return Bitmap.createBitmap(argb, image.width, image.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
 private fun decodeSampled(path: String): ImageBitmap? =
     app.openscanner.core.common.UprightBitmap.decodeFile(path, maxEdge = MAX_EDGE)?.asImageBitmap()
 

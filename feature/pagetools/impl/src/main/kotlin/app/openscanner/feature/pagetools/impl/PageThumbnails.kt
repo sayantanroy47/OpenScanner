@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.TileRequest
@@ -13,8 +14,11 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -33,6 +37,11 @@ interface PageThumbnails {
      * is the one that opened the file, or null for a file that is not locked. Call it off the main thread.
      */
     suspend fun picture(documentId: DocumentId, password: String?, pageIndex: Int, widthPx: Int): String?
+
+    /**
+     * Lets go of the document the drawing keeps open, when the screen that drew with it is gone. A picture drawn later opens it again.
+     */
+    fun release() {}
 }
 
 /**
@@ -52,6 +61,21 @@ class PdfPageThumbnails(
      * once per tile at once.
      */
     private val drawing = Mutex()
+
+    /**
+     * The document the last draw opened, kept for the next draw of the same file, password and modification time, so a strip of a long
+     * document does not open the file once per tile. Touched only while [drawing] is held, so no draw reaches it while it closes.
+     */
+    private var kept: KeptDocument? = null
+
+    /** Where a release closes the kept document: off the caller, and after any draw in progress. */
+    private val releasing = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private class KeptDocument(val file: File, val password: String?, val modified: Long, val document: PdfDocument)
+
+    override fun release() {
+        releasing.launch { drawing.withLock { closeKept() } }
+    }
 
     override suspend fun picture(documentId: DocumentId, password: String?, pageIndex: Int, widthPx: Int): String? =
         withContext(Dispatchers.IO) {
@@ -81,8 +105,14 @@ class PdfPageThumbnails(
         return target.path
     }
 
-    /** Draws page [pageIndex] at [widthPx] wide, or null when the file will not open or the page will not draw. */
-    private suspend fun draw(file: File, password: String?, pageIndex: Int, widthPx: Int): Bitmap? {
+    /**
+     * The document of [file] for a draw: the kept one when it is this file as it is now, else the file opened afresh (the kept one closes
+     * first). Null when the file will not open. Called while [drawing] is held.
+     */
+    private suspend fun documentFor(file: File, password: String?): PdfDocument? {
+        val modified = file.lastModified()
+        kept?.takeIf { it.file == file && it.password == password && it.modified == modified }?.let { return it.document }
+        closeKept()
         val document = try {
             engine.open(PdfSource.FilePath(file), password)
         } catch (cancelled: CancellationException) {
@@ -90,6 +120,20 @@ class PdfPageThumbnails(
         } catch (refused: Exception) {
             return null
         }
+        kept = KeptDocument(file, password, modified, document)
+        return document
+    }
+
+    /** Closes the kept document, once: it is taken off [kept] before it closes. Called while [drawing] is held. */
+    private suspend fun closeKept() {
+        val gone = kept ?: return
+        kept = null
+        withContext(NonCancellable) { runCatching { gone.document.close() } }
+    }
+
+    /** Draws page [pageIndex] at [widthPx] wide, or null when the file will not open or the page will not draw. Called while [drawing] is held. */
+    private suspend fun draw(file: File, password: String?, pageIndex: Int, widthPx: Int): Bitmap? {
+        val document = documentFor(file, password) ?: return null
         try {
             if (pageIndex >= document.pageCount) return null
             val size = document.pageSize(pageIndex)
@@ -103,9 +147,9 @@ class PdfPageThumbnails(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failed: Exception) {
+            // A document that fails to draw is let go, so the next draw opens the file afresh rather than reusing it.
+            closeKept()
             return null
-        } finally {
-            withContext(NonCancellable) { document.close() }
         }
     }
 

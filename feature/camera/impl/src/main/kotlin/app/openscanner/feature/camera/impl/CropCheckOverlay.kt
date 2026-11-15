@@ -6,9 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -45,6 +47,7 @@ import app.openscanner.core.ui.crop.CropEditorSurface
  * deliberate press that does. When the outline check doubted the outline ([CropCheck.doubtful]) a line under the title says
  * so, because the check then opened without being asked for.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CropCheckOverlay(
     check: CropCheck,
@@ -97,33 +100,46 @@ internal fun CropCheckOverlay(
                 detectedQuad = check.quad.takeIf { it != Quad.FULL },
             )
         }
-        Row(
+        // The actions wrap onto a further line when a large font leaves no room for all of them, so Keep, the primary action,
+        // is always fully on screen. When they fit, the look is as before: the two text actions on the left, Keep at the right.
+        val whole = quad == Quad.FULL
+        FlowRow(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            OsTextButton(
-                text = stringResource(R.string.os_feature_camera_impl_crop_check_retake),
-                onClick = onRetake,
-                color = Color.White,
-            )
-            val whole = quad == Quad.FULL
-            OsTextButton(
-                text = stringResource(
-                    if (whole) R.string.os_feature_camera_impl_crop_check_found else R.string.os_feature_camera_impl_crop_check_whole,
-                ),
-                onClick = { quad = if (whole) check.quad else Quad.FULL },
-                enabled = !(whole && check.quad == Quad.FULL),
-                color = Color.White,
-            )
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_camera_impl_crop_check_keep),
-                    onClick = { onKeep(quad) },
-                )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.heightIn(min = ACTION_MIN_HEIGHT), contentAlignment = Alignment.Center) {
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_camera_impl_crop_check_retake),
+                        onClick = onRetake,
+                        color = Color.White,
+                    )
+                }
+                Box(Modifier.heightIn(min = ACTION_MIN_HEIGHT), contentAlignment = Alignment.Center) {
+                    OsTextButton(
+                        text = stringResource(
+                            if (whole) R.string.os_feature_camera_impl_crop_check_found else R.string.os_feature_camera_impl_crop_check_whole,
+                        ),
+                        onClick = { quad = if (whole) check.quad else Quad.FULL },
+                        enabled = !(whole && check.quad == Quad.FULL),
+                        color = Color.White,
+                    )
+                }
             }
+            OsPrimaryButton(
+                text = stringResource(R.string.os_feature_camera_impl_crop_check_keep),
+                onClick = { onKeep(quad) },
+                modifier = Modifier.heightIn(min = ACTION_MIN_HEIGHT),
+            )
         }
     }
 }
+
+/** The smallest a crop check action is, so each one is an easy target at any font size. */
+private val ACTION_MIN_HEIGHT = 48.dp

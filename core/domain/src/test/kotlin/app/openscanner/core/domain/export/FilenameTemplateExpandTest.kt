@@ -63,4 +63,20 @@ class FilenameTemplateExpandTest {
         assertThat(FilenameTemplate.expand("{date}_{time}_{counter:3}", document("x"), 1, counter = 7, now = now))
             .isEqualTo("2026-10-17_090503_007")
     }
+
+    @Test
+    fun `a long title in a script of wide characters is cut to bytes a file system holds`() {
+        // 120 Hindi characters are 360 bytes: a page file named after them ("…_001.jpg") could not be created, so the export failed.
+        val name = FilenameTemplate.sanitise("न".repeat(150))
+        assertThat(name.toByteArray(Charsets.UTF_8).size).isAtMost(200)
+        assertThat(name).isEqualTo("न".repeat(66))
+        assertThat(FilenameTemplate.sanitise("x".repeat(150))).hasLength(120)
+    }
+
+    @Test
+    fun `a cut never leaves half an emoji`() {
+        val name = FilenameTemplate.sanitise("📄".repeat(80))
+        assertThat(Character.isHighSurrogate(name.last())).isFalse()
+        assertThat(name.toByteArray(Charsets.UTF_8).size).isAtMost(200)
+    }
 }

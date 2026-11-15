@@ -123,6 +123,14 @@ class MuPdfReviewRoundTripDeviceTest {
 
         val document = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val written = reviewKinds().map { document.add(it) }
+        // What the open document holds before the save: the save and the fresh open must not move any of it.
+        val stated = document.annotations(0)
+        assertEquals("every review annotation is on the page before the save", written.size, stated.size)
+        assertEquals(
+            "the voice comment's file is on the page before the save",
+            "comment.m4a",
+            stated.single { it.kind == AnnotationKind.FILE_ATTACHMENT }.attachment?.name,
+        )
         assertTrue("the save wrote something", document.save())
         document.close()
 
@@ -135,12 +143,17 @@ class MuPdfReviewRoundTripDeviceTest {
         val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val back = reopened.annotations(0)
         assertEquals("every review annotation comes back", written.size, back.size)
-        written.zip(back).forEach { (expected, actual) ->
+        written.indices.forEach { i ->
+            val expected = written[i]
+            val actual = back[i]
             val what = expected.kind.name
             assertEquals("kind of $what", expected.kind, actual.kind)
             assertEquals("id of $what is the object number it was written under", expected.id, actual.id)
-            assertSameRect(expected.rect, actual.rect, what)
-            assertSameColour(expected.color, actual.color, what)
+            assertSameRect(stated[i].rect, actual.rect, "$what as the open document held it")
+            StoredAnnotationRect.requested(expected)?.let { assertSameRect(it, actual.rect, "$what as it was asked for") }
+            assertSameColour(stated[i].color, actual.color, "$what as the open document held it")
+            // The app writes no colour for a stamp (annot_apply): a standard stamp keeps MuPDF's red rubber-stamp ink.
+            if (expected.kind != AnnotationKind.STAMP) assertSameColour(expected.color, actual.color, what)
             assertEquals("contents of $what", expected.contents, actual.contents)
             assertEquals("author of $what", expected.author, actual.author)
             assertEquals("cloud of $what", expected.cloudy, actual.cloudy)
@@ -184,6 +197,8 @@ class MuPdfReviewRoundTripDeviceTest {
         val saved = file.readBytes()
         assertTrue("the first save's bytes are still the start of the file", saved.copyOfRange(0, original.size).contentEquals(original))
         val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
+        // The second save appends after the first: the note the first save wrote is still in the file (DU1).
+        assertTrue("the first save's note is still there", reopened.annotations(0).any { it.id == note.id })
         val back = reopened.annotations(0).single { it.id == reply.id }
         assertEquals("the reply names its parent", note.id, back.inReplyTo)
         assertEquals("the reply's review state is completed", ReviewStatus.COMPLETED, back.status)
@@ -201,11 +216,20 @@ class MuPdfReviewRoundTripDeviceTest {
         val note = document.add(PdfAnnotation(0, 0, AnnotationKind.NOTE, PdfRect(50f, 60f, 74f, 84f), contents = "Change"))
         assertTrue(document.save())
         assertTrue(document.update(note.copy(status = ReviewStatus.REJECTED)))
+        val inSession = document.annotations(0).map { "${it.id}:${it.kind}:${it.status}" }
         assertTrue(document.save())
         document.close()
 
         val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
-        assertEquals(ReviewStatus.REJECTED, reopened.annotations(0).single { it.id == note.id }.status)
+        val listed = reopened.annotations(0)
+        val back = listed.firstOrNull { it.id == note.id }
+        // DU1: the second incremental save of the open document cut off the first one's update, so the page lost the note.
+        assertTrue(
+            "note ${note.id} comes back; the open document held $inSession, the file lists " +
+                listed.map { "${it.id}:${it.kind}:${it.status}" },
+            back != null,
+        )
+        assertEquals(ReviewStatus.REJECTED, back!!.status)
         reopened.close()
         actor.close()
     }
@@ -225,7 +249,8 @@ class MuPdfReviewRoundTripDeviceTest {
         val reopened = MuPdfDocument.open(JniPdfNative, PdfSource.FilePath(file), null, actor)
         val back = reopened.annotations(0).single { it.id == stamp.id }
         assertEquals("Confidential", back.stampName)
-        assertSameRect(stamp.rect, back.rect, "standard stamp")
+        // MuPDF draws a standard stamp at the proportions of its drawing, centred in the box asked for, and stores that box.
+        assertSameRect(StoredAnnotationRect.requested(stamp)!!, back.rect, "standard stamp")
         reopened.close()
         actor.close()
     }

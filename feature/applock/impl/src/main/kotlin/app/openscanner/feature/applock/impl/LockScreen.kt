@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -143,7 +144,9 @@ internal fun LockScreenContent(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     PinDots(entered = state.digits.length)
-                    Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
+                    // A minimum, not a height: at 200 % font a wrong-PIN line wraps to two or three lines, and a fixed 44 dp box let it run
+                    // down over the PIN pad.
+                    Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
                         PinMessageText(state.message)
                     }
                     PinPad(

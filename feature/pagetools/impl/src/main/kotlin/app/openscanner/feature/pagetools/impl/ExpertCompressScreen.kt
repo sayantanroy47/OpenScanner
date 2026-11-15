@@ -22,10 +22,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsProgressCard
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.osPageOf
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
@@ -162,6 +164,21 @@ private fun ExpertForm(
                     style = MaterialTheme.typography.bodySmall,
                     color = OsTheme.colors.inkMuted,
                     modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+        // A measurement or an in-place write counts its files or pages as it goes, and can be stopped (R10b-011).
+        if ((state.busy || state.predicting) && state.progressTotal > 0) {
+            item(key = "working") {
+                OsProgressCard(
+                    title = stringResource(
+                        if (state.busy) R.string.os_feature_pagetools_impl_compress_working else R.string.os_feature_pagetools_impl_expert_measuring,
+                    ),
+                    fraction = writeFraction(state.progressDone, state.progressTotal),
+                    count = osPageOf(state.progressDone, state.progressTotal),
+                    canLeave = false,
+                    onStop = { onAction(ExpertCompressAction.Stop) },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
         }

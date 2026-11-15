@@ -5,6 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
@@ -105,7 +106,8 @@ data class Recipe(
                 .append(':').append(op.version)
                 .append(':').append(parameters)
         }
-        unknownOps.forEach { sb.append("|u").append(it.toString().hashCode()) }
+        // The in-memory place marker is not part of the operation, so it does not move the hash (or the cached render).
+        unknownOps.forEach { sb.append("|u").append(JsonObject(it - RecipeCodec.POSITION_KEY).toString().hashCode()) }
         return sb.toString().sha256Hex()
     }
 }
@@ -336,14 +338,17 @@ object RecipeCodec {
         val typed = runCatching { json.decodeFromJsonElement(Recipe.serializer(), root) }
             .recoverCatching { json.decodeFromJsonElement(Recipe.serializer(), JsonObject(root - "ops")) }
             .getOrNull() ?: return null
+        // Each preserved operation remembers its place in the stored list, so [encode] can put it back there (R14c-018): operations
+        // apply in list order, and one moved to the end would render the page differently from the build that wrote it.
         val preserved = (root["ops"] as? JsonArray)
-            ?.mapNotNull { it as? JsonObject }
-            ?.filterNot { candidate ->
+            ?.mapIndexedNotNull { index, element -> (element as? JsonObject)?.let { index to it } }
+            ?.filterNot { (_, candidate) ->
                 val name = candidate["op"]?.let { element ->
                     runCatching { element.jsonPrimitive.content }.getOrNull()
                 }
                 name != null && typed.ops.any { it.op == name }
             }
+            ?.map { (index, op) -> JsonObject(op + (POSITION_KEY to JsonPrimitive(index))) }
             .orEmpty()
         return typed.copy(unknownOps = preserved)
     }
@@ -366,8 +371,29 @@ object RecipeCodec {
         val element = json.encodeToJsonElement(Recipe.serializer(), recipe.copy(unknownOps = emptyList()))
         val root = element as? JsonObject ?: return json.encodeToString(Recipe.serializer(), recipe)
         val knownOps = (root["ops"] as? JsonArray)?.toList().orEmpty()
-        val merged = JsonObject(root + mapOf("ops" to JsonArray(knownOps + recipe.unknownOps)))
+        val merged = JsonObject(root + mapOf("ops" to JsonArray(mergeOps(knownOps, recipe.unknownOps))))
         return json.encodeToString(JsonObject.serializer(), merged)
+    }
+
+    /**
+     * The key under which a preserved operation carries its index in the stored list, while it is held in memory. It is never written:
+     * [encode] takes it off, and [Recipe.contentHash] leaves it out.
+     */
+    internal const val POSITION_KEY: String = "__position"
+
+    /**
+     * [known] with each of [unknown] put back at the index it was read from (R14c-018), in order of those indices, so a newer build's
+     * operation keeps its place among the others. One with no index (made in memory), or whose index is past the end, goes last.
+     */
+    private fun mergeOps(known: List<JsonElement>, unknown: List<JsonObject>): List<JsonElement> {
+        if (unknown.isEmpty()) return known
+        val result = known.toMutableList()
+        val placed = unknown.map { op -> op[POSITION_KEY]?.let { runCatching { it.jsonPrimitive.content.toInt() }.getOrNull() } to op }
+        placed.filter { it.first != null }.sortedBy { it.first }.forEach { (index, op) ->
+            result.add(index!!.coerceIn(0, result.size), JsonObject(op - POSITION_KEY))
+        }
+        placed.filter { it.first == null }.forEach { (_, op) -> result.add(op) }
+        return result
     }
 }
 

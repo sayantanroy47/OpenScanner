@@ -18,6 +18,7 @@ internal object BackupWords {
         BackupError.VERIFY_FAILED -> R.string.os_feature_backup_impl_error_verify
         BackupError.NO_SPACE -> R.string.os_feature_backup_impl_error_no_space
         BackupError.TOO_MANY_FILES -> R.string.os_feature_backup_impl_error_too_many_files
+        BackupError.LIBRARY_CHANGED -> R.string.os_feature_backup_impl_error_library_changed
         null -> R.string.os_feature_backup_impl_error_generic
     }
 
@@ -32,6 +33,7 @@ internal object BackupWords {
         BackupReasons.SIGN_IN -> R.string.os_feature_backup_impl_reason_sign_in
         BackupReasons.UPLOAD_FAILED -> R.string.os_feature_backup_impl_reason_upload_failed
         BackupReasons.GAVE_UP -> R.string.os_feature_backup_impl_reason_gave_up
+        BackupReasons.LIBRARY_CHANGED -> R.string.os_feature_backup_impl_reason_library_changed
         else -> R.string.os_feature_backup_impl_reason_write_failed
     }
 

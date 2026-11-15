@@ -13,16 +13,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -57,6 +60,7 @@ import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.layout.LocalDockClearance
+import app.openscanner.core.designsystem.layout.scrolledTopFade
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.Document
 import app.openscanner.core.navigation.AllToolsRoute
@@ -156,7 +160,13 @@ fun ToolsContent(
                     modifier = Modifier.padding(top = 32.dp),
                 )
             } else {
-                LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = dockClearance)) {
+                // The dock and the work chip stand over the bottom of the list. With the keyboard up the list is short, so its rows sit in
+                // that band, and a tap on a result there landed on the chip (DT5-B4). The room is taken from the list's own bottom edge.
+                val results = rememberLazyListState()
+                LazyColumn(
+                    state = results,
+                    modifier = Modifier.fillMaxSize().padding(bottom = dockClearance).scrolledTopFade { results.canScrollBackward },
+                ) {
                     item(key = "results") {
                         OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_results_heading)) {
                             ToolRows(matching) { onAction(ToolsAction.Open(it)) }
@@ -169,7 +179,13 @@ fun ToolsContent(
                 }
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = dockClearance)) {
+            // The title and the search field stay while the list scrolls: its rows fade out under them rather than being cut (round 4).
+            val list = rememberLazyListState()
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().scrolledTopFade { list.canScrollBackward },
+                contentPadding = PaddingValues(bottom = dockClearance),
+            ) {
                 item(key = "jobs") {
                     OsSettingsSectionFrame(title = stringResource(R.string.os_feature_tools_impl_jobs_heading)) {
                         ToolRows(state.jobs) { onAction(ToolsAction.Open(it)) }
@@ -429,7 +445,8 @@ private fun ToolsSearchField(query: String, placeholder: String, onQuery: (Strin
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 8.dp)
-            .height(48.dp)
+            // A minimum, not a height: at a large font the words grow and a fixed 48 dp would clip them (R4).
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(OsTheme.colors.field)
             .padding(start = 14.dp, end = 4.dp),
@@ -517,10 +534,24 @@ private fun DocumentChooser(
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
                 OsTextButton(text = stringResource(R.string.os_feature_tools_impl_chooser_retry), onClick = onRetry)
-            } else if (!loading && documents.isEmpty()) {
+            } else if (loading) {
+                // A line and a bar while the library is read, so the sheet is never blank (R4).
+                Text(
+                    text = stringResource(R.string.os_feature_tools_impl_chooser_loading),
+                    color = OsTheme.colors.inkMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
+            } else if (documents.isEmpty()) {
+                // The empty words name what the tool needs: a check needs an evidence scan, not "no documents" (R4).
                 Text(
                     text = stringResource(
-                        if (tool.pdfOnly) R.string.os_feature_tools_impl_chooser_empty_pdf else R.string.os_feature_tools_impl_chooser_empty,
+                        when {
+                            tool.id == VERIFY_TOOL_ID -> R.string.os_feature_tools_impl_chooser_empty_evidence
+                            tool.pdfOnly -> R.string.os_feature_tools_impl_chooser_empty_pdf
+                            else -> R.string.os_feature_tools_impl_chooser_empty
+                        },
                     ),
                     color = OsTheme.colors.inkMuted,
                     style = MaterialTheme.typography.bodyMedium,

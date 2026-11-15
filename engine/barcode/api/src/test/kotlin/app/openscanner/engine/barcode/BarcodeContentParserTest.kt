@@ -148,6 +148,14 @@ class BarcodeContentParserTest {
     }
 
     @Test
+    fun an_escaped_backslash_before_an_n_is_a_backslash_and_not_a_line_break() {
+        // The note is `C:\new`, written with its backslash escaped: `C:\\new` in the code. The `n` after it is a letter.
+        val contact = parse("BEGIN:VCARD\nFN:Ada\nNOTE:C:\\\\new\nEND:VCARD") as BarcodeContent.Contact
+
+        assertThat(contact.note).isEqualTo("C:\\new")
+    }
+
+    @Test
     fun a_vcard_with_nothing_to_keep_is_text() {
         assertThat(parse("BEGIN:VCARD\nVERSION:3.0\nEND:VCARD")).isInstanceOf(BarcodeContent.Text::class.java)
     }

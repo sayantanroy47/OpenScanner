@@ -112,10 +112,13 @@ class PageRenderer(
             // A render that lost a failed step is not the render its key names (the key lists every active step), so it is kept
             // under a name the cache never matches, and the next run tries the step again.
             val kept = when {
-                preview -> File(target.parentFile, "preview-${target.name}")
-                output.failedSteps.isNotEmpty() -> File(target.parentFile, "partial-${target.name}")
+                preview -> File(target.parentFile, "$PREVIEW_PREFIX${target.name}")
+                output.failedSteps.isNotEmpty() -> File(target.parentFile, "$PARTIAL_PREFIX${target.name}")
                 else -> target
             }
+            // The original lives in the document's own folder. Gone now, the document was purged while this render ran: writing the
+            // render would make its folder again, empty but for this file, and nothing would ever remove it (R14a-014).
+            if (!original.isFile) return@withContext OsResult.failure<RenderedPage>(OsError.NotFound)
             val written = fileStore.writeAtomically(kept, output.jpeg)
             written.errorOrNull()?.let { error -> return@withContext OsResult.failure<RenderedPage>(error) }
             // What Auto chose is part of the render, so it is stored beside it and a cache hit can report it too.
@@ -133,6 +136,12 @@ class PageRenderer(
             // A render at another quality (an export's) is a variant: the page's own render stays.
             if (kept == target && current && quality == ImageOps.RENDER_QUALITY) {
                 fileStore.pruneRenders(page.documentId, page.id, keep = kept)
+                // The partial and preview renders are not named `render_`, so the prune above never saw them (R14a-010): every
+                // failed step and every preview of an earlier recipe stayed on disk for good. A complete render supersedes them all.
+                deleteBeside(kept, PARTIAL_PREFIX, PREVIEW_PREFIX, keep = null)
+            } else if (kept.name.startsWith(PARTIAL_PREFIX)) {
+                // Only the newest partial render is ever read again; the ones of earlier recipes are left behind otherwise.
+                deleteBeside(kept, PARTIAL_PREFIX, keep = kept)
             }
             OsResult.success(
                 RenderedPage(
@@ -177,6 +186,13 @@ class PageRenderer(
         pipeline.activeSteps().associate { it.id to it.engineVersion() }
 
     private fun autoFile(render: File) = File(render.parentFile, render.name + ".auto")
+
+    /** Deletes the files beside [file] whose names start with one of [prefixes], except [keep] and its `.auto` label. */
+    private fun deleteBeside(file: File, vararg prefixes: String, keep: File?) {
+        file.parentFile?.listFiles { other ->
+            other.isFile && prefixes.any { other.name.startsWith(it) } && (keep == null || !other.name.startsWith(keep.name))
+        }?.forEach { it.delete() }
+    }
 
     private fun autoOf(render: File): String? = autoFile(render).takeIf {
         it.isFile
@@ -305,6 +321,10 @@ class PageRenderer(
          * once, with the generations it used to lose.
          */
         const val FILE_PREFIX = "r2"
+
+        /** The names of a render that lost a failed step, and of a preview, in front of the render's own name. */
+        const val PARTIAL_PREFIX = "partial-"
+        const val PREVIEW_PREFIX = "preview-"
         const val MAX_QUALITY = 100
         const val ENGINE_TAG_BYTES = 3
     }

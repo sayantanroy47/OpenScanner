@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.app.result
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -51,12 +52,10 @@ private fun ReturnDestination(
     val viewModel = osScreenViewModel(key = "return-${documentId.value}") {
         ReturnViewModel(documentId, request, container.documentRepository, container.exportDocument, delivery)
     }
-    ReturnScreen(
-        viewModel = viewModel,
-        callerName = activity.callerLabel,
-        onSend = { answer -> activity.finishWith(answer) },
-        onCancel = {
-            val state = viewModel.uiState.value
+    val cancel: () -> Unit = {
+        val state = viewModel.uiState.value
+        // Cancel is not offered while a send runs (R15b-002); the same guard answers the system Back below.
+        if (state.canCancel) {
             // Nothing was handed over. A scan the person did not ask to keep goes to the Trash, where it can still be restored,
             // rather than staying in the library with no sign of where it came from. The app's scope outlives this activity.
             if (!state.keepCopy) {
@@ -64,6 +63,15 @@ private fun ReturnDestination(
             }
             // A failed export is answered as one, so the caller does not read the cancel as the person's choice.
             if (state.failed) activity.finishWith(viewModel.failureResult()) else activity.cancel()
-        },
+        }
+    }
+    // Back on this sheet is the same as Cancel. Without this, the back press finished the activity with the scan still in the library
+    // (R15b-003): the review's stack holds only this entry, so no navigation takes the press.
+    BackHandler(onBack = cancel)
+    ReturnScreen(
+        viewModel = viewModel,
+        callerName = activity.callerLabel,
+        onSend = { answer -> activity.finishWith(answer) },
+        onCancel = cancel,
     )
 }

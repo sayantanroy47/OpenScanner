@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.money
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -35,7 +36,7 @@ class FinancialReadRepository(
 
     /** Keeps [read] for the document, replacing any earlier read of it. */
     suspend fun save(documentId: DocumentId, read: FinancialRead): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             reads.upsert(
                 FinancialReadEntity(
                     documentId = documentId.value,
@@ -48,12 +49,12 @@ class FinancialReadRepository(
     }
 
     suspend fun clear(documentId: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { reads.delete(documentId.value) }
+        catchingUnlessCancelled { reads.delete(documentId.value) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_financial_clear", it)) })
     }
 
     private fun decode(row: FinancialReadEntity): FinancialRead? =
-        runCatching { JSON.decodeFromString(FinancialRead.serializer(), row.json) }.getOrNull()
+        catchingUnlessCancelled { JSON.decodeFromString(FinancialRead.serializer(), row.json) }.getOrNull()
 
     private companion object {
         /** Unknown keys are ignored, so a read written by a later build still opens here. */

@@ -62,10 +62,17 @@ class ProfileStore(
             is PasswordChange.Set -> profile.copy(hasPassword = true)
         }
         val saved = repository.save(wanted)
-        when (password) {
-            PasswordChange.Keep -> Unit
-            PasswordChange.Clear -> vault.delete(passwordName(saved.id))
-            is PasswordChange.Set -> vault.write(passwordName(saved.id), password.password)
+        try {
+            when (password) {
+                PasswordChange.Keep -> Unit
+                PasswordChange.Clear -> vault.delete(passwordName(saved.id))
+                is PasswordChange.Set -> vault.write(passwordName(saved.id), password.password)
+            }
+        } catch (failed: Exception) {
+            // A new profile whose password could not be kept is taken back out: the editor shows the save as failed and the person saves
+            // again, and that retry must not leave a second profile beside this one, with no password.
+            if (profile.id == 0L) runCatching { repository.delete(saved.id) }
+            throw failed
         }
         saved
     }

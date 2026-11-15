@@ -3,8 +3,6 @@ package app.openscanner.feature.viewer.impl
 
 import android.graphics.Bitmap
 import app.openscanner.engine.pdf.viewer.TileRequest
-import kotlin.math.ceil
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** How much bigger the loupe shows the page than the screen does (FR-FRM-002). */
@@ -84,24 +82,21 @@ internal object LoupeRegion {
     fun renderScale(pixelsPerPoint: Float): Float = pixelsPerPoint * LOUPE_MAGNIFICATION
 
     /**
-     * The tile that draws the square of [page] centred on the point ([pointX], [pointY]), in points, at [renderScale]. The square is kept
-     * inside the page when the point is near an edge, so the render never asks for a part of the page that is not there.
+     * The tile that draws the square of [page] centred on the point ([pointX], [pointY]), in points, at [renderScale]. The square is centred on
+     * the point even near an edge: the render fills what lies beyond the page with white paper (the native render starts from a white
+     * pixmap), so the point under the finger is always the loupe's centre (R07b-008). A negative [TileRequest.left] or [TileRequest.top] is
+     * therefore valid.
      */
     fun tileFor(
         page: Int,
         pointX: Float,
         pointY: Float,
-        pageWidthPt: Float,
-        pageHeightPt: Float,
         pixelsPerPoint: Float,
         diameterPx: Int,
     ): TileRequest {
         val scale = renderScale(pixelsPerPoint)
-        // A page smaller than the loupe at this scale still has room for the square: the square then sits in its top-left corner.
-        val pageWidthPx = max(diameterPx, ceil(pageWidthPt * scale).toInt())
-        val pageHeightPx = max(diameterPx, ceil(pageHeightPt * scale).toInt())
-        val left = (pointX * scale - diameterPx / 2f).roundToInt().coerceIn(0, pageWidthPx - diameterPx)
-        val top = (pointY * scale - diameterPx / 2f).roundToInt().coerceIn(0, pageHeightPx - diameterPx)
+        val left = (pointX * scale - diameterPx / 2f).roundToInt()
+        val top = (pointY * scale - diameterPx / 2f).roundToInt()
         return TileRequest(page = page, scale = scale, left = left, top = top, width = diameterPx, height = diameterPx)
     }
 }

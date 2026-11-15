@@ -77,6 +77,12 @@ sealed interface MigrationImportAction {
     /** Starts the import the summary describes. */
     data object Start : MigrationImportAction
 
+    /**
+     * Puts back the files an earlier import already brought in, so they are imported again: for documents deleted since, or a
+     * library restored from an older backup (R12b-013).
+     */
+    data object IncludeImported : MigrationImportAction
+
     /** Starts again from the choice of source. */
     data object Reset : MigrationImportAction
 
@@ -141,6 +147,10 @@ class MigrationImportViewModel(
             is MigrationImportAction.PickedZip -> scan { scanner.scanZip(action.uri) }
             is MigrationImportAction.KeepInNewFolder -> mutable.update { it.copy(keepInNewFolder = action.keep) }
             MigrationImportAction.Start -> start()
+            MigrationImportAction.IncludeImported -> mutable.update { current ->
+                val job = current.job
+                if (current.phase == MigrationPhase.SUMMARY && job != null) current.copy(job = job.includingImported()) else current
+            }
             MigrationImportAction.Reset -> {
                 watching?.cancel()
                 scheduler.forgetImport()
@@ -221,6 +231,8 @@ class MigrationImportViewModel(
     private fun start() {
         val job = mutable.value.job ?: return
         if (mutable.value.phase != MigrationPhase.SUMMARY) return
+        // Every file was imported before: there is nothing to start until the person puts them back.
+        if (job.plan.items.isEmpty()) return
         val keep = mutable.value.keepInNewFolder
         mutable.update { it.copy(phase = MigrationPhase.RUNNING) }
         viewModelScope.launchSafely("MigrationImportViewModel.start") {
@@ -253,7 +265,8 @@ class MigrationImportViewModel(
             WorkProgress.Queued -> copy(phase = MigrationPhase.RUNNING)
             is WorkProgress.Running -> copy(phase = MigrationPhase.RUNNING, done = progress.done, total = progress.total)
             is WorkProgress.Finished -> copy(phase = MigrationPhase.DONE, outcome = progress.outcome)
-            WorkProgress.Failed -> copy(phase = MigrationPhase.FAILED)
+            // An import is stopped through its stop request, not by cancelling its work; a cancelled one ended without a result.
+            WorkProgress.Failed, WorkProgress.Cancelled -> copy(phase = MigrationPhase.FAILED)
             is WorkProgress.Stopped -> copy(
                 phase = MigrationPhase.STOPPED,
                 stop = progress.reason,

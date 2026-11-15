@@ -125,6 +125,12 @@ class MetadataExtractorTest {
     }
 
     @Test
+    fun `a company whose name starts with a kind word is the issuer when it has a company suffix`() {
+        val result = extract(page("Insurance Partners Ltd" to 0.045f, "Policy renewal" to 0.025f))
+        assertThat(result.issuer).isEqualTo("Insurance Partners Ltd")
+    }
+
+    @Test
     fun `an address names the issuer when nothing on the page does`() {
         val result = extract(page("contact sales@brisk-bakes.com for orders" to 0.03f, "Bread list" to 0.03f))
         assertThat(result.issuer).isEqualTo("Brisk Bakes")

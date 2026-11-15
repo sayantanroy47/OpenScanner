@@ -50,6 +50,7 @@
     </plurals>
     <string name="os_feature_library_impl_import_failed">Nothing could be imported from those files.</string>
     <string name="os_feature_library_impl_import_left_out">Left out</string>
+    <string name="os_feature_library_impl_import_protected">This PDF is protected by a password, so it was not imported. Split and Protect in Tools ask for the password.</string>
     <string name="os_feature_library_impl_import_phone_full">The phone is full, so the rest could not be copied. Free some space and import them again.</string>
     <plurals name="os_feature_library_impl_import_and_more">
         <item quantity="one">and 1 more</item>
@@ -264,10 +265,10 @@
     <string name="os_feature_library_impl_changed_at">Changed · %1$s</string>
     <string name="os_feature_library_impl_from_app">From %1$s</string>
     <string name="os_feature_library_impl_continue_here">Continue</string>
-    <!-- The same-name line names the title it is about, so several such lines can sit together. -->
+    <!-- The same-name line names the title it is about, so several such lines can sit together. The count comes first: a long title is cut at its end and the line still says what it is. -->
     <plurals name="os_feature_library_impl_same_name_titled">
-        <item quantity="one">“%2$s”: %1$d shares this name</item>
-        <item quantity="other">“%2$s”: %1$d share this name</item>
+        <item quantity="one">%1$d shares the name “%2$s”</item>
+        <item quantity="other">%1$d share the name “%2$s”</item>
     </plurals>
     <string name="os_feature_library_impl_rename_from_text">Rename</string>
     <plurals name="os_feature_library_impl_renamed">

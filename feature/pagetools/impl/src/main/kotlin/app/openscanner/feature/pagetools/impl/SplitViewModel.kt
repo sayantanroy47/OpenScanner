@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.pdf.PageRanges
+import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.pdf.SplitMode
 import app.openscanner.core.domain.pdf.SplitPlan
@@ -19,6 +20,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -201,8 +203,19 @@ class SplitViewModel(
             )
         }
         writing = viewModelScope.launchSafely("SplitViewModel.split") {
-            val result = tools.split(documentId, document.password, document.info, mode) { done, total ->
-                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            val result = try {
+                tools.split(documentId, document.password, document.info, mode) { done, total ->
+                    screen.update { it.copy(progressDone = done, progressTotal = total) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // A split that throws has failed: the screen says so and is not left busy with no message (R4).
+                null
+            }
+            if (result == null) {
+                screen.update { it.copy(busy = false, errorKey = PdfToolActions.REASON_WRITE, failedWrite = true) }
+                return@launchSafely
             }
             result.onSuccess { outcome ->
                 screen.update {

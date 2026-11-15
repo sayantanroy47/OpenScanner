@@ -237,6 +237,8 @@ fun LibraryScreen(
     } else {
         state.total + state.pinned.size
     }
+    // The cards the grid walks: the unpinned documents it lists (the total) and the unfinished scan's card, when there is one.
+    val gridCount = state.total + if (state.recoverableDraft != null) 1 else 0
     val countLine = if (loading || shownCount == 0) {
         null
     } else {
@@ -581,7 +583,9 @@ fun LibraryScreen(
         // Read inside the bar, not here, so a scroll that moves the month or the position recomposes only the bar (library-organise #15).
         CollapsedLibraryBar(
             title = title,
-            shownCount = shownCount,
+            // The bar's "N of M": M is the cards the grid walks (the unpinned documents and the unfinished scan's card), the same set N
+            // counts, so the last card reads "40 of 40" rather than counting pinned documents that no card stands for (R09b-021).
+            shownCount = gridCount,
             monthInView = { monthInView },
             shownOrdinal = { shownOrdinal },
             collapse = { collapse },
@@ -828,7 +832,7 @@ private fun LibraryTopActions(onMenu: () -> Unit) {
 }
 
 /**
- * The line over the same-name documents: "3 share this name · Rename" (Milestone R, R.5). Rename gives each the first line of its text
+ * The line over the same-name documents: "3 share the name “Scan”" and Rename at the row's end (Milestone R, R.5). Rename gives each the first line of its text
  * as its name, with one undo for the batch.
  */
 @Composable
@@ -844,12 +848,9 @@ private fun SharedNameRow(title: String, count: Int, onRename: () -> Unit) {
             style = MaterialTheme.typography.bodySmall.tabular(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(
-            text = " · ",
-            color = OsTheme.colors.inkFaint,
-            style = MaterialTheme.typography.bodySmall,
+            // The line takes the row and Rename stands at its end, so the Renames of several lines are in one column. Wrapped
+            // round its words with a dot after them, each Rename stood wherever its line's title ended (round 4).
+            modifier = Modifier.weight(1f),
         )
         OsTextButton(
             text = stringResource(R.string.os_feature_library_impl_rename_from_text),

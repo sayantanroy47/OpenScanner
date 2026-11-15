@@ -50,6 +50,12 @@ object NameQuality {
     private val NOT_LETTER = Regex("[^\\p{L}]+")
     private val WHITESPACE = Regex("\\s+")
     private val TRIPLE = Regex("(\\p{L})\\1\\1")
+
+    /**
+     * The consonants German compounds write three times in a row ("Schifffahrt", "Brennnessel", "Schwimmmeister"). Any other letter
+     * three times over is OCR noise ("aaa", "ooo") and not a word.
+     */
+    private const val TRIPLE_CONSONANTS = "flmnst"
     private val CAMEL_HUMP = Regex("\\p{Ll}\\p{Lu}")
     private val SURNAME = Regex("(Mc|Mac)\\p{Lu}\\p{Ll}+")
 
@@ -88,7 +94,7 @@ object NameQuality {
         if (lower.none { it in LATIN_VOWELS }) return false
         if (longestRun(lower) { it in LATIN_VOWELS } > MAX_VOWEL_RUN) return false
         if (longestRun(lower) { it !in LATIN_VOWELS } > MAX_CONSONANT_RUN) return false
-        return !TRIPLE.containsMatchIn(lower)
+        return TRIPLE.findAll(lower).all { it.groupValues[1] in TRIPLE_CONSONANTS }
     }
 
     /** All capitals, all small, or a capital then small letters, with `Mc` and `Mac` surnames allowed their capital after the prefix. */

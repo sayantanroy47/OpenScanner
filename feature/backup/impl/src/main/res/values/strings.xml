@@ -44,6 +44,8 @@
     <string name="os_feature_backup_impl_passphrase_made_hint">Write this down and keep it somewhere safe. Without it the backup cannot be opened.</string>
     <string name="os_feature_backup_impl_stop">Stop</string>
     <string name="os_feature_backup_impl_stop_hint">Stopping deletes the part of the backup already written. Nothing is kept.</string>
+    <string name="os_feature_backup_impl_stop_restore_hint">Stopping keeps your library as it is. Nothing is replaced.</string>
+    <string name="os_feature_backup_impl_passphrase_lost">The passphrase was cleared while the save dialog was open. Type it again, then choose where to save. The empty file was removed.</string>
     <string name="os_feature_backup_impl_strength_weak">Weak: a longer phrase is harder to guess</string>
     <string name="os_feature_backup_impl_strength_fair">Fair</string>
     <string name="os_feature_backup_impl_strength_strong">Strong</string>
@@ -53,7 +55,7 @@
     <!-- Back up now -->
     <string name="os_feature_backup_impl_backup_title">Backup</string>
     <string name="os_feature_backup_impl_backup_subtitle">Encrypted with a passphrase you choose</string>
-    <string name="os_feature_backup_impl_backup_intro">The backup holds every document, page, folder, tag and note. It does not hold signatures, sign-ins, the app lock, saved PDF passwords, fill profiles or your settings.</string>
+    <string name="os_feature_backup_impl_backup_intro">The backup holds every document, page, folder, tag and note, your signatures, the barcode history and your settings for how the app looks, scans, reads text, names files and shows documents. It does not hold sign-ins, the app lock, saved PDF passwords, fill profiles, the network permission or where shares and scheduled backups go.</string>
     <string name="os_feature_backup_impl_backup_keep_passphrase">Without the passphrase nobody can open the backup, including you. Keep a copy somewhere safe.</string>
     <string name="os_feature_backup_impl_backup_choose">Choose where to save</string>
     <string name="os_feature_backup_impl_backup_working_start">Preparing the backup…</string>
@@ -85,6 +87,8 @@
     <string name="os_feature_backup_impl_preview_made">Made %1$s by OpenScanner %2$s</string>
     <string name="os_feature_backup_impl_preview_warning">Restoring replaces the library on this phone with the one in the backup. The documents here now will be gone.</string>
     <string name="os_feature_backup_impl_preview_secrets">Signatures, sign-ins to destinations, the app lock, saved PDF passwords, fill profiles and the barcode history are not in a backup. After the restore, draw your signatures again, reconnect your destinations, set the app lock again, and save any PDF passwords and fill profiles again.</string>
+    <string name="os_feature_backup_impl_preview_secrets_v2">Your signatures, the barcode history and your settings for how the app looks, scans, reads text, names files and shows documents come back with it. Sign-ins to destinations, the app lock, saved PDF passwords, fill profiles, the network permission and where shares and scheduled backups go are not in a backup: reconnect your destinations, set the app lock again, and save any PDF passwords and fill profiles again.</string>
+    <string name="os_feature_backup_impl_preview_secrets_v2_partial">Your settings for how the app looks, scans, reads text, names files and shows documents come back with it. This backup has no signatures and no barcode history: they could not be read on the phone that made it. Sign-ins to destinations, the app lock, saved PDF passwords and fill profiles are not in a backup either.</string>
     <string name="os_feature_backup_impl_preview_confirm">Replace my library</string>
     <plurals name="os_feature_backup_impl_preview_removed">
         <item quantity="one">%1$d document made since this backup will be removed.</item>
@@ -109,6 +113,7 @@
     <string name="os_feature_backup_impl_error_verify">The files in this backup do not match its own list, so nothing was restored.</string>
     <string name="os_feature_backup_impl_error_no_space">There is not enough free space. A restore needs twice the backup\'s size.</string>
     <string name="os_feature_backup_impl_error_generic">The file could not be read or written.</string>
+    <string name="os_feature_backup_impl_error_library_changed">The library changed while the backup was being made, so it was not kept. Try again.</string>
     <string name="os_feature_backup_impl_error_too_many_files">This library has too many files to fit in one backup, so nothing was written.</string>
 
     <!-- Why a scheduled backup failed -->
@@ -121,6 +126,7 @@
     <string name="os_feature_backup_impl_reason_destination_gone">The destination is no longer available.</string>
     <string name="os_feature_backup_impl_reason_sign_in">Sign in to the destination again.</string>
     <string name="os_feature_backup_impl_reason_upload_failed">The destination refused the backup.</string>
+    <string name="os_feature_backup_impl_reason_library_changed">The library kept changing while the backup was being made. The next scheduled backup tries again.</string>
     <string name="os_feature_backup_impl_reason_gave_up">The destination did not take the backup after several tries.</string>
 
     <!-- Notifications -->

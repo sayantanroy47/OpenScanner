@@ -2,8 +2,12 @@
 package app.openscanner.feature.sendto.impl
 
 import app.openscanner.feature.sendto.api.DestinationPolicy
+import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.database.UploadJobState
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.feature.sendto.api.DestinationIds
@@ -18,6 +22,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -37,6 +43,7 @@ class SendingViewModelTest {
     private lateinit var source: FakeSendSource
     private lateinit var scheduler: RecordingScheduler
     private lateinit var sendQueue: SendQueue
+    private lateinit var settings: TypedSettingsStore<SendToSettings>
 
     @Before
     fun setUp() {
@@ -52,7 +59,8 @@ class SendingViewModelTest {
         source = FakeSendSource(temp.newFolder("exports"))
         source.documents[docId] = document()
         scheduler = RecordingScheduler()
-        sendQueue = sendQueueOf(repository, setOf(folder), source, settingsStore(FOLDER_CHOSEN), scheduler)
+        settings = settingsStore(FOLDER_CHOSEN)
+        sendQueue = sendQueueOf(repository, setOf(folder), source, settings, scheduler)
     }
 
     @After
@@ -60,7 +68,53 @@ class SendingViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(uploads: Set<UploadDestination> = setOf(folder)) = SendingViewModel(repository, sendQueue, uploads, DestinationPolicy.ALLOW_ALL, profileStore())
+    private fun viewModel(uploads: Set<UploadDestination> = setOf(folder)) =
+        SendingViewModel(repository, sendQueue, uploads, DestinationPolicy.ALLOW_ALL, profileStore(), settings)
+
+    /** A source whose copy is made but whose move to the chosen folder fails, as a folder that cannot be made does. */
+    private fun movesFail(): SendSource = object : SendSource by source {
+        override suspend fun moveAfterSending(id: DocumentId, folderId: String?): OsResult<Unit> =
+            OsResult.failure(OsError.Failed(SendQueue.REASON_MOVE_FAILED, null))
+    }
+
+    @Test
+    fun `the list is told whether the settings hold a waiting send back for Wi-Fi or charging`() = runBlocking {
+        settings.update { it.copy(wifiOnly = true) }
+        val state = viewModel().state.first { it.loaded }
+        assertTrue(state.wifiOnly)
+        assertFalse(state.chargingOnly)
+    }
+
+    @Test
+    fun `Try again on a send that reached its folder but was not moved there moves it, and says so when that fails too`() = runBlocking {
+        sendQueue = sendQueueOf(repository, setOf(folder), movesFail(), settings, scheduler)
+        sendQueue.request(docId, DestinationIds.FOLDER, inboxRemove = true)
+        val id = dao.all().single().id
+        sendQueue.run(id)
+        assertEquals(UploadJobState.SENT.name, dao.all().single().state)
+        assertEquals(SendQueue.REASON_MOVE_FAILED, dao.all().single().reasonKey)
+
+        val vm = viewModel()
+        vm.retry(id)
+
+        assertEquals(SendTargetsViewModel.MESSAGE_MOVE_FAILED, vm.state.first { it.messageKey != null }.messageKey)
+        assertEquals(UploadJobState.SENT.name, dao.all().single().state)
+        assertEquals(SendQueue.REASON_MOVE_FAILED, dao.all().single().reasonKey)
+    }
+
+    @Test
+    fun `Try again on a send whose move failed clears the reason once the move works`() = runBlocking {
+        sendQueue = sendQueueOf(repository, setOf(folder), movesFail(), settings, scheduler)
+        sendQueue.request(docId, DestinationIds.FOLDER, inboxRemove = true)
+        val id = dao.all().single().id
+        sendQueue.run(id)
+
+        sendQueue = sendQueueOf(repository, setOf(folder), source, settings, scheduler)
+        viewModel().retry(id)
+
+        assertNull(dao.all().single().reasonKey)
+        assertEquals(docId, source.moved.single().first)
+    }
 
     @Test
     fun `the list holds every send, and names only the destinations this build offers, in order`() = runBlocking {

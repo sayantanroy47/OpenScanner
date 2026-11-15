@@ -60,7 +60,7 @@ object PptxWriter {
             entries += OfficeZip.utf8("ppt/slides/_rels/slide${i + 1}.xml.rels", slide.relationships)
         }
         media.forEachIndexed { i, picture ->
-            entries += OfficeZip.Entry("ppt/media/image${i + 1}.png", picture.png)
+            entries += OfficeZip.Entry("ppt/media/image${i + 1}.${picture.extension}", picture.png)
         }
         return OfficeZip.write(entries)
     }
@@ -102,7 +102,8 @@ object PptxWriter {
         rels.append("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
         rels.append("<Relationship Id=\"rId1\" Type=\"$REL_BASE/slideLayout\" Target=\"../slideLayouts/slideLayout1.xml\"/>")
         for ((rId, mediaNumber) in pictureRelations) {
-            rels.append("<Relationship Id=\"$rId\" Type=\"$REL_BASE/image\" Target=\"../media/image$mediaNumber.png\"/>")
+            val extension = media[mediaNumber - 1].extension
+            rels.append("<Relationship Id=\"$rId\" Type=\"$REL_BASE/image\" Target=\"../media/image$mediaNumber.$extension\"/>")
         }
         rels.append("</Relationships>")
         return Slide(xml, rels.toString())
@@ -258,6 +259,7 @@ object PptxWriter {
         out.append("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>")
         out.append("<Default Extension=\"xml\" ContentType=\"application/xml\"/>")
         out.append("<Default Extension=\"png\" ContentType=\"image/png\"/>")
+        out.append("<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>")
         out.append("<Override PartName=\"/ppt/presentation.xml\" ContentType=\"$PML.presentation.main+xml\"/>")
         out.append("<Override PartName=\"/ppt/slideMasters/slideMaster1.xml\" ContentType=\"$PML.slideMaster+xml\"/>")
         out.append("<Override PartName=\"/ppt/slideLayouts/slideLayout1.xml\" ContentType=\"$PML.slideLayout+xml\"/>")

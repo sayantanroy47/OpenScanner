@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -19,8 +21,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -88,8 +93,12 @@ fun HistoryContent(
     val undo = rememberUndoHost(hostState)
     val undoLabel = stringResource(R.string.os_feature_history_impl_undo)
     val restoredMessage = stringResource(messageRes(state.message ?: HistoryMessage.RESTORED))
+    // The restore whose Undo is already offered. A rotation restarts this composition with the same token, and must not offer its Undo again.
+    var offeredToken by rememberSaveable { mutableStateOf(state.restoredToken) }
     LaunchedEffect(state.restoredToken) {
-        state.restoredToken?.let {
+        val token = state.restoredToken
+        if (token != null && token != offeredToken) {
+            offeredToken = token
             undo.showUndo(restoredMessage, undoLabel) { onAction(HistoryAction.UndoRestore) }
         }
     }
@@ -107,10 +116,27 @@ fun HistoryContent(
                     message = stringResource(R.string.os_feature_history_impl_missing_message),
                     modifier = Modifier.padding(24.dp),
                 )
+            } else if (state.readFailed) {
+                // The document may well be there: the read failed, so the screen offers to read it again rather than say it is gone.
+                Column(Modifier.padding(24.dp)) {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_history_impl_read_failed_title),
+                        message = stringResource(R.string.os_feature_history_impl_read_failed_message),
+                    )
+                    OsPrimaryButton(
+                        text = stringResource(R.string.os_feature_history_impl_read_failed_retry),
+                        onClick = { onAction(HistoryAction.Retry) },
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
             } else {
                 HistoryBody(state = state, onAction = onAction, modifier = Modifier.fillMaxSize())
             }
-            OsSnackbarHost(hostState = hostState, modifier = Modifier.align(Alignment.BottomCenter))
+            OsSnackbarHost(
+                hostState = hostState,
+                // Clear of the gesture bar and above the keyboard, as the shell places its snackbar.
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding(),
+            )
         }
     }
 }
@@ -139,11 +165,14 @@ private fun HistoryBody(state: HistoryUiState, onAction: (HistoryAction) -> Unit
         )
 
         if (state.versions.isEmpty()) {
-            OsEmptyState(
-                title = stringResource(R.string.os_feature_history_impl_empty_title),
-                message = stringResource(R.string.os_feature_history_impl_empty_message),
-                modifier = Modifier.padding(top = 16.dp),
-            )
+            // Until the versions are read the screen says nothing, rather than "No earlier versions yet" for a document that has some.
+            if (!state.loading) {
+                OsEmptyState(
+                    title = stringResource(R.string.os_feature_history_impl_empty_title),
+                    message = stringResource(R.string.os_feature_history_impl_empty_message),
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
         } else {
             OsSectionHeader(text = stringResource(R.string.os_feature_history_impl_list_heading))
             state.versions.forEach { version ->

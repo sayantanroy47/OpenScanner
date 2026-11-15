@@ -8,19 +8,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -45,9 +50,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
@@ -63,6 +70,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,6 +95,8 @@ import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Tag
 import app.openscanner.core.model.TagId
+import app.openscanner.core.ui.OsContextItem
+import app.openscanner.core.ui.OsContextMenu
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 import java.time.YearMonth
@@ -135,6 +145,18 @@ fun SearchScreen(
     actionCandidates: List<FindCandidate<() -> Unit>> = emptyList(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // The question on screen survives process death (R09b-020): it is saved here, and a view model that starts empty is given it once
+    // through the query action. Rotation needs nothing, as the view model keeps the question.
+    var savedQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val restoredQuery = androidx.compose.runtime.remember { savedQuery }
+    LaunchedEffect(Unit) {
+        if (restoredQuery.isNotBlank() && openSmartFolderId == null && state.query.isBlank()) {
+            viewModel.onAction(SearchAction.SetQuery(restoredQuery))
+        }
+    }
+    LaunchedEffect(state.query, openSmartFolderId) {
+        savedQuery = if (openSmartFolderId == null) state.query else ""
+    }
     val undoHost = app.openscanner.core.ui.LocalUndoHost.current
     val trashedMessage = stringResource(R.string.os_feature_search_impl_trashed)
     val searchLabel = stringResource(R.string.os_feature_search_impl_placeholder)
@@ -164,6 +186,13 @@ fun SearchScreen(
             viewModel.onAction(SearchAction.OpenFolder(id))
         }
     }
+    // Undo is offered for a document that really went to Trash, not at the tap: a failed trash leaves it in the library with nothing
+    // to undo (R09a-019). The Undo goes through the view model, which searches again, so the document is listed at once (R.fix1).
+    LaunchedEffect(state.lastTrashed) {
+        val trashedId = state.lastTrashed ?: return@LaunchedEffect
+        undoHost?.showUndo(trashedMessage, undoLabel) { viewModel.onAction(SearchAction.Restore(trashedId)) }
+        viewModel.onAction(SearchAction.DismissTrashed)
+    }
     // A failed question or change is said once in the snackbar, then cleared: without this a failed search read as "Nothing found".
     val messageText = state.messageKey?.let { key -> stringResource(searchMessageRes(key)) }
     LaunchedEffect(state.messageKey) {
@@ -175,7 +204,8 @@ fun SearchScreen(
     // The dock, where one is drawn, stands over the bottom of Find: the empty states and the results stop above it (LocalDockClearance).
     val dockClearance = LocalDockClearance.current
     // The keyboard is up for most of a search: the results stop above it, not under it (N1).
-    Column(modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+    // The bottom edge is the navigation bar, or the keyboard when it is taller: the larger of the two, never both added (R09b-022).
+    Column(modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
         // Find is a tab, so it has the title and no back arrow; a search opened from elsewhere keeps its back arrow (N2).
         if (topLevel) {
             Text(
@@ -223,6 +253,7 @@ fun SearchScreen(
                             color = OsTheme.colors.inkFaint,
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     BasicTextField(
@@ -348,6 +379,21 @@ fun SearchScreen(
             // (critique 2026-10-26).
             topLevel && state.query.isBlank() -> Unit
 
+            // A search that did not finish is not "nothing found": it says so and offers to run again (R09c-013).
+            state.searchFailed && state.results.isEmpty() -> {
+                OsEmptyState(
+                    title = stringResource(R.string.os_feature_search_impl_failed_title),
+                    message = stringResource(R.string.os_feature_search_impl_failed_message),
+                    modifier = Modifier.padding(bottom = dockClearance),
+                    action = {
+                        app.openscanner.core.designsystem.component.OsPrimaryButton(
+                            text = stringResource(R.string.os_feature_search_impl_timeline_retry),
+                            onClick = { viewModel.onAction(SearchAction.Retry) },
+                        )
+                    },
+                )
+            }
+
             state.results.isEmpty() -> {
                 OsEmptyState(
                     title = stringResource(R.string.os_feature_search_impl_prompt),
@@ -364,12 +410,8 @@ fun SearchScreen(
                     pageInfo = pageInfo,
                     onShowMore = { viewModel.onAction(SearchAction.ShowMore) },
                     onOpen = { hit -> viewModel.onAction(SearchAction.Open(hit.documentId, hit.pageId)) },
-                    onDelete = { documentId ->
-                        // To Trash at once, with Undo (Y1): the long press asks nothing, and a mistake costs one tap.
-                        viewModel.onAction(SearchAction.Delete(documentId))
-                        // The Undo goes through the view model, which searches again, so the document is listed at once (R.fix1).
-                        undoHost?.showUndo(trashedMessage, undoLabel) { viewModel.onAction(SearchAction.Restore(documentId)) }
-                    },
+                    // To Trash at once (Y1): the long press asks nothing. Undo is offered below, once the trash is known to have worked.
+                    onDelete = { documentId -> viewModel.onAction(SearchAction.Delete(documentId)) },
                 )
             }
         }
@@ -408,6 +450,7 @@ private fun searchMessageRes(key: String): Int = when (key) {
 private enum class ResultFilter { ALL, TITLES, TEXT }
 
 /** The results, grouped the way the board groups them. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ResultList(
     state: SearchUiState,
@@ -420,14 +463,17 @@ private fun ResultList(
     // Kept across Back and rotation, as the list's scroll is: a person who picked "Text" and came back still sees "Text" (A9d).
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ResultFilter.ALL) }
 
-    val matches = when (filter) {
-        ResultFilter.ALL -> state.results
-        ResultFilter.TITLES -> state.results.filter { it.matchedInTitle }
-        ResultFilter.TEXT -> state.results.filter { !it.matchedInTitle }
+    // Remembered, so the lists are not sorted again on each recomposition (a keystroke, a finished page read).
+    val matches = remember(state.results, filter) {
+        when (filter) {
+            ResultFilter.ALL -> state.results
+            ResultFilter.TITLES -> state.results.filter { it.matchedInTitle }
+            ResultFilter.TEXT -> state.results.filter { !it.matchedInTitle }
+        }
     }
     // One group per document in each list, so a long document is one place in the list with its pages under it (A9b-D04).
-    val titleGroups = groupByDocument(matches.filter { it.matchedInTitle })
-    val textGroups = groupByDocument(matches.filter { !it.matchedInTitle })
+    val titleGroups = remember(matches) { groupByDocument(matches.filter { it.matchedInTitle }) }
+    val textGroups = remember(matches) { groupByDocument(matches.filter { !it.matchedInTitle }) }
 
     // A reading column: on a wide window the results keep to a comfortable measure and sit centred (FR-UX-008).
     val maxWidth = OsWindowLayout.contentMaxWidth(LocalOsWindowSize.current.width)
@@ -459,7 +505,12 @@ private fun ResultList(
                 }
             }
             item(key = "filters") {
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // A flow, not a row: at a large font the three chips wrap onto a second line instead of running off the right edge.
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OsChip(
                         text = stringResource(R.string.os_feature_search_impl_filter_all),
                         onClick = { filter = ResultFilter.ALL },
@@ -643,8 +694,9 @@ private fun PageResultRow(
 }
 
 /**
- * The frame of a result row: a thumbnail, then the row's text. A tap opens it. A long press, or the screen reader's delete action,
- * asks for nothing and moves the document to Trash (Y1). The library's long press selects instead, so this row is not the library's.
+ * The frame of a result row: a thumbnail, then the row's text. A tap opens it. A long press opens the same small menu a library card
+ * offers (Open, Delete), so a long press never trashes a document by itself (R09b-018). Delete moves the document to Trash with Undo (Y1).
+ * The screen reader's delete action is kept as a custom action. The library's long press selects instead, so this row is not the library's.
  */
 @Composable
 private fun ResultRowFrame(
@@ -655,35 +707,50 @@ private fun ResultRowFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val deleteLabel = stringResource(R.string.os_feature_search_impl_cd_delete)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                role = Role.Button,
-                onLongClickLabel = deleteLabel,
-                onLongClick = onDelete,
-                onClick = onOpen,
-            )
-            .semantics {
-                customActions = listOf(
-                    CustomAccessibilityAction(deleteLabel) {
-                        onDelete()
-                        true
-                    },
+    val openLabel = stringResource(R.string.os_feature_search_impl_open_action)
+    val moreLabel = stringResource(R.string.os_feature_search_impl_more_action)
+    var menuOpen by remember { mutableStateOf(false) }
+    var rowSize by remember { mutableStateOf(IntSize.Zero) }
+    // The menu is drawn from the row's own box, so it opens beside the row that was pressed.
+    Box(Modifier.fillMaxWidth().onSizeChanged { rowSize = it }) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = moreLabel,
+                    onLongClick = { menuOpen = true },
+                    onClick = onOpen,
+                )
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(deleteLabel) {
+                            onDelete()
+                            true
+                        },
+                    )
+                }
+                .padding(start = if (indented) 16.dp else 0.dp, top = 12.dp, bottom = 12.dp),
+        ) {
+            PaperStack(pageCount = 1, modifier = Modifier.size(width = 44.dp, height = 58.dp)) {
+                PageThumbnail(
+                    path = thumbPath,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    alignment = Alignment.TopCenter,
                 )
             }
-            .padding(start = if (indented) 16.dp else 0.dp, top = 12.dp, bottom = 12.dp),
-    ) {
-        PaperStack(pageCount = 1, modifier = Modifier.size(width = 44.dp, height = 58.dp)) {
-            PageThumbnail(
-                path = thumbPath,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                alignment = Alignment.TopCenter,
-            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), content = content)
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), content = content)
+        OsContextMenu(
+            offset = if (menuOpen) Offset(rowSize.width / 2f, rowSize.height / 2f) else null,
+            onDismiss = { menuOpen = false },
+            items = listOf(
+                OsContextItem(label = openLabel, onClick = onOpen),
+                OsContextItem(label = deleteLabel, onClick = onDelete),
+            ),
+        )
     }
 }
 
@@ -980,7 +1047,8 @@ private fun MonthTiles(
             Column(
                 Modifier
                     // A minimum height, not a fixed one: at a large font the name and the count are taller than 72 dp (A9d).
-                    .width(124.dp)
+                    // At least 124 dp, and wider for a long month name at a large font: a fixed width cut "September" short.
+                    .widthIn(min = 124.dp)
                     .heightIn(min = 72.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(OsTheme.colors.field)

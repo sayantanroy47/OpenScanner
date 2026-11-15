@@ -74,6 +74,9 @@ internal class AnnotateSession(
     private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private val history = UndoHistory<AnnotateEdit>()
 
+    /** The removals the eraser gesture in progress has made. They are one undoable step, recorded when the gesture ends (see [flushErase]). */
+    private val erased = ArrayList<AnnotateEdit>()
+
     /** The keep waiting for the person to pause; each change starts it again, so it runs once the changes have settled. */
     private var keepJob: Job? = null
 
@@ -81,10 +84,11 @@ internal class AnnotateSession(
     private val keepStep: suspend () -> Unit = { keepNow() }
 
     /**
-     * The annotations of each page as last read. Only the queue touches it. A page not kept is read from the document again, which
-     * holds every write, so the cache is bounded to the pages used most recently.
+     * The index of the annotations of each page, as last read. Only the queue touches it. Every write drops the entry of the page it
+     * changed (see [afterWrite], which every write, undo, redo, import and restore goes through), so the next read of that page is the
+     * document's own. The pages read stay until then, so a keep or an export of the document reads memory, not the file, for them.
      */
-    private val pages = boundedCache<Int, List<PdfAnnotation>>(PAGE_CACHE)
+    private val pages = HashMap<Int, List<PdfAnnotation>>()
 
     /** The characters of each page, read once for text markup. Only the queue touches it; bounded as [pages] is. */
     private val characters = boundedCache<Int, PdfTextQuads>(PAGE_CACHE)
@@ -175,6 +179,7 @@ internal class AnnotateSession(
             AnnotateAction.RemoveAll -> send { removeAll() }
             AnnotateAction.FlattenAll -> send { flattenAll() }
             is AnnotateAction.Import -> send { importAll(action.annotations) }
+            is AnnotateAction.RestoreKept -> send { restoreKept(action.annotations) }
             is AnnotateAction.Export -> send { action.onReady(allAnnotations()) }
         }
     }
@@ -432,9 +437,11 @@ internal class AnnotateSession(
      * Drops the gesture in progress without writing it: a second finger came down, so the touch is a scroll or a zoom (D3-017). A
      * polyline being built a tap at a time keeps its vertices.
      */
-    private fun cancelGesture() {
+    private suspend fun cancelGesture() {
         stroke = null
         gestureStart = null
+        // What the eraser already took before the second finger came down was written, so it is one step like any other erase.
+        flushErase()
         mutable.update { if (it.draft == null || it.draft is AnnotateDraft.Poly) it else it.copy(draft = null) }
     }
 
@@ -475,6 +482,7 @@ internal class AnnotateSession(
             AnnotateGesture.PLACE_IMAGE -> return placePicture(action)
             AnnotateGesture.PLACE_STAMP -> return placeStamp(action)
             AnnotateGesture.PLACE_VOICE -> return placeVoice(action)
+            AnnotateGesture.ERASE -> return flushErase()
             else -> Unit
         }
         val draft = s.draft
@@ -966,9 +974,20 @@ internal class AnnotateSession(
             return
         }
         setNumber(slot, 0)
-        history.record(AnnotateEdit(page, before = hit, after = null, live = slot))
+        erased += AnnotateEdit(page, before = hit, after = null, live = slot)
         val selection = mutable.value.selection
         afterWrite(page, selection = if (selection?.id == hit.id) null else selection)
+    }
+
+    /**
+     * Records what one eraser gesture removed as one undoable step, so one undo brings back everything the drag took. Recording each
+     * annotation on its own made an undo return one annotation per press and used up the undo steps of a single stroke.
+     */
+    private suspend fun flushErase() {
+        if (erased.isEmpty()) return
+        val members = erased.toList()
+        erased.clear()
+        recordBatch(members)
     }
 
     /** Whether [annotation] may be removed: a picture whose bytes are not in memory could not be put back by an undo. */
@@ -1131,6 +1150,17 @@ internal class AnnotateSession(
     }
 
     /**
+     * Brings the list up to date after a change to [page] alone: only that page is read again, so a stroke on a long document does not
+     * read every page. The list stays in page order, as [refreshList] leaves it, with each page's annotations in document order.
+     */
+    private suspend fun refreshPage(page: Int) {
+        val fresh = annotationsOf(page)
+        mutable.update { s ->
+            s.copy(listed = (s.listed.filter { it.page != page } + fresh).sortedBy { it.page })
+        }
+    }
+
+    /**
      * Links the plain web addresses written on [page] (FR-ANN-013): each one becomes a link over its text, as one undoable step. An
      * address that a link on the page already opens is not linked again.
      */
@@ -1250,18 +1280,119 @@ internal class AnnotateSession(
      */
     private suspend fun importAll(imported: List<PdfAnnotation>) {
         val members = ArrayList<AnnotateEdit>()
+        var skipped = 0
         imported.forEachIndexed { index, annotation ->
             mutable.update { it.copy(work = AnnotateWork(AnnotateWorkKind.IMPORTING, done = index + 1, total = imported.size)) }
-            if (annotation.page !in 0 until pageCount) return@forEachIndexed
-            val written = writeNew(annotation.copy(id = 0, inReplyTo = 0)) ?: return@forEachIndexed
+            if (annotation.page !in 0 until pageCount || !restorable(annotation)) {
+                skipped++
+                return@forEachIndexed
+            }
+            val written = writeNew(annotation.copy(id = 0, inReplyTo = 0))
+            if (written == null) {
+                skipped++
+                return@forEachIndexed
+            }
             members += AnnotateEdit(written.page, before = null, after = written, live = newSlot(written.id))
         }
+        // An annotation that was skipped is said so: an import that quietly wrote fewer annotations than the file holds is a false success.
         if (members.isEmpty()) {
             mutable.update { it.copy(work = null, message = AnnotateMessage.IMPORT_EMPTY) }
             return
         }
         recordBatch(members)
-        mutable.update { it.copy(work = null, message = AnnotateMessage.IMPORTED) }
+        mutable.update {
+            it.copy(work = null, message = if (skipped > 0) AnnotateMessage.IMPORTED_PARTLY else AnnotateMessage.IMPORTED)
+        }
+    }
+
+    /**
+     * Makes the document hold the annotations of [kept], the copy an earlier session kept of the unsaved ones (A7-011), as one undoable
+     * step. The copy is the whole state at the time it was kept, and the file is as it was then, so an annotation the file has and the
+     * copy does not was deleted and not saved: it is removed again. One the copy changed is put back as the copy has it, and one the copy
+     * has and the file does not is added, its reply pointed at the annotation it answers. A picture or recording the copy lost is not
+     * written, and the person is told that some were not restored.
+     */
+    private suspend fun restoreKept(kept: List<PdfAnnotation>) {
+        val present = HashMap<Int, PdfAnnotation>()
+        for (page in 0 until pageCount) {
+            for (annotation in annotationsOf(page)) if (annotation.id > 0) present[annotation.id] = annotation
+        }
+        val copied = kept.filter { it.id > 0 }.associateBy { it.id }
+        val members = ArrayList<AnnotateEdit>()
+        val addedAs = HashMap<Int, Int>()
+        var skipped = 0
+        var refused = false
+        for ((id, current) in present) {
+            if (copied.containsKey(id)) continue
+            if (!isRemovable(current)) {
+                skipped++
+                continue
+            }
+            val slot = slotOf(current)
+            if (!document.remove(current.page, id)) {
+                refused = true
+                break
+            }
+            setNumber(slot, 0)
+            members += AnnotateEdit(current.page, before = current, after = null, live = slot)
+        }
+        for (annotation in kept.sortedBy { it.id }) {
+            if (annotation.page !in 0 until pageCount) {
+                skipped++
+                continue
+            }
+            val current = present[annotation.id]
+            if (current != null) {
+                if (current == annotation) continue
+                val applied = try {
+                    document.update(annotation)
+                } catch (refusedWrite: PdfAnnotationException) {
+                    false
+                }
+                if (!applied) {
+                    refused = true
+                    continue
+                }
+                members += AnnotateEdit(current.page, before = current, after = annotation, live = slotOf(current))
+                continue
+            }
+            if (!restorable(annotation)) {
+                skipped++
+                continue
+            }
+            val parent = when {
+                annotation.inReplyTo <= 0 -> 0
+                addedAs.containsKey(annotation.inReplyTo) -> addedAs.getValue(annotation.inReplyTo)
+                copied.containsKey(annotation.inReplyTo) && present.containsKey(annotation.inReplyTo) -> annotation.inReplyTo
+                else -> 0
+            }
+            val written = writeNew(annotation.copy(id = 0, inReplyTo = parent))
+            if (written == null) {
+                refused = true
+                continue
+            }
+            if (annotation.id > 0) addedAs[annotation.id] = written.id
+            members += AnnotateEdit(written.page, before = null, after = written, live = newSlot(written.id))
+        }
+        recordBatch(members)
+        mutable.update {
+            it.copy(
+                work = null,
+                message = when {
+                    refused -> AnnotateMessage.WRITE_REFUSED
+                    skipped > 0 -> AnnotateMessage.IMPORTED_PARTLY
+                    members.isEmpty() -> null
+                    else -> AnnotateMessage.IMPORTED
+                },
+            )
+        }
+    }
+
+    /** Whether [annotation] can be written with what it carries: a stamp needs its picture or a standard name, a recording its audio. */
+    private fun restorable(annotation: PdfAnnotation): Boolean = when (annotation.kind) {
+        AnnotationKind.STAMP -> annotation.image != null || annotation.stampName.isNotEmpty()
+        AnnotationKind.FILE_ATTACHMENT -> annotation.attachment != null
+        else -> true
     }
 
     /** Every annotation of the document, read on the queue, since only the queue reads the document (FR-ANN-012). */
@@ -1412,7 +1543,7 @@ internal class AnnotateSession(
                 settling = if (keepSettling) it.settling else null,
             )
         }
-        if (mutable.value.listOpen) refreshList()
+        if (mutable.value.listOpen) refreshPage(page)
     }
 
     private fun refuse() {

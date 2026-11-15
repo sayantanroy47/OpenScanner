@@ -61,6 +61,24 @@ class WidgetTest {
 
             onNode(hasText("Nothing scanned yet")).assertExists()
         }
+
+    @Test
+    fun the_recent_widget_shows_no_titles_or_covers_while_the_lock_is_on() =
+        runGlanceAppWidgetUnitTest(timeout = TIMEOUT) {
+            setContext(ApplicationProvider.getApplicationContext())
+            setAppWidgetSize(size)
+            // Even when a caller hands documents over, a locked widget names none of them (R15b-004).
+            provideComposable {
+                RecentContent(
+                    "app.openscanner",
+                    listOf(WidgetDocument("d1", "Passport", 2, createBitmap(4, 4))),
+                    locked = true,
+                )
+            }
+
+            onNode(hasText("Passport")).assertDoesNotExist()
+            onNode(hasText("Locked. Unlock OpenScanner to see your recent scans.")).assertExists()
+        }
 }
 
 /** Glance's default is 2 s, which a loaded machine (a build beside an emulator) runs past; the widgets are not slow. */

@@ -532,10 +532,10 @@ object ReceiptReader {
     )
 
     /** A total label, also where a digit runs straight on from it (`TOTAL14.98`, which OCR joins when the gap is narrow). */
-    private val TOTAL_LABEL = Regex("""(?i)(\btotal(?:\b|(?=\d))|summe|gesamt|\btotale\b|\bimporte\b|\bmontant\b|\bbetrag\b|\bsaldo\b|totaal|valor\s+total|कुल)""")
+    private val TOTAL_LABEL = Regex("""(?i)(\bt[o0]tal(?:\b|(?=\d))|summe|gesamt|\btotale\b|\bimporte\b|\bmontant\b|\bbetrag\b|\bsaldo\b|totaal|valor\s+total|कुल)""")
 
     /** The total words a digit may run straight on from, which [unglued] blanks. */
-    private val GLUED_TOTAL = Regex("""(?i)\b(?:total|summe|gesamt|totale|totaal)(?=\d)""")
+    private val GLUED_TOTAL = Regex("""(?i)\b(?:t[o0]tal|summe|gesamt|totale|totaal)(?=\d)""")
 
     /**
      * Words that say a line with a total word is about money that is not the total: savings, a discount, a tender, a payment, points, a gratuity
@@ -547,7 +547,7 @@ object ReceiptReader {
 
     /** Lines that are never items: payments, change, totals, taxes, the receipt's own words, and rounding. */
     private val ITEM_EXCLUDED = Regex(
-        """(?i)(total|subtotal|sub\s+total|summe|gesamt|zwischensumme|\bvat\b|\btax\b|mwst|mehrwertsteuer|\bgst\b|\bcgst\b|\bsgst\b|\bigst\b|umsatzsteuer|impuesto|\btaxes\b|\btva\b|\biva\b|\bmoms\b|\bust\b|\bchange\b|\bcash\b|\bbar\b|\bcard\b|\bvisa\b|mastercard|\bamex\b|\bbalance\b|tendered|\btender\b|\bpaid\b|bezahlt|r[üu]ckgeld|wechselgeld|rounding|rundung|\btip\b|gegeben|payment|zahlung|kartenzahlung|amount\s+due|to\s+pay|netto|brutto|saldo|thank|danke|merci|gracias|grazie|receipt|invoice|rechnung|kassenbon|\bbon\b|points|cashback|taxable|imponibile|subtotaal|totaal|\bbtw\b|\bimposta\b|\bimposto\b|incluso|pagar|cambio|vuelto|\bresto\b)""",
+        """(?i)(t[o0]tal|subtotal|sub\s+total|summe|gesamt|zwischensumme|\bvat\b|\btax\b|mwst|mehrwertsteuer|\bgst\b|\bcgst\b|\bsgst\b|\bigst\b|umsatzsteuer|impuesto|\btaxes\b|\btva\b|\biva\b|\bmoms\b|\bust\b|\bchange\b|\bcash\b|\bbar\b|\bcard\b|\bvisa\b|mastercard|\bamex\b|\bbalance\b|tendered|\btender\b|\bpaid\b|bezahlt|r[üu]ckgeld|wechselgeld|rounding|rundung|\btip\b|gegeben|payment|zahlung|kartenzahlung|amount\s+due|to\s+pay|netto|brutto|saldo|thank|danke|merci|gracias|grazie|receipt|invoice|rechnung|kassenbon|\bbon\b|points|cashback|taxable|imponibile|subtotaal|totaal|\bbtw\b|\bimposta\b|\bimposto\b|incluso|pagar|cambio|vuelto|\bresto\b)""",
     )
 
     /** Words that say a row at the head of a receipt is not the shop's name. */

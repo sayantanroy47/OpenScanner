@@ -19,9 +19,13 @@ private class MemoryPendingDeleteStore : PendingDeleteStore {
     private val value = MutableStateFlow<List<PendingDelete>>(emptyList())
     override val entries: Flow<List<PendingDelete>> get() = value
 
+    /** When true, every write fails the way a full disk does (R14b). */
+    var failWrites = false
+
     override suspend fun read(): List<PendingDelete> = value.value
 
     override suspend fun update(transform: (List<PendingDelete>) -> List<PendingDelete>) {
+        if (failWrites) throw java.io.IOException("no space left on device")
         value.value = transform(value.value)
     }
 }
@@ -165,6 +169,23 @@ class PendingDeletesTest {
         newProcess().settle()
 
         assertThat(rules.committed).containsExactly("r1")
+        assertThat(store.read()).isEmpty()
+    }
+
+    @Test
+    fun `a store write that fails in commit later is logged, not thrown into the app scope`() = runTest {
+        val deletes = newProcess()
+        deletes.schedule("r1", "rule")
+        store.failWrites = true
+
+        // The job runs in backgroundScope: an exception would fail this test. The committer ran, so the thing is deleted.
+        deletes.commitLater("r1", "rule")
+        runCurrent()
+
+        assertThat(rules.committed).containsExactly("r1")
+        // The entry could not be cleared; the next start commits it again, which the committer allows.
+        store.failWrites = false
+        newProcess().settle()
         assertThat(store.read()).isEmpty()
     }
 

@@ -203,6 +203,12 @@ sealed interface AnnotateAction {
     /** Writes the annotations read from an XFDF or FDF file, as one undoable step (FR-ANN-012). Empty when none were read. */
     data class Import(val annotations: List<PdfAnnotation>) : AnnotateAction
 
+    /**
+     * Makes the document hold exactly [annotations], the copy an earlier session kept of the unsaved annotations (A7-011): what the file
+     * has and the copy does not is removed, what differs is put back as the copy has it, and what is missing is added. One undoable step.
+     */
+    data class RestoreKept(val annotations: List<PdfAnnotation>) : AnnotateAction
+
     /** Hands every annotation of the document, read now, to [onReady] (FR-ANN-012): the exchange files are written from it. */
     class Export(val onReady: (List<PdfAnnotation>) -> Unit) : AnnotateAction
 }
@@ -235,6 +241,9 @@ enum class AnnotateMessage {
 
     /** The file held no annotations that could be read (FR-ANN-012). */
     IMPORT_EMPTY,
+
+    /** Some annotations of an import or a restore were not written: a picture or a recording is missing, or the page is not there. */
+    IMPORTED_PARTLY,
 
     /** The annotations were read from the file and written to the document (FR-ANN-012). */
     IMPORTED,

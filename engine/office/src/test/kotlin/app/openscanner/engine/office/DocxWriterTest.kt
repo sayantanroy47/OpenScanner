@@ -290,6 +290,14 @@ class DocxWriterTest {
     }
 
     @Test
+    fun a_picture_on_a_page_of_two_columns_is_no_wider_than_one_column() {
+        // The fixture's first page has two columns and a figure 0.4 of the page wide (238 pt); a column is (595 - 144 - 36) / 2 pt.
+        val extent = Fixtures.elements(body(), "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing", "extent").single()
+        val column = ((595f - 144f - 36f) / 2f * 12700).toLong()
+        assertThat(extent.getAttribute("cx").toLong()).isAtMost(column)
+    }
+
+    @Test
     fun the_picture_is_the_same_bytes_that_were_given() {
         val expected = Fixtures.document().pages[0].pictures.values.single().png
         assertThat(parts.getValue("word/media/image1.png")).isEqualTo(expected)

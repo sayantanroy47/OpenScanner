@@ -124,4 +124,21 @@ class IdentifiersTest {
         assertThat(CorrespondentKey.of("Ltd")).isEqualTo("ltd")
         assertThat(CorrespondentKey.of("...")).isEmpty()
     }
+
+    @Test
+    fun `dotted legal forms match the plain form`() {
+        assertThat(CorrespondentKey.of("Acme S.A.S.")).isEqualTo(CorrespondentKey.of("Acme SAS"))
+        assertThat(CorrespondentKey.of("Acme S.A.S.")).isEqualTo("acme")
+        assertThat(CorrespondentKey.of("Fiat S.p.A.")).isEqualTo("fiat")
+    }
+
+    @Test
+    fun `diacritics are folded, and the key an earlier build stored is still known`() {
+        assertThat(CorrespondentKey.of("Müller GmbH")).isEqualTo(CorrespondentKey.of("Muller GmbH"))
+        assertThat(CorrespondentKey.of("Müller GmbH")).isEqualTo("muller")
+        assertThat(CorrespondentKey.of("Straße AG")).isEqualTo("strasse")
+        // Rows written before the fold carry the unfolded key; the repository looks them up with legacyOf.
+        assertThat(CorrespondentKey.legacyOf("Müller GmbH")).isEqualTo("müller")
+        assertThat(CorrespondentKey.legacyOf("S.A.S.")).isEqualTo("s a s")
+    }
 }

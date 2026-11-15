@@ -2,8 +2,8 @@
 package app.openscanner.core.data.storage
 
 import app.openscanner.core.common.AppDispatchers
-import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.data.writeResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.model.DocumentId
@@ -58,11 +58,11 @@ class StorageRepository(
 
     /** Deletes every document's render cache. Returns the bytes freed. */
     suspend fun clearRenders(): OsResult<Long> = withContext(dispatchers.io) {
-        runCatching {
+        writeResult("error_storage_clear") {
             fileStore.documentDirectories().fold(0L) { freed, dir ->
                 freed + fileStore.clearRenders(DocumentId(dir.name))
             }
-        }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_storage_clear", it)) })
+        }
     }
 
     /**
@@ -70,8 +70,7 @@ class StorageRepository(
      * the last couple of minutes). Returns the bytes actually freed, as [FileStore.clearExportCache] measured them.
      */
     suspend fun clearExports(): OsResult<Long> = withContext(dispatchers.io) {
-        runCatching { fileStore.clearExportCache() }
-            .fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_storage_clear", it)) })
+        writeResult("error_storage_clear") { fileStore.clearExportCache() }
     }
 
     companion object {

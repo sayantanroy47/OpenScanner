@@ -24,6 +24,9 @@ internal class FakeCameraFacade(
     private val fails: Boolean = false,
     var stillToReturn: CapturedStill? = null,
 ) : CameraFacade {
+    /** When set, every picture waits for it before it is delivered: a shot held in flight, as a slow camera and save hold it. */
+    var pictureHold: CompletableDeferred<Unit>? = null
+
     var pool: LumaPool? = null
         private set
     var listener: ((LumaImage) -> Unit)? = null
@@ -57,6 +60,7 @@ internal class FakeCameraFacade(
     override suspend fun takePicture(refocus: Boolean, refocusAt: Point?, onImage: (CapturedStill) -> Unit): CaptureResult {
         lastRefocus = refocus
         lastRefocusAt = refocusAt
+        pictureHold?.await()
         val still = stillToReturn ?: return CaptureResult.Failed("camera_not_started")
         onImage(still)
         return CaptureResult.Saved

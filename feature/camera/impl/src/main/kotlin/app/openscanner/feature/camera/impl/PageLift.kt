@@ -135,7 +135,7 @@ internal fun PageLift(
 
 /** How wide the lifted sheet is, as a share of the screen, and its height for its width (A-series paper). */
 private const val SHEET_WIDTH = 0.62f
-private const val SHEET_ASPECT = 1.36f
+private const val SHEET_ASPECT = 1.4142f
 
 /** The page starts tipped back like paper on a desk seen at an angle. */
 private const val START_TILT = 24f

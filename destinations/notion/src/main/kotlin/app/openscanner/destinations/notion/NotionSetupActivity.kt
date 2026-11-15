@@ -58,7 +58,9 @@ class NotionSetupActivity : ComponentActivity() {
 
 @Composable
 internal fun NotionSetupScreen(vault: SecretVault, onDone: () -> Unit) {
-    var token by rememberSaveable { mutableStateOf("") }
+    // The token is a secret: it is held in plain remember, not in the saved-state bundle, so a rotation or a reclaimed process
+    // does not leave it in the activity's saved state. The person types it again if the screen is recreated.
+    var token by remember { mutableStateOf("") }
     var page by rememberSaveable { mutableStateOf("") }
     var pageRejected by rememberSaveable { mutableStateOf(false) }
     val lastError = remember { vault.read(NotionVaultNames.LAST_ERROR) }

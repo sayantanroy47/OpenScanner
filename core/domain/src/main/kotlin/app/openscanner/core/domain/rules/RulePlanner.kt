@@ -83,6 +83,8 @@ data class PlanContext(
     val destinations: Set<String> = emptySet(),
     val takenTitles: List<String> = emptyList(),
     val locale: Locale = Locale.getDefault(),
+    /** The tags that exist, when the engine read them; null when not read, and every tag is then planned as existing. */
+    val liveTags: Set<TagId>? = null,
 )
 
 /**
@@ -159,7 +161,9 @@ object RulePlanner {
         }
 
         is RuleAction.AddTags -> {
-            val missing = action.tags.distinct().filter { it !in facts.tags }
+            // A tag deleted since the rule was saved is not planned, so the dry run and the log do not say it was added (R13a-011).
+            val live = context.liveTags
+            val missing = action.tags.distinct().filter { it !in facts.tags && (live == null || it in live) }
             if (missing.isEmpty()) PlannedStep.Unchanged(action) else PlannedStep.AddTags(missing)
         }
 

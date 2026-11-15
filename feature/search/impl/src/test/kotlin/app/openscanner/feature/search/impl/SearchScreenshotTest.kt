@@ -356,6 +356,29 @@ class SearchScreenshotTest(
             docIds: List<String>,
         ): List<ScanHitRow> = emptyList()
 
+        // The spelled queries behind SearchDao's two defaults (R14c-001); this fake answers the defaults itself.
+        override suspend fun searchSubstringSpelled(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+            v1: String,
+            v2: String,
+            v3: String,
+            v4: String,
+        ): List<ScanHitRow> = searchSubstring(match, v1, limit, filtered, docIds)
+
+        override suspend fun scanShortSpelled(
+            v1: String,
+            v2: String,
+            v3: String,
+            v4: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = scanShort(v1, scanned, limit, filtered, docIds)
+
         override suspend fun scanShort(
             query: String,
             scanned: Int,

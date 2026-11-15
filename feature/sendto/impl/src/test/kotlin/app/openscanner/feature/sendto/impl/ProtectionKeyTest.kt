@@ -4,6 +4,7 @@ package app.openscanner.feature.sendto.impl
 import app.openscanner.core.domain.pdf.PdfPasswords
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,6 +35,16 @@ class ProtectionKeyTest {
 
         assertEquals(32, key.size)
         assertArrayEquals(key, file.readBytes())
+    }
+
+    @Test
+    fun `the key is written in one step, leaving no temporary file beside it`() {
+        val file = File(temp.root, ProtectionKey.FILE)
+
+        val key = ProtectionKey.load(file)
+
+        assertArrayEquals(key, file.readBytes())
+        assertFalse(File(file.path + ".tmp").exists())
     }
 
     @Test

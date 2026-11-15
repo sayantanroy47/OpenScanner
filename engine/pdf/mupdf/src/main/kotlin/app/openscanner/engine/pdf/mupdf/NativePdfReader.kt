@@ -46,9 +46,9 @@ internal object NativePdfReader {
 
     /**
      * Page [index] drawn at [dpi] (the long side capped at [maxEdge] pixels) as a JPEG of [quality]: `[byte[], width, height]`,
-     * or an empty array when the page cannot be drawn.
+     * or an empty array when the page cannot be drawn or the draw was stopped through [cookie] ([newCookie]; 0 for none).
      */
-    @JvmStatic external fun renderJpeg(handle: Long, index: Int, dpi: Int, maxEdge: Int, quality: Int): Array<Any?>
+    @JvmStatic external fun renderJpeg(handle: Long, index: Int, dpi: Int, maxEdge: Int, quality: Int, cookie: Long): Array<Any?>
 
     /**
      * Every file in the document's `EmbeddedFiles` tree, flattened in threes: the name (`String`), the media type (`String`, empty
@@ -58,9 +58,10 @@ internal object NativePdfReader {
 
     /**
      * Page [index] drawn at [dpi] as raw 8-bit RGB, three bytes a pixel, with the long side capped at [maxEdge] pixels (0 for no
-     * cap): `[byte[], width, height]`, or an empty array when the page cannot be drawn. No lossy step is taken.
+     * cap): `[byte[], width, height]`, or an empty array when the page cannot be drawn or the draw was stopped through [cookie]
+     * ([newCookie]; 0 for none). No lossy step is taken.
      */
-    @JvmStatic external fun renderRgb(handle: Long, index: Int, dpi: Int, maxEdge: Int): Array<Any?>
+    @JvmStatic external fun renderRgb(handle: Long, index: Int, dpi: Int, maxEdge: Int, cookie: Long): Array<Any?>
 
     /** True when the document cannot be read until a password is given (the viewer says so; it does not ask yet). */
     @JvmStatic external fun needsPassword(handle: Long): Boolean
@@ -84,6 +85,9 @@ internal object NativePdfReader {
     @JvmStatic external fun displayList(handle: Long, index: Int): Long
 
     @JvmStatic external fun dropDisplayList(handle: Long, list: Long)
+
+    /** About how many bytes display list [list] holds (its paths, text and the images it keeps alive); 0 when it cannot be measured. */
+    @JvmStatic external fun displayListBytes(handle: Long, list: Long): Long
 
     /** A cancellation cookie for [renderTile]; free it with [freeCookie]. */
     @JvmStatic external fun newCookie(): Long
@@ -126,6 +130,19 @@ internal object NativePdfReader {
 
     /** The bytes of embedded file [index], or null when they cannot be read. */
     @JvmStatic external fun attachmentBytes(handle: Long, index: Int): ByteArray?
+
+    /**
+     * The files of the EmbeddedFiles tree without their bytes, four objects a file: its name (String), its media type (String, empty when
+     * the stream has none), its size (Long, -1 when the file does not say) and its index (Int), which [attachmentBytes] takes. An entry with
+     * no file stream is left out. Empty when the document carries no files (R05-014).
+     */
+    @JvmStatic external fun embeddedFileInfo(handle: Long): Array<Any?>
+
+    /**
+     * [displayList] recorded under [cookie], so [abortCookie] stops the recording part-way (R05-013). Returns 0 when the page cannot be read
+     * or the recording was stopped; a 0 is never a list and must not be cached. A 0 cookie records without one, as [displayList] does.
+     */
+    @JvmStatic external fun displayListCancellable(handle: Long, index: Int, cookie: Long): Long
 
     /** The font dictionaries: three objects a font, its base name, its subtype and whether its program is embedded. */
     @JvmStatic external fun fonts(handle: Long): Array<Any?>

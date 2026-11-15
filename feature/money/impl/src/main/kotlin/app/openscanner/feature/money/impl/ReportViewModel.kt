@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.money.impl
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.data.money.ExpenseRepository
@@ -49,14 +50,32 @@ data class ReportUiState(
 class ReportViewModel(
     private val expenses: ExpenseRepository,
     private val actions: MoneyUseCases,
+    /**
+     * The screen's saved state: the period, the categories and the receipts switch are kept in it on each change and read back here, so a
+     * process death does not reset the report the person chose (R11c-005).
+     */
+    private val handle: SavedStateHandle,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
-    private val period = MutableStateFlow(MoneyPeriod.THIS_MONTH)
-    private val selected = MutableStateFlow<Set<ExpenseCategoryId>>(emptySet())
-    private val receipts = MutableStateFlow(false)
+    private val period = MutableStateFlow(restoredPeriod())
+    private val selected = MutableStateFlow(restoredCategories())
+    private val receipts = MutableStateFlow(handle.get<Boolean>(KEY_RECEIPTS) == true)
     private val exported = MutableStateFlow<ExportedReport?>(null)
     private val exporting = MutableStateFlow(false)
     private val exportFailed = MutableStateFlow(false)
+
+    /**
+     * Counts each change to what the report shows. An export that finishes after a change was made is written for the report as it was,
+     * so it is not offered for the one on the screen now (R11c-002).
+     */
+    private var shownVersion = 0
+
+    /** The period the handle holds, or this month when it holds none or a name this build does not know. */
+    private fun restoredPeriod(): MoneyPeriod =
+        handle.get<String>(KEY_PERIOD)?.let { name -> MoneyPeriod.entries.firstOrNull { it.name == name } } ?: MoneyPeriod.THIS_MONTH
+
+    private fun restoredCategories(): Set<ExpenseCategoryId> =
+        handle.get<List<String>>(KEY_CATEGORIES)?.map { ExpenseCategoryId(it) }?.toSet() ?: emptySet()
 
     private fun entriesOf(p: MoneyPeriod): Flow<List<ExpenseEntry>> {
         val range = p.range(today())
@@ -96,25 +115,40 @@ class ReportViewModel(
         initialValue = ReportUiState(),
     )
 
+    /** Forgets the last export: what the screen shows has changed, so the file written for the old report is no longer offered. */
+    private fun reportChanged() {
+        shownVersion++
+        exported.value = null
+    }
+
     fun pickPeriod(choice: MoneyPeriod) {
         period.value = choice
-        exported.value = null
+        handle[KEY_PERIOD] = choice.name
+        reportChanged()
     }
 
     /** Adds the category to the report's limit, or removes it. An empty set is the whole ledger. */
     fun toggleCategory(id: ExpenseCategoryId) {
         selected.value = if (id in selected.value) selected.value - id else selected.value + id
-        exported.value = null
+        saveCategories()
+        reportChanged()
     }
 
     fun clearCategories() {
         selected.value = emptySet()
+        saveCategories()
+        reportChanged()
+    }
+
+    private fun saveCategories() {
+        handle[KEY_CATEGORIES] = ArrayList(selected.value.map { it.value })
     }
 
     /** Chooses whether a PDF export carries the receipts as an appendix. */
     fun setIncludeReceipts(include: Boolean) {
         receipts.value = include
-        exported.value = null
+        handle[KEY_RECEIPTS] = include
+        reportChanged()
     }
 
     /**
@@ -136,6 +170,7 @@ class ReportViewModel(
         }
         exporting.value = true
         exportFailed.value = false
+        val version = shownVersion
         // A writer that throws (a full disk, a PDF that will not build) is a failed export the screen names, not an app that ends (A12d-005).
         launchGuarded("the report export failed", onFailure = { exporting.value = false; exportFailed.value = true }) {
             val result = actions.writeReport(
@@ -149,7 +184,8 @@ class ReportViewModel(
             )
             exporting.value = false
             result.fold(
-                onSuccess = { path -> exported.value = ExportedReport(path, format) },
+                // A file written for a report the person has since changed is not offered (R11c-002).
+                onSuccess = { path -> if (version == shownVersion) exported.value = ExportedReport(path, format) },
                 onFailure = { exportFailed.value = true },
             )
         }
@@ -163,7 +199,12 @@ class ReportViewModel(
         val receipts: Boolean,
     )
 
-    private companion object {
-        const val STOP_TIMEOUT_MS: Long = 5_000
+    companion object {
+        /** The keys the report's choices are kept under in its saved-state handle. */
+        internal const val KEY_PERIOD: String = "report.period"
+        internal const val KEY_CATEGORIES: String = "report.categories"
+        internal const val KEY_RECEIPTS: String = "report.receipts"
+
+        private const val STOP_TIMEOUT_MS: Long = 5_000
     }
 }

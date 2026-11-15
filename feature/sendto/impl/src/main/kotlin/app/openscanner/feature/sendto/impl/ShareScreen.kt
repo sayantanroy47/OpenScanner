@@ -57,6 +57,7 @@ import app.openscanner.core.designsystem.theme.tabular
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPresets
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.domain.pii.PiiFinding
 import app.openscanner.core.domain.pii.PiiKind
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PaperPreset
@@ -286,41 +287,12 @@ internal fun ShareSafeSection(
     val findings = state.piiFindings
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         if (state.shareSafeOffered) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(OsTheme.colors.surface)
-                    .padding(16.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.os_feature_sendto_impl_share_safe_title),
-                    color = OsTheme.colors.ink,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = pluralStringResource(
-                        R.plurals.os_feature_sendto_impl_share_safe_found,
-                        findings.size,
-                        findings.size,
-                    ),
-                    color = OsTheme.colors.inkMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    OsPrimaryButton(
-                        text = stringResource(R.string.os_feature_sendto_impl_share_safe_masked_action),
-                        onClick = onUseMasked,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    OsSecondaryButton(
-                        text = stringResource(R.string.os_feature_sendto_impl_share_safe_original_action),
-                        onClick = onUseOriginal,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+            ShareSafeOffer(
+                findings = findings,
+                title = stringResource(R.string.os_feature_sendto_impl_share_safe_title),
+                onUseMasked = onUseMasked,
+                onUseOriginal = onUseOriginal,
+            )
         } else if (state.maskedCopy) {
             Text(
                 text = stringResource(R.string.os_feature_sendto_impl_share_safe_masked_note),
@@ -328,12 +300,22 @@ internal fun ShareSafeSection(
                 style = MaterialTheme.typography.bodySmall,
             )
             findings.forEach { finding ->
+                // A value whose place on the page was not read cannot be painted over: the row says so and is never shown as hidden
+                // (R08a-016). One with only some of its boxes can be hidden in part, and says that.
+                val nothingToPaint = finding.unmaskable && finding.regions.isEmpty()
+                val ending = finding.last4.takeIf { it.isNotEmpty() }
+                    ?.let { stringResource(R.string.os_feature_sendto_impl_share_safe_ending, it) }
+                val caveat = when {
+                    nothingToPaint -> stringResource(R.string.os_feature_sendto_impl_share_safe_unmaskable)
+                    finding.unmaskable -> stringResource(R.string.os_feature_sendto_impl_share_safe_partly)
+                    else -> null
+                }
                 OsSwitchRow(
                     title = stringResource(piiKindLabel(finding.kind)),
-                    subtitle = finding.last4.takeIf { it.isNotEmpty() }
-                        ?.let { stringResource(R.string.os_feature_sendto_impl_share_safe_ending, it) },
-                    checked = finding.id in state.maskedIds,
+                    subtitle = listOfNotNull(ending, caveat).joinToString(". ").takeIf { it.isNotEmpty() },
+                    checked = !nothingToPaint && finding.id in state.maskedIds,
                     onCheckedChange = { onToggle(finding.id) },
+                    enabled = !nothingToPaint,
                 )
             }
             OsTextButton(
@@ -353,6 +335,65 @@ internal fun ShareSafeSection(
             checked = state.shareSafeCheck,
             onCheckedChange = onCheck,
         )
+    }
+}
+
+/**
+ * The offer (FR-SND-018): each finding on its page with its last digits, and the choice that answers it. The numbers themselves are never
+ * shown. [onUseMasked] is null where a masked copy cannot be made (a saved place is sent as it is), and then only the original is offered.
+ */
+@Composable
+internal fun ShareSafeOffer(
+    findings: List<PiiFinding>,
+    title: String,
+    onUseMasked: (() -> Unit)?,
+    onUseOriginal: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(OsTheme.colors.surface)
+            .padding(16.dp),
+    ) {
+        Text(
+            text = title,
+            color = OsTheme.colors.ink,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = pluralStringResource(R.plurals.os_feature_sendto_impl_share_safe_found, findings.size, findings.size),
+            color = OsTheme.colors.inkMuted,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        findings.forEach { finding ->
+            val ending = finding.last4.takeIf { it.isNotEmpty() }
+                ?.let { stringResource(R.string.os_feature_sendto_impl_share_safe_ending, it) }
+            val kind = listOfNotNull(stringResource(piiKindLabel(finding.kind)), ending).joinToString(", ")
+            Text(
+                text = stringResource(R.string.os_feature_sendto_impl_share_safe_finding, kind, finding.pageIndex + 1),
+                color = OsTheme.colors.ink,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        // One under the other, each the card's width. Side by side on a phone, "Share a masked copy" broke over three lines into a
+        // button twice the height of the one beside it (round 4).
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            if (onUseMasked != null) {
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_sendto_impl_share_safe_masked_action),
+                    onClick = onUseMasked,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            OsSecondaryButton(
+                text = stringResource(R.string.os_feature_sendto_impl_share_safe_original_action),
+                onClick = onUseOriginal,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

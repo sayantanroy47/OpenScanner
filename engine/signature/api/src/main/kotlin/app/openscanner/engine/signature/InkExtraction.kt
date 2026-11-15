@@ -59,6 +59,13 @@ object InkExtraction {
     /** The alpha of a pixel that is solid ink, not an edge. */
     private const val SOLID_ALPHA = 255
 
+    /** A horizontal run is an underline of the ink when ink lies within this many rule thicknesses above it (R11a-007). */
+    private const val UNDERLINE_WINDOW_STROKES = 3
+
+    /** An underline may run past the ink's own width by this much: at least 8 px, or an eighth of the ink's width. */
+    private const val MIN_UNDERLINE_MARGIN_PX = 8
+    private const val UNDERLINE_MARGIN_DIVISOR = 8
+
     fun extract(source: SignatureBitmap, options: InkOptions = InkOptions()): SignatureBitmap {
         val width = source.width
         val height = source.height
@@ -177,6 +184,8 @@ object InkExtraction {
         val maxThickness = max(MAX_RULE_THICKNESS_MIN, min(width, height) / MAX_RULE_THICKNESS_DIVISOR)
 
         val horizontal = BooleanArray(width * height)
+        // Each horizontal run as (row, first column, column after the last), for the underline test below.
+        val horizontalRuns = ArrayList<IntArray>()
         for (y in 0 until height) {
             var x = 0
             while (x < width) {
@@ -188,6 +197,7 @@ object InkExtraction {
                 while (x < width && seed[y * width + x]) x++
                 if (x - start >= minHorizontal) {
                     for (xi in start until x) horizontal[y * width + xi] = true
+                    horizontalRuns += intArrayOf(y, start, x)
                 }
             }
         }
@@ -210,12 +220,33 @@ object InkExtraction {
         // Each pixel's run across the picture is measured once for the whole picture, not walked again for every candidate pixel.
         val acrossVertically = runLengths(seed, width, height, vertical = true)
         val acrossHorizontally = runLengths(seed, width, height, vertical = false)
-        val rule = BooleanArray(width * height)
-        for (i in rule.indices) {
-            // A horizontal candidate is a rule when it is thin across the picture; a vertical one when it is thin across.
-            if (horizontal[i] && acrossVertically[i].toInt() <= maxThickness) rule[i] = true
-            if (vertical[i] && acrossHorizontally[i].toInt() <= maxThickness) rule[i] = true
+        // A horizontal candidate is a rule when it is thin across the picture; a vertical one when it is thin across.
+        val thinHorizontal = BooleanArray(width * height) { horizontal[it] && acrossVertically[it].toInt() <= maxThickness }
+        val thinVertical = BooleanArray(width * height) { vertical[it] && acrossHorizontally[it].toInt() <= maxThickness }
+        // The signature's own ink is every seed pixel that is not a thin candidate. A thin horizontal run that the ink above it spans is an
+        // underline, not a rule: it is kept. The ink's width is what the run is measured against, so a form's rule that runs far past the
+        // signature is still removed.
+        val ink = BooleanArray(width * height) { seed[it] && !thinHorizontal[it] && !thinVertical[it] }
+        var inkLeft = width
+        var inkRight = -1
+        for (i in ink.indices) {
+            if (!ink[i]) continue
+            val x = i % width
+            if (x < inkLeft) inkLeft = x
+            if (x > inkRight) inkRight = x
         }
+        val inkWidth = if (inkRight < 0) 0 else inkRight - inkLeft + 1
+        val reach = inkWidth + max(MIN_UNDERLINE_MARGIN_PX, inkWidth / UNDERLINE_MARGIN_DIVISOR)
+        val window = UNDERLINE_WINDOW_STROKES * maxThickness
+        for (run in horizontalRuns) {
+            val y = run[0]
+            val start = run[1]
+            val end = run[2]
+            if (end - start > reach) continue
+            if (!inkAbove(ink, width, y, start, end, window)) continue
+            for (x in start until end) thinHorizontal[y * width + x] = false
+        }
+        val rule = BooleanArray(width * height) { thinHorizontal[it] || thinVertical[it] }
         // The light pixels next to a rule go with it, so the rule leaves no grey edge behind.
         val halo = rule.copyOf()
         for (y in 0 until height) {
@@ -231,6 +262,14 @@ object InkExtraction {
             }
         }
         return halo
+    }
+
+    /** True when an ink pixel lies in the [window] rows above the run on row [y] that spans columns [start] until [end]. */
+    private fun inkAbove(ink: BooleanArray, width: Int, y: Int, start: Int, end: Int, window: Int): Boolean {
+        for (row in max(0, y - window) until y) {
+            for (x in start until end) if (ink[row * width + x]) return true
+        }
+        return false
     }
 
     /**

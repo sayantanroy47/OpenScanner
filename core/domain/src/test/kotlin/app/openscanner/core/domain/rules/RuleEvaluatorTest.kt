@@ -67,6 +67,20 @@ class RuleEvaluatorTest {
     }
 
     @Test
+    fun `text matching ignores diacritics, so a term without accents finds an accented word, decomposed or not`() {
+        val german = receipt.copy(text = "Rechnung Müller GmbH\nGesamtbetrag 40,00 EUR")
+        assertThat(RuleEvaluator.evaluate(RuleCondition.TextContains(terms = "muller"), german)).isEqualTo(Verdict.MATCH)
+        assertThat(RuleEvaluator.evaluate(RuleCondition.TextContains(matcher = TextMatcher.EXACT_PHRASE, terms = "Müller GmbH"), german))
+            .isEqualTo(Verdict.MATCH)
+        // The same word with the umlaut written as a separate combining mark, as some OCR engines return it.
+        val decomposed = receipt.copy(text = "Müller")
+        assertThat(RuleEvaluator.evaluate(RuleCondition.TextContains(terms = "muller"), decomposed)).isEqualTo(Verdict.MATCH)
+        val cafe = receipt.copy(text = "Café Lumière")
+        assertThat(RuleEvaluator.evaluate(RuleCondition.TextContains(terms = "cafe"), cafe)).isEqualTo(Verdict.MATCH)
+        assertThat(RuleEvaluator.evaluate(RuleCondition.TextContains(terms = "lumiere"), cafe)).isEqualTo(Verdict.MATCH)
+    }
+
+    @Test
     fun `all words needs every term`() {
         val all = RuleCondition.TextContains(matcher = TextMatcher.ALL_WORDS, terms = "croma, total")
         val one = RuleCondition.TextContains(matcher = TextMatcher.ALL_WORDS, terms = "croma, bakery")

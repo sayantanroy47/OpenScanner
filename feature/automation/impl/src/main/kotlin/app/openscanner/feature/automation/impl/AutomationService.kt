@@ -222,11 +222,19 @@ class AutomationService(
             answer(request.replyPackage, failed(command, request, ERROR_LOCKED), current)
             return
         }
-        when (command) {
-            is AutomationCommand.Export -> queueExport(command, request, current)
-            is AutomationCommand.Upload -> runUpload(command, request, current)
-            is AutomationCommand.Query -> runQuery(command, request, current)
-            is AutomationCommand.Scan -> Unit
+        try {
+            when (command) {
+                is AutomationCommand.Export -> queueExport(command, request, current)
+                is AutomationCommand.Upload -> runUpload(command, request, current)
+                is AutomationCommand.Query -> runQuery(command, request, current)
+                is AutomationCommand.Scan -> Unit
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // The app that asked waits for a RESULT: a step that throws is answered as a failure, then logged as before.
+            answer(request.replyPackage, failed(command, request, ERROR_FAILED), current)
+            throw failure
         }
     }
 
@@ -252,7 +260,15 @@ class AutomationService(
                 answer(request.replyPackage, failed(command, request, ERROR_LOCKED), current)
                 return@withContext
             }
-            runExport(command, request, current)
+            try {
+                runExport(command, request, current)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // A queued export that throws is answered as a failure here, since nothing else answers the app that asked.
+                answer(request.replyPackage, failed(command, request, ERROR_FAILED), current)
+                throw failure
+            }
         }
     }
 

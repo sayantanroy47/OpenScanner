@@ -823,6 +823,7 @@ internal fun AnnotateMessageBar(
             AnnotateMessage.SOME_KEPT -> ViewerR.string.os_feature_viewer_impl_annotate_message_some_kept
             AnnotateMessage.IMPORT_EMPTY -> ViewerR.string.os_feature_viewer_impl_annotate_message_import_empty
             AnnotateMessage.IMPORTED -> ViewerR.string.os_feature_viewer_impl_annotate_message_imported
+            AnnotateMessage.IMPORTED_PARTLY -> ViewerR.string.os_feature_viewer_impl_annotate_message_imported_partly
             AnnotateMessage.FLATTENED -> ViewerR.string.os_feature_viewer_impl_annotate_message_flattened
             AnnotateMessage.FLATTEN_REFUSED -> ViewerR.string.os_feature_viewer_impl_annotate_message_flatten_refused
             AnnotateMessage.VOICE_EMPTY -> ViewerR.string.os_feature_viewer_impl_annotate_message_voice_empty

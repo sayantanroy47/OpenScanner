@@ -115,6 +115,9 @@ class PdfViewerViewModel(
         /** Pages whose size is read before the layout is updated, so a long document does not relayout on every page. */
         private const val SIZE_BATCH = 16
 
+        /** Trim boxes published together as the pages are scanned for them (R07b-011). */
+        private const val TRIM_BATCH = 16
+
         /** Search hits published to the screen together: a long search with many hits does not copy its list for every hit. */
         private const val SEARCH_BATCH = 32
 
@@ -194,6 +197,9 @@ class PdfViewerViewModel(
     private var thumbnails: IntRange? = null
     private var searchJob: Job? = null
     private var trimJob: Job? = null
+
+    /** How many pages from the start have their trim box decided by the current trim (R07b-011). */
+    private var trimScanned = 0
     private var saveJob: Job? = null
     /** Copies the annotate session's state into the screen's state; cancelled when the session is dropped. */
     private var annotateJob: Job? = null
@@ -227,6 +233,8 @@ class PdfViewerViewModel(
 
     init {
         viewModelScope.launch { opening.withLock { open() } }
+        // The public suffix list is parsed before the first link is checked, not on the main thread then (R14a-020).
+        viewModelScope.launch { withContext(dispatchers.default) { LinkAddress.warm() } }
         // A signature finalised over this library document replaces its file: the pages are read again from the new one (M3 3.4).
         (source as? ViewerSource.Library)?.documentId?.let { id ->
             viewModelScope.launch { library.fileChanges(id).collect { reopen() } }
@@ -284,6 +292,12 @@ class PdfViewerViewModel(
                     fillWanted = action.action.on
                 }
             }
+            is PdfViewerAction.LeaveFillSign -> leaveFillSign(action.done)
+            is PdfViewerAction.FillSaveAgain -> saveFillAgain(action.done)
+            is PdfViewerAction.LeaveFillWithoutSaving -> leaveFillWithoutSaving(action.done)
+            is PdfViewerAction.ShowFillLeave -> mutable.update { it.copy(fillLeaveOpen = action.show) }
+            PdfViewerAction.FillSaveOnStop -> saveFillOnStop()
+            PdfViewerAction.DismissFillNotice -> mutable.update { it.copy(fillNotice = null) }
             is PdfViewerAction.Loupe -> loupe(action.request)
             PdfViewerAction.LoupeEnd -> endLoupe()
             is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
@@ -345,6 +359,7 @@ class PdfViewerViewModel(
     private fun computeTrimBoxes() {
         val doc = document ?: return
         trimJob?.cancel()
+        trimScanned = 0
         trimJob = viewModelScope.launch {
             val boxes = HashMap<Int, PdfRect>()
             for (page in 0 until doc.pageCount) {
@@ -352,13 +367,18 @@ class PdfViewerViewModel(
                 // page runs off the main thread, so the screen keeps drawing while the boxes are found.
                 ensureActive()
                 withContext(dispatchers.default) { doc.trimBoxOf(page) }?.let { boxes[page] = it }
+                // The boxes are published in batches as the pages are scanned, so the pages already scanned are trimmed at once and a
+                // place waiting for them can be put back (R07b-011). A batch is published only when the scan is not cancelled.
+                val last = page == doc.pageCount - 1
+                if ((page + 1) % TRIM_BATCH == 0 || last) {
+                    ensureActive()
+                    trimScanned = page + 1
+                    mutable.update { it.copy(trimBoxes = HashMap(boxes)) }
+                    renderer?.reset()
+                    relayout()
+                }
             }
-            ensureActive()
-            // The job is finished before the relayout, so a place waiting for the boxes can be put back by that relayout.
             trimJob = null
-            mutable.update { it.copy(trimBoxes = boxes) }
-            renderer?.reset()
-            relayout()
         }
     }
 
@@ -441,7 +461,8 @@ class PdfViewerViewModel(
         // A remembered password is tried first, silently; one that no longer opens the file is forgotten, and the person is asked.
         val remembered = library.rememberedPassword(source.passwordKey)
         var failure = attempt(remembered)
-        if (remembered != null && failure != null) {
+        // Only a password the file refused is forgotten: a file that cannot be read for another reason keeps the password it was opened with.
+        if (remembered != null && (failure == PdfOpenFailure.PASSWORD_REQUIRED || failure == PdfOpenFailure.WRONG_PASSWORD)) {
             library.forgetPassword(source.passwordKey)
             failure = attempt(null)
         }
@@ -607,6 +628,11 @@ class PdfViewerViewModel(
                     renderer?.forgetPage(page)
                     refreshTiles()
                 },
+                // A flatten the file refused: the document holds the baked pages, so it is read again from the file (R07b-013).
+                onFlattenRefused = {
+                    mutable.update { it.copy(fillNotice = FillNotice.FLATTEN_REFUSED) }
+                    viewModelScope.launch { reopen() }
+                },
             )
             fillSession = session
             session.start()
@@ -672,11 +698,13 @@ class PdfViewerViewModel(
         annotateJob?.cancel()
         annotateJob = null
         annotations = null
-        // The Fill & Sign session is finished, as leaving it does: its draft is committed before the document it reads is closed.
+        // The Fill & Sign session is dropped without saving, as the annotation session is: the file changed, so the document held here is
+        // not the file any more, and saving it would put the old pages back over the new file. Unsaved work is said to be discarded.
         // The session stays in place until the new one replaces it, so the mode it was in carries over.
-        withContext(NonCancellable) {
-            if (fillSession?.finish() == false) OsLog.e("PdfViewer", "form values were not saved before the file was reopened")
+        val unsavedFill = withContext(NonCancellable) {
+            val dropped = fillSession?.abandon() == true
             closing?.close()
+            dropped
         }
         mutableImages.value = emptyMap()
         links.clear()
@@ -694,7 +722,7 @@ class PdfViewerViewModel(
                 pageCount = 0,
                 annotate = AnnotateUi(),
                 pageText = emptyMap(),
-                annotationsDiscarded = it.annotationsDiscarded || discarded,
+                annotationsDiscarded = it.annotationsDiscarded || discarded || unsavedFill,
             )
         }
         if (attempt(openedWith) == null) ready() else open()
@@ -952,7 +980,8 @@ class PdfViewerViewModel(
         if (s.pageCount == 0 || s.viewportWidth <= 0f || s.sizes.size < s.pageCount) return
         // With trim margins the pages are laid out at their content boxes, which are still being found: the place is put back once
         // they are, or the fraction would be taken on the whole sheets and the page would move when the boxes arrive.
-        if (s.trimMargins && trimJob?.isActive == true) return
+        // The place needs the boxes of the pages ahead of it, not of the whole document: it is put back once those are scanned (R07b-011).
+        if (s.trimMargins && trimScanned <= pending.page.coerceIn(0, s.pageCount - 1)) return
         pendingPosition = null
         val zoom = ViewerZoom.clamp(pending.zoom)
         val page = pending.page.coerceIn(0, s.pageCount - 1)
@@ -1003,7 +1032,7 @@ class PdfViewerViewModel(
             OsLog.e("PdfViewer", "annotations could not be encoded for keeping")
             return
         }
-        if (!withContext(dispatchers.io) { recovery.write(key, fileVersionOf(file), xfdf) }) {
+        if (!withContext(dispatchers.io) { recovery.write(key, fileVersionOf(file), xfdf, KeptParts.of(unsaved)) }) {
             OsLog.e("PdfViewer", "annotations could not be kept")
         }
     }
@@ -1051,8 +1080,13 @@ class PdfViewerViewModel(
                 mutable.update { it.copy(annotationsDiscarded = true) }
                 return@launch
             }
+            // The copy is parsed off the main thread: a long copy is a large XML document.
+            // The pictures of stamps and the audio of voice comments are kept beside the XFDF, which cannot carry them.
+            val parts = withContext(dispatchers.io) { recovery.readParts(key, fileVersionOf(file)) }
             val kept = try {
-                XfdfCodec.read(xfdf, ::heightOf)
+                withContext(dispatchers.default) { parts.applyTo(XfdfCodec.read(xfdf, ::heightOf)) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (unreadable: Exception) {
                 emptyList<PdfAnnotation>()
             }
@@ -1063,7 +1097,7 @@ class PdfViewerViewModel(
             }
             // Through the same path as the annotate button, so a Pro tool that is open is closed first.
             annotate(AnnotateAction.Activate(true))
-            session.onAction(AnnotateAction.Import(kept))
+            session.onAction(AnnotateAction.RestoreKept(kept))
         }
     }
 
@@ -1102,6 +1136,75 @@ class PdfViewerViewModel(
                 emptyList<PdfAnnotation>()
             }
             session.onAction(AnnotateAction.Import(read))
+        }
+    }
+
+    /**
+     * Leaves Fill & Sign: the unsaved values are written first, off the main thread. [done] is told whether they were, and the screen leaves
+     * only then; a refused write keeps the screen, with the refusal on it and Save to try again (R07b-012).
+     */
+    private fun leaveFillSign(done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            // A save already refused stays on screen: a second Back asks what to do, with the sheet, rather than trying again or doing nothing.
+            if (mutable.value.fillNotice == FillNotice.NOT_SAVED) {
+                mutable.update { it.copy(fillLeaveOpen = true) }
+                done(false)
+                return@launch
+            }
+            val saved = withContext(dispatchers.io) { fillSession?.saveUnsaved() ?: true }
+            mutable.update { it.copy(fillNotice = if (saved) null else FillNotice.NOT_SAVED) }
+            done(saved)
+        }
+    }
+
+    /** The sheet's Save again: the save is tried once more; the screen leaves only if it goes through, and otherwise the sheet stays (R07b-012). */
+    private fun saveFillAgain(done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val saved = withContext(dispatchers.io) { fillSession?.saveUnsaved() ?: true }
+            mutable.update { it.copy(fillNotice = if (saved) null else FillNotice.NOT_SAVED, fillLeaveOpen = !saved) }
+            done(saved)
+        }
+    }
+
+    /**
+     * The sheet's Leave without saving: the unsaved Fill & Sign values are dropped, and the document is closed here, once, with the
+     * annotation session dropped unsaved too. The form values are already in the open document, so closing it before the screen goes is what
+     * keeps them out of the file: the teardown would otherwise save the document's changes (R07b-012).
+     */
+    private fun leaveFillWithoutSaving(done: () -> Unit) {
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                fillSession?.abandon()
+                annotateJob?.cancel()
+                annotateJob = null
+                annotations = null
+                val closing = document
+                document = null
+                renderer?.close()
+                renderer = null
+                mutableImages.value = emptyMap()
+                closing?.close()
+            }
+            mutable.update { it.copy(fillLeaveOpen = false, fillNotice = null) }
+            done()
+        }
+    }
+
+    /**
+     * The screen stopped: the unsaved Fill & Sign values are written now. A refused write is kept as a notice, until a later write goes
+     * through or the person dismisses it, so it is said again when the screen is opened (R07b-007). Not tied to the screen's lifetime.
+     */
+    private fun saveFillOnStop() {
+        val session = fillSession ?: return
+        viewModelScope.launch {
+            val saved = withContext(dispatchers.io) { session.saveUnsaved() }
+            mutable.update { ui ->
+                when {
+                    !saved -> ui.copy(fillNotice = FillNotice.NOT_SAVED)
+                    ui.fillNotice == FillNotice.NOT_SAVED -> ui.copy(fillNotice = null)
+                    else -> ui
+                }
+            }
         }
     }
 
@@ -1510,14 +1613,11 @@ class PdfViewerViewModel(
         // The point is in the page's own points. A trimmed page is drawn from the corner of its content box, so the box's corner is
         // taken off the point, and the same origin is put back on the tile, as the page renderer does for its tiles.
         val crop = mutable.value.cropOf(request.page)
-        val size = sizeOf(request.page)
         val scale = LoupeRegion.renderScale(request.pixelsPerPoint)
         val region = LoupeRegion.tileFor(
             page = request.page,
             pointX = request.pageX - (crop?.left ?: 0f),
             pointY = request.pageY - (crop?.top ?: 0f),
-            pageWidthPt = size.width,
-            pageHeightPt = size.height,
             pixelsPerPoint = request.pixelsPerPoint,
             diameterPx = request.diameterPx,
         )

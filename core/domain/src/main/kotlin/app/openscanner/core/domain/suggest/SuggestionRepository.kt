@@ -79,6 +79,11 @@ class SuggestionRepository(
         history.byId(changeId)?.let(::toChange)
     }
 
+    /** The history of one document, newest first: the order its changes were made in. */
+    suspend fun changesOf(documentId: DocumentId): List<AiChange> = withContext(dispatchers.io) {
+        history.forDocument(documentId.value).map(::toChange)
+    }
+
     /**
      * The custom-field kinds the person cleared and has not filled since: the latest change to the field that is not undone is a clear
      * the person made. A field cleared this way is not filled again by the pipeline, the same as a rejected suggestion stays rejected

@@ -203,6 +203,15 @@ data class ShareUiState(
     val canExport: Boolean get() = selectedCount > 0 && !busy && !rangeOutside && piiChecked && !shareSafeOffered &&
         (!protectAsked || passwordProblem == null)
 
+    /**
+     * True when a saved place (a queued send) may take the pages now. The queue builds a place's file from its own settings: it cannot
+     * carry a masked copy, this share's password, or wait for the answer to the offer. So a place sends at once only when the check has
+     * read the pages, nothing is waiting for an answer, and no masked copy or password is asked for. Otherwise the place's adjust step
+     * opens, and that step says what to do (A10a-012). The page range and the selection do not reach a place, so they do not gate it.
+     * Save to phone is the one place that can still take a masked or protected copy: the sheet saves the file it built itself (DT6-A6).
+     */
+    val placeCanSend: Boolean get() = piiChecked && !busy && !shareSafeOffered && !maskedCopy && !protectAsked
+
     /** A PDF document is shared as its own file, whole: no page range applies to it. */
     val isPdfDocument: Boolean get() = document?.kind == DocumentKind.PDF
 }
@@ -294,8 +303,19 @@ sealed interface ShareAction {
     data class ExportWithoutPages(val pages: List<Int>) : ShareAction
 }
 
+/** True when changing to [format] drops a masked copy that was hiding something: the offer is then asked again. */
+private fun ShareUiState.unmaskedBy(format: ExportFormat): Boolean =
+    maskedCopy && format !in MASKABLE_FORMATS && piiFindings.isNotEmpty()
+
 /** The formats a masked copy can be: each is a picture or carries one, so a blacked-out region cannot leave its text behind. */
 private val MASKABLE_FORMATS = setOf(ExportFormat.PDF, ExportFormat.JPG, ExportFormat.PNG, ExportFormat.ZIP, ExportFormat.LONG_IMAGE)
+
+/**
+ * Drops the notes that say a share must wait: "choose masked or original" once the person has answered, and "still checking" once the
+ * check has finished. Any other message stays, since it is about something else.
+ */
+private fun ShareUiState.withoutWaitingNote(): ShareUiState =
+    if (messageKey == ShareViewModel.MESSAGE_CHOOSE_FIRST || messageKey == ShareViewModel.MESSAGE_CHECKING) copy(messageKey = null) else this
 
 /**
  * True when a typed page range names a page the document does not have: "50" of a 12-page document, or "0". A range still being typed
@@ -367,7 +387,12 @@ class ShareViewModel(
 
         /** The sheet's words for a one-off password that could not be applied (see [buildNow]). */
         const val MESSAGE_PROTECT_FAILED = "protect_failed"
-        const val MESSAGE_PROTECT_PARTS = "protect_parts"
+
+        /** The sheet asks for the masked or original answer before anything is sent (see [buildNow]). */
+        const val MESSAGE_CHOOSE_FIRST = "share_safe_choose_first"
+
+        /** The pages are still being read for personal numbers, so nothing is sent yet (see [buildNow]). */
+        const val MESSAGE_CHECKING = "share_safe_checking"
 
         /** Below this a scanned page's text breaks up into blocks; above 100 there is nothing. */
         const val MIN_QUALITY = 40
@@ -494,14 +519,14 @@ class ShareViewModel(
         // Read the state after the scan: the person may have turned the check off while it ran, and that choice wins.
         state.update { current ->
             if (!current.shareSafeCheck) {
-                current.copy(piiChecked = true)
+                current.copy(piiChecked = true).withoutWaitingNote()
             } else {
                 current.copy(
                     piiFindings = findings,
                     maskedIds = findings.map { it.id }.toSet(),
                     shareSafeOffered = findings.isNotEmpty() && !current.maskedCopy,
                     piiChecked = true,
-                )
+                ).withoutWaitingNote()
             }
         }
     }
@@ -509,13 +534,16 @@ class ShareViewModel(
     fun onAction(action: ShareAction) {
         when (action) {
             is ShareAction.SetFormat -> {
-                // A text or spreadsheet copy cannot be masked, so choosing one returns the sheet to the original.
-                val masked = state.value.maskedCopy && action.format in MASKABLE_FORMATS
-                state.value = state.value.copy(
+                // A text or spreadsheet copy cannot be masked, so choosing one returns the sheet to the original. The masked copy was
+                // the answer to the offer, so the offer opens again: the numbers never go out in the new format unasked (DT6-A6).
+                val current = state.value
+                val masked = current.maskedCopy && action.format in MASKABLE_FORMATS
+                state.value = current.copy(
                     format = action.format,
                     artifact = null,
                     selectedPresetId = null,
                     maskedCopy = masked,
+                    shareSafeOffered = current.shareSafeOffered || current.unmaskedBy(action.format),
                 )
                 requestRebuild()
             }
@@ -530,12 +558,12 @@ class ShareViewModel(
                     shareSafeOffered = false,
                     artifact = null,
                     selectedPresetId = null,
-                )
+                ).withoutWaitingNote()
                 requestRebuild()
             }
 
             ShareAction.UseOriginal -> {
-                state.value = state.value.copy(maskedCopy = false, shareSafeOffered = false, artifact = null)
+                state.value = state.value.copy(maskedCopy = false, shareSafeOffered = false, artifact = null).withoutWaitingNote()
                 requestRebuild()
             }
 
@@ -568,7 +596,7 @@ class ShareViewModel(
                         // Off means nothing is to be read, so there is nothing for a share to wait for.
                         piiChecked = true,
                         artifact = null,
-                    )
+                    ).withoutWaitingNote()
                     requestRebuild()
                 }
             }
@@ -623,6 +651,7 @@ class ShareViewModel(
                 state.value = state.value.copy(
                     format = spec.format,
                     maskedCopy = state.value.maskedCopy && spec.format in MASKABLE_FORMATS,
+                    shareSafeOffered = state.value.shareSafeOffered || state.value.unmaskedBy(spec.format),
                     pageSize = spec.pageSize,
                     includeTextLayer = spec.includeTextLayer,
                     sizeTargetBytes = spec.maxBytes,
@@ -839,19 +868,32 @@ class ShareViewModel(
      *
      * With "Protect with a password" on (A10b-103) it is the protected copy, written beside the export with the password as its user
      * password and a keyed owner password, exactly as a profile's send protects its PDF. A share that asked for a password and cannot
-     * have one (a problem with the password, a PDF cut into parts, a write that failed) returns null and says why: it never falls
+     * have one (a problem with the password, a part that would not protect, a write that failed) returns null and says why: it never falls
      * back to the open file.
      */
     suspend fun buildNow(): ExportArtifact? {
+        val gate = state.value
+        // Nothing is sent past the check or its offer (A10a-001, A10a-012). The sheet's own buttons wait for both already, but the
+        // hand-off and recent-app routes are reached from rows that do not, so the gate is here, where every send is built.
+        // Each refusal says why.
+        if (!gate.piiChecked) {
+            state.update { it.copy(messageKey = MESSAGE_CHECKING) }
+            return null
+        }
+        if (gate.shareSafeOffered) {
+            state.update { it.copy(messageKey = MESSAGE_CHOOSE_FIRST) }
+            return null
+        }
+        // A share that asked for a password waits for one that works, and the sheet names the problem (never a silent no-op).
+        gate.passwordProblem?.let { problem ->
+            state.update { it.copy(messageKey = problem) }
+            return null
+        }
         build()
         val current = state.value
         val artifact = current.artifact ?: return null
         if (!current.protectAsked) return artifact
-        if (current.passwordProblem != null) return null
-        if (artifact.parts > 1) {
-            state.update { it.copy(messageKey = MESSAGE_PROTECT_PARTS) }
-            return null
-        }
+        // A folder of parts is protected part by part, as the queue protects one (SendSource.protect), so the parts are shared as protected files.
         val locked = protector.protect(artifact, current.oneOffPassword).getOrNull()
         if (locked == null) state.update { it.copy(messageKey = MESSAGE_PROTECT_FAILED) }
         return locked

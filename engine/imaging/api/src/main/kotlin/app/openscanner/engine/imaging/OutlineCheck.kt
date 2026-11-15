@@ -27,6 +27,12 @@ object OutlineCheck {
     /** The score above which an outline is doubtful. */
     const val THRESHOLD = 0.947f
 
+    /**
+     * The first look's own disagreement ([DocumentDetector.stillSpread]) above which an outline is doubtful whatever its edges say
+     * (S8): the page mask's outline, its corner head and page_corners_v3 pointing at different pages, as a fraction of the picture.
+     */
+    const val SPREAD_LIMIT = 0.02f
+
     /** With no corner model: the weakest side's edge support under which an outline is doubtful. */
     const val WEAKEST_SIDE_ALONE = 0.3f
 
@@ -48,7 +54,8 @@ object OutlineCheck {
      * True when [fitted] (fractions of [still], the still at about 1,280 pixels) is probably not the page. [detected] is the
      * detector's outline and [placed] the corner model's, or null when the corner model did not run.
      */
-    fun isDoubtful(still: LumaImage, detected: Quad, placed: Quad?, fitted: Quad): Boolean {
+    fun isDoubtful(still: LumaImage, detected: Quad, placed: Quad?, fitted: Quad, firstSpread: Float? = null): Boolean {
+        if (firstSpread != null && firstSpread > SPREAD_LIMIT) return true
         val (support, weakest) = edgeSupport(still, fitted)
         if (placed == null) return weakest < WEAKEST_SIDE_ALONE
         return score(cornerMove(detected, placed, still.width, still.height), support, weakest) > THRESHOLD

@@ -80,6 +80,15 @@ class LockViewModel(
         viewModelScope.launch {
             lock.state.collect { if (it !is AppLockState.Locked) mutable.value = LockUiState() }
         }
+        // A wait that was running when the process ended is shown from the start, so the first PIN typed is not refused unchecked
+        // and the person sees why the keys are off (R12b-005).
+        viewModelScope.launchSafely("applock.wait") {
+            val remaining = lock.remainingWaitMillis()
+            if (remaining > 0 && mutable.value.message !is PinMessage.Waiting) {
+                mutable.update { it.copy(digits = "") }
+                countdown.start(clock.elapsedMillis() + remaining)
+            }
+        }
     }
 
     fun onAction(action: LockAction) {

@@ -5,6 +5,7 @@ import androidx.room3.testing.MigrationTestHelper
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +27,7 @@ class MigrationSuggestionsTest {
     )
 
     @Test
-    fun migrate17To18KeepsEveryDocumentAndAddsTheSuggestionTables() {
+    fun migrate17To18KeepsEveryDocumentAndAddsTheSuggestionTables() = runTest {
         val before = helper.createDatabase(17)
         before.execSQL(
             "INSERT INTO document (id, kind, title, docType, typeConfidence, pageCount, sizeBytes, pinned, color, " +
@@ -35,7 +36,7 @@ class MigrationSuggestionsTest {
         )
         before.close()
 
-        val after = helper.runMigrationsAndValidate(18, true, MIGRATION_17_18)
+        val after = helper.runMigrationsAndValidate(18, listOf(MIGRATION_17_18))
 
         after.prepare("SELECT title, correspondentId FROM document WHERE id = 'd1'").use { row ->
             assertEquals(true, row.step())
@@ -51,9 +52,9 @@ class MigrationSuggestionsTest {
     }
 
     @Test
-    fun theSuggestionTableExistsOnAnEmptyLibraryAfterTheMigration() {
+    fun theSuggestionTableExistsOnAnEmptyLibraryAfterTheMigration() = runTest {
         helper.createDatabase(17).close()
-        val after = helper.runMigrationsAndValidate(18, true, MIGRATION_17_18)
+        val after = helper.runMigrationsAndValidate(18, listOf(MIGRATION_17_18))
         after.prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'suggestion'").use { row ->
             row.step()
             assertEquals(1L, row.getLong(0))

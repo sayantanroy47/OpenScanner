@@ -85,6 +85,12 @@ sealed interface DesignNotice {
 
     data object NothingFound : DesignNotice
 
+    /** The designer reopened unsaved changes an earlier session kept; Save writes them, leaving without saving drops them (R11b-012). */
+    data object DraftRestored : DesignNotice
+
+    /** Unsaved changes an earlier session kept were dropped, because the file has been changed since (R11b-012). */
+    data object DraftDropped : DesignNotice
+
     data class Failed(val reasonKey: String) : DesignNotice
 }
 
@@ -115,6 +121,17 @@ private sealed interface DesignEdit {
     /** Changes made together, such as proposals added at once: undo takes them back as one. */
     data class Batch(val edits: List<DesignEdit>) : DesignEdit
 }
+
+/** Whether the panel holds a field change not applied yet: a new field, or an edited field whose values differ from the document's. */
+internal fun FormDesignerUiState.unappliedDraft(): Boolean {
+    val draft = draft ?: return false
+    if (draft.id == 0) return true
+    val field = fields.firstOrNull { it.id == draft.id && it.page == draft.page } ?: return false
+    return draft != FieldDraft.of(field)
+}
+
+/** Whether leaving the panel now would drop a change: an unapplied field, or boxes of a radio group not yet made (A12b-028). */
+internal fun FormDesignerUiState.hasUnappliedChange(): Boolean = pendingOptions.isNotEmpty() || unappliedDraft()
 
 /** The smallest a field may be made by a resize, in points, so it stays a box a finger can find. */
 private const val MIN_FIELD_PT: Float = 8f
@@ -225,6 +242,9 @@ sealed interface FormDesignerAction {
     data object ExportUnwritable : FormDesignerAction
 
     data object DismissNotice : FormDesignerAction
+
+    /** The screen stopped: the unsaved changes are kept in the working copy, so a process killed after this does not lose them (R11b-012). */
+    data object KeepDraft : FormDesignerAction
 }
 
 /**
@@ -261,8 +281,9 @@ class FormDesignerViewModel(
     }
 
     fun onAction(action: FormDesignerAction) {
-        // A page or tool change would drop an edit that is not applied yet, so it waits until the person decides (A12b-028).
-        if ((action is FormDesignerAction.GoToPage || action is FormDesignerAction.SelectTool) && hasUnappliedDraft()) {
+        // A page or tool change, or a move to another field, would drop an edit that is not applied yet, so it waits until the person
+        // decides (A12b-028, R11b-001).
+        if (leavesUnapplied(action)) {
             screen.update { it.copy(leaving = action) }
             return
         }
@@ -320,6 +341,7 @@ class FormDesignerViewModel(
             FormDesignerAction.ImportUnreadable -> screen.update { it.copy(notice = DesignNotice.ImportInvalid) }
             FormDesignerAction.ExportUnwritable -> screen.update { it.copy(notice = DesignNotice.ExportFailed) }
             FormDesignerAction.DismissNotice -> screen.update { it.copy(notice = null) }
+            FormDesignerAction.KeepDraft -> keepDraft()
         }
     }
 
@@ -336,8 +358,20 @@ class FormDesignerViewModel(
                 is FormDesignOpenResult.Opened -> {
                     val opened = result.session
                     session = opened
+                    // A restored draft is unsaved work the person has not put in the file, so the designer is dirty and says so.
+                    val draftNotice = when {
+                        opened.restoredDraft -> DesignNotice.DraftRestored
+                        opened.droppedDraft -> DesignNotice.DraftDropped
+                        else -> null
+                    }
                     screen.update {
-                        it.copy(title = opened.title, pageCount = opened.pageCount, status = DesignerStatus.READY, dirty = false)
+                        it.copy(
+                            title = opened.title,
+                            pageCount = opened.pageCount,
+                            status = DesignerStatus.READY,
+                            dirty = opened.restoredDraft,
+                            notice = draftNotice ?: it.notice,
+                        )
                     }
                     loadPage(0)
                 }
@@ -442,7 +476,8 @@ class FormDesignerViewModel(
         launchGuarded {
             val taken = takenNames(originalName = "")
             val name = FieldNamer.suggest(null, requireNotNull(tool.kind), taken)
-            val draft = FieldDraft.new(tool, screen.value.page, rect, name)
+            // The day order of the person's locale, so a new Date field reads day first where that is the custom (R11a-009).
+            val draft = FieldDraft.new(tool, screen.value.page, rect, name, dayFirst = FormDesignerModel.dayFirst())
             screen.update {
                 it.copy(
                     selectedId = null,
@@ -603,15 +638,22 @@ class FormDesignerViewModel(
         return opened.allFields().map { it.name }.filter { it != originalName }.toSet()
     }
 
-    /** Whether the panel holds a change not applied yet: a new field, or an edited field whose values differ from the document's. */
-    private fun hasUnappliedDraft(): Boolean {
+    /** Whether [action] would drop a change the panel holds and the person has not applied (A12b-028, R11b-001). */
+    private fun leavesUnapplied(action: FormDesignerAction): Boolean {
         val state = screen.value
-        // Boxes of a radio group not yet made are a change too: a page change would drop them without a word (A12b-028).
-        if (state.pendingOptions.isNotEmpty()) return true
-        val draft = state.draft ?: return false
-        if (draft.id == 0) return true
-        val field = state.fields.firstOrNull { it.id == draft.id && it.page == draft.page } ?: return false
-        return draft != FieldDraft.of(field)
+        return when (action) {
+            is FormDesignerAction.GoToPage, is FormDesignerAction.SelectTool -> state.hasUnappliedChange()
+            // A tap, drag, selection or nudge moves the panel to another field. A placed radio box joins the boxes being made, so it
+            // keeps them and does not ask.
+            is FormDesignerAction.Tapped,
+            is FormDesignerAction.Dragged,
+            is FormDesignerAction.SelectField,
+            is FormDesignerAction.NudgeField,
+            is FormDesignerAction.ResizeField,
+            -> state.unappliedDraft()
+
+            else -> false
+        }
     }
 
     /** The page or tool change the person asked for goes ahead, and the change in the panel is dropped with it (A12b-028). */
@@ -635,13 +677,25 @@ class FormDesignerViewModel(
         screen.update { it.copy(undoable = true) }
     }
 
-    /** Takes back the newest change. A change that cannot be taken back is kept on the stack, and the notice says so (A12b-026). */
+    /**
+     * Takes back the newest change. A change that cannot be taken back, or whose revert throws, is kept on the stack, and the notice says
+     * so (A12b-026). A second tap while a revert runs waits for it, so two reverts never run over the same fields (R11b-003).
+     */
     private fun undo() {
         val opened = session ?: return
+        if (screen.value.busy) return
         val edit = undoStack.removeLastOrNull() ?: return
         launchGuarded {
             screen.update { it.copy(busy = true) }
-            if (!revert(opened, edit)) {
+            val reverted = try {
+                revert(opened, edit)
+            } catch (cancelled: CancellationException) {
+                undoStack += edit
+                throw cancelled
+            } catch (failure: Exception) {
+                false
+            }
+            if (!reverted) {
                 undoStack += edit
                 screen.update { it.copy(notice = DesignNotice.Failed(REASON_EDIT)) }
             }
@@ -730,13 +784,23 @@ class FormDesignerViewModel(
         }
     }
 
+    /**
+     * Keeps the unsaved changes in the working copy. The session does this as fields change too; the screen asks for it when it stops, so
+     * a process the system kills after leaving the designer loses nothing that was made in it.
+     */
+    private fun keepDraft() {
+        val opened = session ?: return
+        viewModelScope.launch { opened.keepDraft() }
+    }
+
     private fun discard() {
         val old = session ?: return
         launchGuarded {
             screen.update { it.copy(busy = true) }
             session = null
             undoStack.clear()
-            old.close()
+            // A session that will not close must not stop the reopen: the file is read again either way (R11b-004).
+            runCatching { old.close() }
             open(password)
             screen.update { it.copy(notice = DesignNotice.Discarded, busy = false) }
         }
@@ -864,16 +928,20 @@ class FormDesignerViewModel(
             screen.update { it.copy(busy = true) }
             // A file that cannot be read, or that the parsers trip over in a way they do not report as FormDataException, is an
             // invalid import too: let out of this coroutine, it left the screen busy and every later action refused.
+            // The bytes are read and parsed off the main thread: a form-data file of megabytes would stall the screen while it parsed (R11b-005).
             val entries = try {
                 val bytes = withContext(Dispatchers.IO) { input.use { readCapped(it) } }
-                FormDataFiles.read(bytes ?: throw FormDataException("The file is larger than form data can be"))
+                withContext(Dispatchers.Default) {
+                    FormDataFiles.read(bytes ?: throw FormDataException("The file is larger than form data can be"))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 screen.update { it.copy(busy = false, notice = DesignNotice.ImportInvalid) }
                 return@launchGuarded
             }
-            val plan = FormDataApplier.plan(opened.allFields(), entries)
+            val fields = opened.allFields()
+            val plan = withContext(Dispatchers.Default) { FormDataApplier.plan(fields, entries) }
             var applied = 0
             for (action in plan.actions) {
                 val written = when (action) {

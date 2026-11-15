@@ -15,6 +15,9 @@
     <string name="os_feature_history_impl_empty_message">A version is kept each time pages are edited, made smaller, signed, annotated or deleted, so you can go back to it.</string>
     <string name="os_feature_history_impl_missing_title">This document is no longer here</string>
     <string name="os_feature_history_impl_missing_message">Its versions went with it, so there is nothing to show.</string>
+    <string name="os_feature_history_impl_read_failed_title">This document could not be read</string>
+    <string name="os_feature_history_impl_read_failed_message">Nothing has been changed. Try again in a moment.</string>
+    <string name="os_feature_history_impl_read_failed_retry">Try again</string>
 
     <string name="os_feature_history_impl_selected_heading">Selected version</string>
     <string name="os_feature_history_impl_preview_description">First page of the selected version</string>

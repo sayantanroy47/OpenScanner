@@ -114,6 +114,7 @@ fun ReturnScreen(
                 OsTextButton(
                     text = stringResource(R.string.return_cancel),
                     onClick = onCancel,
+                    enabled = state.canCancel,
                     modifier = Modifier.padding(start = 12.dp),
                 )
             }

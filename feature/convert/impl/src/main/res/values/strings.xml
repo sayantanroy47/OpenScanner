@@ -207,6 +207,10 @@
     <string name="os_feature_convert_impl_images_undo_remove">Put the picture back</string>
     <string name="os_feature_convert_impl_pdf_stopped_title">Stopped</string>
     <string name="os_feature_convert_impl_pdf_stopped_where">The ZIP has the first %1$d pictures. The rest were not saved.</string>
+    <plurals name="os_feature_convert_impl_pdf_stopped_folder">
+        <item quantity="one">The first %d picture was saved to the folder. The rest were not saved.</item>
+        <item quantity="other">The first %d pictures were saved to the folder. The rest were not saved.</item>
+    </plurals>
     <string name="os_feature_convert_impl_failure_recognition">The text in this scan could not be read. Try again, or make the PDF searchable first.</string>
     <string name="os_feature_convert_impl_review_title">Check the recognised text</string>
     <string name="os_feature_convert_impl_review_note">These words were read from the pages. Correct any mistakes before the document is written. Underlined words are the ones the reader was least sure of.</string>

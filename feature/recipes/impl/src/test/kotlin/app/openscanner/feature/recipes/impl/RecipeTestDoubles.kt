@@ -146,6 +146,13 @@ class FakeRecipeDocuments(
 
     override suspend fun sourceFor(id: DocumentId, runId: String): File? = files[id.value] ?: exports[id.value]
 
+    /** The runs whose copies were given back, in order. */
+    val released = mutableListOf<String>()
+
+    override suspend fun release(runId: String) {
+        released += runId
+    }
+
     override suspend fun recent(limit: Int): List<Document> = titles.keys.mapNotNull { document(DocumentId(it)) }.take(limit)
 }
 

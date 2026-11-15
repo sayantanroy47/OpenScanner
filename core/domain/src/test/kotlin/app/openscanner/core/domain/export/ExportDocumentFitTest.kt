@@ -57,6 +57,30 @@ class ExportDocumentFitTest {
     private fun exportDocument() = ExportDocument(ExporterRegistry(listOf(exporter)), temp.store, source, dispatchers)
 
     @Test
+    fun a_workbook_is_written_again_each_time_so_a_corrected_cell_is_never_served_from_the_cache() = runTest {
+        // The cells are saved beside the page, not in its render or its text, so the cache key does not change when one is corrected.
+        var cell = "12"
+        var writes = 0
+        val workbook = object : Exporter {
+            override val format = ExportFormat.XLSX
+
+            override suspend fun export(document: Document, pages: List<ExportPage>, spec: ExportSpec, destination: String): ExportArtifact {
+                writes++
+                File(destination).apply { parentFile?.mkdirs() }.writeText(cell)
+                return ExportArtifact(destination, format, format.mimeType, File(destination).length(), "c.xlsx")
+            }
+        }
+        val pipeline = ExportDocument(ExporterRegistry(listOf(workbook)), temp.store, source, dispatchers)
+
+        pipeline.export(document, ExportSpec(ExportFormat.XLSX)).getOrThrow()
+        cell = "21"
+        val second = pipeline.export(document, ExportSpec(ExportFormat.XLSX)).getOrThrow()
+
+        assertThat(writes).isEqualTo(2)
+        assertThat(File(second.path).readText()).isEqualTo("21")
+    }
+
+    @Test
     fun a_masked_copy_is_never_written_as_text_which_the_masks_cannot_black_out() = runTest {
         var asked = false
         val text = object : Exporter {

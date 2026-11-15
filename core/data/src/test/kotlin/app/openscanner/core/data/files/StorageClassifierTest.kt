@@ -125,6 +125,16 @@ class StorageClassifierTest {
         assertEquals(false, StorageClassifier.isRenderCache(File(root, "pages/p1/render_missing.webp")))
     }
 
+    @Test
+    fun aPartialRenderIsCacheAndTheScratchFileOfARenderIsNeither() {
+        write("pages/p1/partial-render_a.jpg", 1)
+        write("pages/p1/render_b.jpg.1a2b3c4d.tmp", 1)
+        assertEquals(StorageClassifier.Kind.CACHE, StorageClassifier.kindOf("pages/p1/partial-render_a.jpg"))
+        assertEquals(StorageClassifier.Kind.OTHER, StorageClassifier.kindOf("pages/p1/render_b.jpg.1a2b3c4d.tmp"))
+        assertEquals(true, StorageClassifier.isRenderCache(File(root, "pages/p1/partial-render_a.jpg")))
+        assertEquals(false, StorageClassifier.isRenderCache(File(root, "pages/p1/render_b.jpg.1a2b3c4d.tmp")))
+    }
+
     private fun write(path: String, bytes: Int) {
         val file = File(root, path)
         file.parentFile?.mkdirs()

@@ -134,13 +134,25 @@ class TypedSettingsStore<T>(
     /**
      * The value now, or the default when it cannot be read. A cancelled caller is cancelled, not handed the default: it must stop,
      * not go on as if the setting were unset.
+     *
+     * A read error is tried again with the same pauses as [flow] (R12a-001). Taking the first value of [flow] instead would hand back
+     * the default at the first error, so a single I/O hiccup would read as "setting off" for the caller.
      */
-    suspend fun get(): T = try {
-        flow.first()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        default
+    suspend fun get(): T {
+        var failures = 0L
+        while (true) {
+            try {
+                return dataStore.data.first()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: IOException) {
+                if (failures >= READ_RETRIES) return default
+                failures++
+                delay(RETRY_PAUSE_MILLIS * failures)
+            } catch (_: Exception) {
+                return default
+            }
+        }
     }
 
     /**
@@ -188,6 +200,22 @@ class TypedSettingsStore<T>(
     }
 }
 
+/**
+ * A settings schema that pulls its own values back into the range the screens offer (R12a-002).
+ *
+ * A file written by another build, edited by hand or restored from a backup is decoded as it is. [validated] is then called on
+ * every value read from the file, so a value no screen can produce (an auto-capture window of 0 ms, a version count of 0) is
+ * replaced before a feature sees it. A valid value is returned unchanged.
+ */
+interface ValidatedSettings<T> {
+    fun validated(): T
+}
+
+/** Applies [ValidatedSettings.validated] to a value read from a file; a schema without it is returned as it was decoded. */
+@Suppress("UNCHECKED_CAST")
+internal fun <T> validatedOnRead(value: T): T =
+    if (value is ValidatedSettings<*>) (value as ValidatedSettings<T>).validated() else value
+
 /** The log tag of the settings store. */
 private const val SETTINGS_TAG = "Settings"
 
@@ -207,7 +235,7 @@ internal class JsonSerializer<T>(
 
     override suspend fun readFrom(input: InputStream): T = try {
         val text = input.readBytes().decodeToString()
-        if (text.isBlank()) default else json.decodeFromString(serializer, text)
+        if (text.isBlank()) default else validatedOnRead(json.decodeFromString(serializer, text))
     } catch (e: kotlinx.serialization.SerializationException) {
         // DataStore repairs only a CorruptionException (an IOException subclass), so that is what a bad file must raise.
         throw CorruptionException("Corrupt settings file; falling back to defaults", e)

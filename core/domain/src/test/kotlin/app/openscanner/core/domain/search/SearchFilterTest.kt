@@ -77,6 +77,48 @@ class SearchFilterTest {
     }
 
     @Test
+    fun `a number grouped by spaces is an amount beside a currency sign, code or total word`() {
+        // French and Czech receipts: "1 200,50 €" is 1200.50, not the 200,50 the decimal form alone would read.
+        assertThat(MoneyText.amountsIn("Payé 1 200,50 €")).containsExactly(1200.5)
+        assertThat(MoneyText.amountsIn("€ 1 200,50")).containsExactly(1200.5)
+        assertThat(MoneyText.amountsIn("EUR 1 200")).containsExactly(1200.0)
+        assertThat(MoneyText.amountsIn("1 200 EUR")).containsExactly(1200.0)
+        assertThat(MoneyText.amountsIn("\$1 200.50")).containsExactly(1200.5)
+        assertThat(MoneyText.amountsIn("Total 1 200,50")).containsExactly(1200.5)
+    }
+
+    @Test
+    fun `phone numbers, codes and counts made of digit groups are not amounts`() {
+        // No currency sign or code beside them and no total word before them, so they are not money.
+        assertThat(MoneyText.amountsIn("Call 555 123 456 today")).isEmpty()
+        assertThat(MoneyText.amountsIn("Phone +44 20 7946 0958")).isEmpty()
+        assertThat(MoneyText.amountsIn("Reference 123 456 789")).isEmpty()
+        assertThat(MoneyText.amountsIn("Items 1 200 pages")).isEmpty()
+        // A grouping that is not exactly three digits is not a thousands mark.
+        assertThat(MoneyText.amountsIn("Paid 12 34 € and 1 2345 €")).containsExactly(34.0, 2345.0).inOrder()
+    }
+
+    @Test
+    fun `a word starts at the start of the text or after a character that is not a letter or digit`() {
+        assertThat(WordText.startsAWord("rental agreement", "rent")).isTrue()
+        assertThat(WordText.startsAWord("the rent, paid", "rent")).isTrue()
+        assertThat(WordText.startsAWord("current account", "rent")).isFalse()
+        assertThat(WordText.startsAWord("parent letter", "rent")).isFalse()
+        // A word found inside another is not found, but a later whole occurrence still is.
+        assertThat(WordText.startsAWord("current rent", "rent")).isTrue()
+        assertThat(WordText.startsAWord("ikeas", "ikea")).isTrue()
+        assertThat(WordText.startsAWord("", "rent")).isFalse()
+    }
+
+    @Test
+    fun `a whole number written before its currency sign is an amount`() {
+        // The European order: "500 €" and "Paid 1200€" are money; a bare "1200" with no sign is still not.
+        assertThat(MoneyText.amountsIn("Paid 500 € today")).containsExactly(500.0)
+        assertThat(MoneyText.amountsIn("Paid 1200€")).containsExactly(1200.0)
+        assertThat(MoneyText.amountsIn("Invoice 2025 and 1200 items")).isEmpty()
+    }
+
+    @Test
     fun `a bare integer with no separator is not an amount`() {
         assertThat(MoneyText.amountsIn("page 12 of 2025")).isEmpty()
     }

@@ -203,4 +203,27 @@ class GlareFusionTest {
 
         for (y in 0 until height step 7) assertThat(result.image.red(5, y)).isEqualTo(250)
     }
+
+    @Test
+    fun a_shot_is_brought_to_the_working_size_once_so_the_full_size_one_can_go() {
+        // R02-014: the caller shrinks each shot as it is decoded; a small shot is used as it is.
+        val small = PixelImage.filled(400, 300, 10, 20, 30)
+        assertThat(GlareFusion.working(small)).isSameInstanceAs(small)
+
+        val large = PixelImage.filled(3500, 2000, 10, 20, 30)
+        val worked = GlareFusion.working(large)
+        assertThat(worked.width.toLong() * worked.height).isAtMost(6_000_000L)
+        assertThat(worked.width.toFloat() / worked.height).isWithin(0.01f).of(3500f / 2000f)
+    }
+
+    @Test
+    fun shots_shrunk_beforehand_fuse_the_same_as_shots_given_at_full_size() {
+        val s = scene()
+        val shots = listOf(shot(s, 20, 20, 120 to 90), shot(s, 23, 18, 240 to 160))
+
+        val direct = GlareFusion.fuse(shots) as GlareFusion.Result.Fused
+        val worked = GlareFusion.fuse(shots.map(GlareFusion::working)) as GlareFusion.Result.Fused
+
+        assertThat(worked.image.rgb).isEqualTo(direct.image.rgb)
+    }
 }

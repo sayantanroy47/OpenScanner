@@ -304,7 +304,14 @@ fun CameraScreen(
             pageTitleTemplate = pageTitleTemplate,
             cameraModes = cameraModes,
             firstRun = firstRun,
+            // The two-sided pass, the book's start page and Several are kept beside a draft, so a process killed mid-scan gives them back.
+            draftViews = DraftViewStore(java.io.File(context.filesDir, DRAFT_VIEWS_DIR)),
         )
+    }
+    // Back in front after a background stop, CameraX has rebound the camera without a start: the torch and a focus lock are re-applied.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onLifecycleResumed()
+        onPauseOrDispose { }
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // The per-frame values (A1b-019): held as a State and read only inside the composables that draw them, so an analysed
@@ -379,7 +386,11 @@ fun CameraScreen(
                 undoHost?.show(message)
             }
             if (notice.documents > 1) {
-                val made = R.plurals.os_feature_camera_impl_split_done
+                val made = if (notice.onePerPage) {
+                    R.plurals.os_feature_camera_impl_several_done
+                } else {
+                    R.plurals.os_feature_camera_impl_split_done
+                }
                 undoHost?.show(resources.getQuantityString(made, notice.documents, notice.documents))
             }
         }
@@ -427,7 +438,8 @@ fun CameraScreen(
     // and the question's Save would do nothing, because a second finish is refused while the first runs.
     val requestClose: () -> Unit = {
         when {
-            state.busy -> {
+            // A shot on its crop is answered (Keep or Retake) before the camera closes; leaving under it would keep it unseen.
+            state.busy || state.cropCheck != null -> {
                 Unit
             }
 
@@ -440,7 +452,10 @@ fun CameraScreen(
             }
         }
     }
-    androidx.activity.compose.BackHandler(enabled = unsaved || state.busy) { if (!state.busy) askClose = true }
+    // Back is held while a shot waits on its crop check, as it is while the session is busy: the check's own Keep and Retake answer it.
+    androidx.activity.compose.BackHandler(enabled = unsaved || state.busy || state.cropCheck != null) {
+        if (!state.busy && state.cropCheck == null) askClose = true
+    }
     if (askClose) {
         CloseWithPagesSheet(
             pages = state.addedCount,
@@ -465,6 +480,8 @@ fun CameraScreen(
     val sheetOver = askClose || settingsOpen || moreModesOpen || state.editingBookStart ||
         state.textGrab != TextGrabState.None || state.barcodeResult != null || state.cropCheck != null
     val currentSheetOver by androidx.compose.runtime.rememberUpdatedState(sheetOver)
+    // Auto-capture reads this too: a page is not taken behind a sheet the person is reading (see CameraUiState.sheetOver).
+    LaunchedEffect(sheetOver) { viewModel.setSheetOver(sheetOver) }
     app.openscanner.core.ui.OnHardwareKey { keyCode ->
         val volume =
             keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
@@ -646,6 +663,11 @@ fun CameraScreen(
                                 R.string.os_feature_camera_impl_action_failed
                             }
 
+                            // A draft reopened after the app closed mid-pass: its pages are kept as ordinary pages (R01a-013).
+                            TWO_SIDES_NOT_KEPT -> {
+                                R.string.os_feature_camera_impl_two_sides_not_kept
+                            }
+
                             else -> {
                                 R.string.os_feature_camera_impl_failed
                             }
@@ -729,7 +751,7 @@ fun CameraScreen(
             // The page lift (idea board 19): the new page rises flat off the viewfinder, then drops onto the tray.
             PageLift(
                 pageCount = state.pageCount,
-                thumbnail = state.session?.pages?.lastOrNull()?.let { state.thumbnails[it.id] },
+                thumbnail = state.session?.pages?.lastOrNull()?.let { trayPicture(it, state.thumbnails) },
                 trayBounds = trayBounds,
                 capturing = state.capturing,
             )
@@ -1482,6 +1504,9 @@ private fun LevelIndicator(enabled: Boolean, modifier: Modifier = Modifier) {
 }
 
 private const val LEVEL_HINT_MILLIS = 3_000L
+
+/** The folder, under the app's private files, where a draft's camera view is kept (see [DraftViewStore]). */
+private const val DRAFT_VIEWS_DIR = "camera-drafts"
 
 private const val FOCUS_MILLIS = 220
 private const val FOCUS_VISIBLE_MILLIS = 1_200L

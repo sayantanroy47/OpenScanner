@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -70,6 +71,8 @@ internal fun MoveToFolderSheet(
 ) {
     var naming by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
+    // Worked out once per list of folders, not on every keystroke in the new folder's name (this sheet recomposes as the name changes).
+    val rows = remember(folders) { flattenFolderTree(folders) }
     OsBottomSheet(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text(
@@ -86,7 +89,7 @@ internal fun MoveToFolderSheet(
                     onClick = { onPick(null) },
                 )
             }
-            flattenFolderTree(folders).forEach { row ->
+            rows.forEach { row ->
                 if (row.folder.id == current) return@forEach
                 OsListRow(
                     title = row.folder.name,

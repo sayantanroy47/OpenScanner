@@ -151,6 +151,42 @@ class FtsQueryTest {
     }
 
     @Test
+    fun `a quoted run is one phrase term, matched as those words side by side`() {
+        assertThat(FtsQuery.of("\"table tennis\"")).isEqualTo("\"table tennis\"")
+        assertThat(FtsQuery.of("IKEA \"table tennis\" receipt")).isEqualTo("\"IKEA\" \"table tennis\" \"receipt\"*")
+        assertThat(FtsQuery.termsOf("\"Jo   Li\"")).containsExactly("Jo Li")
+    }
+
+    @Test
+    fun `a phrase keeps the punctuation inside it and drops the punctuation at its edges`() {
+        assertThat(FtsQuery.termsOf("\"total 1,234.56 EUR.\"")).containsExactly("total 1,234.56 EUR")
+    }
+
+    @Test
+    fun `a phrase is not prefix-matched, so its last word is matched whole`() {
+        assertThat(FtsQuery.of("invoice \"total due\"")).isEqualTo("\"invoice\" \"total due\"")
+    }
+
+    @Test
+    fun `a quote left open searches the rest of the query as one phrase, as it is typed`() {
+        assertThat(FtsQuery.of("\"table ten")).isEqualTo("\"table ten\"")
+        assertThat(FtsQuery.of("\"table ten  ")).isEqualTo("\"table ten\"")
+    }
+
+    @Test
+    fun `empty quotes enclose nothing and are dropped`() {
+        assertThat(FtsQuery.of("\"\"")).isNull()
+        assertThat(FtsQuery.isSearchable("\"\"")).isFalse()
+        assertThat(FtsQuery.of("\"\" invoice")).isEqualTo("\"invoice\"*")
+        assertThat(FtsQuery.of("\" \" invoice")).isEqualTo("\"invoice\"*")
+    }
+
+    @Test
+    fun `a quote inside a word is data, not the start of a phrase`() {
+        assertThat(FtsQuery.termsOf("in\"voice total")).containsExactly("in\"voice", "total").inOrder()
+    }
+
+    @Test
     fun `the substring expression needs three characters per term and has no wildcard`() {
         assertThat(FtsQuery.substringOf("1234")).isEqualTo("\"1234\"")
         assertThat(FtsQuery.substringOf("total 12 invoice")).isEqualTo("\"total\" \"invoice\"")

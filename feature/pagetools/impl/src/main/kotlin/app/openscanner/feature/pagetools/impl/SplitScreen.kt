@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -45,9 +50,36 @@ fun SplitScreen(
         extras = documentId.asPdfExtras(),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // The choice and the numbers typed are kept as text, so a process death does not lose them (R4). They go back into a new, empty
+    // ViewModel once; a rotation keeps the ViewModel, so nothing is replayed over a finished split.
+    var typedChoice by rememberSaveable { mutableStateOf("") }
+    var typedRanges by rememberSaveable { mutableStateOf("") }
+    var typedEvery by rememberSaveable { mutableStateOf("") }
+    var typedTarget by rememberSaveable { mutableStateOf("") }
+    val kept = remember { listOf(typedChoice, typedRanges, typedEvery, typedTarget) }
+    LaunchedEffect(Unit) {
+        val current = viewModel.state.value
+        val fresh = current.rangesText.isEmpty() && current.everyText.isEmpty() && current.targetMbText.isEmpty()
+        if (fresh && kept.any { it.isNotEmpty() }) {
+            val choice = SplitChoice.entries.firstOrNull { it.name == kept[0] } ?: SplitChoice.RANGES
+            viewModel.onAction(SplitAction.Choose(choice))
+            viewModel.onAction(SplitAction.SetRanges(kept[1]))
+            viewModel.onAction(SplitAction.SetEvery(kept[2]))
+            viewModel.onAction(SplitAction.SetTargetMb(kept[3]))
+        }
+    }
     SplitContent(
         state = state,
-        onAction = viewModel::onAction,
+        onAction = { action ->
+            when (action) {
+                is SplitAction.Choose -> typedChoice = action.choice.name
+                is SplitAction.SetRanges -> typedRanges = action.text
+                is SplitAction.SetEvery -> typedEvery = action.text
+                is SplitAction.SetTargetMb -> typedTarget = action.text
+                else -> Unit
+            }
+            viewModel.onAction(action)
+        },
         pictureOf = viewModel::pagePicture,
         onBack = onBack,
         onDone = onDone,

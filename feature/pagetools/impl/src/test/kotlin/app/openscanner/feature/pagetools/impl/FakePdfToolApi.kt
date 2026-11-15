@@ -240,6 +240,21 @@ class FakePdfToolApi : PdfToolApi {
     var inPlaceResult: OsResult<Unit> = OsResult.success(Unit)
     val inPlaceCalls = mutableListOf<PdfCompression>()
 
+    /** When set, an in-place write reports one page of four and then waits here, so a test can stop it part way. */
+    var inPlaceGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    override suspend fun compressInPlace(
+        documentId: DocumentId,
+        password: String?,
+        info: PdfInfo,
+        compression: PdfCompression,
+        onProgress: PageProgress?,
+    ): OsResult<Unit> {
+        onProgress?.invoke(1, 4)
+        inPlaceGate?.await()
+        return compressInPlace(documentId, password, info, compression)
+    }
+
     override suspend fun compressInPlace(
         documentId: DocumentId,
         password: String?,

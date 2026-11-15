@@ -39,8 +39,12 @@ object Flags {
     val all: List<FeatureFlag> =
         listOf(SIZE_OPTIMIZER)
 
-    /** The flags that exist in this build: DEV flags are only present in debug builds. */
-    val available: List<FeatureFlag> = all.filter { it.stage.existsInRelease || BuildFlags.isDebug }
+    /**
+     * The flags that exist in this build: DEV flags are only present in debug builds. A getter, not a value: computed once, the list
+     * would be fixed by whichever read came first, and a read before `BuildFlags.init` would drop every DEV flag for the process (R12a-008).
+     */
+    val available: List<FeatureFlag>
+        get() = all.filter { it.stage.existsInRelease || BuildFlags.isDebug }
 
     private val byKey = all.associateBy { it.key }
 

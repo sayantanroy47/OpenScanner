@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.money
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -97,7 +98,7 @@ class ExpenseRepository(
         val clean = name.trim()
         if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_category_name_empty"))
         if (categoryNamed(clean) != null) return@withContext OsResult.failure(OsError.Failed("error_category_exists"))
-        runCatching {
+        catchingUnlessCancelled {
             val row = ExpenseCategoryEntity(
                 id = Ids.expenseCategory().value,
                 builtInKey = null,
@@ -118,7 +119,7 @@ class ExpenseRepository(
         if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_category_name_empty"))
         val clash = categoryNamed(clean, except = row.id)
         if (clash != null) return@withContext OsResult.failure(OsError.Failed("error_category_exists"))
-        runCatching { expenses.renameCategory(row.id, clean, NameSortKey.of(clean)) }
+        catchingUnlessCancelled { expenses.renameCategory(row.id, clean, NameSortKey.of(clean)) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_category_rename", it)) })
     }
 
@@ -133,7 +134,7 @@ class ExpenseRepository(
     suspend fun deleteCategory(id: ExpenseCategoryId): OsResult<Unit> = withContext(dispatchers.io) {
         val row = expenses.category(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         if (row.builtInKey != null) return@withContext OsResult.failure(OsError.Failed("error_category_builtin"))
-        runCatching { expenses.deleteCategory(row.id) }
+        catchingUnlessCancelled { expenses.deleteCategory(row.id) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_category_delete", it)) })
     }
 
@@ -156,7 +157,7 @@ class ExpenseRepository(
             createdAt = stamp,
             updatedAt = stamp,
         )
-        runCatching { expenses.insertEntry(entry.toEntity()) }
+        catchingUnlessCancelled { expenses.insertEntry(entry.toEntity()) }
             .fold({ OsResult.success(entry) }, { OsResult.failure(OsError.Failed("error_expense_add", it)) })
     }
 
@@ -178,7 +179,7 @@ class ExpenseRepository(
             updatedAt = Instant.fromEpochMilliseconds(now()),
         )
         // The update reports the rows it changed: none means the entry was removed between the read and the write, which is not a save.
-        runCatching { expenses.updateEntry(updated.toEntity()) }
+        catchingUnlessCancelled { expenses.updateEntry(updated.toEntity()) }
             .fold(
                 { rows -> if (rows == 0) OsResult.failure(OsError.NotFound) else OsResult.success(updated) },
                 { OsResult.failure(OsError.Failed("error_expense_update", it)) },
@@ -188,13 +189,13 @@ class ExpenseRepository(
     /** Removes an entry and returns the row it had, for an undo. */
     suspend fun delete(id: ExpenseId): OsResult<ExpenseEntry> = withContext(dispatchers.io) {
         val row = expenses.entry(id.value)?.toDomain() ?: return@withContext OsResult.failure(OsError.NotFound)
-        runCatching { expenses.deleteEntry(id.value) }
+        catchingUnlessCancelled { expenses.deleteEntry(id.value) }
             .fold({ OsResult.success(row) }, { OsResult.failure(OsError.Failed("error_expense_delete", it)) })
     }
 
     /** Puts back an entry that [delete] removed, exactly as it was. */
     suspend fun restore(entry: ExpenseEntry): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { expenses.insertEntry(entry.toEntity()) }
+        catchingUnlessCancelled { expenses.insertEntry(entry.toEntity()) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_expense_restore", it)) })
     }
 

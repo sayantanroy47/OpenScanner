@@ -726,9 +726,10 @@ internal class DriveClient(
             "sharingRateLimitExceeded",
             "RATE_LIMIT_EXCEEDED",
         )
+        // Sign-in reasons only. insufficientFilePermissions is about one file the account may not change: that file is refused, and the
+        // other Drive jobs keep going (a file-level 403 must not stop every Drive send until the person signs in again).
         private val PERMISSION_REASONS = setOf(
             "insufficientPermissions",
-            "insufficientFilePermissions",
             "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
             "authError",
         )

@@ -34,15 +34,68 @@ data class BackupMeta(
  * manifest.json            last: format, schema, app version, time, counts, and every entry's size and SHA-256
  * ```
  *
+ * Format 2 (R12b-010) adds, still only inside the sealed archive:
+ *
+ * ```
+ * files/datastore/settings/<name>.json   the settings the person chose, from [SETTINGS_STORES] only
+ * files/.backup/signatures/<id>.png      each signature picture, opened from this phone's secret store
+ * ```
+ *
+ * and the database's barcode history carries its text opened (it is sealed per phone in the live table). A restore seals both
+ * again under the new phone's own Keystore key ([PendingRestore]). The manifest's [BackupManifest.parts] says which are in. Every
+ * new entry sits under `files/`, so an app that reads only format 1 stages them and then refuses the backup for its format, the
+ * truthful reason, instead of calling it damaged.
+ *
  * Left out: the page renders and thumbnails (`render_*`, `thumb*.webp`), which are made again on demand; caches outside
- * `files/docs` (exports, `cache/`); language packs; imports in progress; settings; and every secret. Keystore-bound
- * secrets could not be opened on another phone anyway, so signatures are not in a backup either.
+ * `files/docs` (exports, `cache/`); language packs; imports in progress; and every secret of the phone itself: the app lock and
+ * its PIN, sign-ins and tokens, saved PDF passwords, fill profiles, and the settings that hold a folder grant or a consent.
  */
 object BackupArchive {
     const val MANIFEST = "manifest.json"
     const val DATABASE_ENTRY = "db/openscanner.db"
     const val FILES_PREFIX = "files/"
-    const val MANIFEST_FORMAT = 1
+
+    /** The payload's version. 1: database and library files. 2: also settings, signature pictures and barcode history. */
+    const val MANIFEST_FORMAT = 2
+
+    /** Where the settings are, under the files directory (`Context.dataStoreFile("settings/<name>.json")`). */
+    const val SETTINGS_DIR = "datastore/settings"
+    const val SETTINGS_PREFIX = FILES_PREFIX + SETTINGS_DIR + "/"
+
+    /** Where signature pictures travel inside the archive. Never a place on the phone: a restore seals them, then deletes them. */
+    const val SIGNATURES_PREFIX = FILES_PREFIX + ".backup/signatures/"
+
+    /** The names [BackupManifest.parts] can hold. */
+    const val PART_SETTINGS = "settings"
+    const val PART_SIGNATURES = "signatures"
+    const val PART_BARCODES = "barcodes"
+
+    /**
+     * The settings stores a backup carries: choices the person made about how the app looks and works. Not the app lock
+     * (`security`), the backup's own folder grant and pending upload (`backup`), the network consent (`privacy`), the send-to setup
+     * with its folder grants and addresses (`sendto`), automation, first-run and usage records, flags, or deletes in progress.
+     * A restore moves only these names, whatever else a backup holds.
+     */
+    val SETTINGS_STORES: Set<String> = setOf(
+        "appearance",
+        "scanning",
+        "camera_modes",
+        "recognition",
+        "naming",
+        "document_view",
+        "library_view",
+        "versions",
+        "annotation_styles",
+        "signatures",
+        "convert",
+    )
+
+    /** The settings files under [filesRoot] a backup carries: [SETTINGS_STORES] that exist, in a stable order. */
+    fun settingsFiles(filesRoot: File): List<File> =
+        SETTINGS_STORES.sorted().map { File(File(filesRoot, SETTINGS_DIR), "$it.json") }.filter { it.isFile }
+
+    /** The archive entry of the signature picture [assetId]; see [SIGNATURES_PREFIX]. */
+    fun signatureEntry(assetId: String): String = "$SIGNATURES_PREFIX$assetId.png"
 
     /** The file a verify writes the database to, in its scratch folder, for its schema only. */
     private const val VERIFY_DATABASE = "verify.db"
@@ -84,6 +137,12 @@ object BackupArchive {
      * Writes a sealed backup of [database] and [filesRoot]'s library into [out], and closes it.
      *
      * @param database a consistent copy of the database (`VACUUM INTO`), not the live file.
+     * @param settings settings files under [filesRoot] to carry ([settingsFiles]); empty for none.
+     * @param pictures signature pictures by archive entry ([signatureEntry]), already opened from the secret store.
+     * @param referenced absolute paths the [database] snapshot names. A library file listed at the start that is gone by the time
+     *   it is read is skipped when the snapshot does not name it, and fails the backup with [BackupError.LIBRARY_CHANGED] when it
+     *   does: the backup's database and its files would disagree (R12b-011).
+     * @param parts what the backup holds beyond the library, for [BackupManifest.parts].
      * @param onProgress told the bytes read so far and the total, after each piece.
      * @param checkCancelled called before each entry and each piece; it throws to stop the write. The caller passes its
      *   coroutine's `ensureActive`, because this loop blocks and would otherwise run to the end of the library after the
@@ -97,31 +156,28 @@ object BackupArchive {
         filesRoot: File,
         meta: BackupMeta,
         iterations: Int = BackupHeader.ITERATIONS,
+        settings: List<File> = emptyList(),
+        pictures: Map<String, ByteArray> = emptyMap(),
+        referenced: Set<String> = emptySet(),
+        parts: List<String> = emptyList(),
         checkCancelled: () -> Unit = {},
         onProgress: (done: Long, total: Long) -> Unit = { _, _ -> },
     ): BackupManifest {
         val files = libraryFiles(filesRoot)
         val paths = files.map { FILES_PREFIX + it.relativeTo(filesRoot).invariantSeparatorsPath }
+        val settingsPaths = settings.map { FILES_PREFIX + it.relativeTo(filesRoot).invariantSeparatorsPath }
         // The manifest is written last and must fit the size a restore will read: refused now, before a byte is written, when it
         // could not.
-        if (paths.sumOf { it.length + ENTRY_OVERHEAD_BYTES } > MAX_MANIFEST_BYTES) {
+        if ((paths + settingsPaths + pictures.keys).sumOf { it.length + ENTRY_OVERHEAD_BYTES } > MAX_MANIFEST_BYTES) {
             throw BackupException(BackupError.TOO_MANY_FILES)
         }
         val (header, keys) = BackupKeys.create(passphrase, iterations)
-        val total = database.length() + files.sumOf { it.length() }
+        val total = database.length() + files.sumOf { it.length() } + settings.sumOf { it.length() } +
+            pictures.values.sumOf { it.size.toLong() }
         var done = 0L
         val entries = mutableListOf<ManifestEntry>()
         ZipOutputStream(SegmentEncryptingOutputStream(out, header, keys.encryption)).use { zip ->
-            // [optional] files that have gone since the listing (a page being changed) are left out; the database is required.
-            fun add(path: String, file: File, level: Int, optional: Boolean) {
-                checkCancelled()
-                // Opened before the entry starts, so a file that vanished leaves no empty entry behind.
-                val input = try {
-                    file.inputStream()
-                } catch (gone: FileNotFoundException) {
-                    if (!optional) throw gone
-                    return
-                }
+            fun put(path: String, input: InputStream, level: Int) {
                 zip.setLevel(level)
                 zip.putNextEntry(ZipEntry(path))
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -142,9 +198,29 @@ object BackupArchive {
                 zip.closeEntry()
                 entries += ManifestEntry(path, size, digest.digest().toHex())
             }
+
+            // [optional] files that have gone since the listing (a page being changed) are left out; the database is required.
+            fun add(path: String, file: File, level: Int, optional: Boolean) {
+                checkCancelled()
+                // Opened before the entry starts, so a file that vanished leaves no empty entry behind.
+                val input = try {
+                    file.inputStream()
+                } catch (gone: FileNotFoundException) {
+                    if (!optional) throw gone
+                    // The snapshot names this file: without it the restored library would list a page or a PDF it does not have.
+                    if (file.absolutePath in referenced) throw BackupException(BackupError.LIBRARY_CHANGED)
+                    return
+                }
+                put(path, input, level)
+            }
             add(DATABASE_ENTRY, database, Deflater.DEFAULT_COMPRESSION, optional = false)
             // Pages are JPEG and WebP, which do not shrink: the fastest level spends no time trying.
             files.forEachIndexed { index, file -> add(paths[index], file, Deflater.BEST_SPEED, optional = true) }
+            settings.forEachIndexed { index, file -> add(settingsPaths[index], file, Deflater.DEFAULT_COMPRESSION, optional = true) }
+            pictures.toSortedMap().forEach { (path, bytes) ->
+                checkCancelled()
+                put(path, bytes.inputStream(), Deflater.BEST_SPEED)
+            }
             val manifest = BackupManifest(
                 format = MANIFEST_FORMAT,
                 schemaVersion = meta.schemaVersion,
@@ -155,6 +231,7 @@ object BackupArchive {
                 pages = meta.pages,
                 filesRoot = filesRoot.absolutePath,
                 entries = entries.toList(),
+                parts = parts,
             )
             val manifestJson = BackupManifest.json.encodeToString(BackupManifest.serializer(), manifest)
             val manifestBytes = manifestJson.toByteArray(Charsets.UTF_8)
@@ -243,6 +320,7 @@ object BackupArchive {
             val keys = BackupKeys.open(passphrase, header)
             val plain = SegmentDecryptingInputStream(source, header, keys.encryption)
             val staged = mutableMapOf<String, ManifestEntry>()
+            val unknown = mutableListOf<String>()
             var manifest: BackupManifest? = null
             var done = 0L
             try {
@@ -257,7 +335,18 @@ object BackupArchive {
                         manifest = parseManifest(zip)
                         continue
                     }
-                    if (!isSafePath(name)) throw BackupException(BackupError.VERIFY_FAILED)
+                    if (!isSafePath(name)) {
+                        // A plain relative path under a top folder this build does not know: a newer format's part. It is read past,
+                        // not written anywhere, and judged once the manifest says which format made it.
+                        if (!isWellFormed(name)) throw BackupException(BackupError.VERIFY_FAILED)
+                        unknown += name
+                        val skip = ByteArray(BUFFER)
+                        while (true) {
+                            checkCancelled()
+                            if (zip.read(skip) < 0) break
+                        }
+                        continue
+                    }
                     val digest = MessageDigest.getInstance("SHA-256")
                     var size = 0L
                     val buffer = ByteArray(BUFFER)
@@ -287,7 +376,9 @@ object BackupArchive {
                 throw BackupException(BackupError.CORRUPT)
             }
             val found = manifest ?: throw BackupException(BackupError.VERIFY_FAILED)
+            // Format 1 and 2 are read; a newer one says so, whatever its entries are, rather than reading as damaged.
             if (found.format > MANIFEST_FORMAT) throw BackupException(BackupError.UNSUPPORTED_FORMAT)
+            if (unknown.isNotEmpty()) throw BackupException(BackupError.VERIFY_FAILED)
             if (found.schemaVersion > maxSchemaVersion) throw BackupException(BackupError.NEWER_SCHEMA)
             validate(found, staged.values.toList(), database)
             return found
@@ -338,6 +429,11 @@ object BackupArchive {
         if (name != DATABASE_ENTRY && !name.startsWith(FILES_PREFIX)) return false
         return name.split('/').none { it.isEmpty() || it == "." || it == ".." }
     }
+
+    /** A relative path with no empty, `.` or `..` segment, no backslash and no NUL, whatever its top folder. */
+    private fun isWellFormed(name: String): Boolean =
+        name.isNotEmpty() && !name.startsWith("/") && !name.contains('\\') && !name.contains('\u0000') &&
+            name.split('/').none { it.isEmpty() || it == "." || it == ".." }
 
     private fun parseManifest(zip: InputStream): BackupManifest {
         val bytes = ByteArrayOutputStream()

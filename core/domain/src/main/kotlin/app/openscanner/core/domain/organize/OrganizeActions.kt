@@ -73,7 +73,7 @@ class OrganizeActions(
 
     /** Deletes a tag from every document. The undo gives it back with its documents. */
     suspend fun deleteTag(id: TagId): OsResult<OrganizeUndo> = tags.remove(id).map { removal ->
-        OrganizeUndo(0) { tags.restoreRemoved(removal) }
+        OrganizeUndo(removal.documentCount) { tags.restoreRemoved(removal) }
     }
 
     /** Gives every document in [ids] every tag in [tagIds]. The undo removes exactly the tags this added. */

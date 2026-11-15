@@ -69,9 +69,6 @@ object PagePlan {
     fun canSaveIncrementally(removed: Set<Int>, bookmarks: List<PdfBookmark>): Boolean =
         bookmarks.none { it.pageIndex in removed }
 
-    /** The new index of every kept page, keyed by its index in the file. */
-    fun newIndexOf(pages: List<OutputPage>): Map<Int, Int> = pages.withIndex().associate { (position, page) -> page.sourceIndex to position }
-
     /**
      * Where each of the document's own pages first appears in the result, keyed by its index in the file. A page that appears twice
      * keeps its first place for bookmarks; blank pages and pages from other documents are left out.

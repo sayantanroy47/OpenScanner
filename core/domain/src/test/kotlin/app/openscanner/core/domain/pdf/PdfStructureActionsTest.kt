@@ -28,6 +28,10 @@ import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -169,16 +173,139 @@ class PdfStructureActionsTest {
         assertThat(snapshot.unmapped).isEqualTo(0)
     }
 
-    @Test
-    fun undo_puts_back_the_backup_and_says_when_there_is_none() = runTest {
-        val file = folder.newFile("edited.pdf")
-        file.writeText("edited")
-        File(file.parentFile, "edited.pdf.before").writeText("original")
-        val subject = actions(listOf(pageText("x")))
+    private fun structureActions(
+        edits: PdfEditEngine = RecordingEditEngine(emptyList()),
+        pdfEngine: PdfEngine = FakePdfEngine(listOf(pageText("x"))),
+        recognizers: List<TextRecognizer> = listOf(FakeRecognizer(isAvailable = true)),
+    ) = PdfStructureActions(
+        dispatchers = TestDispatchers(eager = true),
+        pdfEngine = pdfEngine,
+        editEngine = edits,
+        rasterizer = FakeRasterizer(),
+        exporter = unusedExporter,
+        recognizers = RecognizerRegistry(recognizers),
+    )
 
-        assertThat(subject.undoLastEdit(file)).isTrue()
+    @Test
+    fun undo_puts_back_what_the_last_save_replaced_while_the_file_is_as_that_save_left_it() = runTest {
+        val file = folder.newFile("bookmarked.pdf").apply { writeText("first") }
+        val subject = structureActions()
+        assertThat(subject.saveOutline(file, emptyList())).isEqualTo(StructureResult.Saved)
+
+        assertThat(subject.undoLastEditOutcome(file)).isEqualTo(UndoOutcome.RESTORED)
+        assertThat(File(file.parentFile, "bookmarked.pdf.before").exists()).isFalse()
+        assertThat(subject.undoLastEditOutcome(file)).isEqualTo(UndoOutcome.NOTHING_TO_UNDO)
+    }
+
+    @Test
+    fun undo_is_refused_when_the_file_was_changed_after_the_save_so_that_change_is_not_lost() = runTest {
+        val file = folder.newFile("changed.pdf").apply { writeText("first") }
+        val subject = structureActions()
+        assertThat(subject.saveOutline(file, emptyList())).isEqualTo(StructureResult.Saved)
+        // A later write (say a page edit) changes the file: the backup would put back the state before the save and drop it.
+        file.writeText("second, longer")
+
+        assertThat(subject.undoLastEditOutcome(file)).isEqualTo(UndoOutcome.CHANGED_SINCE_EDIT)
+        assertThat(file.readText()).isEqualTo("second, longer")
+        assertThat(File(file.parentFile, "changed.pdf.before").readText()).isEqualTo("first")
+    }
+
+    @Test
+    fun a_backup_with_no_record_of_its_edit_is_not_put_back() = runTest {
+        val file = folder.newFile("unrecorded.pdf").apply { writeText("edited") }
+        File(file.parentFile, "unrecorded.pdf.before").writeText("original")
+
+        assertThat(structureActions().undoLastEdit(file)).isFalse()
+        assertThat(file.readText()).isEqualTo("edited")
+    }
+
+    @Test
+    fun the_page_count_is_read_without_the_text_of_any_page() = runTest {
+        val file = folder.newFile("counted.pdf")
+        val textless = object : PdfEngine {
+            override suspend fun open(source: PdfSource, password: String?): PdfDocument = error("no page text is read to count pages")
+        }
+
+        assertThat(structureActions(pdfEngine = textless).pageCount(file)).isEqualTo(2)
+    }
+
+    /** An edit engine whose save writes [text] into the file it edits, then runs [afterSave], which may stop the caller. */
+    private class SavingEditEngine(private val text: String, private val afterSave: () -> Unit) : PdfEditEngine {
+        override suspend fun open(file: File): PdfEditor = object : PdfEditor {
+            override val pageCount: Int = 2
+
+            override suspend fun addTextLayer(index: Int, words: List<PdfWord>, size: PdfSize) = Unit
+
+            override suspend fun replaceOutline(entries: List<OutlineEntry>) = Unit
+
+            override suspend fun replacePageLabels(ranges: List<PageLabelRange>) = Unit
+
+            override suspend fun pageLabelRanges(): List<PageLabelRange> = emptyList()
+
+            override suspend fun saveIncrementally() {
+                file.writeText(text)
+                afterSave()
+            }
+
+            override suspend fun close() = Unit
+        }
+    }
+
+    /** A recogniser that stops the caller while it reads a page, the way a Stop reaches a read that is in progress. */
+    private class StoppingRecognizer(private val stop: () -> Unit) : TextRecognizer {
+        override val isAvailable: Boolean = true
+        override val engine: String = "fake"
+        override val engineVersion: String = "1"
+        override val supportedLanguages: Set<String> = setOf("en")
+        override suspend fun recognize(request: OcrRequest): OcrOutcome {
+            stop()
+            awaitCancellation()
+        }
+    }
+
+    @Test
+    fun a_stop_after_the_file_is_replaced_still_reports_the_edit_as_done() = runTest {
+        val file = folder.newFile("scan-ocr.pdf").apply { writeText("original") }
+        lateinit var caller: Job
+        val subject = structureActions(
+            edits = SavingEditEngine(text = "with a text layer") { caller.cancel() },
+            pdfEngine = FakePdfEngine(listOf(pageText(""))),
+        )
+        var result: SearchableResult? = null
+
+        caller = launch { result = subject.makeSearchable(file, SearchableMode.SKIP_PAGES_WITH_TEXT, listOf("en")) }
+        caller.join()
+
+        // The file was replaced, so the result says so, rather than reporting a stop with nothing changed.
+        assertThat(file.readText()).isEqualTo("with a text layer")
+        assertThat(result).isInstanceOf(SearchableResult.Done::class.java)
+    }
+
+    @Test
+    fun a_stop_before_the_file_is_replaced_leaves_the_file_as_it_was() = runTest {
+        val file = folder.newFile("scan-stopped.pdf").apply { writeText("original") }
+        lateinit var caller: Job
+        val subject = structureActions(
+            recognizers = listOf(StoppingRecognizer { caller.cancel() }),
+            pdfEngine = FakePdfEngine(listOf(pageText(""))),
+        )
+        var result: SearchableResult? = null
+        var stopped = false
+
+        caller = launch {
+            try {
+                result = subject.makeSearchable(file, SearchableMode.SKIP_PAGES_WITH_TEXT, listOf("en"))
+            } catch (cancelled: CancellationException) {
+                stopped = true
+                throw cancelled
+            }
+        }
+        caller.join()
+
+        assertThat(stopped).isTrue()
+        assertThat(result).isNull()
         assertThat(file.readText()).isEqualTo("original")
-        assertThat(subject.undoLastEdit(file)).isFalse()
+        assertThat(File(file.parentFile, "scan-stopped.pdf.before").exists()).isFalse()
     }
 
     /** An edit engine whose files have [labels] and that records what is written into each file. */
@@ -187,8 +314,20 @@ class PdfStructureActionsTest {
         val labelsWritten = mutableMapOf<String, List<PageLabelRange>>()
         val saved = mutableListOf<String>()
 
+        /** The passwords each open was given, in order (R10c-011). */
+        val passwords = mutableListOf<String?>()
+
+        /** Whether the files it opens are encrypted. */
+        var encryptedFiles = false
+
+        override suspend fun open(file: File, password: String?): PdfEditor {
+            passwords += password
+            return open(file)
+        }
+
         override suspend fun open(file: File): PdfEditor = object : PdfEditor {
             override val pageCount: Int = 2
+            override val encrypted: Boolean = encryptedFiles
 
             override suspend fun addTextLayer(index: Int, words: List<PdfWord>, size: PdfSize) = Unit
 
@@ -208,6 +347,29 @@ class PdfStructureActionsTest {
 
             override suspend fun close() = Unit
         }
+    }
+
+    @Test
+    fun a_protected_file_is_edited_with_its_password() = runTest {
+        val file = folder.newFile("locked.pdf").apply { writeText("first") }
+        val edits = RecordingEditEngine(emptyList())
+
+        assertThat(structureActions(edits = edits).saveOutline(file, emptyList(), password = "secret")).isEqualTo(StructureResult.Saved)
+
+        assertThat(edits.passwords).containsExactly("secret")
+        assertThat(edits.saved).contains("locked.pdf.working")
+    }
+
+    @Test
+    fun drawing_an_encrypted_file_again_is_refused_rather_than_dropping_its_protection() = runTest {
+        val file = folder.newFile("secret.pdf").apply { writeText("original") }
+        val edits = RecordingEditEngine(emptyList()).apply { encryptedFiles = true }
+        val subject = structureActions(edits = edits, pdfEngine = FakePdfEngine(listOf(pageText("Preface"))))
+
+        val result = subject.makeSearchable(file, SearchableMode.FORCE, listOf("en"), password = "secret")
+
+        assertThat(result).isEqualTo(SearchableResult.Failed(PdfStructureActions.REASON_ENCRYPTED_REWRITE))
+        assertThat(file.readText()).isEqualTo("original")
     }
 
     @Test

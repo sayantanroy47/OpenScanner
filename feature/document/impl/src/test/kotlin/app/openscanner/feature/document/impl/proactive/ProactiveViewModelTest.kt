@@ -249,6 +249,30 @@ class ProactiveViewModelTest {
     }
 
     @Test
+    fun an_unlink_can_be_undone_and_the_links_come_back_with_their_kinds() = runTest {
+        val bill = repository.create(title = "Bill", docType = DocumentType.UNKNOWN)
+        val payment = repository.create(title = "Bank transfer", docType = DocumentType.UNKNOWN)
+        val vm = viewModel(bill.id)
+        open(vm)
+        vm.onAction(ProactiveAction.Link(payment.id, LinkKind.PAYMENT_FOR))
+        yield()
+
+        vm.onAction(ProactiveAction.Unlink(payment.id))
+        yield()
+        assertThat(store.linksOf(bill.id)).isEmpty()
+        val undo = vm.state.value.unlinked!!
+
+        vm.onAction(ProactiveAction.RestoreLinks(undo.links))
+        yield()
+
+        val restored = store.linksOf(bill.id).single()
+        assertThat(restored.from).isEqualTo(bill.id)
+        assertThat(restored.to).isEqualTo(payment.id)
+        assertThat(restored.kind).isEqualTo(LinkKind.PAYMENT_FOR)
+        assertThat(vm.state.value.chain.single { it.documentId == payment.id }.kind).isEqualTo(LinkKind.PAYMENT_FOR)
+    }
+
+    @Test
     fun the_notice_is_cleared_once_it_has_been_shown() = runTest {
         val bill = repository.create(title = "Bill", docType = DocumentType.UNKNOWN)
         val payment = repository.create(title = "Bank transfer", docType = DocumentType.UNKNOWN)
@@ -258,7 +282,7 @@ class ProactiveViewModelTest {
         yield()
         vm.onAction(ProactiveAction.Unlink(payment.id))
         yield()
-        assertThat(vm.state.value.notice).isEqualTo(ProactiveNotice.UNLINKED)
+        assertThat(vm.state.value.unlinked).isNotNull()
 
         vm.onAction(ProactiveAction.NoticeShown)
         yield()
@@ -276,6 +300,23 @@ class ProactiveViewModelTest {
 
         assertThat(store.dueOf(id).single().state).isEqualTo(DueState.DISMISSED)
         assertThat(vm.state.value.dueDates).isEmpty()
+    }
+
+    @Test
+    fun a_date_dismissed_by_mistake_is_listed_again_when_its_undo_restores_it() = runTest {
+        val id = documentWithDueDate()
+        val vm = viewModel(id)
+        open(vm)
+        val due = vm.state.value.dueDates.single()
+        vm.onAction(ProactiveAction.DismissDue(due))
+        yield()
+        assertThat(vm.state.value.dueDates).isEmpty()
+
+        vm.onAction(ProactiveAction.RestoreDue(due))
+        yield()
+
+        assertThat(store.dueOf(id).single().state).isEqualTo(due.state)
+        assertThat(vm.state.value.dueDates).hasSize(1)
     }
 
     @Test

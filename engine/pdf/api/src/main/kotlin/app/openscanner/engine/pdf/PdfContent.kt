@@ -165,9 +165,10 @@ sealed interface PdfContentEdit {
         }
 
         override fun equals(other: Any?): Boolean = other is ReplaceTextRun && pageIndex == other.pageIndex && text == other.text &&
-            left == other.left && top == other.top && right == other.right && bottom == other.bottom
+            left == other.left && top == other.top && right == other.right && bottom == other.bottom &&
+            fontBytes.contentEquals(other.fontBytes) && sizePt == other.sizePt && color == other.color && x == other.x && y == other.y
 
-        override fun hashCode(): Int = pageIndex.hashCode() * 31 + text.hashCode()
+        override fun hashCode(): Int = (pageIndex.hashCode() * 31 + text.hashCode()) * 31 + fontBytes.contentHashCode()
     }
 
     /** Removes what is under the box from ([left], [top]) to ([right], [bottom]) in page points: text, pictures and lines, for good (A4b-014). */

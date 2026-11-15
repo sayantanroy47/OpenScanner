@@ -21,13 +21,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import app.openscanner.core.designsystem.component.OsGap
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.model.DocumentId
 
 /** A labelled text field in the app's field style: the same surface the share sheet's template uses. */
 @Composable
@@ -39,10 +47,12 @@ internal fun PdfTextField(
     password: Boolean = false,
 ) {
     Column(modifier.fillMaxWidth()) {
+        // The label is read as the field's own description, once: the label text itself is not read a second time (R10b-012).
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = OsTheme.colors.inkMuted,
+            modifier = Modifier.clearAndSetSemantics { },
         )
         Spacer(Modifier.height(6.dp))
         BasicTextField(
@@ -55,6 +65,7 @@ internal fun PdfTextField(
             keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Text),
             modifier = Modifier
                 .fillMaxWidth()
+                .semantics { contentDescription = label }
                 .clip(RoundedCornerShape(14.dp))
                 .background(OsTheme.colors.field)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -118,6 +129,19 @@ internal fun PdfErrorLine(reasonKey: String, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * The creation extras of a tool's ViewModel. They carry the screen's own owner keys, which a saved state handle is made from (R10b-008,
+ * R10b-014), and the document when there is one, under [PDF_DOCUMENT_ID].
+ */
+@Composable
+internal fun rememberToolExtras(documentId: DocumentId? = null): CreationExtras {
+    val owner = LocalViewModelStoreOwner.current
+    val defaults = (owner as? HasDefaultViewModelProviderFactory)?.defaultViewModelCreationExtras ?: CreationExtras.Empty
+    return remember(owner, documentId) {
+        MutableCreationExtras(defaults).apply { if (documentId != null) set(PDF_DOCUMENT_ID, documentId) }
+    }
+}
+
 /** A line of muted explanation, the way the other tool screens introduce what they do. */
 @Composable
 internal fun PdfIntro(text: String, modifier: Modifier = Modifier) {
@@ -169,6 +193,8 @@ internal fun errorTextRes(reasonKey: String): Int = when (reasonKey) {
     "pdf_rasterize_dpi" -> R.string.os_feature_pagetools_impl_error_workbench_dpi
     "pdf_render_failed" -> R.string.os_feature_pagetools_impl_error_workbench_render
     "pdf_image_read_failed" -> R.string.os_feature_pagetools_impl_error_workbench_images
+    "pdf_no_images" -> R.string.os_feature_pagetools_impl_error_workbench_no_images
+    "pdf_images_undecodable" -> R.string.os_feature_pagetools_impl_error_workbench_images_undecodable
     "pdf_watermark_image_unreadable" -> R.string.os_feature_pagetools_impl_error_watermark_image
     "pdf_workbench_not_classified" -> R.string.os_feature_pagetools_impl_error_workbench_not_classified
     "pdf_workbench_nothing_to_split" -> R.string.os_feature_pagetools_impl_error_workbench_nothing_to_split

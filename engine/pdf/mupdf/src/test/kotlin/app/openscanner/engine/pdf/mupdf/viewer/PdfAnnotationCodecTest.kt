@@ -228,6 +228,27 @@ class PdfAnnotationCodecTest {
     }
 
     @Test
+    fun a_listing_without_attachment_bytes_reads_them_only_when_asked() {
+        val voice = annotation(AnnotationKind.FILE_ATTACHMENT).copy(
+            attachment = PdfAttachment("note.m4a", "audio/mp4", byteArrayOf(1, 2, 3)),
+        )
+        // The native listing without bytes leaves slot 24 (the bytes) empty and keeps the name and type.
+        val raw = rawOf(voice).also { it[24] = ByteArray(0) }
+        val asked = mutableListOf<Int>()
+        val decoded = PdfAnnotationCodec.decode(raw, page = 3) { id ->
+            { asked += id; byteArrayOf(7, 8) }
+        }.single().attachment
+
+        assertThat(decoded?.name).isEqualTo("note.m4a")
+        assertThat(decoded?.isLoaded).isFalse()
+        assertThat(asked).isEmpty()
+        assertThat(decoded?.bytes?.toList()).containsExactly(7.toByte(), 8.toByte()).inOrder()
+        // Read once, then kept.
+        decoded?.bytes
+        assertThat(asked).hasSize(1)
+    }
+
+    @Test
     fun a_stamp_keeps_its_standard_name() {
         val stamp = annotation(AnnotationKind.STAMP).copy(stampName = "Approved")
         assertThat(PdfAnnotationCodec.decode(rawOf(stamp), page = 3).single().stampName).isEqualTo("Approved")

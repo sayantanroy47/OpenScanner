@@ -24,6 +24,15 @@ internal object NativePdfStructure {
     /** The number of pages, or -1 when the file cannot be read. */
     @JvmStatic external fun pageCount(handle: Long): Int
 
+    /** True when the file cannot be read until a password is given (R10c-011). */
+    @JvmStatic external fun needsPassword(handle: Long): Boolean
+
+    /** Tries [password] on the file; true when it opens it. */
+    @JvmStatic external fun authenticate(handle: Long, password: String): Boolean
+
+    /** True when the file is encrypted, whether or not it needs a password to open. */
+    @JvmStatic external fun encrypted(handle: Long): Boolean
+
     /** Makes the shared text font inside the document; call once, before the first [addTextLayer]. */
     @JvmStatic external fun makeFont(
         handle: Long,

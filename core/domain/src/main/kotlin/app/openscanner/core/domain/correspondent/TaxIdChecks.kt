@@ -138,9 +138,12 @@ object TaxIdChecks {
 
     /**
      * United Kingdom (VAT): nine digits. The first seven are weighted 8 down to 2, and the two check digits are added as a two-digit
-     * number; the total is a multiple of 97. Example: GB999999973 is valid. A number is valid by this test or by the 9755 test below.
+     * number; the total is a multiple of 97. Example: GB999999973 is valid.
+     *
+     * The 9755 variant (55 taken off the total) is not accepted: its scope was not verified against HMRC's notice, and on its own it
+     * passes about one nine-digit number in 97 that is no VAT number, which would then be kept as a correspondent's tax ID.
      */
-    fun ukVat(digits: String): Boolean = ukVatStandard(digits) || ukVat9755(digits)
+    fun ukVat(digits: String): Boolean = ukVatStandard(digits)
 
     private fun ukWeightedTotal(digits: String): Int {
         var sum = 0
@@ -154,17 +157,6 @@ object TaxIdChecks {
         return ukWeightedTotal(digits) % 97 == 0
     }
 
-    /**
-     * The 9755 variant of the UK check: the same total, with 55 taken off it before the mod-97 test, for the numbers HMRC issues
-     * under this scheme. Example: GB999999931 is valid by it and not by the standard test. The rule as HMRC publishes it, including
-     * which numbers the offset applies to, was not checked against the notice here; the test is the arithmetic only.
-     */
-    fun ukVat9755(digits: String): Boolean {
-        if (!digits.matches(nineDigits)) return false
-        return Math.floorMod(ukWeightedTotal(digits) - UK_9755_OFFSET, 97) == 0
-    }
-
-    private const val UK_9755_OFFSET = 55
 
     /**
      * India (GSTIN): fifteen characters. The first fourteen are weighted 1 and 2 alternately, each character's value (digits 0-9, letters

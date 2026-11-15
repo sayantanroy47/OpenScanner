@@ -110,5 +110,28 @@ class StillOutlineTest {
         assertThat(worst(good.quad)).isLessThan(1.5f)
     }
 
+    @Test
+    fun an_outline_on_the_print_of_a_scan_gives_the_whole_picture_with_no_doubt() = runTest {
+        // S10, DT3's text_01: a page scanned edge to edge, print up to a narrow margin; the outline found cuts the text column.
+        val pixels = ByteArray(w * h) { 235.toByte() }
+        var y = 16
+        while (y + 9 <= h - 16) {
+            var x = 16 + (y / 26 % 3) * 9
+            while (x + 34 <= w - 16) {
+                for (yy in y until y + 9) for (xx in x until x + 34) if ((xx - x) % 5 < 3) pixels[yy * w + xx] = 40
+                x += 46
+            }
+            y += 26
+        }
+        val scan = LumaImage(w, h, pixels)
+        val cut = Quad(Point(0.12f, 0.05f), Point(0.95f, 0.06f), Point(0.95f, 0.95f), Point(0.12f, 0.96f))
+        val checked = StillOutline.refineChecked(null, scan, cut)
+        assertThat(checked.quad).isEqualTo(Quad.FULL)
+        assertThat(checked.doubtful).isFalse()
+        // The page on its table keeps its outline.
+        val photo = StillOutline.refineChecked(null, still(), Quad(truth[0].frac(), truth[1].frac(), truth[2].frac(), truth[3].frac()))
+        assertThat(photo.quad).isNotEqualTo(Quad.FULL)
+    }
+
     private fun Point.frac() = Point(x / w, y / h)
 }

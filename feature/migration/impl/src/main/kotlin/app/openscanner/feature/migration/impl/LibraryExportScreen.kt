@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -55,7 +57,7 @@ fun LibraryExportContent(
         if (uri != null) onAction(LibraryExportAction.PickedFolder(uri))
     }
     val job: WorkbenchJob = when (state.phase) {
-        LibraryExportPhase.CHOOSE, LibraryExportPhase.SUMMARY -> WorkbenchJob.Ready
+        LibraryExportPhase.CHOOSE, LibraryExportPhase.SUMMARY, LibraryExportPhase.STOPPED -> WorkbenchJob.Ready
         LibraryExportPhase.RUNNING -> WorkbenchJob.Working(
             title = stringResource(R.string.os_feature_migration_impl_running_title),
             fraction = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f,
@@ -81,13 +83,13 @@ fun LibraryExportContent(
     val primaryLabel = when (state.phase) {
         LibraryExportPhase.CHOOSE -> stringResource(R.string.os_feature_migration_impl_export_choose_folder)
         LibraryExportPhase.SUMMARY -> stringResource(R.string.os_feature_migration_impl_export_start)
-        LibraryExportPhase.DONE -> stringResource(R.string.os_feature_migration_impl_done)
+        LibraryExportPhase.DONE, LibraryExportPhase.STOPPED -> stringResource(R.string.os_feature_migration_impl_done)
         LibraryExportPhase.RUNNING, LibraryExportPhase.FAILED -> null
     }
     val onPrimary: (() -> Unit)? = when (state.phase) {
         LibraryExportPhase.CHOOSE -> { { folderPicker.launch(null) } }
         LibraryExportPhase.SUMMARY -> { { onAction(LibraryExportAction.Start) } }
-        LibraryExportPhase.DONE -> onBack
+        LibraryExportPhase.DONE, LibraryExportPhase.STOPPED -> onBack
         LibraryExportPhase.RUNNING, LibraryExportPhase.FAILED -> null
     }
 
@@ -130,11 +132,39 @@ fun LibraryExportContent(
                     )
                 }
 
-                LibraryExportPhase.RUNNING -> Text(
-                    text = stringResource(R.string.os_feature_migration_impl_export_running),
-                    color = OsTheme.colors.inkMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                LibraryExportPhase.RUNNING -> {
+                    Text(
+                        text = stringResource(R.string.os_feature_migration_impl_export_running),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    // Stop ends the copy and takes away what it wrote, so the folder is not left with half a library (R12b-014).
+                    if (state.stopping) {
+                        Text(
+                            text = stringResource(R.string.os_feature_migration_impl_export_stopping),
+                            color = OsTheme.colors.inkMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        OsSecondaryButton(
+                            text = stringResource(R.string.os_feature_migration_impl_export_stop),
+                            onClick = { onAction(LibraryExportAction.Stop) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                LibraryExportPhase.STOPPED -> {
+                    Text(
+                        text = stringResource(R.string.os_feature_migration_impl_export_stopped),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_migration_impl_export_choose_other),
+                        onClick = { onAction(LibraryExportAction.Reset) },
+                    )
+                }
 
                 LibraryExportPhase.DONE -> state.outcome?.let { outcome ->
                     if (outcome.skipped > 0) {

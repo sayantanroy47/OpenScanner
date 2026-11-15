@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.launchSafely
 import app.openscanner.core.domain.pdf.PdfPasswords
+import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfPermissions
@@ -17,6 +18,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -150,15 +152,26 @@ class ProtectViewModel(
         if (!current.canProtect) return
         screen.update { it.copy(busy = true, errorKey = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
         writing = viewModelScope.launchSafely("ProtectViewModel.protect") {
-            val result = tools.protect(
-                documentId = documentId,
-                password = document.password,
-                info = document.info,
-                userPassword = current.userPassword,
-                ownerPassword = current.ownerPassword,
-                permissions = current.permissions,
-                onProgress = { done, total -> screen.update { it.copy(progressDone = done, progressTotal = total) } },
-            )
+            val result = try {
+                tools.protect(
+                    documentId = documentId,
+                    password = document.password,
+                    info = document.info,
+                    userPassword = current.userPassword,
+                    ownerPassword = current.ownerPassword,
+                    permissions = current.permissions,
+                    onProgress = { done, total -> screen.update { it.copy(progressDone = done, progressTotal = total) } },
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // A copy that throws has failed: the screen says so and is not left busy with no message (R4).
+                null
+            }
+            if (result == null) {
+                screen.update { it.copy(busy = false, errorKey = PdfToolActions.REASON_WRITE, failedWrite = true) }
+                return@launchSafely
+            }
             // The passwords have done their job once the copy is written: they are not kept on the screen state after that.
             result.onSuccess { created ->
                 screen.update {

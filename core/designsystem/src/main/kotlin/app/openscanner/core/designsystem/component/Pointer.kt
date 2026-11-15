@@ -6,6 +6,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -39,6 +40,22 @@ fun Modifier.osPointer(interaction: MutableInteractionSource, enabled: Boolean =
 @Composable
 fun Modifier.osHoverTint(hovered: Boolean): Modifier =
     background(OsTheme.colors.ink.copy(alpha = if (hovered) HOVER_TINT_ALPHA else 0f))
+
+/**
+ * The pressed state of a control that has no other: a faint ink wash while a finger holds it. Most of these controls draw no ripple
+ * (their indication is null), and the primary button's press scale is motion, so under reduce motion a press showed nothing at all.
+ * A colour change is not motion, so this stays under reduce motion.
+ */
+@Composable
+fun Modifier.osPressTint(interaction: InteractionSource): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    return background(OsTheme.colors.ink.copy(alpha = pressWashAlpha(pressed)))
+}
+
+/** The strength of the pressed wash: [PRESS_TINT_ALPHA] while pressed, none at rest. Pure, so the rule is tested without a composition. */
+internal fun pressWashAlpha(pressed: Boolean): Float = if (pressed) PRESS_TINT_ALPHA else 0f
+
+private const val PRESS_TINT_ALPHA = 0.12f
 
 /** The width of the keyboard focus ring: 2 dp, drawn on the control's own edge. */
 private val FOCUS_RING_WIDTH = 2.dp

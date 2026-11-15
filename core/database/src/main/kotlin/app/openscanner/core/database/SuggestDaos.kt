@@ -234,7 +234,21 @@ interface CustomFieldDao {
     suspend fun insertDef(row: CustomFieldDefEntity)
 
     @Query("DELETE FROM custom_field_def WHERE id = :id")
-    suspend fun deleteDef(id: String)
+    suspend fun deleteDefRow(id: String)
+
+    /** Removes every value of one field, on every document. */
+    @Query("DELETE FROM custom_field_value WHERE fieldId = :fieldId")
+    suspend fun deleteValuesOfField(fieldId: String)
+
+    /**
+     * Removes a field and its values together, in one transaction: a field removed without its values leaves them on documents with no
+     * definition to show them (the custom-field screen never lists them again). The values go first, so a failure part-way changes nothing.
+     */
+    @Transaction
+    suspend fun deleteDef(id: String) {
+        deleteValuesOfField(id)
+        deleteDefRow(id)
+    }
 
     @Query("SELECT * FROM custom_field_value WHERE documentId = :documentId")
     fun observeValues(documentId: String): Flow<List<CustomFieldValueEntity>>

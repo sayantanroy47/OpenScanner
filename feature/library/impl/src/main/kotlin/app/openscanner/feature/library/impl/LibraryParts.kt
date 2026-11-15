@@ -300,6 +300,8 @@ internal fun SelectionBar(
                 color = OsTheme.colors.ink,
                 style = MaterialTheme.typography.titleSmall.tabular(),
                 maxLines = 1,
+                // Five 48 dp buttons take most of a phone's width, so at a large font or on a narrow phone the count is cut short here.
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = 2.dp),
             )
             OsIconButton(

@@ -21,4 +21,11 @@ class KitExporterNamingTest {
     fun aPartOfASplitDocumentKeepsItsOwnName() {
         assertEquals("03 Lease (2 of 3).pdf", KitExporter.entryName(2, "Lease (2 of 3)"))
     }
+
+    @Test
+    fun aLabelWithPathSeparatorsStaysOneFileName() {
+        // A slash in a label would make a folder in the archive, and ".." would climb out of the kit's folder when it is unzipped.
+        assertEquals("01 ID Passport.pdf", KitExporter.entryName(0, "ID / Passport"))
+        assertEquals("01 .. x.pdf", KitExporter.entryName(0, "../x"))
+    }
 }

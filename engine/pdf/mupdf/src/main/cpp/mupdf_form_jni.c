@@ -112,7 +112,8 @@ static int form_count(fz_context *ctx, FormPage *p) {
 static jbyteArray bytes_out(JNIEnv *env, const char *text) {
     size_t length = text ? strlen(text) : 0;
     jbyteArray array = (*env)->NewByteArray(env, (jsize)length);
-    if (length > 0) (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)text);
+    // Out of Java memory, the array is NULL with the exception pending; a region write to it would abort the process.
+    if (array != NULL && length > 0) (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)text);
     return array;
 }
 
@@ -346,7 +347,7 @@ static void form_store(JNIEnv *env, const FormValues *v, jobjectArray out, int b
     (*env)->DeleteLocalRef(env, value);
 
     floats = (*env)->NewFloatArray(env, 4);
-    (*env)->SetFloatArrayRegion(env, floats, 0, 4, v->rect);
+    if (floats != NULL) (*env)->SetFloatArrayRegion(env, floats, 0, 4, v->rect);
     (*env)->SetObjectArrayElement(env, out, base + FORM_RECT, floats);
     (*env)->DeleteLocalRef(env, floats);
 
@@ -741,8 +742,23 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
     return ok;
 }
 
+// Whether a bake of widgets and annotations finished: the form is gone from the catalogue and no page lists an annotation but a link,
+// which is what pdf_bake_document leaves when it ran to the end.
+static int bake_finished(fz_context *ctx, pdf_document *doc) {
+    int pages = pdf_count_pages(ctx, doc);
+    if (pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/AcroForm") != NULL) return 0;
+    for (int i = 0; i < pages; i++) {
+        pdf_obj *annots = pdf_dict_get(ctx, pdf_lookup_page_obj(ctx, doc, i), PDF_NAME(Annots));
+        int n = pdf_array_len(ctx, annots);
+        for (int k = 0; k < n; k++) {
+            if (!pdf_name_eq(ctx, pdf_dict_get(ctx, pdf_array_get(ctx, annots, k), PDF_NAME(Subtype)), PDF_NAME(Link))) return 0;
+        }
+    }
+    return 1;
+}
+
 // Writes the document, with every widget and annotation baked into its page content, as a complete file at `path`. The open document
-// is changed by this call: the caller reopens it before using it again.
+// is changed by this call: the caller reopens it before using it again. Fails, with nothing written, when the bake did not finish.
 JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_flattenTo(
     JNIEnv *env, jclass clazz, jlong handle, jstring path) {
     (void)clazz;
@@ -758,7 +774,14 @@ JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfForms_
         if (doc == NULL) fz_throw(ctx, FZ_ERROR_ARGUMENT, "not a PDF document");
         if (file == NULL) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
         pdf_bake_document(ctx, doc, 1, 1);
+        // pdf_bake_document reports no failure: it abandons its work and returns. A bake that stopped part-way leaves the form, or
+        // annotations other than links, behind; that file was written and reported flattened, with its fields still live (R05-003).
+        if (!bake_finished(ctx, doc)) fz_throw(ctx, FZ_ERROR_GENERIC, "the form could not be flattened");
         opts.do_incremental = 0;
+        // The fields and annotations the bake drew into the pages are no longer referenced; collected, they are not written, so the
+        // flattened file does not still carry every field's value and script in objects no page uses. New streams are compressed.
+        opts.do_garbage = 1;
+        opts.do_compress = 1;
         pdf_save_document(ctx, doc, file, &opts);
         ok = JNI_TRUE;
     }

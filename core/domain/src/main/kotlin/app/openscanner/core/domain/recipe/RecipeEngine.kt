@@ -167,6 +167,12 @@ class RecipeEngine(
     }
 
     /**
+     * True while run [runId] is being continued by a caller in this process, such as a run started with its password. A background
+     * worker that finds such a run waits for it, rather than continuing it without the password under the caller's feet.
+     */
+    fun isRunningHere(runId: String): Boolean = synchronized(runLocks) { runLocks[runId]?.isLocked == true }
+
+    /**
      * Ends run [runId] when the background worker has given up on it: each document not yet done or failed is failed with [reasonKey],
      * and the run is finished. Without this a run the worker could not complete stayed in progress for ever, with its documents
      * shown as running. Nothing is run and no file is touched here.
@@ -178,6 +184,8 @@ class RecipeEngine(
             if (persisted.finished) return
             persisted.items.filter { it.state != RecipeItemState.DONE && it.state != RecipeItemState.FAILED }.forEach { item ->
                 store.markFailed(runId, item.documentId, failedStep = null, reasonKey = reasonKey)
+                // A failed document is never resumed, so its working copy goes with it, as a failure during the run does.
+                guarded { files.discard(files.workFile(runId, item.documentId)) }
             }
             finishRun(runId)
         }
@@ -208,13 +216,17 @@ class RecipeEngine(
                 return summary(store.load(runId) ?: persisted)
             }
         }
-        for (item in persisted.items) {
+        // The run is read once. Each document's record is kept here as the engine writes it, so a run of any size reads the store a fixed
+        // number of times, rather than once per document.
+        val records = persisted.items.toMutableList()
+        for ((index, item) in persisted.items.withIndex()) {
             if (item.state == RecipeItemState.DONE || item.state == RecipeItemState.FAILED) continue
-            runItem(runId, recipe, item, secret)
-            onItem(store.load(runId)?.items?.firstOrNull { it.documentId == item.documentId } ?: item)
+            val record = runItem(runId, recipe, item, secret)
+            records[index] = record
+            onItem(record)
         }
         finishRun(runId)
-        return summary(store.load(runId) ?: persisted)
+        return RecipeRunSummary(runId, records, finished = true)
     }
 
     /** Ends run [runId] in the store and gives back the copies it made of scans. */
@@ -229,7 +241,7 @@ class RecipeEngine(
      * rest come before it. Progress is written after each step and after the publish, so a resumed run continues from the step it was on
      * and does not publish the same file twice.
      */
-    private suspend fun runItem(runId: String, recipe: PdfRecipe, item: RecipeItem, secret: String?) {
+    private suspend fun runItem(runId: String, recipe: PdfRecipe, item: RecipeItem, secret: String?): RecipeItem {
         val work = files.workFile(runId, item.documentId)
         store.markRunning(runId, item.documentId)
         val firstAfterPublish = recipe.steps.indexOfFirst { registry.executorOrNull(it.type)?.afterPublish == true }
@@ -239,18 +251,28 @@ class RecipeEngine(
         var title = item.title
         var completed = item.completedSteps
         var publishedId = item.publishedId
+        // The record as the store now holds it, built here from the engine's own writes, so the engine never reads the run back to learn it.
+        fun recordOf(state: RecipeItemState, failedStep: String?, reasonKey: String?) = item.copy(
+            state = state,
+            title = title,
+            completedSteps = completed,
+            failedStep = failedStep,
+            reasonKey = reasonKey,
+            publishedId = publishedId,
+        )
+        suspend fun failed(failedStep: String?, reasonKey: String): RecipeItem {
+            store.markFailed(runId, item.documentId, failedStep = failedStep, reasonKey = reasonKey)
+            return recordOf(RecipeItemState.FAILED, failedStep, reasonKey)
+        }
         if (publishedId == null && completed > 0 && !work.isFile) {
             // The publish removes the working file. A file gone after the steps means the publish ran and the process died before its
             // id was recorded: the document it made is the result, and it is not made a second time.
             publishedId = guarded { files.publishedIdIfMade(runId, item.documentId) }
-            if (publishedId == null) {
-                store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_WORK_FILE_MISSING)
-                return
-            }
+            if (publishedId == null) return failed(null, REASON_WORK_FILE_MISSING)
             store.markPublished(runId, item.documentId, publishedId)
         }
         if (publishedId == null) {
-            if (completed == 0 && !stageOrFail(runId, item, work)) return
+            if (completed == 0 && !stageOrFail(item, work)) return failed(null, REASON_STAGE_FAILED)
             rewind(work, completed)
             for (index in completed until firstAfterPublish) {
                 val step = recipe.steps[index]
@@ -264,8 +286,7 @@ class RecipeEngine(
                     outcome == null -> {
                         before.delete()
                         files.discard(work)
-                        store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = REASON_UNKNOWN_STEP)
-                        return
+                        return failed(step.type, REASON_UNKNOWN_STEP)
                     }
                     outcome is StepOutcome.Succeeded -> {
                         title = outcome.title?.takeIf { it.isNotBlank() } ?: title
@@ -276,8 +297,7 @@ class RecipeEngine(
                     outcome is StepOutcome.Failed -> {
                         before.delete()
                         files.discard(work)
-                        store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = outcome.reasonKey)
-                        return
+                        return failed(step.type, outcome.reasonKey)
                     }
                 }
             }
@@ -285,15 +305,11 @@ class RecipeEngine(
             if (publishedId == null) {
                 // A failed item is never resumed, so its working copy would stay on disk for good: it goes with the failure.
                 guarded { files.discard(work) }
-                store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_PUBLISH_FAILED)
-                return
+                return failed(null, REASON_PUBLISH_FAILED)
             }
             store.markPublished(runId, item.documentId, publishedId)
         }
-        val target = publishedId ?: run {
-            store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_PUBLISH_FAILED)
-            return
-        }
+        val target = publishedId ?: return failed(null, REASON_PUBLISH_FAILED)
         for (index in completed until recipe.steps.size) {
             val step = recipe.steps[index]
             val outcome = runStep(step, StepContext(target, title, work, secret, naming.facts, naming.takenTitles))
@@ -301,8 +317,7 @@ class RecipeEngine(
                 outcome == null || outcome is StepOutcome.Failed -> {
                     // The document is published already: a failed send ends this record, not the document.
                     val reason = (outcome as? StepOutcome.Failed)?.reasonKey ?: REASON_UNKNOWN_STEP
-                    store.markFailed(runId, item.documentId, failedStep = step.type, reasonKey = reason)
-                    return
+                    return failed(step.type, reason)
                 }
                 outcome is StepOutcome.Succeeded -> {
                     completed = index + 1
@@ -311,6 +326,7 @@ class RecipeEngine(
             }
         }
         store.markDone(runId, item.documentId)
+        return recordOf(RecipeItemState.DONE, failedStep = null, reasonKey = null)
     }
 
     /** Where the work file is kept as it was before step [index], while that step runs. */
@@ -351,16 +367,13 @@ class RecipeEngine(
         null
     }
 
-    private suspend fun stageOrFail(runId: String, item: RecipeItem, work: File): Boolean {
-        val staged = try {
-            files.stage(item.sourcePath, work)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: Exception) {
-            false
-        }
-        if (!staged) store.markFailed(runId, item.documentId, failedStep = null, reasonKey = REASON_STAGE_FAILED)
-        return staged
+    /** Copies the source of [item] into [work]. False when the copy fails; the caller records the failure. */
+    private suspend fun stageOrFail(item: RecipeItem, work: File): Boolean = try {
+        files.stage(item.sourcePath, work)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Exception) {
+        false
     }
 
     /**

@@ -52,4 +52,34 @@ class AnnotateLinkScanTest {
     fun a_text_with_no_characters_has_no_links() {
         assertThat(LinkAddress.findUrlsOnPage(PdfTextQuads.EMPTY)).isEmpty()
     }
+
+    @Test
+    fun a_web_address_broken_at_a_hyphen_is_joined_with_the_start_of_the_next_line() {
+        // The first line holds "https://example.com/a-" (characters 4 to 25), a new line, then "very-long-path" (27 to 40).
+        val found = LinkAddress.findUrlsOnPage(textOf("see https://example.com/a-\nvery-long-path now"))
+        assertThat(found).containsExactly(FoundUrl("https://example.com/a-very-long-path", 4, 40))
+    }
+
+    @Test
+    fun a_web_address_that_ends_a_line_with_a_letter_is_not_joined_to_the_ordinary_text_after_it() {
+        val found = LinkAddress.findUrlsOnPage(textOf("see https://example.com/docs\nfor details"))
+        assertThat(found).containsExactly(FoundUrl("https://example.com/docs", 4, 27))
+    }
+
+    @Test
+    fun a_wrapped_address_stops_at_the_first_character_that_is_not_part_of_an_address() {
+        val found = LinkAddress.findUrlsOnPage(textOf("Read https://example.com/very-\nlong-path."))
+        assertThat(found).containsExactly(FoundUrl("https://example.com/very-long-path", 5, 39))
+    }
+
+    @Test
+    fun a_space_at_the_start_of_the_next_line_keeps_the_address_on_its_own_line() {
+        val found = LinkAddress.findUrlsOnPage(textOf("https://example.com/a-\n word"))
+        assertThat(found).containsExactly(FoundUrl("https://example.com/a-", 0, 21))
+    }
+
+    @Test
+    fun a_hyphenated_word_that_is_not_an_address_is_not_linked() {
+        assertThat(LinkAddress.findUrlsOnPage(textOf("a well-\nknown idea"))).isEmpty()
+    }
 }

@@ -29,6 +29,14 @@ class FirstLineTest {
     }
 
     @Test
+    fun aLineIsNotCutInsideASurrogatePair() {
+        // The emoji's high surrogate is the 48th unit, so a plain 48-unit cut would keep half of it.
+        val line = "a".repeat(47) + "😀 tail"
+
+        assertThat(firstLineOf(listOf(line))).isEqualTo("a".repeat(47))
+    }
+
+    @Test
     fun aShortLineIsKeptWhole() {
         assertThat(firstLineOf(listOf("Passport"))).isEqualTo("Passport")
     }

@@ -34,6 +34,7 @@ import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.EmptyScene
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.PaperStack
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.AppType
@@ -55,6 +56,8 @@ fun TimelineScreen(
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
     onOpenDocument: (documentId: String) -> Unit = {},
+    /** Reads the library again after a read that failed (R09c-011). */
+    onRetry: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -76,7 +79,19 @@ fun TimelineScreen(
             )
         }
 
-        if (state.loaded && state.months.isEmpty()) {
+        if (state.failed && state.months.isEmpty()) {
+            // The library could not be read and there is no list to keep: say so, and offer to read it again.
+            OsEmptyState(
+                title = stringResource(R.string.os_feature_search_impl_timeline_error_title),
+                message = stringResource(R.string.os_feature_search_impl_timeline_error_message),
+                action = {
+                    OsPrimaryButton(
+                        text = stringResource(R.string.os_feature_search_impl_timeline_retry),
+                        onClick = onRetry,
+                    )
+                },
+            )
+        } else if (state.loaded && state.months.isEmpty()) {
             OsEmptyState(
                 title = stringResource(R.string.os_feature_search_impl_timeline_empty),
                 scene = EmptyScene.LIBRARY,

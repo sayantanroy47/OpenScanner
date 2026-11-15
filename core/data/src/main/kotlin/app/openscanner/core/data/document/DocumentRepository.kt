@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.document
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsLog
@@ -48,6 +49,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -142,6 +145,85 @@ class DocumentRepository(
 
     fun observeLiveCount(): Flow<Int> = documents.observeLiveCount()
 
+    /**
+     * Emits once per change to the live library that moves its count or its newest change time (R09b-013), without mapping any row.
+     * A first-line write does not move it (it leaves `updatedAt` alone); a screen that shows first lines must observe the rows.
+     */
+    fun observeLibraryChanges(): Flow<Unit> = documents.observeLibraryStamp().distinctUntilChanged().map { }
+
+    /** How many live documents were created in each month, keyed `yyyy-MM` in the device's time zone, counted by the database. */
+    fun observeCountByMonth(): Flow<Map<String, Int>> =
+        documents.observeCountByMonth().map { rows -> rows.associate { it.month to it.count } }
+
+    /**
+     * The live documents a text-free question selects (R14b-C02), filtered and limited by the database rather than by reading the whole
+     * library: [scope] (null for every document), [folders] (null for any folder), [tag], [docType] (the stored type id), [pinnedOnly], and
+     * the creation time from [fromMillis] (inclusive) to [untilMillis] (exclusive). Ordered pinned first, newest change first.
+     *
+     * [scope] and [folders] are bound one value per id; a list past [MAX_BOUND_IDS] is filtered in memory after a query without it, so
+     * SQLite's bound-value limit is never reached.
+     */
+    suspend fun liveMatching(
+        scope: Collection<String>?,
+        folders: Collection<String>?,
+        tag: String?,
+        docType: String?,
+        pinnedOnly: Boolean,
+        fromMillis: Long?,
+        untilMillis: Long?,
+        limit: Int,
+    ): List<Document> = withContext(dispatchers.io) {
+        if (scope?.isEmpty() == true || folders?.isEmpty() == true || limit <= 0) return@withContext emptyList()
+        val bindScope = scope != null && scope.size <= MAX_BOUND_IDS
+        val bindFolders = folders != null && folders.size <= MAX_BOUND_IDS
+        val inMemory = (scope != null && !bindScope) || (folders != null && !bindFolders)
+        val rows = documents.liveMatching(
+            scoped = bindScope,
+            scopeIds = if (bindScope) scope.orEmpty().toList() else emptyList(),
+            filterFolder = bindFolders,
+            folderIds = if (bindFolders) folders.orEmpty().toList() else emptyList(),
+            tagId = tag,
+            docType = docType,
+            pinnedOnly = pinnedOnly,
+            fromMillis = fromMillis,
+            untilMillis = untilMillis,
+            limit = if (inMemory) Int.MAX_VALUE else limit,
+        )
+        val kept = if (!inMemory) rows else {
+            val scopeSet = scope?.toSet()
+            val folderSet = folders?.toSet()
+            rows.filter { (scopeSet == null || it.id in scopeSet) && (folderSet == null || it.folderId in folderSet) }.take(limit)
+        }
+        kept.map(DocumentEntity::toDomain)
+    }
+
+    /** How many live documents [liveMatching] would list with the same filters and no limit, counted by the database. */
+    suspend fun countLiveMatching(
+        scope: Collection<String>?,
+        folders: Collection<String>?,
+        tag: String?,
+        docType: String?,
+        pinnedOnly: Boolean,
+        fromMillis: Long?,
+        untilMillis: Long?,
+    ): Int = withContext(dispatchers.io) {
+        if (scope?.isEmpty() == true || folders?.isEmpty() == true) return@withContext 0
+        if ((scope != null && scope.size > MAX_BOUND_IDS) || (folders != null && folders.size > MAX_BOUND_IDS)) {
+            return@withContext liveMatching(scope, folders, tag, docType, pinnedOnly, fromMillis, untilMillis, Int.MAX_VALUE).size
+        }
+        documents.countLiveMatching(
+            scoped = scope != null,
+            scopeIds = scope.orEmpty().toList(),
+            filterFolder = folders != null,
+            folderIds = folders.orEmpty().toList(),
+            tagId = tag,
+            docType = docType,
+            pinnedOnly = pinnedOnly,
+            fromMillis = fromMillis,
+            untilMillis = untilMillis,
+        )
+    }
+
     /** How many documents [observeTrash] lists, counted by the database rather than by reading every trashed row (A9b-X04). */
     fun observeTrashCount(): Flow<Int> = documents.observeTrashedCount()
 
@@ -219,8 +301,10 @@ class DocumentRepository(
      */
     suspend fun repairPageFolders(): Int = withContext(dispatchers.io) {
         var repaired = 0
-        for (documentId in allDocumentIds()) {
-            for (entity in pages.forDocument(documentId.value)) {
+        // Every page in one read (R14a-024), not one query per document: this runs at each launch.
+        for ((documentValue, documentPages) in pages.all().groupBy { it.documentId }) {
+            val documentId = DocumentId(documentValue)
+            for (entity in documentPages) {
                 if (File(entity.originalPath).isFile) continue
                 val target = fileStore.pageDir(documentId, PageId(entity.id))
                 val originalName = File(entity.originalPath).name
@@ -266,7 +350,7 @@ class DocumentRepository(
         if (to.exists()) return false
         to.parentFile?.mkdirs()
         if (from.renameTo(to)) return true
-        val copied = runCatching { from.copyRecursively(to, overwrite = false) }.getOrDefault(false)
+        val copied = catchingUnlessCancelled { from.copyRecursively(to, overwrite = false) }.getOrDefault(false)
         if (!copied) {
             to.deleteRecursively()
             return false
@@ -386,11 +470,18 @@ class DocumentRepository(
             pdfCopyOf = pdfCopyOf,
         )
         val original = fileStore.pdfOriginal(id)
-        val copied = runCatching { source.inputStream().use { input -> fileStore.writeAtomically(original, input) } }
-            .getOrNull()
+        // The row is already written, so a copy that fails or is cancelled takes it back with its partial file. That cleanup runs
+        // non-cancellable: under a cancel it would stop at its first suspension and leave a PDF row with no file in the library.
+        val copied = try {
+            source.inputStream().use { input -> fileStore.writeAtomically(original, input) }
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) { removeDocumentRow(id) }
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
         if (copied?.isSuccess != true) {
-            fileStore.deleteDocument(id)
-            documents.delete(id.value)
+            withContext(NonCancellable) { removeDocumentRow(id) }
             return@withContext null
         }
         val coverFile = fileStore.pdfCover(id)
@@ -460,7 +551,7 @@ class DocumentRepository(
      * has recorded nothing. Kept in a small file beside the PDF, so no schema change is needed and it goes with the document.
      */
     suspend fun pdfTextMark(id: DocumentId): String? = withContext(dispatchers.io) {
-        runCatching { pdfTextMarkFile(id).takeIf { it.isFile }?.readText() }.getOrNull()
+        catchingUnlessCancelled { pdfTextMarkFile(id).takeIf { it.isFile }?.readText() }.getOrNull()
     }
 
     /** Records [mark] for PDF document [id] (see [pdfTextMark]); null forgets it, so the text is read again. */
@@ -489,6 +580,27 @@ class DocumentRepository(
         documents.observeLive().first().filter { it.kind == DocumentKind.PDF.name }.map { it.toDomain() }
     }
 
+    /**
+     * Removes the live PDF documents that have no file: a row is written before its file is copied, so a process death during the copy
+     * leaves a row that cannot be opened. Only rows created before [createdBeforeMillis] are looked at, so an import that is running now
+     * is never touched. Returns how many were removed; their names are not logged.
+     */
+    suspend fun removeUnfinishedPdfs(createdBeforeMillis: Long): Int = withContext(dispatchers.io) {
+        var removed = 0
+        for (document in livePdfDocuments()) {
+            if (document.createdAt.toEpochMilliseconds() >= createdBeforeMillis) continue
+            if (fileStore.pdfOriginal(document.id).isFile) continue
+            if (purge(document.id).isSuccess) removed++
+        }
+        removed
+    }
+
+    /** Takes a document's row and its folder back out: what a PDF import that did not get its file leaves behind. */
+    private suspend fun removeDocumentRow(id: DocumentId) {
+        fileStore.deleteDocument(id)
+        documents.delete(id.value)
+    }
+
     private fun pdfTextMarkFile(id: DocumentId): File = File(fileStore.documentDir(id), PDF_TEXT_MARK)
 
     /** The PDF file of a PDF document, or null when the document is not one or its file is missing. */
@@ -513,7 +625,7 @@ class DocumentRepository(
     }
 
     suspend fun rename(id: DocumentId, title: String): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             documents.rename(id.value, title.trim(), NameSortKey.of(title.trim()), now())
             search?.retitle(id.value, title.trim())
         }
@@ -525,7 +637,7 @@ class DocumentRepository(
      * false when it did not: the document was renamed by the person, or it is gone.
      */
     suspend fun nameAutomatically(id: DocumentId, title: String): Boolean = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             val changed = documents.renameAutomatically(id.value, title.trim(), NameSortKey.of(title.trim()), now()) > 0
             if (changed) search?.retitle(id.value, title.trim())
             changed
@@ -538,25 +650,25 @@ class DocumentRepository(
     }
 
     suspend fun setPinned(id: DocumentId, pinned: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.setPinned(id.value, pinned) }
+        catchingUnlessCancelled { documents.setPinned(id.value, pinned) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pin", it)) })
     }
 
     /** Sets when a document was made, for an import of files that carry their own dates (M7 7.3, FR-LIB-018). */
     suspend fun setCreatedAt(id: DocumentId, createdAtMillis: Long): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.setCreatedAt(id.value, createdAtMillis) }
+        catchingUnlessCancelled { documents.setCreatedAt(id.value, createdAtMillis) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_document_dates", it)) })
     }
 
     suspend fun setColor(id: DocumentId, color: DocumentColor?): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.setColor(id.value, color?.name) }
+        catchingUnlessCancelled { documents.setColor(id.value, color?.name) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_color", it)) })
     }
 
     /** Records the number and the code read off the paper (M1 1.16-03); either may be null. */
     suspend fun setLabels(id: DocumentId, asn: Long?, barcode: String?, barcodeFormat: String? = null): OsResult<Unit> =
         withContext(dispatchers.io) {
-            runCatching {
+            catchingUnlessCancelled {
                 // A format is only kept with the code it was read from: without a code there is no symbology to keep (FR-LIB-016).
                 val format = if (barcode == null) null else barcodeFormat
                 documents.setLabels(id.value, asn, barcode, format, now())
@@ -609,7 +721,7 @@ class DocumentRepository(
                     done.asReversed().forEach { step -> moveBack(step) }
                     if (done.isNotEmpty()) {
                         val sources = done.map { DocumentId(it.entity.documentId) }.distinct()
-                        runCatching { (sources + to).forEach { refreshCounters(it) } }
+                        catchingUnlessCancelled { (sources + to).forEach { refreshCounters(it) } }
                     }
                 }
                 if (failure is CancellationException) throw failure
@@ -669,13 +781,13 @@ class DocumentRepository(
 
     /** Takes back one [movePage], for a move that failed part-way. Each part is tried on its own, so one failing does not stop the rest. */
     private suspend fun moveBack(step: MovedPage) {
-        runCatching {
+        catchingUnlessCancelled {
             if (step.newDir.exists() && !step.newDir.renameTo(step.oldDir)) {
                 step.newDir.copyRecursively(step.oldDir, overwrite = true)
                 step.newDir.deleteRecursively()
             }
         }.onFailure { OsLog.w(TAG, "move back of a page's files failed (${it::class.simpleName})") }
-        runCatching {
+        catchingUnlessCancelled {
             pages.upsert(step.entity)
             step.record?.let { ocrResults?.upsert(it) }
             val index = search
@@ -702,14 +814,14 @@ class DocumentRepository(
      * and undo is a single row update (FR-LIB-006, FR-UX-005).
      */
     suspend fun trash(id: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             val now = now()
             documents.setTrashed(id.value, now, now)
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_trash", it)) })
     }
 
     suspend fun restore(id: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.setTrashed(id.value, null, now()) }
+        catchingUnlessCancelled { documents.setTrashed(id.value, null, now()) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_restore", it)) })
     }
 
@@ -723,7 +835,7 @@ class DocumentRepository(
      * app (a scan returned to its caller) must not delete the file that app is still reading.
      */
     suspend fun purge(id: DocumentId, deleteExports: Boolean = false): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             documents.delete(id.value)
             search?.unindexDocument(id.value)
             fileStore.deleteDocument(id)
@@ -733,7 +845,7 @@ class DocumentRepository(
 
     suspend fun setProcessingState(id: DocumentId, state: ProcessingState): OsResult<Unit> =
         withContext(dispatchers.io) {
-            runCatching {
+            catchingUnlessCancelled {
                 documents.setProcessingState(id.value, state.name, now())
             }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_state", it)) })
         }
@@ -744,18 +856,18 @@ class DocumentRepository(
         docType: DocumentType,
         confidence: Float?,
     ): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.setDocumentType(id.value, docType.id, confidence, now()) }
+        catchingUnlessCancelled { documents.setDocumentType(id.value, docType.id, confidence, now()) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_doc_type", it)) })
     }
 
     /** Records the capture mode a document was made in; a draft changes it while its first page is still to come. */
     suspend fun setSourceMode(id: DocumentId, mode: SourceMode): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.setSourceMode(id.value, mode.id, now()) }
+        catchingUnlessCancelled { documents.setSourceMode(id.value, mode.id, now()) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_source_mode", it)) })
     }
 
     suspend fun setDraft(id: DocumentId, isDraft: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             documents.setDraft(id.value, isDraft, now())
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_draft", it)) })
     }
@@ -872,7 +984,7 @@ class DocumentRepository(
             DocumentLabels(
                 id = DocumentId(row.id),
                 folder = row.folderId?.let(::FolderId),
-                color = row.color?.let { name -> runCatching { DocumentColor.valueOf(name) }.getOrNull() },
+                color = row.color?.let { name -> catchingUnlessCancelled { DocumentColor.valueOf(name) }.getOrNull() },
                 pinned = row.pinned,
             )
         }
@@ -881,19 +993,19 @@ class DocumentRepository(
     /** Puts [ids] in [folder], or at the top level for null. Organising leaves `updatedAt` alone: that stamp is the content's. */
     suspend fun moveToFolder(ids: List<DocumentId>, folder: FolderId?): OsResult<Unit> = withContext(dispatchers.io) {
         if (ids.isEmpty()) return@withContext OsResult.success(Unit)
-        runCatching { documents.setFolder(ids.map { it.value }, folder?.value) }
+        catchingUnlessCancelled { documents.setFolder(ids.map { it.value }, folder?.value) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_move_folder", it)) })
     }
 
     suspend fun setPinnedAll(ids: List<DocumentId>, pinned: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
         if (ids.isEmpty()) return@withContext OsResult.success(Unit)
-        runCatching { documents.setPinnedAll(ids.map { it.value }, pinned) }
+        catchingUnlessCancelled { documents.setPinnedAll(ids.map { it.value }, pinned) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pin", it)) })
     }
 
     suspend fun setColorAll(ids: List<DocumentId>, color: DocumentColor?): OsResult<Unit> = withContext(dispatchers.io) {
         if (ids.isEmpty()) return@withContext OsResult.success(Unit)
-        runCatching { documents.setColorAll(ids.map { it.value }, color?.name) }
+        catchingUnlessCancelled { documents.setColorAll(ids.map { it.value }, color?.name) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_color", it)) })
     }
 
@@ -902,7 +1014,7 @@ class DocumentRepository(
      * undo of a large bulk action is a handful of statements, not one per document.
      */
     suspend fun restoreLabels(labels: List<DocumentLabels>): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             labels.groupBy { it.folder }.forEach { (folder, rows) ->
                 documents.setFolder(rows.map { it.id.value }, folder?.value)
             }
@@ -974,15 +1086,18 @@ class DocumentRepository(
         )
         // An insert, not an upsert: a clash must fail the add, not turn into an update of nothing that loses the page.
         val placed = pages.insertAtEnd(entity)
+        // The row is written and is the page: a failed counter refresh leaves the counts a little behind, which the next refresh
+        // corrects, and it is not reported as a failed capture (a retake would then add the same picture again).
         // The new original is the only file this adds, so its size is added rather than the whole folder walked again.
-        refreshCounters(documentId, sizeDelta = File(originalPath).length())
+        catchingUnlessCancelled { refreshCounters(documentId, sizeDelta = File(originalPath).length()) }
+            .onFailure { OsLog.w(TAG, "page counters not refreshed (${it::class.simpleName})") }
         placed.toDomain()
     }
 
     /** Writes [jpeg] as a new page's original and adds the page at the end of [documentId] (M1 1.18-02: a stitched page). */
     suspend fun addPageFromBytes(documentId: DocumentId, jpeg: ByteArray, width: Int, height: Int): OsResult<Page> =
         withContext(dispatchers.io) {
-            runCatching {
+            catchingUnlessCancelled {
                 val pageId = Ids.page()
                 val target = fileStore.originalFile(documentId, pageId)
                 try {
@@ -999,8 +1114,8 @@ class DocumentRepository(
         }
 
     suspend fun deletePage(pageId: PageId): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            val entity = pages.byId(pageId.value) ?: return@runCatching
+        catchingUnlessCancelled {
+            val entity = pages.byId(pageId.value) ?: return@catchingUnlessCancelled
             pages.delete(pageId.value)
             search?.unindexPage(pageId.value)
             // A version that lists the page (the snapshot a page delete takes first) keeps its files for a restore.
@@ -1019,16 +1134,14 @@ class DocumentRepository(
      * undo that restores all of them (FR-UX-005).
      */
     suspend fun deletePages(pageIds: List<PageId>): OsResult<List<Page>> = withContext(dispatchers.io) {
-        runCatching {
-            val removed = pageIds.mapNotNull { id ->
-                pages.byId(id.value)?.let { entity ->
-                    // The words leave the index with the page, or Find would still return a page that is no longer in its
-                    // document. The page's `ocr.json` keeps them, and putting the page back indexes them again.
-                    search?.unindexPage(id.value)
-                    pages.delete(id.value)
-                    entity
-                }
-            }
+        catchingUnlessCancelled {
+            // The words leave the index with the page, or Find would still return a page that is no longer in its document. The
+            // page's `ocr.json` keeps them, and putting the page back indexes them again; if the delete below fails, the index
+            // backfill reads the surviving pages back in.
+            pageIds.forEach { id -> search?.unindexPage(id.value) }
+            // One transaction (R14a-007): all the rows go or none do, so the undo list below is always what was removed.
+            val order = pageIds.withIndex().associate { (index, id) -> id.value to index }
+            val removed = pages.deleteAll(pageIds.map { it.value }.distinct()).sortedBy { order[it.id] ?: Int.MAX_VALUE }
             removed.map { DocumentId(it.documentId) }.distinct().forEach { documentId ->
                 resequence(documentId)
                 refreshCounters(documentId)
@@ -1078,7 +1191,7 @@ class DocumentRepository(
     /** The ids of the pages the document's kept versions list: their files must stay while a version can bring them back. */
     private fun manifestPageIds(documentId: DocumentId): Set<String> =
         fileStore.versionManifests(documentId).flatMapTo(HashSet()) { file ->
-            runCatching {
+            catchingUnlessCancelled {
                 Json.parseToJsonElement(file.readText()).jsonObject["pages"]?.jsonArray
                     ?.map { element -> element.jsonObject.text("id") }
             }.getOrNull().orEmpty()
@@ -1090,7 +1203,7 @@ class DocumentRepository(
      * recognised text.
      */
     suspend fun reinsertPage(page: Page): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             val documentId = page.documentId
             // insertAt shifts the later pages and writes the row in one transaction, clamps an index past the end to the end, and
             // throws on a page id that has a row elsewhere rather than taking that row over.
@@ -1126,7 +1239,7 @@ class DocumentRepository(
      */
     private suspend fun restoreRecognition(documentId: DocumentId, pageId: PageId) {
         val file = fileStore.ocrFile(documentId, pageId)
-        val result = runCatching { file.readText() }.getOrNull()?.let { OcrDocumentCodec.decode(it) } ?: return
+        val result = catchingUnlessCancelled { file.readText() }.getOrNull()?.let { OcrDocumentCodec.decode(it) } ?: return
         ocrResults?.upsert(
             OcrResultEntity(
                 pageId = pageId.value,
@@ -1155,7 +1268,7 @@ class DocumentRepository(
 
     /** Duplicates a page, including its original file, so the copy is independently editable. */
     suspend fun duplicatePage(pageId: PageId): OsResult<Page> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             val source = pages.byId(pageId.value) ?: throw java.io.FileNotFoundException(pageId.value)
             val documentId = DocumentId(source.documentId)
             val newId = Ids.page()
@@ -1189,7 +1302,7 @@ class DocumentRepository(
 
     suspend fun reorderPages(documentId: DocumentId, orderedIds: List<PageId>): OsResult<Unit> =
         withContext(dispatchers.io) {
-            runCatching {
+            catchingUnlessCancelled {
                 pages.reorder(documentId.value, orderedIds.map { it.value })
                 // The first line is read from the first page, so a page moved to the front changes the card's line.
                 refreshFirstLine(documentId)
@@ -1202,7 +1315,7 @@ class DocumentRepository(
      * top of the library as if it had just been edited.
      */
     suspend fun updateRecipe(pageId: PageId, recipe: Recipe, touch: Boolean = true): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching {
+        catchingUnlessCancelled {
             // A recipe this build cannot read is not written over: it would read as empty here, and the crop, turn and filter
             // a newer build saved would be lost. The page still shows; the edit is refused.
             val stored = pages.byId(pageId.value)
@@ -1221,7 +1334,7 @@ class DocumentRepository(
      */
     suspend fun updateRecipes(changes: List<Pair<PageId, Recipe>>, touch: Boolean = true): OsResult<Unit> =
         withContext(dispatchers.io) {
-            runCatching {
+            catchingUnlessCancelled {
                 val touched = linkedSetOf<DocumentId>()
                 changes.forEach { (pageId, recipe) ->
                     val stored = pages.byId(pageId.value)
@@ -1249,21 +1362,57 @@ class DocumentRepository(
         withContext(dispatchers.io) { pages.dismissQuality(pageId.value) }
     }
 
-    /** Writes [jpeg] as the page's thumbnail file and points the page at it (FR-LIB, M1 1.4-15). */
+    /**
+     * Writes [jpeg] as the page's thumbnail file and points the page at it (FR-LIB, M1 1.4-15). The write, the pointer and the sweep of
+     * the older thumbnails run one at a time: two writers of one page (the capture's check and the pipeline) would otherwise let one
+     * sweep delete the file the other has just pointed the page at, which leaves a page with a thumbnail that is not there.
+     */
     suspend fun writeThumbnail(pageId: PageId, jpeg: ByteArray): String? = withContext(dispatchers.io) {
-        val page = pages.byId(pageId.value) ?: return@withContext null
-        // Named by its content, so a changed page gets a new path and every screen showing the old one loads the new picture.
-        val revision = java.util.zip.CRC32().apply { update(jpeg) }.value.toString(HEX_RADIX)
-        val file = fileStore.thumbFile(DocumentId(page.documentId), pageId, revision)
-        fileStore.writeAtomically(file, jpeg).getOrNull() ?: return@withContext null
-        pages.setThumbnail(pageId.value, file.absolutePath)
-        val freed = file.parentFile?.listFiles()?.filter { it != file && isThumbName(it.name) }
-            ?.sumOf { old -> old.length().takeIf { old.delete() } ?: 0L } ?: 0L
-        // The library card shows the first page's thumbnail, so the document's cover follows it. A thumbnail is a cache, not a
-        // change the person made, so the document's time is kept, and the size moves by the files written and removed.
-        refreshCounters(DocumentId(page.documentId), sizeDelta = file.length() - freed, touch = false)
-        file.absolutePath
+        thumbnailWrites.withLock {
+            val page = pages.byId(pageId.value) ?: return@withLock null
+            // Named by its content, so a changed page gets a new path and every screen showing the old one loads the new picture.
+            val revision = java.util.zip.CRC32().apply { update(jpeg) }.value.toString(HEX_RADIX)
+            val file = fileStore.thumbFile(DocumentId(page.documentId), pageId, revision)
+            fileStore.writeAtomically(file, jpeg).getOrNull() ?: return@withLock null
+            // A purge that landed during the write leaves no row to point at the file, and the write made the folder again
+            // (R14a-014): it is removed now, not left until the next start.
+            if (documents.byId(page.documentId) == null) {
+                fileStore.deleteDocument(DocumentId(page.documentId))
+                return@withLock null
+            }
+            pages.setThumbnail(pageId.value, file.absolutePath)
+            val freed = file.parentFile?.listFiles()?.filter { it != file && isThumbName(it.name) }
+                ?.sumOf { old -> old.length().takeIf { old.delete() } ?: 0L } ?: 0L
+            // The library card shows the first page's thumbnail, so the document's cover follows it. A thumbnail is a cache, not a
+            // change the person made, so the document's time is kept, and the size moves by the files written and removed.
+            refreshCounters(DocumentId(page.documentId), sizeDelta = file.length() - freed, touch = false)
+            file.absolutePath
+        }
     }
+
+    /** Serialises [writeThumbnail]; one repository serves the whole app, and a thumbnail is a few kilobytes, so one slot is enough. */
+    private val thumbnailWrites = Mutex()
+
+    /** Serialises [transformRecipe], so a change read and written back by it is never overwritten by another read-then-write. */
+    private val recipeLock = Mutex()
+
+    /**
+     * Changes a page's stored recipe with [change]: the recipe is read and written back under one lock, so a turn, a filter or a crop
+     * written a moment earlier is kept and not replaced by a copy read before it. A recipe this build cannot read is refused, as in
+     * [updateRecipe]. [touch] is [updateRecipe]'s: false writes the recipe without moving the document's change time, for a
+     * correction the app makes on its own (an upright turn for the text reader, R03a-014).
+     */
+    suspend fun transformRecipe(pageId: PageId, touch: Boolean = true, change: (Recipe) -> Recipe): OsResult<Unit> =
+        withContext(dispatchers.io) {
+            recipeLock.withLock {
+                val stored = catchingUnlessCancelled { pages.byId(pageId.value) }
+                    .getOrElse { return@withLock OsResult.failure(OsError.Failed("error_recipe", it)) }
+                    ?: return@withLock OsResult.failure(OsError.NotFound)
+                val current = RecipeCodec.decodeOrNull(stored.recipeJson)
+                    ?: return@withLock OsResult.failure(OsError.Failed("error_recipe"))
+                updateRecipe(pageId, change(current), touch)
+            }
+        }
 
     suspend fun setThumbnail(pageId: PageId, path: String) {
         withContext(dispatchers.io) { pages.setThumbnail(pageId.value, path) }
@@ -1324,7 +1473,7 @@ class DocumentRepository(
      * page's recipe is restored, and the order is the manifest's. False when the manifest cannot be read or a page change fails.
      */
     suspend fun applyManifest(documentId: DocumentId, manifest: String): Boolean {
-        val wanted = runCatching {
+        val wanted = catchingUnlessCancelled {
             Json.parseToJsonElement(manifest).jsonObject.getValue("pages").jsonArray.map { element ->
                 val row = element.jsonObject
                 Page(
@@ -1390,11 +1539,11 @@ class DocumentRepository(
             this@DocumentRepository.applyManifest(DocumentId(documentId), manifest)
 
         override suspend fun writeText(target: File, text: String): Boolean = withContext(dispatchers.io) {
-            runCatching { fileStore.writeText(target, text).getOrThrow() }.isSuccess
+            catchingUnlessCancelled { fileStore.writeText(target, text).getOrThrow() }.isSuccess
         }
 
         override suspend fun readText(file: File): String? = withContext(dispatchers.io) {
-            runCatching { file.readText() }.getOrNull()
+            catchingUnlessCancelled { file.readText() }.getOrNull()
         }
 
         override suspend fun remove(path: String): Unit = withContext(dispatchers.io) {
@@ -1500,13 +1649,13 @@ class DocumentRepository(
         withContext(dispatchers.io) {
             val replaced = replacePdfFile(copy, source, pageCount)
             if (!replaced.isSuccess) return@withContext replaced
-            runCatching { documents.setPdfCopyOf(copy.value, link.scan.value, link.scanUpdatedAt.toEpochMilliseconds()) }
+            catchingUnlessCancelled { documents.setPdfCopyOf(copy.value, link.scan.value, link.scanUpdatedAt.toEpochMilliseconds()) }
                 .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pdf_copy_link", it)) })
         }
 
     /** Unlinks [copy] from its scan: it stays a PDF of its own, and the tools make a new copy next time. */
     suspend fun unlinkPdfCopy(copy: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.setPdfCopyOf(copy.value, null, null) }
+        catchingUnlessCancelled { documents.setPdfCopyOf(copy.value, null, null) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_pdf_copy_link", it)) })
     }
 
@@ -1518,7 +1667,7 @@ class DocumentRepository(
      */
     suspend fun setExportSize(id: DocumentId, bytes: Long) {
         withContext(dispatchers.io) {
-            runCatching { documents.setExportSize(id.value, bytes.takeIf { it >= 0 }) }
+            catchingUnlessCancelled { documents.setExportSize(id.value, bytes.takeIf { it >= 0 }) }
                 .onFailure { OsLog.w(TAG, "export size not recorded: ${it.javaClass.simpleName}") }
         }
     }
@@ -1540,8 +1689,8 @@ class DocumentRepository(
             val file = fileStore.pdfOriginal(DocumentId(id))
             val length = file.length()
             if (length <= 0L || length !in sizes) continue
-            val hash = runCatching { file.sha256Hex() }.getOrNull() ?: continue
-            runCatching { documents.setContentHash(id, hash) }
+            val hash = catchingUnlessCancelled { file.sha256Hex() }.getOrNull() ?: continue
+            catchingUnlessCancelled { documents.setContentHash(id, hash) }
         }
         val found = LinkedHashMap<String, Document>()
         files.map { it.sha256 }.distinct().chunked(HASH_LOOKUP_CHUNK).forEach { chunk ->
@@ -1554,7 +1703,7 @@ class DocumentRepository(
 
     /** Records [sha256] as the hash of the file [id] was imported from (A9-D01). */
     suspend fun setContentHash(id: DocumentId, sha256: String): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { documents.setContentHash(id.value, sha256) }
+        catchingUnlessCancelled { documents.setContentHash(id.value, sha256) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_content_hash", it)) })
     }
 
@@ -1594,16 +1743,16 @@ class DocumentRepository(
 
 internal fun DocumentEntity.toDomain(): Document = Document(
     id = DocumentId(id),
-    kind = runCatching { DocumentKind.valueOf(kind) }.getOrDefault(DocumentKind.SCAN),
+    kind = catchingUnlessCancelled { DocumentKind.valueOf(kind) }.getOrDefault(DocumentKind.SCAN),
     title = title,
     docType = DocumentType.fromId(docType),
     typeConfidence = typeConfidence,
     pageCount = pageCount,
     sizeBytes = sizeBytes,
     pinned = pinned,
-    color = color?.let { name -> runCatching { DocumentColor.valueOf(name) }.getOrNull() },
+    color = color?.let { name -> catchingUnlessCancelled { DocumentColor.valueOf(name) }.getOrNull() },
     sourceMode = SourceMode.fromId(sourceMode),
-    processingState = runCatching { ProcessingState.valueOf(processingState) }
+    processingState = catchingUnlessCancelled { ProcessingState.valueOf(processingState) }
         .getOrDefault(ProcessingState.IDLE),
     createdAt = Instant.fromEpochMilliseconds(createdAt),
     updatedAt = Instant.fromEpochMilliseconds(updatedAt),
@@ -1636,6 +1785,9 @@ data class ImportedFile(val sha256: String, val file: File)
 
 /** How many hashes one duplicate lookup binds; well under SQLite's limit on bound values. */
 private const val HASH_LOOKUP_CHUNK = 400
+
+/** The most ids [DocumentRepository.liveMatching] binds into one statement; well under SQLite's bound-value limit. */
+private const val MAX_BOUND_IDS = 900
 
 internal fun PageEntity.toDomain(): Page = Page(
     id = PageId(id),

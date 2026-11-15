@@ -8,7 +8,7 @@
     <string name="os_core_enterprise_enforced_heading">What is enforced</string>
 
     <string name="os_core_enterprise_rule_offline">This build never connects to the internet. Language packs can only be added from a file.</string>
-    <string name="os_core_enterprise_rule_cloud_off">Cloud destinations are turned off. Files go to a folder or to email.</string>
+    <string name="os_core_enterprise_rule_cloud_off">Cloud destinations are turned off. Files go to a folder, to Obsidian or Logseq, or to email.</string>
     <string name="os_core_enterprise_rule_destinations">Only the destinations your organisation allows can be used.</string>
     <string name="os_core_enterprise_rule_wifi_transfer_off">Sending files to another device over Wi-Fi is turned off.</string>
     <string name="os_core_enterprise_rule_ai_off">On-device suggestions and semantic search are turned off.</string>
@@ -26,7 +26,7 @@
     <string name="os_core_enterprise_restriction_allowed_destinations_title">Allowed destinations</string>
     <string name="os_core_enterprise_restriction_allowed_destinations_description">Only the ticked destinations can be used. Leave all unticked to allow every destination.</string>
     <string name="os_core_enterprise_restriction_disable_cloud_title">Turn off cloud destinations</string>
-    <string name="os_core_enterprise_restriction_disable_cloud_description">Files can go to a folder or to email, never to a cloud service.</string>
+    <string name="os_core_enterprise_restriction_disable_cloud_description">Files can go to a folder, to Obsidian or Logseq, or to email, never to a cloud service.</string>
     <string name="os_core_enterprise_restriction_disable_ai_title">Turn off on-device AI</string>
     <string name="os_core_enterprise_restriction_disable_ai_description">Suggestions, learned filing and semantic search are turned off.</string>
     <string name="os_core_enterprise_restriction_force_app_lock_title">Require an app lock</string>

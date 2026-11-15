@@ -94,12 +94,7 @@ class RuleRepository(
     }
 
     override suspend fun reorder(ids: List<AutomationId>) {
-        withContext(dispatchers.io) {
-            val listed = ids.map { it.value }
-            listed.forEachIndexed { index, id -> automationDao.setPosition(id, index) }
-            val rest = automationDao.all().map { it.id }.filterNot { it in listed }
-            rest.forEachIndexed { index, id -> automationDao.setPosition(id, listed.size + index) }
-        }
+        withContext(dispatchers.io) { automationDao.placeFirst(ids.map { it.value }) }
     }
 
     override suspend fun markRun(id: AutomationId, at: Long) {
@@ -169,9 +164,15 @@ private fun RuleLogEntry.toEntity(): RuleLogEntity = RuleLogEntity(
     undoneAt = undoneAt,
 )
 
-/** A row with a status this build does not know (written by a newer one) is left out of the log, not shown wrongly. */
+/**
+ * A row with a status this build does not know (written by a newer one) is left out of the log, not shown wrongly. So is a row whose
+ * stored changes or planned actions do not read (R14c-019): read as empty, its entry would show nothing to undo, and a held one would
+ * apply as done with nothing done. Left out, the row stays as it is for the build that wrote it.
+ */
 private fun RuleLogEntity.toDomain(): RuleLogEntry? {
     val statusValue = runCatching { RuleLogStatus.valueOf(status) }.getOrNull() ?: return null
+    val changeList = RuleCodec.decodeChangesOrNull(changes) ?: return null
+    val plannedList = RuleCodec.decodeActionsOrNull(planned) ?: return null
     return RuleLogEntry(
         id = id,
         ruleId = RuleId(ruleId),
@@ -181,8 +182,8 @@ private fun RuleLogEntity.toDomain(): RuleLogEntry? {
         eventKey = eventKey,
         status = statusValue,
         at = at,
-        changes = RuleCodec.decodeChanges(changes),
-        planned = RuleCodec.decodeActions(planned),
+        changes = changeList,
+        planned = plannedList,
         undoneAt = undoneAt,
     )
 }

@@ -39,6 +39,33 @@ class ProactiveDaoDeviceTest {
     }
 
     @Test
+    fun theSameIssuerIsFoundWhateverItsCaseAndAccents() = runTest {
+        listOf("d1", "d2", "d3").forEach { database.documentDao().upsert(document(id = it)) }
+        listOf("p1" to "d1", "p2" to "d2", "p3" to "d3").forEach { (pageId, documentId) ->
+            database.pageDao().insert(page(pageId, documentId, index = 0))
+        }
+        fun issuer(documentId: String, pageId: String, value: String) = ExtractedFieldEntity(
+            documentId = documentId,
+            pageId = pageId,
+            field = "ISSUER",
+            value = value,
+            literal = value,
+            pageIndex = 0,
+            boxLeft = 0f,
+            boxTop = 0f,
+            boxRight = 1f,
+            boxBottom = 1f,
+            confidence = 0.9f,
+            extractedAt = 1L,
+        )
+        database.extractedFieldDao().insertAll(
+            listOf(issuer("d1", "p1", "SOCIÉTÉ GÉNÉRALE"), issuer("d2", "p2", "Société Générale"), issuer("d3", "p3", "Other Bank")),
+        )
+
+        assertEquals(listOf("d2"), database.proactiveDao().documentsWithIssuer("société générale", excludeId = "d1"))
+    }
+
+    @Test
     fun pageTextOfComesBackInPageOrderNotInPageIdOrder() = runTest {
         database.documentDao().upsert(document(id = "d1"))
         // The ids sort the other way to the pages, so an order by id would come back reversed.

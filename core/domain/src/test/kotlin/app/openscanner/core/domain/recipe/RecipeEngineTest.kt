@@ -2,6 +2,9 @@
 package app.openscanner.core.domain.recipe
 
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.junit.After
@@ -91,6 +94,73 @@ class RecipeEngineTest {
         // A run that was ended is not run again when it is resumed: nothing ran, and nothing runs now.
         engine.resume("run-abandon")
         assertThat(log).isEmpty()
+    }
+
+    @Test
+    fun `a run continued in this process is reported as running here until it ends`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val documents = sourceDocuments(sources, 1)
+        val engine = engine(
+            ScriptedStep("a", log) {
+                gate.await()
+                StepOutcome.Succeeded()
+            },
+            ScriptedStep("b", log),
+            ScriptedStep("c", log),
+        )
+
+        val running = async { engine.start("run-here", recipe, documents) }
+        runCurrent()
+        assertThat(engine.isRunningHere("run-here")).isTrue()
+        assertThat(engine.isRunningHere("run-elsewhere")).isFalse()
+
+        gate.complete(Unit)
+        running.await()
+        assertThat(engine.isRunningHere("run-here")).isFalse()
+    }
+
+    @Test
+    fun `a run reads the store the same number of times however many documents it has`() = runTest {
+        class CountingStore(private val inner: RecipeRunStore) : RecipeRunStore by inner {
+            var loads = 0
+
+            override suspend fun load(runId: String): PersistedRecipeRun? {
+                loads++
+                return inner.load(runId)
+            }
+        }
+        suspend fun loadsFor(runId: String, count: Int): Int {
+            val counting = CountingStore(store)
+            RecipeEngine(
+                RecipeStepRegistry(listOf(ScriptedStep("a", log), ScriptedStep("b", log), ScriptedStep("c", log))),
+                counting,
+                files,
+            ).start(runId, recipe, sourceDocuments(sources, count))
+            return counting.loads
+        }
+
+        val oneDocument = loadsFor("run-one-document", 1)
+        val fiveDocuments = loadsFor("run-five-documents", 5)
+
+        assertThat(fiveDocuments).isEqualTo(oneDocument)
+        assertThat(fiveDocuments).isAtMost(2)
+    }
+
+    @Test
+    fun `abandoning a run gives back the working copies of the documents it fails`() = runTest {
+        val documents = sourceDocuments(sources, 2)
+        val engine = cleanEngine()
+        engine.create("run-abandon-copies", recipe, documents)
+        val copies = documents.map { document ->
+            files.workFile("run-abandon-copies", document.documentId).apply {
+                parentFile?.mkdirs()
+                writeText("a half-made copy")
+            }
+        }
+
+        engine.abandon("run-abandon-copies", RecipeEngine.REASON_STEP_FAILED)
+
+        assertThat(copies.filter { it.exists() }).isEmpty()
     }
 
     @Test

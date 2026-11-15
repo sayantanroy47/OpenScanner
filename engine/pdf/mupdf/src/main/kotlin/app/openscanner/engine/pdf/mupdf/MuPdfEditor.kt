@@ -200,6 +200,7 @@ class MuPdfEditor(
         val source = File(path)
         // The scratch copies end in .tmp, so the start-up sweep removes one a killed save leaves beside the document (A7b-022).
         val temp = File(source.parentFile, "${source.name}.edit.tmp")
+        val rewritten = File(source.parentFile, "${source.name}.edit-full.tmp")
         val session = NativePdfEdit.begin()
         if (session == 0L) return@withContext PdfInPlaceResult.Failed(REASON_ENGINE)
         try {
@@ -218,12 +219,16 @@ class MuPdfEditor(
                 NativePdfEdit.NOT_FLAT -> return@withContext PdfInPlaceResult.NeedsRewrite
                 else -> return@withContext PdfInPlaceResult.Failed(REASON_WRITE)
             }
-            // An incremental save can refuse a repaired file. The rewrite is then the honest way to save it.
-            if (NativePdfEdit.saveIncremental(session, document) != 0) return@withContext PdfInPlaceResult.NeedsRewrite
+            // The pages removed here must not stay recoverable: an incremental save would keep their earlier revision in the file, so the
+            // edited file is written in full, garbage collected (the same rewrite the redaction path uses). A repaired file that cannot
+            // be written this way is handed to the caller as a rewrite.
+            if (NativePdfEdit.writeDocument(session, document, rewritten.absolutePath, false) != 0) {
+                return@withContext PdfInPlaceResult.NeedsRewrite
+            }
             // Cancelled before the rename, the file is left as it was; after it, the edit is saved and the caller sees that.
             ensureActive()
-            RandomAccessFile(temp, "rw").use { it.fd.sync() }
-            Files.move(temp.toPath(), source.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            RandomAccessFile(rewritten, "rw").use { it.fd.sync() }
+            Files.move(rewritten.toPath(), source.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             PdfInPlaceResult.Saved(source.length())
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -231,6 +236,7 @@ class MuPdfEditor(
             PdfInPlaceResult.Failed(REASON_WRITE, throwable)
         } finally {
             temp.delete()
+            rewritten.delete()
             NativePdfEdit.end(session)
         }
     }
@@ -273,8 +279,11 @@ class MuPdfEditor(
                 }
                 if (status < 0) return@withContext PdfContentResult.Failed(REASON_EDIT)
             }
-            // A redaction is never saved incrementally: an appended save would leave what it removed in the file (A4b-014).
-            val incremental = edits.none { it is PdfContentEdit.ReplaceTextRun || it is PdfContentEdit.Redact } &&
+            // A redaction, a text replacement or an image replacement is never saved incrementally: an appended save would leave the
+            // removed text or the replaced picture in the file's earlier revision (A4b-014).
+            val incremental = edits.none {
+                it is PdfContentEdit.ReplaceTextRun || it is PdfContentEdit.Redact || it is PdfContentEdit.ReplaceImage
+            } &&
                 NativePdfEdit.canSaveIncrementally(session, document) &&
                 NativePdfEdit.saveIncremental(session, document) == 0
             val wholeFile = !incremental
@@ -326,15 +335,7 @@ class MuPdfEditor(
             edit.height,
         )
         is PdfContentEdit.ReplaceImage -> NativePdfEdit.replaceImage(session, document, edit.pageIndex, edit.resourceName, edit.bytes)
-        is PdfContentEdit.Redact -> NativePdfEdit.redactRegion(
-            session,
-            document,
-            edit.pageIndex,
-            edit.left,
-            edit.top,
-            edit.right,
-            edit.bottom,
-        )
+        is PdfContentEdit.Redact -> redact(session, document, edit)
         is PdfContentEdit.ReplaceTextRun -> {
             // The old glyphs go first: the overlay is written after them, or the clearing would remove the new text where the two
             // overlap. A missing glyph then fails the whole edit, and the copy is discarded with the file untouched. The clearing is
@@ -358,6 +359,28 @@ class MuPdfEditor(
                 )
             }
         }
+    }
+
+    /**
+     * A redaction (A4b-014): what is under the box goes for good (text, image pixels, line art, annotations), and so does the rest of
+     * every word the box touches. The words are read before the box is applied; their glyphs keep their places, so the middles read
+     * then still mark them after (DT5-A5-02). A page whose characters cannot be read fails the edit rather than leave word fragments.
+     * On a scanned page the word is in the picture as well, so the picture is cleared, and a black box left, over the whole of each
+     * touched word: a box over the lower half of a word used to leave its upper half readable (DT6-A5a).
+     */
+    private fun redact(session: Long, document: Int, edit: PdfContentEdit.Redact): Int {
+        val chars = NativePdfEdit.pageCharBoxes(session, document, edit.pageIndex) ?: return NativePdfEdit.FAILED
+        val box = floatArrayOf(
+            minOf(edit.left, edit.right),
+            minOf(edit.top, edit.bottom),
+            maxOf(edit.left, edit.right),
+            maxOf(edit.top, edit.bottom),
+        )
+        val words = RedactionWords.regions(chars, edit.left, edit.top, edit.right, edit.bottom)
+        val boxed = NativePdfEdit.redactRegions(session, document, edit.pageIndex, box + words)
+        if (boxed != 0) return boxed
+        val points = RedactionWords.points(chars, edit.left, edit.top, edit.right, edit.bottom)
+        return if (points.isEmpty()) 0 else NativePdfEdit.removeTextAt(session, document, edit.pageIndex, points)
     }
 
     private fun <T> withOpened(

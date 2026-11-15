@@ -51,6 +51,11 @@ class AppLockController(
     private val clock: LockClock,
     private val biometricAvailable: () -> Boolean,
     private val scope: CoroutineScope,
+    /**
+     * Called after the lock is turned on or off (R15b-005). The recent-documents home widget draws titles and covers, which the lock
+     * decides whether to show, so the app container asks the widgets to redraw here. A default keeps callers that do not care unchanged.
+     */
+    private val onLockChanged: () -> Unit = {},
 ) : AppLock {
     private val machine = MutableStateFlow(AppLockMachine.Unknown)
     private val current = MutableStateFlow(SecuritySettings.Default)
@@ -166,6 +171,19 @@ class AppLockController(
     }
 
     /**
+     * How much of a wrong-PIN wait is left, in milliseconds; zero when none is running or no lock is set (R12b-005).
+     *
+     * The lock screen asks this when it opens, so a wait that was running when the process died (or the phone restarted) is
+     * counted down at once, instead of being found only when the next PIN is refused unchecked. It is the same measure
+     * [verifyPin] applies, so the two never disagree; a wait from an earlier boot starts again at its full length, as there.
+     */
+    suspend fun remainingWaitMillis(): Long = writes.withLock {
+        val stored = settings.getOrNull() ?: return@withLock 0L
+        if (!isEnabled(stored)) return@withLock 0L
+        waitRemainingMillis(stored.failedAttempts)
+    }
+
+    /**
      * Called after the system biometric prompt has succeeded on the lock screen. Unlocks the app and nothing more: it
      * makes no [Authorization], so a biometric cannot turn the lock off, change the PIN or the timeout (A11-010).
      */
@@ -194,6 +212,7 @@ class AppLockController(
             )
         }
         transition { AppLockMachine.enabled(it) }
+        onLockChanged()
         true
     }
 
@@ -209,6 +228,7 @@ class AppLockController(
         secrets.remove(PIN_NAME)
         clearWait()
         transition { AppLockMachine.disabled(it) }
+        onLockChanged()
         true
     }
 
@@ -249,6 +269,7 @@ class AppLockController(
         }
         if (!switched) return@withLock false
         transition { AppLockMachine.disabled(it) }
+        onLockChanged()
         true
     }
 

@@ -9,6 +9,7 @@ import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.TextMatcher
 import app.openscanner.core.model.TextSubject
 import java.math.BigDecimal
+import java.text.Normalizer
 import java.time.LocalDate
 
 /**
@@ -113,8 +114,15 @@ object RuleTriggers {
  */
 object TextMatch {
     private val NOT_A_WORD = Regex("[^\\p{L}\\p{N}]+")
+    private val COMBINING_MARK = Regex("\\p{M}+")
 
-    fun words(text: String): List<String> = text.lowercase().split(NOT_A_WORD).filter { it.isNotEmpty() }
+    /**
+     * [text] lower-cased with its diacritics removed (NFD, then the combining marks dropped), so `Müller` and `muller` are the same
+     * word, and a term typed without accents finds the accented word in a scan's OCR text.
+     */
+    fun fold(text: String): String = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(COMBINING_MARK, "")
+
+    fun words(text: String): List<String> = fold(text).split(NOT_A_WORD).filter { it.isNotEmpty() }
 
     /** The comma-separated terms, trimmed, without empty ones. */
     fun terms(terms: String): List<String> = terms.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -219,7 +227,7 @@ object TextMatch {
 object Compare {
     /** Whether `value op operand` holds, or null when the two cannot be compared at all. */
     fun holds(value: String, op: CompareOp, operand: String): Boolean? {
-        if (op == CompareOp.CONTAINS) return value.contains(operand.trim(), ignoreCase = true)
+        if (op == CompareOp.CONTAINS) return TextMatch.fold(value).contains(TextMatch.fold(operand.trim()))
         val valueDate = date(value)
         val operandDate = date(operand)
         if (op == CompareOp.BEFORE || op == CompareOp.AFTER) {

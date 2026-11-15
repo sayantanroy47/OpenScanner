@@ -89,6 +89,9 @@ fun SettingsGroupScreen(
         Column(
             Modifier
                 .fillMaxSize()
+                // The scrolling area ends above the navigation bar, so a row brought into view (a PIN pad, the Languages card) is never
+                // left under it. The room's end spacer below pads only the dock and the air above the last row.
+                .navigationBarsPadding()
                 .glassSource(glass)
                 .verticalScroll(scroll),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -139,9 +142,9 @@ fun SettingsGroupScreen(
                     }
                 }
             }
-            // Room to scroll the last block clear of the floating dock, and of the navigation bar beneath it (LocalDockClearance).
-            // With the keyboard up the spacer grows to its height, so the last field or result can scroll above it (N1).
-            Spacer(Modifier.navigationBarsPadding().imePadding().height(listEndClearance()))
+            // Room to scroll the last block clear of the floating dock (LocalDockClearance). The navigation bar is padded by the scroll area
+            // above. With the keyboard up the spacer grows to its height, so the last field or result can scroll above it (N1).
+            Spacer(Modifier.imePadding().height(listEndClearance()))
         }
         if (collapse > 0f) {
             OsCollapsedTitleBar(

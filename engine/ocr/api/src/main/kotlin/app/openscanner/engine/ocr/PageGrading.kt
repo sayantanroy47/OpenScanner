@@ -45,6 +45,19 @@ data class PageQualityReport(
 object PageGrading {
     fun assess(result: OcrPageResult): PageQualityReport? {
         if (result.userEdited) return null
+        // A page the recogniser found to be in a script it does not read keeps no words (round 4, O2). A retake would read it no
+        // better; adding its language would, which is what [PageQualityReport.otherScript] makes the review offer.
+        if (result.unreadScript != null) {
+            return PageQualityReport(
+                grade = QualityGrade.D,
+                score = 0f,
+                confidence = 0f,
+                uncertainShare = 1f,
+                sharpness = result.sharpness,
+                words = 0,
+                otherScript = true,
+            )
+        }
         val words = result.words.filter { it.text.isNotBlank() }
         if (words.isEmpty()) return null
         // A page whose letters are mostly in a script the pack does not read was not read by the pack at all: its grade says

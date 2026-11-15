@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.datastore.versions
 
+import app.openscanner.core.datastore.ValidatedSettings
 import kotlinx.serialization.Serializable
 
 /**
@@ -15,7 +16,11 @@ data class VersionSettings(
     val keep: Int = DEFAULT_KEEP,
     /** When true, a version older than [AGE_LIMIT_DAYS] days is removed too, even when it is one of the newest [keep]. */
     val removeOlderThanAgeLimit: Boolean = false,
-) {
+) : ValidatedSettings<VersionSettings> {
+    /** A [keep] that no Settings row offers (a restored or edited file) reads as the default count (R12a-005). */
+    override fun validated(): VersionSettings =
+        if (isOffered(keep)) this else copy(keep = DEFAULT_KEEP)
+
     companion object {
         /** The number of versions kept before this setting existed, so an upgrade changes nothing. */
         const val DEFAULT_KEEP: Int = 10

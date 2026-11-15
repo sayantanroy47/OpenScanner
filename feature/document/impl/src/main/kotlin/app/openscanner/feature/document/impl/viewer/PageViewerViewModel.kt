@@ -58,6 +58,8 @@ data class PageViewerState(
     val candidates: List<String> = emptyList(),
     /** True while the word being checked is being read again from the page. */
     val rereading: Boolean = false,
+    /** The text the last correction replaced, so the screen can offer Undo for it (R08c-013); null when there is none. */
+    val undo: EditUndo? = null,
 ) {
     /** The words of the page on screen that the recogniser was unsure of, in reading order. */
     val doubtful: List<OcrSelection.WordRef>
@@ -125,7 +127,16 @@ sealed interface PageViewerAction {
 
     /** Runs the open word and the next one together: the recogniser put a space where there is none (M1 1.21-02). */
     data object JoinWithNext : PageViewerAction
+
+    /** Puts back the text the last correction replaced (the Undo the screen offers after it). */
+    data object UndoEdit : PageViewerAction
 }
+
+/**
+ * The text a correction replaced: [before] is the page's recognised text from before it, on [page]. [serial] tells one correction from
+ * the next, so the screen offers Undo once per correction.
+ */
+data class EditUndo(val serial: Long, val page: PageId, val before: OcrPageResult)
 
 /**
  * The page viewer's state: a pager over a document's pages with each page's recognised text on it.
@@ -179,6 +190,9 @@ class PageViewerViewModel(
 
     /** One correction at a time: each one is computed from the text the last one stored, not from the text before it. */
     private val edits = Mutex()
+
+    /** The number of corrections made on this screen, so each one has its own serial for [EditUndo]. */
+    private var editSerial = 0L
 
     init {
         viewModelScope.launchSafely("PageViewerViewModel.init") {
@@ -284,6 +298,29 @@ class PageViewerViewModel(
             is PageViewerAction.ApplyWord -> {
                 viewModelScope.launchSafely("PageViewerViewModel.onAction") { applyWord(action.text) }
             }
+
+            PageViewerAction.UndoEdit -> {
+                viewModelScope.launchSafely("PageViewerViewModel.onAction") { undoEdit() }
+            }
+        }
+    }
+
+    /**
+     * Puts back the recognised text the last correction replaced, on the page it was made on, and keeps it as the person's own
+     * (the store has no other way to write a text, and a text written back is one the person chose to keep).
+     */
+    private suspend fun undoEdit() {
+        edits.withLock {
+            val undo = mutable.value.undo ?: return
+            val page = mutable.value.pages.firstOrNull { it.id == undo.page } ?: return
+            ocr.markEdited(page, undo.before)
+            mutable.update {
+                it.copy(
+                    results = it.results + (page.id to undo.before),
+                    highlights = it.highlights + (page.id to OcrHighlights.matching(undo.before, terms)),
+                    undo = null,
+                )
+            }
         }
     }
 
@@ -352,6 +389,7 @@ class PageViewerViewModel(
                 return
             }
             ocr.markEdited(page, edited)
+            val undo = EditUndo(++editSerial, page.id, result)
             mutable.update {
                 it.copy(
                     results = it.results + (page.id to edited),
@@ -359,6 +397,7 @@ class PageViewerViewModel(
                     checking = null,
                     candidates = emptyList(),
                     selection = null,
+                    undo = undo,
                 )
             }
         }
@@ -395,7 +434,12 @@ class PageViewerViewModel(
         val recorded = ocr.readRecorded(page) ?: ocr.recognize(page).getOrNull()
         // The text of a page the person has already left is not shown: the reading flag belongs to the page on screen.
         if (mutable.value.page?.id != page.id) return
-        val marked = if (recorded == null || terms.isEmpty()) emptyList() else OcrHighlights.matching(recorded, terms)
+        // A page that could not be read is not remembered as read: it is tried again the next time it is shown.
+        if (recorded == null) {
+            mutable.update { it.copy(reading = false) }
+            return
+        }
+        val marked = if (terms.isEmpty()) emptyList() else OcrHighlights.matching(recorded, terms)
         mutable.update {
             it.copy(
                 results = it.results + (page.id to recorded),
@@ -406,17 +450,23 @@ class PageViewerViewModel(
     }
 
     private suspend fun save(text: String) {
+        // The page the correction was typed on. The lock can wait for a write to that page, and the person can turn the page while
+        // it does: the text is then not written onto the page it was not typed for.
+        val typedOn = mutable.value.page?.id ?: return
         edits.withLock {
-            val page = mutable.value.page ?: return
+            val page = mutable.value.page?.takeIf { it.id == typedOn } ?: return
             val result = mutable.value.result ?: return
             val edited = OcrEdit.apply(result, text)
             ocr.markEdited(page, edited)
+            // A save that changes nothing is not a correction, so there is nothing to undo for it.
+            val undo = if (edited == result) null else EditUndo(++editSerial, page.id, result)
             mutable.update {
                 it.copy(
                     results = it.results + (page.id to edited),
                     highlights = it.highlights + (page.id to OcrHighlights.matching(edited, terms)),
                     editing = null,
                     selection = null,
+                    undo = undo ?: it.undo,
                 )
             }
         }

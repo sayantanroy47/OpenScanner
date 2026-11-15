@@ -47,6 +47,39 @@ class InkExtractionTest {
 
     private fun alphaOf(picture: SignatureBitmap, x: Int, y: Int): Int = picture.alphaAt(x, y)
 
+    /** White paper of [width] by [height], with black ink wherever [inked] says. */
+    private fun blackOnWhite(width: Int, height: Int, inked: (Int, Int) -> Boolean): SignatureBitmap {
+        val black = SignatureBitmap.argb(255, 0, 0, 0)
+        val white = SignatureBitmap.argb(255, 255, 255, 255)
+        return SignatureBitmap(width, height, IntArray(width * height) { i -> if (inked(i % width, i / width)) black else white })
+    }
+
+    /** A solid word-block at columns 100 to 200, rows 100 to 135 of a 400 by 300 picture. */
+    private fun signatureBlock(x: Int, y: Int): Boolean = x in 100..200 && y in 100..135
+
+    @Test
+    fun an_underline_beneath_the_signature_it_spans_is_kept() {
+        // The underline is 105 px long (the ink is 101 px wide), 4 px thick, 4 rows under the ink: it is part of the signature.
+        val picture = blackOnWhite(400, 300) { x, y -> signatureBlock(x, y) || (x in 100..204 && y in 140..143) }
+
+        val cleaned = InkExtraction.extract(picture)
+
+        assertThat(alphaOf(cleaned, 150, 141)).isEqualTo(255)
+        assertThat(alphaOf(cleaned, 150, 120)).isEqualTo(255)
+    }
+
+    @Test
+    fun a_ruled_line_that_runs_far_past_the_ink_is_removed_even_with_ink_above_it() {
+        // The same signature, with a 3 px rule across the whole 400 px width four rows under it: the rule is a form's line, not an underline.
+        val picture = blackOnWhite(400, 300) { x, y -> signatureBlock(x, y) || y in 140..142 }
+
+        val cleaned = InkExtraction.extract(picture)
+
+        assertThat(alphaOf(cleaned, 300, 141)).isEqualTo(0)
+        assertThat(alphaOf(cleaned, 150, 141)).isEqualTo(0)
+        assertThat(alphaOf(cleaned, 150, 120)).isEqualTo(255)
+    }
+
     @Test
     fun ruled_lines_on_paper_become_transparent() {
         val cleaned = InkExtraction.extract(linedPaperWithSignature())

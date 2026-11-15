@@ -4,6 +4,7 @@ package app.openscanner.core.domain.correspondent
 import app.openscanner.engine.imaging.ImageOps
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
+import kotlinx.coroutines.CancellationException
 
 /**
  * The perceptual hash of a letterhead (M6 6.1-04, FR-AI-006): a difference hash (dHash) of the top band of the first page.
@@ -82,7 +83,14 @@ object LogoHash {
      * the page cannot be scaled or decoded, or when its top band is blank ([MIN_SPREAD]): a page with no hash rather than an error.
      */
     suspend fun ofFirstPage(jpeg: ByteArray, images: ImageOps, codec: PixelCodec): Long? {
-        val scaled = runCatching { images.thumbnail(jpeg, THUMB_EDGE) }.getOrNull() ?: return null
+        // A cancelled caller must stop here: a cancellation is not a page that cannot be hashed, so it is not swallowed.
+        val scaled = try {
+            images.thumbnail(jpeg, THUMB_EDGE)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            return null
+        }
         val pixels = codec.decode(scaled.jpeg) ?: return null
         return bandHash(pixels, bandRows = (pixels.height * BAND_FRACTION).toInt().coerceAtLeast(1))
     }

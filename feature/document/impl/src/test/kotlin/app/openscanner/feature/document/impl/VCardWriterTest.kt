@@ -113,6 +113,32 @@ class VCardWriterTest {
     }
 
     @Test
+    fun `a card of numbers only takes its first number as FN, so it always has a name`() {
+        val lines = unfolded(
+            VCardWriter.write(
+                ContactDraft(phones = listOf(ContactPhone("+91 98765 43210", PhoneLabel.MOBILE))),
+            ),
+        )
+
+        assertThat(lines).contains("FN:+91 98765 43210")
+        assertThat(lines).contains("N:;;;;")
+    }
+
+    @Test
+    fun `a card with no name and no company takes its first e-mail address as FN`() {
+        val lines = unfolded(VCardWriter.write(ContactDraft(emails = listOf("ann@example.com", "a2@example.com"))))
+
+        assertThat(lines).contains("FN:ann@example.com")
+    }
+
+    @Test
+    fun `FN takes the name before the company, and the company before any number`() {
+        assertThat(VCardWriter.displayName(ContactDraft(name = "Priya Raman", company = "Northwind"))).isEqualTo("Priya Raman")
+        assertThat(VCardWriter.displayName(ContactDraft(company = "Northwind", emails = listOf("a@b.example"))))
+            .isEqualTo("Northwind")
+    }
+
+    @Test
     fun `a note is written when there is one`() {
         assertThat(unfolded(VCardWriter.write(card, note = "Scanned with OpenScanner")))
             .contains("NOTE:Scanned with OpenScanner")

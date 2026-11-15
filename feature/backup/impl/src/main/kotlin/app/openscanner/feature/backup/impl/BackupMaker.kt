@@ -31,6 +31,9 @@ class BackupMaker(
     private val source: LibrarySource,
     private val dispatchers: AppDispatchers,
 ) {
+    /** This phone's sealed contents, opened only when a backup has a sealed row to carry (R12b-010). */
+    private val sealed: SealedContent by lazy { KeystoreSealedContent(context) }
+
     /** Held while a backup is written: there is one snapshot file, and two backups at once would share it. */
     private val writing = Mutex()
 
@@ -77,7 +80,26 @@ class BackupMaker(
         val snapshot = File(workDir, "snapshot.db")
         try {
             source.copyDatabase(snapshot)
-            StagedDatabase.emptySealedRows(snapshot)
+            // The barcode history and the signature pictures travel opened inside the sealed archive (R12b-010). When this phone's
+            // key cannot open them, the rows go, as before, and the manifest says those parts are not in the backup.
+            val opened = try {
+                openSealed(snapshot)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                StagedDatabase.emptySealedRows(snapshot)
+                null
+            }
+            // The paths the snapshot names, so a page deleted while the backup streams fails it instead of being left out (R12b-011).
+            val referenced = StagedDatabase.referencedPaths(snapshot, source.filesRoot.absolutePath)
+            val settings = BackupArchive.settingsFiles(source.filesRoot)
+            val parts = buildList {
+                add(BackupArchive.PART_SETTINGS)
+                if (opened != null) {
+                    add(BackupArchive.PART_SIGNATURES)
+                    add(BackupArchive.PART_BARCODES)
+                }
+            }
             val counts = source.counts()
             val (versionName, versionCode) = source.appVersion()
             val meta = BackupMeta(
@@ -94,12 +116,39 @@ class BackupMaker(
                 snapshot,
                 source.filesRoot,
                 meta,
+                settings = settings,
+                pictures = opened.orEmpty(),
+                referenced = referenced,
+                parts = parts,
                 onProgress = onProgress,
                 checkCancelled = { job.ensureActive() },
             )
         } finally {
             snapshot.delete()
         }
+    }
+
+    /**
+     * Opens the snapshot's sealed rows for the archive (R12b-010): each barcode row's text in the clear, a row that does not open
+     * removed, and each signature picture read from the secret store, an entry whose picture cannot be read removed. Returns the
+     * pictures by their archive entry.
+     */
+    private suspend fun openSealed(snapshot: File): Map<String, ByteArray> {
+        val barcodes = StagedDatabase.barcodeRows(snapshot).associate { (id, text) -> id to sealed.openBarcode(text, id) }
+        val pictures = LinkedHashMap<String, ByteArray>()
+        val without = ArrayList<String>()
+        for (id in StagedDatabase.signatureAssetIds(snapshot)) {
+            val png = try {
+                sealed.signaturePicture(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (png != null && png.isNotEmpty()) pictures[BackupArchive.signatureEntry(id)] = png else without += id
+        }
+        StagedDatabase.openSealedRows(snapshot, barcodes, without)
+        return pictures
     }
 
     /** A file in the cache to build a backup in before it is uploaded; the caller deletes it. */
@@ -159,6 +208,11 @@ class BackupMaker(
             )
             if (!StagedDatabase.isHealthy(layout.stagedDatabase)) throw BackupException(BackupError.VERIFY_FAILED)
             StagedDatabase.rebase(layout.stagedDatabase, manifest.filesRoot, source.filesRoot.absolutePath)
+            // A backup that carries opened rows leaves a mark, so the swap seals them under this phone's key at the next start, before
+            // anything reads them (R12b-010). The pictures, if any, are already under it.
+            if (BackupArchive.PART_SIGNATURES in manifest.parts || BackupArchive.PART_BARCODES in manifest.parts) {
+                layout.stagedSealed.mkdirs()
+            }
             job.ensureActive()
             manifest
         } catch (failure: Throwable) {

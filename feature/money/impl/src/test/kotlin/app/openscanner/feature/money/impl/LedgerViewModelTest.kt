@@ -131,4 +131,20 @@ class LedgerViewModelTest {
         vm.acknowledgeDeleteFailure()
         assertThat(vm.state.first { !it.deleteFailed }.deleteFailed).isFalse()
     }
+
+    @Test
+    fun coming_back_to_the_front_counts_this_month_from_today_again() = runTest {
+        var day = LocalDate.of(2026, 10, 31)
+        fixture.add(LocalDate.of(2026, 11, 2), 700)
+        val vm = LedgerViewModel(fixture.expenses, today = { day })
+
+        val before = vm.state.first { it.loaded }
+        assertThat(before.range.from).isEqualTo(LocalDate.of(2026, 10, 1))
+        assertThat(before.entries).isEmpty()
+
+        day = LocalDate.of(2026, 11, 1)
+        vm.refreshToday()
+        val after = vm.state.first { it.range.from == LocalDate.of(2026, 11, 1) && it.entries.isNotEmpty() }
+        assertThat(after.totalsByCurrency).isEqualTo(mapOf("EUR" to 700L))
+    }
 }

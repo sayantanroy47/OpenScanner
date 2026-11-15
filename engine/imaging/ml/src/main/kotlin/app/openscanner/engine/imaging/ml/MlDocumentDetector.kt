@@ -49,7 +49,7 @@ class MlDocumentDetector(
     /** The second-stage corner model ([MlCornerRefiner]); without it a still's corners are only fitted to its edges. */
     private val corners: MlCornerRefiner? = null,
     /**
-     * The page-mask model that judges a still's first outline ([detectStill], S4-005); without it, or when it cannot run, a still
+     * The page-mask model that judges a still's outlines ([detectStill], S4-005, S8); without it, or when it cannot run, a still
      * is found by this detector alone, as before.
      */
     private val stillPages: MlPageMask? = null,
@@ -79,15 +79,23 @@ class MlDocumentDetector(
 
     override suspend fun detectStill(frame: LumaImage): Detection = detectStillBlocking(frame)
 
+    /** The last judged still outline and how far its candidates were apart ([MlStillJudge.Judged.spread]). */
+    @Volatile
+    private var lastStill: Pair<Quad, Float>? = null
+
+    override fun stillSpread(quad: Quad): Float? = lastStill?.takeIf { it.first == quad }?.second
+
     /**
      * The first outline of a still ([frame] at about 640 pixels on its long side): this detector's answer, judged against the page
      * mask's own outline and its corner head by [MlStillJudge]. Without the mask model, or when it fails, this detector's answer.
      */
     fun detectStillBlocking(frame: LumaImage): Detection {
         val started = clockNanos()
+        lastStill = null
         val regressor = detectBlocking(frame)
         val mask = stillPages?.run(frame) ?: return regressor
         val judged = MlStillJudge.pick(mask, regressor, frame.width, frame.height)
+        if (judged.detection.isUsable) lastStill = judged.detection.quad to judged.spread
         val total = (clockNanos() - started) / NANOS_PER_MILLI
         onStillTiming("still outline ${frame.width}x${frame.height}: page mask ${mask.millis} ms, all ${total} ms, picked ${judged.pick}")
         return judged.detection.copy(elapsedMillis = total)

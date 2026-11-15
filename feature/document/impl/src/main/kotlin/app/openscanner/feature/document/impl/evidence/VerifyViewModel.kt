@@ -166,7 +166,14 @@ class VerifyViewModel(
      * This phone's evidence key fingerprint, read by the service on its own dispatcher (the first read can make the key, which is slow on
      * the main thread). Null when the key cannot be read, so the screen does not say "this phone" or "another phone" when it does not know.
      */
-    private suspend fun ownKeyFingerprint(): String? = runCatching { evidence.ownKeyFingerprintOnIo() }.getOrNull()
+    private suspend fun ownKeyFingerprint(): String? = try {
+        evidence.ownKeyFingerprintOnIo()
+    } catch (cancelled: CancellationException) {
+        // A cancelled check must stop here, not carry on and write its verdict over the one that replaced it.
+        throw cancelled
+    } catch (failure: Exception) {
+        null
+    }
 
     private fun signedByThisPhone(recordKey: String?, own: String?): Boolean? =
         if (recordKey == null || own == null) null else recordKey.equals(own, ignoreCase = true)

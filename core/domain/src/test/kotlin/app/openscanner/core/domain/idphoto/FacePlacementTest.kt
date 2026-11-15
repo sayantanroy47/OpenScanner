@@ -63,4 +63,27 @@ class FacePlacementTest {
         assertThat(shown.top).isWithin(1e-2f).of(crop.top)
         assertThat(shown.height).isWithin(1e-2f).of(crop.height)
     }
+
+    /** R11a-001: a 60 px face in a 1200 px picture is framed at about zoom 12; the old ceiling of 8 showed the head at 40 % of the frame. */
+    @Test
+    fun a_small_face_is_shown_at_the_frame_it_was_placed_in_not_clamped_short_of_it() {
+        val small = Face(
+            left = 590f,
+            top = 500f,
+            right = 650f,
+            bottom = 560f,
+            leftEyeX = 605f,
+            leftEyeY = 520f,
+            rightEyeX = 635f,
+            rightEyeY = 520f,
+        )
+        val crop = FacePlacement.cropFor(preset, small)!!
+
+        val framing = FacePlacement.framingOf(1200, 1200, preset, crop)
+        val shown = IdPhotoGeometry.cropFor(1200, 1200, preset, framing.zoom, framing.centreX, framing.centreY)
+
+        assertThat(framing.zoom).isWithin(1e-3f).of(1200f / crop.height)
+        assertThat(shown.height).isWithin(1e-2f).of(crop.height)
+        assertThat(IdPhotoGeometry.headShare(shown, small.top, small.bottom)).isWithin(1e-3f).of(IdPhotoGeometry.guide(preset).headShare)
+    }
 }

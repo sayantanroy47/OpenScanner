@@ -106,17 +106,23 @@ class FileStore(
     suspend fun adoptPdf(source: File, target: File, keepSource: Boolean): OsResult<Long> =
         withContext(dispatchers.io) {
             runCatching {
-                writeThrough(target) { temp ->
-                    source.inputStream().use { input ->
-                        FileOutputStream(temp).use { output ->
-                            input.copyTo(output)
-                            output.flush()
-                            output.fd.sync()
+                // A file the caller hands over (a tool's result, beside the original) is renamed into place when it can be: one atomic step
+                // and no copy of a PDF that can be hundreds of megabytes. Otherwise it is copied as below.
+                if (!keepSource && moveIntoPlace(source, target)) {
+                    target.length()
+                } else {
+                    writeThrough(target) { temp ->
+                        source.inputStream().use { input ->
+                            FileOutputStream(temp).use { output ->
+                                input.copyTo(output)
+                                output.flush()
+                                output.fd.sync()
+                            }
                         }
                     }
+                    if (!keepSource) source.delete()
+                    target.length()
                 }
-                if (!keepSource) source.delete()
-                target.length()
             }.fold(
                 onSuccess = { OsResult.success(it) },
                 onFailure = { throwable -> throwable.toOsErrorResult() },
@@ -223,6 +229,7 @@ class FileStore(
         try {
             val result = write(temp)
             commit(temp, target)
+            syncDirectory(target.parentFile)
             committed = true
             return result
         } finally {
@@ -293,7 +300,7 @@ class FileStore(
     /** Removes a document's cached renders and thumbnails but keeps originals and recipes. */
     suspend fun clearRenderCache(documentId: DocumentId): Unit = withContext(dispatchers.io) {
         documentDir(documentId).walkTopDown()
-            .filter { it.isFile && (it.name.startsWith("render_") || isThumbName(it.name)) }
+            .filter { it.isFile && (StorageClassifier.isRenderName(it.name) || isThumbName(it.name)) }
             .forEach { it.delete() }
     }
 
@@ -319,13 +326,28 @@ class FileStore(
      * write's scratch file out from under it fails that write.
      */
     suspend fun sweepTempFiles(): Int = withContext(dispatchers.io) {
-        val cutoff = System.currentTimeMillis() - TEMP_GRACE_MILLIS
-        listOf(docsRoot, sharedRoot, exportRoot).filter { it.exists() }.sumOf { root ->
+        val now = System.currentTimeMillis()
+        val cutoff = now - TEMP_GRACE_MILLIS
+        val leftovers = listOf(docsRoot, sharedRoot, exportRoot).filter { it.exists() }.sumOf { root ->
             root.walkTopDown()
                 .filter { it.isFile && (it.name.endsWith(".tmp") || it.name == PDF_WORK_NAME) && it.lastModified() < cutoff }
                 .toList()
                 .count { it.delete() }
         }
+        leftovers + sweepSharedCopies(now - SHARED_COPY_MAX_AGE_MILLIS)
+    }
+
+    /**
+     * Removes the named copies made for a share (an invoice, a ledger, a claim pack, an ID photo) that were written before [cutoffMillis].
+     * A share copy has no row and no owner: once the share sheet has handed it over, nothing in the app reads it again, and without this
+     * the copies build up in the shared folder for ever. Returns how many were removed.
+     */
+    private fun sweepSharedCopies(cutoffMillis: Long): Int {
+        if (!sharedRoot.isDirectory) return 0
+        return sharedRoot.walkTopDown()
+            .filter { it.isFile && it.lastModified() < cutoffMillis }
+            .toList()
+            .count { it.delete() }
     }
 
     /**
@@ -387,13 +409,14 @@ class FileStore(
      * Deletes a page's cached full renders other than [keep], and returns the bytes freed. A render is named by its recipe, so each
      * edit leaves the last one behind; only the current one is ever read again. The live preview, its base and the filter swatches
      * (`render_live_*`, `render_livebase_*`, `render_swatch_*`) are kept: their owner prunes them by their own keys, and so is any
-     * sidecar named after [keep].
+     * sidecar named after [keep]. A partial render (`partial-render_*`) is superseded by a full render of the page, so it goes too;
+     * otherwise each failing edit would leave its partial behind for good. A render still being written (`*.tmp`) is left alone.
      */
     suspend fun pruneRenders(documentId: DocumentId, pageId: PageId, keep: File): Long = withContext(dispatchers.io) {
         pageDir(documentId, pageId).listFiles().orEmpty()
             .filter { file ->
                 // A file named after [keep] (its `.auto` label) belongs to it and stays.
-                file.isFile && file.name.startsWith("render_") && !file.name.startsWith(keep.name) &&
+                file.isFile && StorageClassifier.isRenderName(file.name) && !file.name.startsWith(keep.name) &&
                     KEPT_RENDER_FAMILIES.none { family -> file.name.startsWith(family) }
             }
             .sumOf { file ->
@@ -435,6 +458,35 @@ class FileStore(
     /** Deletes one file by its path, if it exists. Returns true when a file was removed. */
     suspend fun deleteFile(path: String): Boolean = withContext(dispatchers.io) {
         File(path).let { it.isFile && it.delete() }
+    }
+
+    /**
+     * Forces a committed rename's directory entry to storage. Without it a power cut can bring back the old name while a row written
+     * after the rename names the new file. A device that refuses to open a directory for this keeps the rename as durable as it makes
+     * it, and nothing is lost by carrying on, so a failure here is ignored.
+     */
+    private fun syncDirectory(directory: File?) {
+        if (directory == null) return
+        runCatching {
+            java.nio.channels.FileChannel.open(directory.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+        }
+    }
+
+    /**
+     * Renames [source] over [target] as one atomic step when both are on one volume. False when that is not possible (another volume, or
+     * a filesystem with no atomic move), and the caller copies instead; the source is untouched in that case.
+     */
+    private fun moveIntoPlace(source: File, target: File): Boolean {
+        target.parentFile?.mkdirs()
+        return try {
+            java.nio.file.Files.move(source.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            syncDirectory(target.parentFile)
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: UnsupportedOperationException) {
+            false
+        }
     }
 
     private fun commit(temp: File, target: File) {
@@ -508,6 +560,9 @@ private const val COMMIT_PAUSE_MILLIS = 3L
 
 /** How old a scratch file must be before the startup sweep removes it: a write in flight is far younger. */
 private const val TEMP_GRACE_MILLIS = 2L * 60 * 1000
+
+/** How long a named share copy is kept: a day is long after the share sheet has taken it, and short enough that copies do not pile up. */
+private const val SHARED_COPY_MAX_AGE_MILLIS = 24L * 60 * 60 * 1000
 
 /**
  * Folders in the export cache that are live work, not copies: `transfer` (TransferViewModel.SESSION_FOLDER), `transfer-share`

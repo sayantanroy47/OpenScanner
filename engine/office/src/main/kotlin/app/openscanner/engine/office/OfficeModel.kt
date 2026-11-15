@@ -5,11 +5,21 @@ import app.openscanner.engine.ocr.layout.BlockKind
 import app.openscanner.engine.ocr.layout.LayoutBlock
 import app.openscanner.engine.ocr.layout.PageLayout
 
-/** A picture a figure refers to: PNG bytes and the size they were drawn at, in pixels. */
-class OfficePicture(val png: ByteArray, val widthPx: Int, val heightPx: Int) {
+/**
+ * A picture a figure refers to: its encoded bytes ([png] is the name the bytes have always had) and the size they were drawn at, in
+ * pixels. [jpeg] is true when the bytes are a JPEG: a photograph cut from a scan is a fifth of the size as a JPEG, and the writers then
+ * name and type it as one.
+ */
+class OfficePicture(val png: ByteArray, val widthPx: Int, val heightPx: Int, val jpeg: Boolean = false) {
     init {
         require(widthPx > 0 && heightPx > 0) { "A picture has a size" }
     }
+
+    /** The file extension of the bytes: `jpg` or `png`. */
+    val extension: String get() = if (jpeg) "jpg" else "png"
+
+    /** The media type of the bytes. */
+    val mimeType: String get() = if (jpeg) "image/jpeg" else "image/png"
 }
 
 /**

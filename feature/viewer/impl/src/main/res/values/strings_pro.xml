@@ -40,6 +40,7 @@
     <string name="os_feature_viewer_impl_pro_tables_hint">Press and hold on a table, then drag a rectangle over it. A plain drag still scrolls the pages. Its rows and columns are read from the text on the page.</string>
     <string name="os_feature_viewer_impl_pro_tables_reading">Reading the table…</string>
     <string name="os_feature_viewer_impl_pro_tables_empty">No text was found in the selection.</string>
+    <string name="os_feature_viewer_impl_pro_tables_failed">The table could not be read from this selection. The document is as it was.</string>
     <string name="os_feature_viewer_impl_pro_tables_size">%1$d rows, %2$d columns</string>
     <string name="os_feature_viewer_impl_pro_tables_csv">Save as CSV</string>
     <string name="os_feature_viewer_impl_pro_tables_xlsx">Save as XLSX</string>

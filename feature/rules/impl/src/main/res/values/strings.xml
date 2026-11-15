@@ -369,13 +369,14 @@
     <!-- Problems -->
     <string name="os_feature_rules_impl_problem_no_steps">Add at least one step.</string>
     <string name="os_feature_rules_impl_problem_too_many">An automation can have up to 20 steps.</string>
-    <string name="os_feature_rules_impl_problem_step_trigger">A step does not work with this trigger. A scan is pages, not a PDF, and Protect needs I tap Run.</string>
+    <string name="os_feature_rules_impl_problem_step_trigger">A step does not work with this trigger. A scan is pages, not a PDF, and Protect needs the I tap Run trigger.</string>
     <string name="os_feature_rules_impl_problem_settings">Step %1$d needs its settings checked.</string>
     <string name="os_feature_rules_impl_problem_terms">Type at least one word or phrase.</string>
     <string name="os_feature_rules_impl_problem_regex">The pattern is not valid.</string>
     <string name="os_feature_rules_impl_problem_operand">Type a value to compare with.</string>
     <string name="os_feature_rules_impl_problem_operand_date">Use a date like 2026-10-05.</string>
     <string name="os_feature_rules_impl_problem_operand_number">Use a number, such as 1000 or 12.50.</string>
+    <string name="os_feature_rules_impl_problem_before_after_date">Before and after only compare dates. Use the date field for them.</string>
     <string name="os_feature_rules_impl_problem_tag">Choose a tag.</string>
     <string name="os_feature_rules_impl_problem_folder">Choose a folder.</string>
     <string name="os_feature_rules_impl_problem_template">The name has a problem. Start again from Date and Issuer.</string>

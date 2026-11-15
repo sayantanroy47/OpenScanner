@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
+import app.openscanner.core.data.send.DestinationProfileRepository
 import app.openscanner.core.model.DestinationProfile
+import app.openscanner.core.security.SecretVault
+import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.feature.sendto.api.DestinationPolicy
@@ -60,6 +63,26 @@ class ProfileStoreTest {
         assertFalse(cleared.hasPassword)
         assertNull(vault.values["profile.${saved.id}.password"])
         assertNull(store.password(cleared))
+    }
+
+    @Test
+    fun `a new profile whose password the vault refuses is not left in the list, so a retry does not add a second one`() = runBlocking {
+        val refusing = object : SecretVault {
+            override fun read(name: String): String? = null
+
+            override fun write(name: String, value: String) {
+                throw java.io.IOException("the vault is full")
+            }
+
+            override fun delete(name: String) = Unit
+        }
+        val dao = FakeDestinationProfileDao()
+        val store = ProfileStore(DestinationProfileRepository(dao, TestDispatchers(eager = true)), refusing)
+
+        val failed = runCatching { store.save(profile(), PasswordChange.Set("s3cret")) }
+
+        assertTrue(failed.isFailure)
+        assertTrue(store.all().isEmpty())
     }
 
     @Test

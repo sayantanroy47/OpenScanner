@@ -27,8 +27,16 @@ class TableExportTest {
     }
 
     @Test
+    fun csv_starts_with_a_utf8_byte_order_mark_so_spreadsheets_read_non_ascii_text() {
+        val bytes = TableExport.csv(PdfTable(listOf(listOf("Zoë", "日本"))))
+
+        assertThat(bytes.take(3)).containsExactly(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()).inOrder()
+        assertThat(bytes.drop(3).toByteArray().toString(Charsets.UTF_8)).isEqualTo("Zoë,日本\r\n")
+    }
+
+    @Test
     fun csv_rows_end_with_a_crlf_and_fields_are_separated_by_commas() {
-        val text = TableExport.csv(table).toString(Charsets.UTF_8)
+        val text = TableExport.csv(table).toString(Charsets.UTF_8).removePrefix("\uFEFF")
 
         assertThat(text.split("\r\n").filter { it.isNotEmpty() }).containsExactly(
             "Item,Note",

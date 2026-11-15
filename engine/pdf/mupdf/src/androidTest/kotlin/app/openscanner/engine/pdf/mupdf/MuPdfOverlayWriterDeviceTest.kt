@@ -12,6 +12,7 @@ import app.openscanner.engine.pdf.PdfTextOverlay
 import app.openscanner.engine.pdf.PdfWriteException
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.PdfSource
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -67,7 +68,7 @@ class MuPdfOverlayWriterDeviceTest {
         // An incremental update appends: every byte of the original is still there, in place.
         assertArrayEquals(original, written.copyOfRange(0, original.size))
         // The document still reads, with the same pages.
-        val document = MuPdfEngine(dispatchers).open(file)
+        val document = MuPdfEngine(dispatchers).open(PdfSource.FilePath(file))
         try {
             assertEquals(2, document.pageCount)
         } finally {
@@ -86,7 +87,7 @@ class MuPdfOverlayWriterDeviceTest {
                 PdfImageOverlay(1, png, PdfRect(10f, 100f, 60f, 120f), 90f),
             ),
         )
-        assertEquals(2, MuPdfEngine(dispatchers).open(file).also { it.close() }.pageCount)
+        assertEquals(2, MuPdfEngine(dispatchers).open(PdfSource.FilePath(file)).also { it.close() }.pageCount)
     }
 
     @Test
@@ -131,7 +132,7 @@ class MuPdfOverlayWriterDeviceTest {
         val written = file.readBytes()
         assertTrue("the text went in", written.size > original.size)
         assertArrayEquals(original, written.copyOfRange(0, original.size))
-        val document = MuPdfEngine(dispatchers).open(file)
+        val document = MuPdfEngine(dispatchers).open(PdfSource.FilePath(file))
         try {
             // The page still reads, and its text layer now carries the stamp.
             val text = document.pageText(1)
@@ -171,7 +172,7 @@ class MuPdfOverlayWriterDeviceTest {
         val text = String(written, Charsets.ISO_8859_1)
         assertTrue("the shapes are filled", text.contains("h f"))
         assertTrue("the colour is set", text.contains(" rg"))
-        assertEquals(2, MuPdfEngine(dispatchers).open(file).also { it.close() }.pageCount)
+        assertEquals(2, MuPdfEngine(dispatchers).open(PdfSource.FilePath(file)).also { it.close() }.pageCount)
     }
 
     @Test

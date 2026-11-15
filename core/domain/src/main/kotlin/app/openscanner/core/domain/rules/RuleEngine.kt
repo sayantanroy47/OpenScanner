@@ -42,6 +42,12 @@ interface RuleDocuments {
     /** The ids of every folder that exists. */
     suspend fun folders(): Set<FolderId>
 
+    /**
+     * The ids of the tags that exist now, so a rule does not plan a tag deleted since it was saved (R13a-011): the dry run and the run both
+     * leave it out. Null when the documents cannot tell, and every tag is then taken as there.
+     */
+    suspend fun liveTags(): Set<TagId>? = null
+
     suspend fun setFolder(id: DocumentId, folder: FolderId?)
 
     suspend fun setPinned(id: DocumentId, pinned: Boolean)
@@ -174,11 +180,24 @@ class RuleEngine(
             if (!automation.enabled || !automation.trigger.isEvent) continue
             val facts = documents.facts(documentId) ?: break
             if (!AutomationTriggers.fires(automation.trigger, facts.sourceMode)) continue
-            val run = applyOne(automation, documentId, FINISHED_EVENT) ?: continue
+            val run = applyIsolated(automation, documentId) ?: continue
             runs += run
             if (run.status == RuleLogStatus.APPLIED && run.stopsProcessing) break
         }
         runs
+    }
+
+    /**
+     * One automation's run on a finished document, with its failure reported rather than thrown: the pipeline's finish is not
+     * the place to lose the other automations for the document. A cancellation still stops everything.
+     */
+    private suspend fun applyIsolated(automation: Automation, documentId: DocumentId): RuleRun? = try {
+        applyOne(automation, documentId, FINISHED_EVENT)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        FailureNotices.report("automation.run", failure)
+        null
     }
 
     /** Runs every enabled scheduled automation that is due, over every live document. Returns how many ran. */
@@ -223,21 +242,30 @@ class RuleEngine(
         if (entry.status != RuleLogStatus.HELD) return@withLock null
         // Marked PENDING before any step runs, as an automatic run is: a run that dies part way (a send, in particular) is then
         // seen as done, and a second tap on Apply does not send it again.
-        store.updateEntry(entry.copy(status = RuleLogStatus.PENDING))
+        val pending = entry.copy(status = RuleLogStatus.PENDING)
+        store.updateEntry(pending)
         // The automation as it is now; when it has been deleted since, the actions the entry planned.
         val automation = store.automation(AutomationId(entry.ruleId.value))
-        val changes = if (automation != null && automation.makesCopies) {
-            listOf(copyOf(automation, entry.documentId))
-        } else {
-            // In run order, as the automatic run does: an automation edited so that a rename comes before a read of the totals
-            // must give the same result either way.
-            execute(
-                AutomationConversion.inRunOrder(automation?.steps ?: entry.planned.map(AutomationConversion::stepOf)),
-                entry.documentId,
-            )
+        val changes = mutableListOf<RuleChange>()
+        try {
+            if (automation != null && automation.makesCopies) {
+                changes += copyOf(automation, entry.documentId)
+            } else {
+                // In run order, as the automatic run does: an automation edited so that a rename comes before a read of the totals
+                // must give the same result either way.
+                execute(
+                    AutomationConversion.inRunOrder(automation?.steps ?: entry.planned.map(AutomationConversion::stepOf)),
+                    entry.documentId,
+                    changes,
+                )
+            }
+        } catch (failure: Exception) {
+            // The changes made before the failure are kept on the entry, which stays PENDING, so a second tap does not run them again.
+            store.updateEntry(pending.copy(changes = changes.toList()))
+            throw failure
         }
         val title = documents.facts(entry.documentId)?.title ?: entry.documentTitle
-        val applied = entry.copy(status = RuleLogStatus.APPLIED, changes = changes, documentTitle = title, at = clock())
+        val applied = entry.copy(status = RuleLogStatus.APPLIED, changes = changes.toList(), documentTitle = title, at = clock())
         store.updateEntry(applied)
         applied
     }
@@ -258,20 +286,28 @@ class RuleEngine(
         var kept = 0
         for (change in entry.changes.asReversed()) {
             val id = entry.documentId
+            // A folder, pin or colour the person has set since the rule set it is kept, as a changed name is: Undo takes back only what
+            // the rule did and still stands. A document that is gone has nothing to take back, so it is kept too.
             when (change) {
-                is RuleChange.FolderSet -> {
+                is RuleChange.FolderSet -> if (documents.facts(id)?.folder == change.after) {
                     documents.setFolder(id, change.before)
                     reverted++
+                } else {
+                    kept++
                 }
 
-                is RuleChange.PinSet -> {
+                is RuleChange.PinSet -> if (documents.facts(id)?.pinned == change.after) {
                     documents.setPinned(id, change.before)
                     reverted++
+                } else {
+                    kept++
                 }
 
-                is RuleChange.ColorSet -> {
+                is RuleChange.ColorSet -> if (documents.facts(id)?.color == change.after) {
                     documents.setColor(id, change.before)
                     reverted++
+                } else {
+                    kept++
                 }
 
                 is RuleChange.TitleSet -> {
@@ -367,7 +403,17 @@ class RuleEngine(
                 val pending = newEntry(automation, documentId, facts.title, key, RuleLogStatus.PENDING, emptyList(), emptyList())
                 val id = store.append(pending)
                 if (id < 0) return null
-                val changes = if (automation.makesCopies) listOf(copyOf(automation, documentId)) else execute(steps, documentId)
+                val changes = mutableListOf<RuleChange>()
+                try {
+                    if (automation.makesCopies) changes += copyOf(automation, documentId) else execute(steps, documentId, changes)
+                } catch (failure: Exception) {
+                    recordStopped(
+                        pending.copy(id = id),
+                        changes.toList(),
+                        mayHaveActed = automation.makesCopies || steps.any { it is AutomationStep.SendTo },
+                    )
+                    throw failure
+                }
                 val stops = automation.options.stopProcessing
                 if (changes.isEmpty()) {
                     store.removeEntry(id)
@@ -377,7 +423,7 @@ class RuleEngine(
                 val applied = pending.copy(
                     id = id,
                     status = RuleLogStatus.APPLIED,
-                    changes = changes,
+                    changes = changes.toList(),
                     documentTitle = title,
                     at = clock(),
                 )
@@ -396,12 +442,20 @@ class RuleEngine(
     }
 
     /**
-     * Runs [steps] on [documentId] in order and returns what changed. Each step is planned on the document as the earlier ones left
-     * it.
+     * A run whose step threw part way: the changes made before the throw are written to the entry, so the log says what happened and
+     * Undo lists it, and the entry stays PENDING, so the steps are not run again. An entry that changed nothing and could not have
+     * sent or copied anything is removed, so a later event may try the run again.
      */
-    private suspend fun execute(steps: List<AutomationStep>, documentId: DocumentId): List<RuleChange> {
-        val changes = mutableListOf<RuleChange>()
-        if (steps.isEmpty()) return changes
+    private suspend fun recordStopped(entry: RuleLogEntry, changes: List<RuleChange>, mayHaveActed: Boolean) {
+        if (changes.isEmpty() && !mayHaveActed) store.removeEntry(entry.id) else store.updateEntry(entry.copy(changes = changes))
+    }
+
+    /**
+     * Runs [steps] on [documentId] in order, adding what changed to [changes] as each step is done, so a step that throws leaves the
+     * earlier changes in the list for the caller to record. Each step is planned on the document as the earlier ones left it.
+     */
+    private suspend fun execute(steps: List<AutomationStep>, documentId: DocumentId, changes: MutableList<RuleChange>) {
+        if (steps.isEmpty()) return
         val context = planContext(steps, documentId)
         for (step in steps) {
             val facts = documents.facts(documentId) ?: break
@@ -419,7 +473,6 @@ class RuleEngine(
                 }
             }
         }
-        return changes
     }
 
     /** One shared step, planned and done. Null when the document already is as the step asks. */
@@ -492,6 +545,7 @@ class RuleEngine(
         destinations = if (steps.any { it is AutomationStep.SendTo }) sender.offered() else emptySet(),
         takenTitles = if (steps.any { it is AutomationStep.Rename }) documents.titlesExcept(documentId) else emptyList(),
         locale = locale(),
+        liveTags = if (steps.any { it is AutomationStep.AddTags }) documents.liveTags() else null,
     )
 
     private fun newEntry(

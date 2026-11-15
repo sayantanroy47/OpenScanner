@@ -110,6 +110,7 @@
     <string name="os_feature_document_impl_viewer_edit">Edit text</string>
     <string name="os_feature_document_impl_viewer_editor_title">Page text</string>
     <string name="os_feature_document_impl_viewer_save">Save</string>
+    <string name="os_feature_document_impl_viewer_text_changed">Page text changed.</string>
     <!-- Language packs (M1 1.9-07). -->
     <string name="os_feature_document_impl_packs_title">Language packs</string>
     <string name="os_feature_document_impl_packs_intro">Latin text is read with what comes in the app. Other scripts need a language pack, downloaded once and kept on this phone. Nothing is sent while you read; only the download itself uses the internet.</string>
@@ -185,6 +186,7 @@
     <string name="os_feature_document_impl_move_pages">Move</string>
     <string name="os_feature_document_impl_stitch_pages">Stitch</string>
     <string name="os_feature_document_impl_stitching">Stitching…</string>
+    <string name="os_feature_document_impl_splitting">Splitting…</string>
     <string name="os_feature_document_impl_merge_into">Merge into another document</string>
     <string name="os_feature_document_impl_move_title">Move to</string>
     <string name="os_feature_document_impl_merge_title">Merge into</string>
@@ -233,7 +235,7 @@
     <string name="os_feature_document_impl_verify_place_value">%1$s, %2$s (±%3$s m)</string>
     <string name="os_feature_document_impl_verify_key">Signing key</string>
     <string name="os_feature_document_impl_verify_key_this">This phone\'s</string>
-    <string name="os_feature_document_impl_verify_key_other">Another phone\'s, or not known</string>
+    <string name="os_feature_document_impl_verify_key_other">Not this phone\'s key: the record was made on another phone, or before this phone\'s key was reset or restored</string>
     <string name="os_feature_document_impl_verify_share">Share evidence</string>
     <string name="os_feature_document_impl_verify_check_export">Check an evidence file</string>
     <string name="os_feature_document_impl_verify_check_document">Check this document again</string>
@@ -252,6 +254,7 @@
     <string name="os_feature_document_impl_table_add_column">Add column</string>
     <string name="os_feature_document_impl_table_delete_row">Delete row</string>
     <string name="os_feature_document_impl_table_delete_column">Delete column</string>
+    <string name="os_feature_document_impl_table_undo">Undo</string>
     <string name="os_feature_document_impl_table_read_again">Read again</string>
     <string name="os_feature_document_impl_table_reread_title">Read this table again?</string>
     <string name="os_feature_document_impl_table_reread_body">Your corrections to the cells, and the rows and columns you changed, are replaced by what the page reads now. This can\'t be undone.</string>
@@ -291,6 +294,10 @@
     <string name="os_feature_document_impl_copy_all">Copy all</string>
     <string name="os_feature_document_impl_text_reading">Reading the text…</string>
     <string name="os_feature_document_impl_text_none">No text was found on this page.</string>
+    <!-- A page in a script the phone has no language pack for (round 4, O2). -->
+    <string name="os_feature_document_impl_text_unread_script">This page seems to be in a language this phone cannot read yet, so no text was kept from it. Add its language to read it.</string>
+    <string name="os_feature_document_impl_text_unread_script_named">This page seems to need the %1$s language pack. It is not on this phone yet, so no text was kept from this page.</string>
+    <string name="os_feature_document_impl_needs_language">Needs a language pack</string>
     <string name="os_feature_document_impl_verify_countersigned">Counter-signed: someone who could unlock this phone approved this record.</string>
     <string name="os_feature_document_impl_verify_not_countersigned">Not counter-signed.</string>
     <string name="os_feature_document_impl_verify_countersign">Counter-sign with your screen lock</string>
@@ -436,6 +443,8 @@
     <string name="os_feature_document_impl_proactive_link_kind_amends">Amends</string>
     <string name="os_feature_document_impl_proactive_actions_title">Things to do</string>
     <string name="os_feature_document_impl_proactive_not_an_action">Not an action</string>
+    <string name="os_feature_document_impl_proactive_dismissed_date">Date taken off the list.</string>
+    <string name="os_feature_document_impl_proactive_dismissed_action">Taken off the things to do.</string>
     <string name="os_feature_document_impl_proactive_action_kind_sign">Sign</string>
     <string name="os_feature_document_impl_proactive_action_kind_pay">Pay</string>
     <string name="os_feature_document_impl_proactive_action_kind_reply">Reply</string>
@@ -510,6 +519,8 @@
         <item quantity="one">Page %1$s could not be drawn, so the copy was not made. The scan is unchanged.</item>
         <item quantity="other">Pages %1$s could not be drawn, so the copy was not made. The scan is unchanged.</item>
     </plurals>
+    <string name="os_feature_document_impl_pdf_copy_load_failed_title">The scan could not be read</string>
+    <string name="os_feature_document_impl_pdf_copy_load_failed_reason">The library could not be read just now. The scan is unchanged. Try again.</string>
     <string name="os_feature_document_impl_pdf_copy_gone_title">This scan is no longer in the library</string>
     <string name="os_feature_document_impl_pdf_copy_gone_reason">It may be in Trash. Put it back from there to use it.</string>
     <!-- The document screen's words for the trash, undo and reset changes (A8-022, A8b-018, A8b-019). -->

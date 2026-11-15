@@ -72,11 +72,15 @@ object EdgeSnap {
     /** How much further than [ENVELOPE_MAX] a side may reach into the paper, in pixels, for the edge's own blur. */
     private const val CUT_SLACK_PX = 2.0
 
+    /** The strips either side of the line read for [snap]'s nearPolarity: a third of the band, at least 3 pixels. */
+    private const val NEAR_SHARE = 3
+    private const val NEAR_MIN_PX = 3
+
     /**
      * [quad] (fractions of [still], the still at about 1,280 pixels) with each side put on the paper's edge as read in the page's
      * straightened frame, or [quad] itself when no side moves or the result would not be a page.
      */
-    fun snap(still: LumaImage, quad: Quad): Quad {
+    fun snap(still: LumaImage, quad: Quad, nearPolarity: Boolean = false): Quad {
         val w = still.width
         val h = still.height
         val q = DoubleArray(8)
@@ -90,9 +94,20 @@ object EdgeSnap {
         val map = Frame.of(q, width, height) ?: return quad
         val img = QuadRefiner.blurredOnce(still, BLUR_SIGMA)
         val band = floor(BAND * minOf(width, height) + 0.5).toInt().coerceIn(MIN_BAND_PX, MAX_BAND_PX)
+        val reads = Array(4) { side -> readSide(img, w, h, map, side, width, height, band) }
+        // Which way the paper steps, lighter than what lies beyond it or darker, is the page's, not each side's (S8): a picture or a
+        // dark block printed along one side made that side's inner band darker than the table, its "paper" was the print, and the
+        // side was put on the picture's edge, cutting it and the margin off (SmartDoc's magazine pages, held out: 9 of 216 fixed).
+        // The sides vote, so one side with a large dark picture cannot outweigh three plain ones; a tie goes to the summed contrast.
+        // With [nearPolarity] (a small page, its line already on the paper's edge) the step is read from the few pixels either side of
+        // the line itself: on a page with a narrow margin the band's inner third is print, darker than a light table, and the vote then
+        // put the sides on the print block's edge, inside the paper (S9: SmartDoc's magazine page, held out).
+        val contrasts = reads.mapNotNull { it?.let { r -> if (nearPolarity) r.nearStep else r.innerSum - r.outerSum } }
+        val votes = contrasts.count { it > 0 } - contrasts.count { it < 0 }
+        val sign = if (votes > 0 || (votes == 0 && contrasts.sum() >= 0)) 1.0 else -1.0
         // Each side as two points in the straightened frame: the line read again, or the outline's own side.
         val lines = Array(4) { side ->
-            fitSide(img, w, h, map, side, width, height, band) ?: frameSide(side, width, height)
+            reads[side]?.let { fitSide(it, sign, side, width, height, band) } ?: frameSide(side, width, height)
         }
         val out = DoubleArray(8)
         for (corner in 0 until 4) {
@@ -115,12 +130,26 @@ object EdgeSnap {
         )
     }
 
+    /** One side's readings across its band ([readSide]): what [fitSide] fits a line to. */
+    private class SideRead(
+        val profiles: Array<FloatArray>,
+        val valid: Array<BooleanArray>,
+        val along: DoubleArray,
+        val inner: DoubleArray,
+        val outer: DoubleArray,
+        val read: BooleanArray,
+        val innerSum: Double,
+        val outerSum: Double,
+        /** The mean reading just inside the line less the mean just outside it, over [NEAR_SHARE] of the band. */
+        val nearStep: Double,
+    )
+
     /**
-     * The side [side] (0 top, 1 right, 2 bottom, 3 left) read again, as two points of the straightened frame, or null when the
-     * picture does not show its edge with enough agreement.
+     * The side [side] (0 top, 1 right, 2 bottom, 3 left) read across its band at [STATIONS] places, in the straightened frame, with
+     * each place's "not paper" (outer third) and "paper" (inner third) level; null when no place could be read.
      */
-    @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
-    private fun fitSide(
+    @Suppress("LongParameterList")
+    private fun readSide(
         img: FloatArray,
         w: Int,
         h: Int,
@@ -129,9 +158,8 @@ object EdgeSnap {
         width: Double,
         height: Double,
         band: Int,
-    ): DoubleArray? {
+    ): SideRead? {
         val length = if (side % 2 == 0) width else height
-        val across = if (side % 2 == 0) height else width
         val span = 2 * band + 1
         val profiles = Array(STATIONS) { FloatArray(span) }
         val valid = Array(STATIONS) { BooleanArray(span) }
@@ -154,6 +182,25 @@ object EdgeSnap {
         var innerSum = 0.0
         var outerSum = 0.0
         var readCount = 0
+        val near = maxOf(NEAR_MIN_PX, band / NEAR_SHARE)
+        var nearIn = 0.0
+        var nearInCount = 0
+        var nearOut = 0.0
+        var nearOutCount = 0
+        for (k in 0 until STATIONS) {
+            for (j in 0 until span) {
+                if (!valid[k][j]) continue
+                val s = j - band
+                if (s in 1..near) {
+                    nearIn += profiles[k][j]
+                    nearInCount++
+                } else if (s in -near..-1) {
+                    nearOut += profiles[k][j]
+                    nearOutCount++
+                }
+            }
+        }
+        val nearStep = if (nearInCount > 0 && nearOutCount > 0) nearIn / nearInCount - nearOut / nearOutCount else 0.0
         val scratch = ArrayList<Float>(span)
         for (k in 0 until STATIONS) {
             val o = medianWhere(profiles[k], valid[k], scratch) { j -> j - band <= outerEnd }
@@ -167,8 +214,31 @@ object EdgeSnap {
             readCount++
         }
         if (readCount == 0) return null
-        // Which way the paper steps: lighter than what lies beyond it, or darker, by the side's average.
-        val sign = if (innerSum / readCount >= outerSum / readCount) 1.0 else -1.0
+        return SideRead(profiles, valid, along, inner, outer, read, innerSum, outerSum, nearStep)
+    }
+
+    /**
+     * The side [side] fitted again from its readings [sr], with the paper stepping lighter ([sign] 1) or darker (-1) than what lies
+     * beyond it, as two points of the straightened frame; null when the picture does not show its edge with enough agreement.
+     */
+    @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    private fun fitSide(
+        sr: SideRead,
+        sign: Double,
+        side: Int,
+        width: Double,
+        height: Double,
+        band: Int,
+    ): DoubleArray? {
+        val length = if (side % 2 == 0) width else height
+        val across = if (side % 2 == 0) height else width
+        val span = 2 * band + 1
+        val profiles = sr.profiles
+        val valid = sr.valid
+        val along = sr.along
+        val inner = sr.inner
+        val outer = sr.outer
+        val read = sr.read
         val candStation = ArrayList<Int>()
         val candS = ArrayList<Double>()
         val thresholds = ArrayList<Double>()

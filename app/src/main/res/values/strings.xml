@@ -40,6 +40,8 @@
     <string name="os_app_work_action_stop">Stop</string>
     <string name="os_app_work_action_send_now">Send now</string>
     <string name="os_app_work_action_try_again">Try again</string>
+    <!-- A failed job the person has seen and is done with: it leaves the sheet and the chip count (DT2-029). -->
+    <string name="os_app_work_action_dismiss">Dismiss</string>
     <string name="os_app_work_state_queued">Waiting to start</string>
     <string name="os_app_work_state_running">In progress</string>
     <string name="os_app_work_state_progress">%1$d of %2$d</string>
@@ -156,6 +158,7 @@
     <string name="widget_recent_title">Recent scans</string>
     <string name="widget_recent_description">Your latest documents, one tap to open</string>
     <string name="widget_recent_empty">Nothing scanned yet</string>
+    <string name="widget_recent_locked">Locked. Unlock OpenScanner to see your recent scans.</string>
     <string name="widget_mode_document">Document</string>
     <string name="widget_mode_idcard">ID card</string>
     <string name="widget_mode_receipt">Receipt</string>

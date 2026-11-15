@@ -112,9 +112,12 @@ internal fun SignatureLibrarySheet(
     modifier: Modifier = Modifier,
 ) {
     val page = context.pageSize(context.currentPage)
-    var renaming by remember { mutableStateOf<SignatureAssetRecord?>(null) }
+    // The entry being renamed or removed is kept by its id, so a rotation keeps the open form and the name typed in it (R11c-006).
+    var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
     // Removing a library entry takes its placements out of every document, so it is asked for first, with the count across all of them (A12c-033).
-    var removing by remember { mutableStateOf<SignatureAssetRecord?>(null) }
+    var removingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val renaming = state.library.firstOrNull { it.id == renamingId }
+    val removing = state.library.firstOrNull { it.id == removingId }
     GlassSurface(
         state = context.glass,
         modifier = modifier.fillMaxWidth().heightIn(max = SHEET_MAX_HEIGHT).padding(SHEET_INSET),
@@ -123,8 +126,12 @@ internal fun SignatureLibrarySheet(
         removing?.let { entry ->
             val uses = state.placementUses[entry.id] ?: 0
             Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                // A signature is made without a name (the saver keeps an empty label), so the title names it by its kind (R11c-007).
                 Text(
-                    text = stringResource(SignatureR.string.os_feature_signature_impl_remove_signature_title, entry.label),
+                    text = stringResource(
+                        SignatureR.string.os_feature_signature_impl_remove_signature_title,
+                        entry.label.ifBlank { kindLabel(SignatureKind.fromName(entry.kind)) },
+                    ),
                     style = AppType.sectionHeader,
                     color = OsTheme.colors.ink,
                 )
@@ -140,13 +147,13 @@ internal fun SignatureLibrarySheet(
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OsSecondaryButton(
                         text = stringResource(SignatureR.string.os_feature_signature_impl_cancel),
-                        onClick = { removing = null },
+                        onClick = { removingId = null },
                     )
                     OsPrimaryButton(
                         text = stringResource(SignatureR.string.os_feature_signature_impl_remove_signature_yes),
                         onClick = {
                             onAction(SignatureOverlayAction.RemoveFromLibrary(entry.id))
-                            removing = null
+                            removingId = null
                         },
                     )
                 }
@@ -174,9 +181,9 @@ internal fun SignatureLibrarySheet(
                     entry = editing,
                     onSave = { label ->
                         onAction(SignatureOverlayAction.Rename(editing.id, label))
-                        renaming = null
+                        renamingId = null
                     },
-                    onCancel = { renaming = null },
+                    onCancel = { renamingId = null },
                 )
             } else {
                 // Said where a signature is placed: it is a picture on the page, not a digital signature that a PDF reader can check (A12a-012).
@@ -212,8 +219,8 @@ internal fun SignatureLibrarySheet(
                                         )
                                     }
                                 },
-                                onRename = { renaming = entry },
-                                onRemove = { removing = entry },
+                                onRename = { renamingId = entry.id },
+                                onRemove = { removingId = entry.id },
                             )
                         }
                     }
@@ -304,7 +311,8 @@ private fun RenameForm(
     onSave: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var label by remember(entry.id) { mutableStateOf(entry.label) }
+    // Kept across a rotation, so the name being typed is not reset to the entry's old label (R11c-006).
+    var label by rememberSaveable(entry.id) { mutableStateOf(entry.label) }
     Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
         OsTextField(
             value = label,
@@ -624,6 +632,11 @@ internal fun DrawPad(
     )
     Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OsSecondaryButton(
+            text = stringResource(SignatureR.string.os_feature_signature_impl_undo),
+            onClick = { strokes.removeAt(strokes.lastIndex) },
+            enabled = strokes.isNotEmpty() && enabled,
+        )
+        OsSecondaryButton(
             text = stringResource(SignatureR.string.os_feature_signature_impl_clear),
             onClick = { strokes.clear() },
             enabled = strokes.isNotEmpty() && enabled,
@@ -670,19 +683,24 @@ internal fun TypeTab(
         ResourcesCompat.getFont(context, fontResourceOf(face)) ?: Typeface.DEFAULT
     }
     // The name is rasterised and cut down to its ink on the default dispatcher, once per change, so a keystroke never waits on it.
-    val typed by produceState<SignatureBitmap?>(initialValue = null, text, typeface, face, kind) {
-        value = withContext(Dispatchers.Default) {
+    val framed = kind == SignatureKind.STAMP
+    val typed by produceState<TypedPreview?>(initialValue = null, text, typeface, face, kind) {
+        val made = withContext(Dispatchers.Default) {
             SignatureImaging.typedSignature(
                 text = text,
                 typeface = typeface,
                 colour = StrokeStyle.DEFAULT_INK,
                 sizePx = TYPED_SIZE_PX,
                 skew = face.skew,
-                framed = kind == SignatureKind.STAMP,
+                framed = framed,
             )
         }
+        value = TypedPreview(text = text, face = face, framed = framed, signature = made)
     }
-    val preview = remember(typed) { typed?.let { SignatureImaging.toBitmap(it) } }
+    // Only a preview made from the name, face and frame the field shows now is kept or saved: a preview still being made for an
+    // earlier keystroke would otherwise be the signature a quick Save keeps (R11c-008).
+    val current = typed?.takeIf { it.text == text && it.face == face && it.framed == framed }?.signature
+    val preview = remember(current) { current?.let { SignatureImaging.toBitmap(it) } }
     val previewDescription = stringResource(SignatureR.string.os_feature_signature_impl_type_preview_description)
     OsSegmentedControl(
         options = TypedFace.entries,
@@ -722,13 +740,21 @@ internal fun TypeTab(
         text = stringResource(SignatureR.string.os_feature_signature_impl_save),
         onClick = {
             // The name stays in the field until it is kept, so a refused Save leaves it there to try again.
-            val signature = typed ?: return@OsPrimaryButton
+            val signature = current ?: return@OsPrimaryButton
             onMake(MakerInput.Typed(signature))
         },
-        enabled = typed != null && enabled,
+        enabled = current != null && enabled,
         modifier = Modifier.padding(top = 8.dp),
     )
 }
+
+/** A typed name's preview with the name, face and frame it was made from; null signature when the name is blank. */
+private data class TypedPreview(
+    val text: String,
+    val face: TypedFace,
+    val framed: Boolean,
+    val signature: SignatureBitmap?,
+)
 
 /** Takes a photo of the signature with the system camera. The photo is written into the app's own cache, shared through the app's provider. */
 @Composable

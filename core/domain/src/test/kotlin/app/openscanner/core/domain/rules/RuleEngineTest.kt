@@ -350,6 +350,47 @@ class RuleEngineTest {
     }
 
     @Test
+    fun `undo keeps a folder the person has set since, and takes back only what still stands`() = runTest {
+        save(rule("mover", actions = listOf(RuleAction.MoveToFolder(EXPENSES), RuleAction.AddTags(listOf(TAX)))))
+        val run = engine.documentFinished(d1).single()
+        // The person files the document elsewhere after the rule ran: Undo must not move it back over that.
+        docs.docs[d1] = docs.docs[d1]!!.copy(folder = OTHER)
+
+        val result = engine.undo(run.entryId)
+
+        assertThat(result).isEqualTo(UndoResult.Undone(reverted = 1, kept = 1))
+        assertThat(docs.facts(d1)!!.folder).isEqualTo(OTHER)
+        assertThat(docs.facts(d1)!!.tags).isEmpty()
+    }
+
+    @Test
+    fun `an automation whose send fails does not stop the automations after it for the same document`() = runTest {
+        save(rule("sender", actions = listOf(RuleAction.SendTo("drive"))))
+        save(rule("tagger", actions = listOf(RuleAction.AddTags(listOf(TAX)))))
+        val retrying = RuleEngine(store, docs, failingSender(), clock = { clock.read() }, locale = { Locale.US })
+
+        val runs = retrying.documentFinished(d1)
+
+        assertThat(runs.map { it.ruleId }).containsExactly(RuleId("tagger"))
+        assertThat(docs.facts(d1)!!.tags).containsExactly(TAX)
+    }
+
+    @Test
+    fun `a run that fails part way keeps the changes it made, and a later finish does not run it again`() = runTest {
+        save(rule("filer", actions = listOf(RuleAction.AddTags(listOf(TAX)), RuleAction.SendTo("drive"))))
+        val retrying = RuleEngine(store, docs, failingSender(), clock = { clock.read() }, locale = { Locale.US })
+
+        retrying.documentFinished(d1)
+        val again = retrying.documentFinished(d1)
+
+        assertThat(again).isEmpty()
+        val entry = store.entriesSnapshot.single()
+        assertThat(entry.status).isEqualTo(RuleLogStatus.PENDING)
+        assertThat(entry.changes).containsExactly(RuleChange.TagsAdded(listOf(TAX)))
+        assertThat(docs.facts(d1)!!.tags).containsExactly(TAX)
+    }
+
+    @Test
     fun `a send cannot be taken back, so an entry that only sent is not undoable`() = runTest {
         save(rule("sender", actions = listOf(RuleAction.SendTo("drive"))))
         val run = engine.documentFinished(d1).single()
@@ -572,6 +613,13 @@ class RuleEngineTest {
         val report = engine.dryRun(rule("sender", actions = listOf(RuleAction.SendTo("email"))), listOf(d1))
 
         assertThat(report.lines.single().steps.single()).isEqualTo(PlannedStep.Skipped(RuleAction.SendTo("email"), SkipReason.DESTINATION_UNAVAILABLE))
+    }
+
+    /** A sender whose every send throws, as a queue that is down would. */
+    private fun failingSender(): RuleSender = object : RuleSender {
+        override suspend fun offered(): Set<String> = sender.offered()
+
+        override suspend fun send(documentId: DocumentId, destinationId: String): Long? = throw IllegalStateException("upload queue down")
     }
 
     /** JUnit 4 wants a void test method, and the engine is suspending: this runs a test body and returns nothing. */

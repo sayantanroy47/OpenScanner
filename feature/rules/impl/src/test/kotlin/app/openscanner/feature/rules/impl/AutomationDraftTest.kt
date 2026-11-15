@@ -7,6 +7,7 @@ import app.openscanner.core.model.AutomationOptions
 import app.openscanner.core.model.AutomationStep
 import app.openscanner.core.model.AutomationTrigger
 import app.openscanner.core.model.Cadence
+import app.openscanner.core.model.CompareOp
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.RuleCondition
 import app.openscanner.core.model.SourceMode
@@ -140,5 +141,71 @@ class AutomationDraftTest {
         val draft = AutomationDraft(trigger = AutomationTrigger.Manual, steps = tagged.steps)
         val fresh = draft.toAutomation(now = 42L, fallbackName = "x")
         assertThat(keepingRunStamps(fresh, null, now = 42L)).isEqualTo(fresh)
+    }
+
+    private fun fieldDraft(field: String, op: CompareOp, operand: String) = AutomationDraft(
+        steps = tagged.steps,
+        conditions = listOf(RuleCondition.FieldIs(field = field, op = op, operand = operand)),
+    )
+
+    @Test
+    fun `a date field compares with at least or before and after, with dates`() {
+        assertThat(fieldDraft("DATE", CompareOp.AT_LEAST, "2026-01-01").problems()).isEmpty()
+        assertThat(fieldDraft("DATE", CompareOp.BEFORE, "2026-01-01").problems()).isEmpty()
+        assertThat(fieldDraft("DATE", CompareOp.AT_LEAST, "soon").problems()).containsExactly(DraftProblem.OPERAND_NOT_DATE)
+    }
+
+    @Test
+    fun `before and after are refused on a field that is not a date, because they would never hold`() {
+        assertThat(fieldDraft("AMOUNT", CompareOp.BEFORE, "2026-01-01").problems())
+            .containsExactly(DraftProblem.BEFORE_AFTER_NEEDS_DATE)
+        assertThat(fieldDraft("ISSUER", CompareOp.AFTER, "2026-01-01").problems())
+            .containsExactly(DraftProblem.BEFORE_AFTER_NEEDS_DATE)
+    }
+
+    @Test
+    fun `an amount compares with a number, and a date is not one`() {
+        assertThat(fieldDraft("AMOUNT", CompareOp.LESS_THAN, "12.50").problems()).isEmpty()
+        assertThat(fieldDraft("AMOUNT", CompareOp.AT_LEAST, "2026-01-01").problems())
+            .containsExactly(DraftProblem.OPERAND_NOT_NUMBER)
+    }
+
+    @Test
+    fun `a step added to a list keeps the copy steps first, and the sheet opens on its place`() {
+        val draft = AutomationDraft(
+            trigger = AutomationTrigger.Manual,
+            steps = listOf(AutomationStep.SetPinned(true), AutomationStep.ReadTotals),
+        )
+        assertThat(draft.indexOfNewStep(StepKind.MAKE_SMALLER)).isEqualTo(0)
+        assertThat(draft.indexOfNewStep(StepKind.PIN)).isEqualTo(2)
+        val added = draft.withStep(AutomationDraft.starter(StepKind.MAKE_SMALLER))
+        assertThat(added.steps.first()).isInstanceOf(AutomationStep.FileStep::class.java)
+        assertThat(added.steps.drop(1)).containsExactly(AutomationStep.SetPinned(true), AutomationStep.ReadTotals).inOrder()
+    }
+
+    @Test
+    fun `a new draft kept before a process death opens as it was, with no id and no run stamp (R13b)`() {
+        val draft = AutomationDraft(name = "Weekly", trigger = AutomationTrigger.Scheduled(Cadence.WEEKLY), steps = tagged.steps)
+        assertThat(draftFromKept(keptDraftJson(draft), id = null)).isEqualTo(draft)
+        assertThat(draftFromKept(keptDraftJson(draft), id = "a-1")).isNull()
+    }
+
+    @Test
+    fun `a saved draft kept before a process death opens as it was, and only for its own automation (R13b)`() {
+        val draft = AutomationDraft.of(stored)
+        assertThat(draftFromKept(keptDraftJson(draft), id = "a-1")).isEqualTo(draft)
+        assertThat(draftFromKept(keptDraftJson(draft), id = null)).isNull()
+        assertThat(draftFromKept(keptDraftJson(draft), id = "other")).isNull()
+        assertThat(draftFromKept("not json", id = "a-1")).isNull()
+    }
+
+    @Test
+    fun `a step cannot be moved behind a copy step's place, because the run order would put it back`() {
+        val draft = AutomationDraft(
+            trigger = AutomationTrigger.Manual,
+            steps = listOf(AutomationStep.FileStep("compress", JsonObject(emptyMap())), AutomationStep.SetPinned(true)),
+        )
+        assertThat(draft.movingStep(1, up = true)).isEqualTo(draft)
+        assertThat(draft.movingStep(0, up = false)).isEqualTo(draft)
     }
 }

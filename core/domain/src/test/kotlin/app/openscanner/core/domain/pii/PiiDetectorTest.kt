@@ -57,6 +57,12 @@ class PiiDetectorTest {
     }
 
     @Test
+    fun a_written_birth_date_with_a_full_stop_after_its_day_is_a_date_of_birth() {
+        assertThat(kindsOf("Date of birth: 12. März 1990")).containsExactly(PiiKind.DATE_OF_BIRTH)
+        assertThat(kindsOf("DOB: 3. April 1985")).containsExactly(PiiKind.DATE_OF_BIRTH)
+    }
+
+    @Test
     fun a_birth_date_is_found_when_its_label_is_on_the_line_above_or_below() {
         assertThat(kindsOf("Date of birth", "14/08/1990")).containsExactly(PiiKind.DATE_OF_BIRTH)
         assertThat(kindsOf("14/08/1990", "DOB")).containsExactly(PiiKind.DATE_OF_BIRTH)
@@ -136,7 +142,7 @@ class PiiDetectorTest {
     }
 
     @Test
-    fun a_passport_zone_with_a_line_that_has_no_box_is_not_reported_as_a_part_masked_zone() {
+    fun a_passport_zone_with_a_line_that_has_no_box_is_reported_flagged_as_unmaskable() {
         val page = pageOf(
             listOf(
                 "PASSPORT PASSEPORT",
@@ -150,7 +156,8 @@ class PiiDetectorTest {
         )
         val findings = PiiDetector.detect(0, page.copy(lines = page.lines.take(2) + unboxed), today)
 
-        assertThat(findings.none { it.kind == PiiKind.PASSPORT_ZONE }).isTrue()
+        val zone = findings.single { it.kind == PiiKind.PASSPORT_ZONE }
+        assertThat(zone.unmaskable).isTrue()
     }
 
     // ---------------------------------------------------------------- refusals
@@ -302,7 +309,7 @@ class PiiDetectorTest {
     }
 
     @Test
-    fun a_word_without_a_box_is_never_reported_as_found() {
+    fun a_word_without_a_box_is_reported_with_no_region_and_flagged_unmaskable() {
         val unplaced = OcrPageResult(
             pageId = "p",
             lines = listOf(
@@ -318,7 +325,31 @@ class PiiDetectorTest {
             engineVersion = "1",
         )
 
-        assertThat(PiiDetector.detect(pageIndex = 0, page = unplaced, today = today)).isEmpty()
+        val email = PiiDetector.detect(pageIndex = 0, page = unplaced, today = today).single()
+
+        assertThat(email.kind).isEqualTo(PiiKind.EMAIL)
+        assertThat(email.regions).isEmpty()
+        assertThat(email.unmaskable).isTrue()
+    }
+
+    @Test
+    fun a_number_that_runs_into_a_street_address_stops_before_the_house_number() {
+        val findings = detect("+44 20 7946 0958 12 Baker Street")
+
+        assertThat(findings.single { it.kind == PiiKind.PHONE }.last4).isEqualTo("0958")
+        assertThat(findings.map { it.kind }).contains(PiiKind.POSTAL_ADDRESS)
+    }
+
+    @Test
+    fun an_extension_after_a_number_is_not_part_of_the_number() {
+        assertThat(detect("Tel +44 20 7946 0958 ext 12").single { it.kind == PiiKind.PHONE }.last4).isEqualTo("0958")
+        assertThat(detect("Tel +44 20 7946 0958 x12").single { it.kind == PiiKind.PHONE }.last4).isEqualTo("0958")
+    }
+
+    @Test
+    fun a_long_international_number_is_masked_in_full() {
+        assertThat(detect("Phone +49 30 1234 5678 90").single { it.kind == PiiKind.PHONE }.last4).isEqualTo("7890")
+        assertThat(detect("Phone +358 40 123 4567 89").single { it.kind == PiiKind.PHONE }.last4).isEqualTo("6789")
     }
 
     @Test

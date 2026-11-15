@@ -127,6 +127,23 @@ class SendQueueTest {
     }
 
     @Test
+    fun `save to phone asked for again by the person saves again`() = runBlocking {
+        // DT7-C7a: the file may have been deleted from the folder since; "already sent" was a button that did nothing.
+        val queue = queue()
+        queue.request(docId, DestinationIds.FOLDER, askedByPerson = true)
+        queue.run(dao.all().single().id)
+        scheduler.scheduled.clear()
+        Thread.sleep(2)
+
+        val again = queue.request(docId, DestinationIds.FOLDER, askedByPerson = true)
+
+        assertTrue("expected a new send but was $again", again is SendRequest.Queued && again.started)
+        assertEquals("still one row for the document and the place", 1, dao.all().size)
+        queue.run(dao.all().single().id)
+        assertEquals(2, folder.requests.size)
+    }
+
+    @Test
     fun `a document changed after it was sent is queued as a new send`() = runBlocking {
         val queue = queue()
         queue.request(docId, DestinationIds.FOLDER)

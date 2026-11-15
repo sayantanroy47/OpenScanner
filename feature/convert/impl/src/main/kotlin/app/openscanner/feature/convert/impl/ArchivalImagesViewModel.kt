@@ -19,6 +19,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +45,8 @@ data class ArchivalImagesUiState(
     /** Page progress while saving: how many pages are done out of how many. */
     val progressDone: Int = 0,
     val progressTotal: Int = 0,
+    /** True when the person stopped a PNG save: the folder holds the pages written before the stop, and [saved] says how many. */
+    val stopped: Boolean = false,
 )
 
 /** Everything the archival screen can ask for. */
@@ -61,6 +64,12 @@ sealed interface ArchivalImagesAction {
 
     /** Saves every selected page into one TIFF written to [output]. Only for the TIFF formats. */
     data class SaveTiff(val output: OutputStream) : ArchivalImagesAction
+
+    /**
+     * Stops the save that is running, between pages. A PNG folder keeps the pages written before the stop; a TIFF is not written, and its
+     * file is removed by the screen.
+     */
+    data object Stop : ArchivalImagesAction
 
     data object Reset : ArchivalImagesAction
 }
@@ -93,7 +102,8 @@ class ArchivalImagesViewModel
                 is ArchivalImagesAction.SetPages -> setPages(action.text)
                 is ArchivalImagesAction.SavePngFiles -> savePngFiles(action.sink)
                 is ArchivalImagesAction.SaveTiff -> saveTiff(action.output)
-                ArchivalImagesAction.Reset -> state.update { it.copy(phase = ConvertPhase.Choosing, saved = 0) }
+                ArchivalImagesAction.Stop -> if (state.value.phase == ConvertPhase.Working) work?.cancel()
+                ArchivalImagesAction.Reset -> state.update { it.copy(phase = ConvertPhase.Choosing, saved = 0, stopped = false) }
             }
         }
 
@@ -175,19 +185,31 @@ class ArchivalImagesViewModel
             if (!started) runCatching { output.close() }
         }
 
+        /** The save that is running, so [ArchivalImagesAction.Stop] can stop it between pages. */
+        private var work: Job? = null
+
         /** Runs one save, once at a time, and reports how it ended. False when the save did not start. */
         private fun save(write: suspend (StagedFile, ArchivalOptions) -> Int): Boolean {
             val current = state.value
             val source = current.source ?: return false
             if (!current.pagesValid || current.phase == ConvertPhase.Working) return false
-            state.update { it.copy(phase = ConvertPhase.Working, progressDone = 0, progressTotal = 0, saved = 0) }
-            viewModelScope.launch {
+            state.update { it.copy(phase = ConvertPhase.Working, progressDone = 0, progressTotal = 0, saved = 0, stopped = false) }
+            work = viewModelScope.launch {
                 try {
                     val written = write(source, current.options)
                     state.update { it.copy(phase = ConvertPhase.Done, saved = written) }
                 } catch (failure: ConversionException) {
                     state.update { it.copy(phase = ConvertPhase.Failed(failure.failure)) }
                 } catch (cancelled: CancellationException) {
+                    // A stopped TIFF is not written, so it is Cancelled and the screen removes its file. A stopped folder of PNG files keeps
+                    // the pages written before the stop, which are whole, and the card says how many were kept.
+                    state.update {
+                        when {
+                            it.phase != ConvertPhase.Working -> it
+                            current.options.format == ArchivalFormat.PNG -> it.copy(phase = ConvertPhase.Done, saved = it.progressDone, stopped = true)
+                            else -> it.copy(phase = ConvertPhase.Cancelled)
+                        }
+                    }
                     throw cancelled
                 } catch (memory: OutOfMemoryError) {
                     state.update { it.copy(phase = ConvertPhase.Failed(ConversionFailure.ARCHIVE_TOO_LARGE)) }

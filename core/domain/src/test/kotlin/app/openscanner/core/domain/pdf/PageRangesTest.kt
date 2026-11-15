@@ -20,6 +20,13 @@ class PageRangesTest {
     }
 
     @Test
+    fun `an en dash or an em dash reads as a hyphen, as a range copied from a document has`() {
+        val parsed = PageRanges.parse("1–3, 5—6", pageCount = 6) as PageSelection.Parsed
+
+        assertThat(parsed.groups).containsExactly(listOf(0, 1, 2), listOf(4, 5)).inOrder()
+    }
+
+    @Test
     fun `a range that runs backwards is read as the same range the right way round`() {
         val parsed = PageRanges.parse("5-3", pageCount = 5) as PageSelection.Parsed
 

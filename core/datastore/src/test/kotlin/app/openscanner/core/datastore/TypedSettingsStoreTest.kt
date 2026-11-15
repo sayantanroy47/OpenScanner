@@ -4,6 +4,7 @@ package app.openscanner.core.datastore
 import androidx.datastore.core.DataStore
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -37,6 +38,29 @@ class TypedSettingsStoreTest {
         runBlocking { store.update { it + "added" } }
 
         assertThat(runBlocking { store.get() }).containsExactly("kept")
+    }
+
+    /** A store whose first [failures] reads fail the way a passing I/O error does, and then read [value] (R12a-001). */
+    private class FlakyStore<T>(private val value: T, private val failures: Int) : DataStore<T> {
+        private var reads = 0
+
+        override val data: Flow<T> = flow {
+            if (reads++ < failures) throw IOException("A passing read error")
+            emit(value)
+        }
+
+        override suspend fun updateData(transform: suspend (t: T) -> T): T = throw IOException("Not used by these tests")
+    }
+
+    @Test
+    fun get_retries_a_passing_read_error_before_it_falls_back_to_the_default() {
+        // A single I/O hiccup must not read as "setting off" for the caller.
+        assertThat(runBlocking { TypedSettingsStore(FlakyStore(value = true, failures = 1), default = false).get() }).isTrue()
+    }
+
+    @Test
+    fun get_falls_back_to_the_default_when_every_retry_fails() {
+        assertThat(runBlocking { TypedSettingsStore(FlakyStore(value = true, failures = 100), default = false).get() }).isFalse()
     }
 
     /** A store that saves what it is given. */

@@ -41,7 +41,7 @@ object EpubWriter {
 
     fun write(document: OfficeDocument): ByteArray {
         val language = if (document.language.isBlank()) OfficeDocument.UNDETERMINED_LANGUAGE else document.language
-        val modified = document.created.replace(Regex("\\.\\d+"), "")
+        val modified = utcSeconds(document.created)
         val chapters = chapters(document)
         val pictures = LinkedHashMap<String, OfficePicture>()
         val nav = ArrayList<NavEntry>()
@@ -50,7 +50,7 @@ object EpubWriter {
         for (chapter in chapters) {
             if (!chapter.anchored) nav += NavEntry(chapter.level, chapter.title, chapter.file)
             for (item in chapter.items) {
-                item.picture?.let { pictures[OfficeText.pictureName(item.pageNumber, item.blockNumber)] = it }
+                item.picture?.let { pictures[OfficeText.pictureName(item.pageNumber, item.blockNumber, extension = it.extension)] = it }
                 if (item.block.kind == BlockKind.HEADING) {
                     headingId++
                     val id = "h$headingId"
@@ -67,7 +67,7 @@ object EpubWriter {
         val entries = ArrayList<OfficeZip.Entry>()
         entries += OfficeZip.Entry("mimetype", MIMETYPE.toByteArray(Charsets.US_ASCII), stored = true)
         entries += OfficeZip.utf8("META-INF/container.xml", CONTAINER)
-        entries += OfficeZip.utf8(OEBPS + "content.opf", packageDocument(document, chapters, pictures.keys, identifier, language, modified))
+        entries += OfficeZip.utf8(OEBPS + "content.opf", packageDocument(document, chapters, pictures, identifier, language, modified))
         entries += OfficeZip.utf8(OEBPS + "nav.xhtml", navigation(nav, language))
         entries += OfficeZip.utf8(OEBPS + "style.css", STYLE)
         entries += chapterFiles
@@ -155,7 +155,7 @@ object EpubWriter {
                 BlockKind.FIGURE -> {
                     val picture = item.picture
                     if (picture != null) {
-                        val name = OfficeText.pictureName(item.pageNumber, item.blockNumber)
+                        val name = OfficeText.pictureName(item.pageNumber, item.blockNumber, extension = picture.extension)
                         val alt = OfficeText.plainText(block).ifEmpty { "Figure" }
                         out.append("<figure><img src=\"../images/").append(name).append("\" alt=\"")
                             .append(Xml.text(alt)).append("\"/></figure>\n")
@@ -175,7 +175,7 @@ object EpubWriter {
     private fun packageDocument(
         document: OfficeDocument,
         chapters: List<Chapter>,
-        pictureNames: Set<String>,
+        pictures: Map<String, OfficePicture>,
         identifier: String,
         language: String,
         modified: String,
@@ -195,9 +195,9 @@ object EpubWriter {
             out.append("<item id=\"chapter-").append(chapter.number).append("\" href=\"").append(chapter.file)
                 .append("\" media-type=\"application/xhtml+xml\"/>\n")
         }
-        pictureNames.forEachIndexed { i, name ->
+        pictures.entries.forEachIndexed { i, (name, picture) ->
             out.append("<item id=\"image-").append(i + 1).append("\" href=\"images/").append(name)
-                .append("\" media-type=\"image/png\"/>\n")
+                .append("\" media-type=\"").append(picture.mimeType).append("\"/>\n")
         }
         out.append("</manifest>\n<spine>\n")
         for (chapter in chapters) out.append("<itemref idref=\"chapter-").append(chapter.number).append("\"/>\n")
@@ -238,6 +238,14 @@ object EpubWriter {
     }
 
     private const val IDENTIFIER_DIGITS = 32
+
+    /**
+     * [created] as EPUB 3 requires `dcterms:modified`: UTC, to the second, `CCYY-MM-DDThh:mm:ssZ`. A time with an offset
+     * (`2026-10-18T01:30:00+05:30`) is turned to UTC; a value that is not a time is kept with only its fraction of a second dropped.
+     */
+    internal fun utcSeconds(created: String): String = runCatching {
+        java.time.OffsetDateTime.parse(created).toInstant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+    }.getOrElse { created.replace(Regex("\\.\\d+"), "") }
 
     private const val CONTAINER = Xml.DECLARATION +
         "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">" +

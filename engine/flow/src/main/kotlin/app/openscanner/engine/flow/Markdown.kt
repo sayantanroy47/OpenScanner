@@ -29,8 +29,17 @@ object Markdown {
         val out = SpannableStringBuilder()
         val lines = source.replace("\r\n", "\n").replace('\r', '\n').split('\n')
         val paragraph = ArrayList<String>()
+        // A list item is emitted only once its text is complete, so the lines that wrap onto the next line stay in it.
+        var openItem: OpenItem? = null
+
+        fun flushItem() {
+            val open = openItem ?: return
+            emitItem(out, open.indentChars, open.marker, open.text, pictures)
+            openItem = null
+        }
 
         fun flushParagraph() {
+            flushItem()
             if (paragraph.isEmpty()) return
             emitParagraph(out, paragraph.joinToString(" "), pictures)
             paragraph.clear()
@@ -86,12 +95,18 @@ object Markdown {
 
                 item != null -> {
                     flushParagraph()
-                    emitItem(out, item.groupValues[1].length, item.groupValues[2], item.groupValues[3], pictures)
+                    openItem = OpenItem(item.groupValues[1].length, item.groupValues[2], item.groupValues[3])
                     index++
                 }
 
                 else -> {
-                    paragraph += trimmed
+                    // A line right after a list item, with no blank line between, is the rest of that item's text.
+                    val open = openItem
+                    if (open != null) {
+                        open.text = if (open.text.isEmpty()) trimmed else "${open.text} $trimmed"
+                    } else {
+                        paragraph += trimmed
+                    }
                     index++
                 }
             }
@@ -136,6 +151,9 @@ object Markdown {
         out.setSpan(LeadingMarginSpan.Standard(margin, margin + HANGING_PX), start, out.length, FLAGS)
         out.append("\n")
     }
+
+    /** A list item read so far: its indent, its marker and the text it has, which may run on over the lines that follow. */
+    private class OpenItem(val indentChars: Int, val marker: String, var text: String)
 
     /** The formatting that applies to the text being appended. */
     private data class Style(

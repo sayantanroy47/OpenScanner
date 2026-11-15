@@ -324,7 +324,8 @@ class AndroidImageOps(
             is FilterOp.Whiten -> NativeFilters.whiten(bitmap, op.strength)
             is FilterOp.Saturate -> NativeFilters.saturate(bitmap, op.factor)
             is FilterOp.Unsharp -> NativeFilters.unsharp(bitmap, op.amount, op.radius)
-            FilterOp.Binarize -> NativeFilters.binarize(bitmap, NativeFilters.windowFor(bitmap.width, bitmap.height))
+            // The look's picture is the soft black and white (R4 F1-004); the one-bit export thresholds hard in [thresholded].
+            FilterOp.Binarize -> NativeFilters.binarizeSoft(bitmap, NativeFilters.windowFor(bitmap.width, bitmap.height))
         }
     }
 

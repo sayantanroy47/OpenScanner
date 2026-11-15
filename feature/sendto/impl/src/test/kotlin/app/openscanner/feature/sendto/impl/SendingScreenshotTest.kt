@@ -63,7 +63,9 @@ class SendingScreenshotTest(
         }
 
         val factory = TestViewModelFactory(
-            SendingViewModel::class to { SendingViewModel(queue, sendQueue, setOf(folder, drive), DestinationPolicy.ALLOW_ALL, profileStore()) },
+            SendingViewModel::class to {
+                SendingViewModel(queue, sendQueue, setOf(folder, drive), DestinationPolicy.ALLOW_ALL, profileStore(), settingsStore())
+            },
         )
         screenshot.setContent {
             LocalViewModelFactoryProvider(factory) {

@@ -155,6 +155,8 @@ class RecipeRunSetupViewModelTest {
 
         assertThat(viewModel.state.value.noDocuments).isTrue()
         assertThat(host.created).isEmpty()
+        // The run id was allocated before the check, so its copies (made for it, if any) are given back now.
+        assertThat(documents.released).hasSize(1)
     }
 
     @Test

@@ -34,8 +34,12 @@ class FakePdfEditor(
 
     override suspend fun inspect(path: String, password: String?): PdfOpenResult = error("not used by this test")
 
+    /** Runs with each assembly after it is recorded, so a test can report pages or write a partial file, or stop the write. */
+    var onAssemble: (PdfAssembly) -> Unit = {}
+
     override suspend fun assemble(assembly: PdfAssembly): PdfWriteResult {
         assemblies += assembly
+        onAssemble(assembly)
         return PdfWriteResult.Written(assembly.destination, sizeOf(assembly))
     }
 

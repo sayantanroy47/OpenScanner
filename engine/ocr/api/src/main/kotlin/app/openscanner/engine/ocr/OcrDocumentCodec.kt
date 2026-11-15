@@ -31,6 +31,11 @@ data class OcrDocument(
     val sharpness: Float? = null,
     /** Version 2 (A3-010): the picture a corrected text's boxes were placed on. Not written for a result that has none. */
     val frame: OcrDocumentFrame? = null,
+    /**
+     * Version 2 (round 4, O2): set for a page in a script the recogniser did not read. Not written otherwise; an older build
+     * ignores it and sees a page with no lines.
+     */
+    val unreadScript: OcrDocumentUnread? = null,
 ) {
     companion object {
         /**
@@ -49,6 +54,13 @@ data class OcrDocument(
 data class OcrDocumentFrame(
     val corners: List<Float> = emptyList(),
     val rotation: Int = 0,
+)
+
+/** A page in a script the recogniser did not read: the script's ISO 15924 code (empty when not told) and the languages tried. */
+@Serializable
+data class OcrDocumentUnread(
+    val script: String = "",
+    val languages: List<String> = emptyList(),
 )
 
 /** One line in `ocr.json`. */
@@ -104,6 +116,7 @@ object OcrDocumentCodec {
                     rotation = frame.rotation,
                 )
             },
+            unreadScript = result.unreadScript?.let { OcrDocumentUnread(it.script, it.languages) },
             lines = result.lines.mapIndexed { index, line ->
                 OcrDocumentLine(
                     blockIndex = line.blockIndex,
@@ -148,6 +161,7 @@ object OcrDocumentCodec {
             userEdited = document.userEdited,
             sharpness = document.sharpness,
             frame = document.frame?.let { frameOf(it) },
+            unreadScript = document.unreadScript?.let { UnreadScript(it.script, it.languages) },
             lines = document.lines.map { line ->
                 OcrLine(
                     blockIndex = line.blockIndex,

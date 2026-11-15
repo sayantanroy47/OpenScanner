@@ -5,6 +5,8 @@ import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.Transaction
+import app.openscanner.core.model.NameSortKey
 import kotlinx.coroutines.flow.Flow
 
 /** One page's hash of another document, for the duplicate check (M6 6.3, FR-AI-016). */
@@ -85,13 +87,28 @@ interface ProactiveDao {
     )
     suspend fun documentsWithReferences(values: List<String>, excludeId: String): List<String>
 
-    /** The other documents whose issuer, read by the naming stage, is [issuer] (ignoring case). */
+    /**
+     * The other documents whose issuer, read by the naming stage, is [issuer] as a person would read it: case and accents do not count,
+     * which is [NameSortKey]. SQLite's `lower()` folds ASCII only, so "SOCIÉTÉ" and "Société" never met through it (R14c-015). The rows are
+     * compared in Kotlin: there is one issuer per document, so the read is small.
+     */
+    @Transaction
+    suspend fun documentsWithIssuer(issuer: String, excludeId: String): List<String> {
+        val key = NameSortKey.of(issuer)
+        if (key.isEmpty()) return emptyList()
+        return issuerRowsExcept(excludeId)
+            .filter { NameSortKey.of(it.value) == key }
+            .map { it.documentId }
+            .distinct()
+    }
+
+    /** The issuer rows of the live documents other than [excludeId]. */
     @Query(
-        "SELECT DISTINCT documentId FROM extracted_field " +
-            "WHERE field = 'ISSUER' AND lower(value) = lower(:issuer) AND documentId != :excludeId " +
+        "SELECT documentId AS documentId, value AS value FROM extracted_field " +
+            "WHERE field = 'ISSUER' AND documentId != :excludeId " +
             "AND documentId IN (SELECT id FROM document WHERE trashedAt IS NULL)",
     )
-    suspend fun documentsWithIssuer(issuer: String, excludeId: String): List<String>
+    suspend fun issuerRowsExcept(excludeId: String): List<IssuerValueRow>
 
     /**
      * The recognised text of each page of [documentId], in page order. The order comes from the page's index, not its id: page ids

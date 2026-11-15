@@ -19,6 +19,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +73,9 @@ data class ExpertCompressUiState(
     val encrypted: Boolean = false,
     /** The size the file has after "Compress in place", shown beside the size it had before. */
     val appliedBytes: Long? = null,
+    /** How far the running measurement or in-place write has got, counted as it goes (R10b-011); 0 of 0 before it has counted. */
+    val progressDone: Int = 0,
+    val progressTotal: Int = 0,
 )
 
 sealed interface ExpertCompressAction {
@@ -96,6 +100,9 @@ sealed interface ExpertCompressAction {
     data object Apply : ExpertCompressAction
 
     data object DismissMessage : ExpertCompressAction
+
+    /** Stops the measurement or the in-place write that is running; the file is left as it was (R10b-011). */
+    data object Stop : ExpertCompressAction
 }
 
 /**
@@ -123,6 +130,12 @@ class ExpertCompressViewModel(
 
     private var opened: OpenedPdf? = null
 
+    /** The measurement running now, so Stop can cancel it. */
+    private var measuring: Job? = null
+
+    /** The in-place write running now, so Stop can cancel it; the copy is written beside the file, so a stop leaves the file as it was. */
+    private var writing: Job? = null
+
     init {
         open(password = null)
     }
@@ -138,6 +151,7 @@ class ExpertCompressViewModel(
             ExpertCompressAction.Preview -> preview()
             ExpertCompressAction.Apply -> compressInPlace()
             ExpertCompressAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
+            ExpertCompressAction.Stop -> stop()
         }
     }
 
@@ -197,16 +211,25 @@ class ExpertCompressViewModel(
         val current = screen.value
         if (current.busy || current.predicting || current.status != OrganizeStatus.READY) return
         val setting = compressionOf(current)
-        screen.update { it.copy(predicting = true, errorKey = null) }
-        viewModelScope.launchSafely("ExpertCompressViewModel.preview") {
-            val result = tools.predictCompression(documentId, document.password, document.info, setting)
+        screen.update { it.copy(predicting = true, errorKey = null, progressDone = 0, progressTotal = 0) }
+        measuring = viewModelScope.launchSafely("ExpertCompressViewModel.preview") {
+            val result = tools.predictCompression(documentId, document.password, document.info, setting) { done, total ->
+                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            }
             // A measurement of settings the person has since changed is not shown: the size would be for other settings.
             result.onSuccess { bytes ->
                 screen.update {
                     val still = compressionOf(it) == setting
-                    it.copy(predicting = false, predictedBytes = if (still) bytes else it.predictedBytes)
+                    it.copy(
+                        predicting = false,
+                        predictedBytes = if (still) bytes else it.predictedBytes,
+                        progressDone = 0,
+                        progressTotal = 0,
+                    )
                 }
-            }.onFailure { error -> screen.update { it.copy(predicting = false, errorKey = error.messageKey) } }
+            }.onFailure { error ->
+                screen.update { it.copy(predicting = false, errorKey = error.messageKey, progressDone = 0, progressTotal = 0) }
+            }
         }
     }
 
@@ -214,9 +237,11 @@ class ExpertCompressViewModel(
         val document = opened ?: return
         val current = screen.value
         if (current.busy || current.predicting || current.status != OrganizeStatus.READY || current.applied) return
-        screen.update { it.copy(busy = true, errorKey = null) }
-        viewModelScope.launchSafely("ExpertCompressViewModel.compressInPlace") {
-            val result = tools.compressInPlace(documentId, document.password, document.info, compressionOf(screen.value))
+        screen.update { it.copy(busy = true, errorKey = null, progressDone = 0, progressTotal = 0) }
+        writing = viewModelScope.launchSafely("ExpertCompressViewModel.compressInPlace") {
+            val result = tools.compressInPlace(documentId, document.password, document.info, compressionOf(screen.value)) { done, total ->
+                screen.update { it.copy(progressDone = done, progressTotal = total) }
+            }
             result.onSuccess {
                 val size = tools.document(documentId)?.sizeBytes ?: current.originalBytes
                 // The snapshot the write took is the newest version now: the Undo puts it back (Y1, D4).
@@ -230,9 +255,26 @@ class ExpertCompressViewModel(
                         predictedBytes = null,
                         undoVersionId = kept,
                         undoToken = it.undoToken + 1,
+                        progressDone = 0,
+                        progressTotal = 0,
                     )
                 }
-            }.onFailure { error -> screen.update { it.copy(busy = false, errorKey = error.messageKey) } }
+            }.onFailure { error ->
+                screen.update { it.copy(busy = false, errorKey = error.messageKey, progressDone = 0, progressTotal = 0) }
+            }
+        }
+    }
+
+    /**
+     * Stops the in-place write or the measurement that is running. The write makes its copy beside the file and replaces the file only
+     * when the copy is whole, so a stop leaves the file as it was, and the panel says so.
+     */
+    private fun stop() {
+        val current = screen.value
+        val job = (if (current.busy) writing else null) ?: (if (current.predicting) measuring else null) ?: return
+        job.cancel()
+        screen.update {
+            it.copy(busy = false, predicting = false, progressDone = 0, progressTotal = 0, errorKey = REASON_STOPPED)
         }
     }
 

@@ -30,6 +30,13 @@ internal fun historyText(text: String): String {
 /** True for a Wi-Fi code that names a secured network but holds no password: one the history kept without it. */
 internal fun BarcodeContent.WiFi.passwordNotKept(): Boolean = password == null && security != WifiSecurity.OPEN
 
+/**
+ * False for a history entry that is not the whole code: a Wi-Fi entry kept without its password. Copying such an entry would
+ * put a network with no key on the clipboard, so the history does not offer the copy for it.
+ */
+internal fun isWholeCode(historyText: String): Boolean =
+    (BarcodeContentParser.parse(historyText) as? BarcodeContent.WiFi)?.passwordNotKept() != true
+
 /** The `WIFI:` format's escapes: a backslash before `\`, `;`, `,`, `:` and `"`. */
 private fun escapeWifi(value: String): String = buildString {
     for (c in value) {

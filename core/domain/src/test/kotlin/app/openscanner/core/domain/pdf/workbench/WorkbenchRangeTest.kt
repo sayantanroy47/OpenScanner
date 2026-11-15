@@ -36,6 +36,11 @@ class WorkbenchRangeTest {
     }
 
     @Test
+    fun `an en dash in a range reads as a hyphen`() {
+        assertThat(pages("1–3", 5)).containsExactly(0, 1, 2).inOrder()
+    }
+
+    @Test
     fun `a range may end at last`() {
         assertThat(pages("5-last", 7)).containsExactly(4, 5, 6).inOrder()
     }

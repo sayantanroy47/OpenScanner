@@ -85,6 +85,29 @@ class SmartViewsViewModelTest {
             docIds: List<String>,
         ): List<ScanHitRow> = emptyList()
 
+        // The spelled queries behind SearchDao's two defaults (R14c-001); this fake answers the defaults itself.
+        override suspend fun searchSubstringSpelled(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+            v1: String,
+            v2: String,
+            v3: String,
+            v4: String,
+        ): List<ScanHitRow> = searchSubstring(match, v1, limit, filtered, docIds)
+
+        override suspend fun scanShortSpelled(
+            v1: String,
+            v2: String,
+            v3: String,
+            v4: String,
+            scanned: Int,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<ScanHitRow> = scanShort(v1, scanned, limit, filtered, docIds)
+
         override suspend fun scanShort(
             query: String,
             scanned: Int,
@@ -394,13 +417,14 @@ class SmartViewsViewModelTest {
     }
 
     @Test
-    fun `a filter that no hit meets leaves no results, and says nothing was found`() = runTest {
+    fun `a type word no hit meets is read again as plain words, so the words still find their documents`() = runTest {
+        // "passports" is the passport type, which no fixture document has; read as a word, it finds the pages that hold "total".
         val harness = harness()
         typeAndWait(harness, "total passports")
 
         val state = harness.viewModel.uiState.value
-        assertThat(state.results).isEmpty()
-        assertThat(state.isEmptyResult).isTrue()
+        assertThat(state.results.map { it.pageId }).containsExactly("p1", "p2").inOrder()
+        assertThat(state.isEmptyResult).isFalse()
     }
 
     @Test

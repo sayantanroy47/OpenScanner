@@ -95,8 +95,9 @@ class FakeSuggestStore(
 
         override suspend fun byId(id: String): AiChangeEntity? = historyRows[id]
 
+        // Newest first, as the DAO's ORDER BY createdAt DESC gives: rows are kept in the order they were written, so reversed.
         override suspend fun forDocument(documentId: String): List<AiChangeEntity> =
-            historyRows.values.filter { it.documentId == documentId }
+            historyRows.values.filter { it.documentId == documentId }.asReversed()
 
         override suspend fun insert(row: AiChangeEntity) {
             check(!historyRows.containsKey(row.id)) { "duplicate change id ${row.id}" }
@@ -206,9 +207,14 @@ class FakeSuggestStore(
             changed()
         }
 
-        override suspend fun deleteDef(id: String) {
+        // deleteDef is the interface's transactional default (values, then the definition), so the shipped order is what runs here.
+        override suspend fun deleteDefRow(id: String) {
             defRows.remove(id)
-            valueRows.keys.removeAll { it.second == id }
+            changed()
+        }
+
+        override suspend fun deleteValuesOfField(fieldId: String) {
+            valueRows.keys.removeAll { it.second == fieldId }
             changed()
         }
 

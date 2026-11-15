@@ -116,8 +116,18 @@ fun InboxContent(
     val rejectedText = stringResource(R.string.os_feature_inbox_impl_taken_rejected)
     val undoText = stringResource(R.string.os_feature_inbox_impl_action_undo)
     // An accept or a reject is offered with Undo on a snackbar (A9e-019); the offer is shown once, and closing it ends the offer.
+    // The offer already on screen. A rotation restarts this effect with the same offer, which must not be offered again: its Undo would
+    // act on a change already taken back. Cleared once the offer is gone, so the next accept or reject is offered.
+    var shownOffer by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(state.taken) {
-        val offer = state.taken ?: return@LaunchedEffect
+        val offer = state.taken
+        if (offer == null) {
+            shownOffer = null
+            return@LaunchedEffect
+        }
+        val key = "${offer.suggestionId}|${offer.changeId}|${offer.rejected}"
+        if (key == shownOffer) return@LaunchedEffect
+        shownOffer = key
         undoHost?.offerUndo(
             message = if (offer.rejected) rejectedText else acceptedText,
             undoLabel = undoText,
@@ -211,8 +221,9 @@ private fun SuggestionCard(
     onAction: (InboxAction) -> Unit,
     pageImage: suspend (String) -> PageImage?,
 ) {
-    // Kept across a rotation, so a half-typed correction is not lost.
-    var draft by rememberSaveable(suggestion.id) { mutableStateOf(suggestion.value) }
+    // Kept across a rotation, so a half-typed correction is not lost. Each time editing starts (a new key) it begins from the suggestion's
+    // value, so a correction that was cancelled is not the one Save writes next time.
+    var draft by rememberSaveable(suggestion.id, editing) { mutableStateOf(suggestion.value) }
     // A rule match is always 50 %, and it is held because the rule was not sure: "Likely" would contradict that, so none is shown.
     val isRule = suggestion.kind == SuggestionKinds.RULE
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -516,8 +527,16 @@ private fun FieldsEditor(state: InboxState, onAction: (InboxAction) -> Unit) {
     val kind = FieldKind.valueOf(kindName)
     var choices by rememberSaveable(state.docType) { mutableStateOf("") }
     // Cleared only when the field list changes, which is when one was really added. A name the inbox refuses (a duplicate, say)
-    // stays in the box, so the person can correct it rather than type it again.
-    LaunchedEffect(state.fieldDefs) { name = "" }
+    // stays in the box, so the person can correct it rather than type it again. The list last seen is kept across a rotation, so a
+    // rotation does not clear the name that is being typed.
+    var listedAs by rememberSaveable(state.docType) { mutableStateOf(state.fieldDefs.joinToString(",") { it.id }) }
+    LaunchedEffect(state.fieldDefs) {
+        val listed = state.fieldDefs.joinToString(",") { it.id }
+        if (listed != listedAs) {
+            listedAs = listed
+            name = ""
+        }
+    }
     LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         item {
             Text(

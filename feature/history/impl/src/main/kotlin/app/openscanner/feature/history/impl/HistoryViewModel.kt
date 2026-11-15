@@ -78,6 +78,8 @@ data class HistoryUiState(
     val title: String = "",
     val loading: Boolean = true,
     val missing: Boolean = false,
+    /** The document could not be read this time (a failure, not a document that is gone); the screen offers to try again. */
+    val readFailed: Boolean = false,
     val versions: List<VersionRecord> = emptyList(),
     val storageBytes: Long = 0L,
     val selectedId: String? = null,
@@ -95,6 +97,9 @@ sealed interface HistoryAction {
     data class Restore(val versionId: String) : HistoryAction
 
     data object UndoRestore : HistoryAction
+
+    /** Reads the document and its versions again, after a read that failed. */
+    data object Retry : HistoryAction
 
     /** Asks for confirmation before a version is deleted for good. */
     data object AskDelete : HistoryAction
@@ -164,6 +169,7 @@ class HistoryViewModel(
             is HistoryAction.Select -> select(action.versionId)
             is HistoryAction.Restore -> restore(action.versionId)
             HistoryAction.UndoRestore -> undoRestore()
+            HistoryAction.Retry -> retry()
             HistoryAction.AskDelete -> _state.update { it.copy(confirmingDelete = true) }
             HistoryAction.CancelDelete -> _state.update { it.copy(confirmingDelete = false) }
             is HistoryAction.ConfirmDelete -> deleteVersion(action.versionId)
@@ -182,15 +188,32 @@ class HistoryViewModel(
         null
     }
 
+    /**
+     * Reads the document, then its versions. A document that is not there is missing; a read that throws is a failure the screen can
+     * retry, so a transient fault is not reported as a document that is gone (A9c-X03).
+     */
     private suspend fun load() {
-        val document = store { documents.document(documentId) }
+        var failed = false
+        val document = try {
+            documents.document(documentId)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            failed = true
+            null
+        }
         if (document == null) {
-            _state.update { it.copy(loading = false, missing = true) }
+            _state.update { it.copy(loading = false, missing = !failed, readFailed = failed) }
             return
         }
         _state.update { it.copy(title = document.title) }
         reload()
         _state.update { it.copy(loading = false) }
+    }
+
+    private fun retry() {
+        _state.update { it.copy(loading = true, readFailed = false) }
+        viewModelScope.launchSafely("history.retry") { load() }
     }
 
     /**

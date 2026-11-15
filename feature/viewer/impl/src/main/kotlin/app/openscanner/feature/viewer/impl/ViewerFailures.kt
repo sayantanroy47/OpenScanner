@@ -120,6 +120,9 @@ internal fun openInAnotherApp(context: Context, uri: String, chooserTitle: Strin
         true
     } catch (missing: ActivityNotFoundException) {
         false
+    } catch (refused: SecurityException) {
+        // The system will not grant the file to the chooser: the same answer as no app, so the screen says so instead of crashing.
+        false
     }
 }
 

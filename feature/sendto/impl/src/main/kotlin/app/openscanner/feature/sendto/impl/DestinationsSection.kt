@@ -226,7 +226,7 @@ class DestinationsSection(
                             R.string.os_feature_sendto_impl_folder_chosen
                         },
                     ),
-                    onClick = { folderPicker.launch(null) },
+                    onClick = { folderPicker.launch(FolderPickerStart.uri) },
                     modifier = Modifier.settingsRowHighlight("sending.folder", highlightEntryId),
                 )
                 if (settings.autoExport) {

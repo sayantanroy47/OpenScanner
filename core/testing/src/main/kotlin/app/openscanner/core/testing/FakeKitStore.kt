@@ -119,6 +119,20 @@ class FakeKitStore {
             itemRows[id]?.let { itemRows[id] = it.copy(documentId = documentId) }
             publish()
         }
+
+        override suspend fun rename(id: String, name: String, sortKey: String, now: Long): Int {
+            val row = kitRows[id] ?: return 0
+            kitRows[id] = row.copy(name = name, updatedAt = now).apply { this.sortKey = sortKey }
+            publish()
+            return 1
+        }
+
+        override suspend fun setSizeCap(id: String, sizeCapBytes: Long?, now: Long): Int {
+            val row = kitRows[id] ?: return 0
+            kitRows[id] = row.copy(sizeCapBytes = sizeCapBytes, updatedAt = now).apply { this.sortKey = row.sortKey }
+            publish()
+            return 1
+        }
     }
 
     private inner class FakeHomeTileDao : HomeTileDao {
@@ -145,5 +159,15 @@ class FakeKitStore {
         }
 
         override suspend fun maxPosition(): Int = tileRows.values.maxOfOrNull { it.position } ?: -1
+
+        override suspend fun shiftFrom(position: Int) {
+            tileRows.replaceAll { _, tile -> if (tile.position >= position) tile.copy(position = tile.position + 1) else tile }
+            publish()
+        }
+
+        override suspend fun closeGapAfter(position: Int) {
+            tileRows.replaceAll { _, tile -> if (tile.position > position) tile.copy(position = tile.position - 1) else tile }
+            publish()
+        }
     }
 }

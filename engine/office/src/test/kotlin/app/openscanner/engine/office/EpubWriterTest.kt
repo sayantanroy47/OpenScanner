@@ -95,6 +95,15 @@ class EpubWriterTest {
     }
 
     @Test
+    fun a_creation_time_with_an_offset_is_written_in_utc_as_epub_requires() {
+        // EPUB 3 allows only CCYY-MM-DDThh:mm:ssZ; a local time with its offset made a book a checker rejects.
+        val local = EpubWriter.write(book(document.pages[0], created = "2026-10-18T01:30:00+05:30"))
+        val opf = Fixtures.parse(Fixtures.unzip(local).getValue("OEBPS/content.opf"))
+        val modified = Fixtures.elements(opf, Fixtures.OPF_NS, "meta").single { it.getAttribute("property") == "dcterms:modified" }
+        assertThat(modified.textContent).isEqualTo("2026-10-17T20:00:00Z")
+    }
+
+    @Test
     fun the_manifest_lists_the_navigation_document_the_style_each_chapter_and_each_picture() {
         val items = opfItems()
         val nav = items.single { it.getAttribute("id") == "nav" }

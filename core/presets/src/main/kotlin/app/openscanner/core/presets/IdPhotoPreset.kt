@@ -45,8 +45,7 @@ data class IdPhotoPreset(
 
     /** The background as a packed `0xRRGGBB`; white when the text cannot be read. */
     val backgroundRgb: Int
-        get() = background.removePrefix("#").toIntOrNull(HEX)?.takeIf { background.length == HEX_COLOUR_LENGTH }
-            ?: WHITE
+        get() = if (HEX_COLOUR.matches(background)) background.substring(1).toInt(HEX) else WHITE
 
     /** The size the millimetres and the resolution give, to check [widthPx] and [heightPx] against. */
     fun pixelsFromMillimetres(): Pair<Int, Int> =
@@ -61,8 +60,10 @@ data class IdPhotoPreset(
         const val MM_PER_INCH = 25.4f
         private const val PERCENT = 100f
         private const val HEX = 16
-        private const val HEX_COLOUR_LENGTH = 7
         private const val WHITE = 0xFFFFFF
+
+        /** `#` and six hex digits. A sign or a short form is not a colour this build can paint, so it reads as white (R12a-009). */
+        private val HEX_COLOUR = Regex("#[0-9A-Fa-f]{6}")
     }
 }
 
@@ -77,12 +78,17 @@ object IdPhotoPresets {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    private const val PERCENT_MAX = 100
+
     /** Reads a pack from its JSON text; presets the text does not describe completely are left out, not guessed. */
     fun parse(text: String): List<IdPhotoPreset> {
         val pack =
             runCatching { json.decodeFromString(IdPhotoPack.serializer(), text) }.getOrNull() ?: return emptyList()
         if (pack.version > SUPPORTED_VERSION) return emptyList()
-        return pack.presets.filter { it.widthPx > 0 && it.heightPx > 0 && it.headMinPercent in 1..it.headMaxPercent }
+        return pack.presets.filter {
+            it.widthPx > 0 && it.heightPx > 0 && it.dpi > 0 && it.widthMm > 0f && it.heightMm > 0f &&
+                it.headMinPercent in 1..it.headMaxPercent && it.headMaxPercent <= PERCENT_MAX
+        }
     }
 
     /** Every preset this build ships, in the order the file lists them. */

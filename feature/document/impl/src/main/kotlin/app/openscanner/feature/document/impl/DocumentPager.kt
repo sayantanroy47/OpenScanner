@@ -27,6 +27,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -150,8 +151,23 @@ private fun PinchPage(
     var scale by remember(page.id) { mutableFloatStateOf(1f) }
     var offset by remember(page.id) { mutableStateOf(Offset.Zero) }
     var box by remember(page.id) { mutableStateOf(IntSize.Zero) }
+    // Past DETAIL_ZOOM_AT the page is decoded again at a larger edge, so small print stays sharp when the person zooms in. The
+    // detail is dropped when the scale comes back under the threshold or the page leaves the composition, and the decode is
+    // restarted (the old one cancelled) only when the page, the picture or that threshold changes, not on every pinch frame.
+    val zoomed by remember(page.id) { derivedStateOf { scale > DETAIL_ZOOM_AT } }
+    val detail by produceState<ImageBitmap?>(null, path, zoomed) {
+        value = null
+        if (path == null || !zoomed) return@produceState
+        value = withContext(Dispatchers.IO) {
+            val (width, height) = UprightBitmap.sizeOf(path) ?: return@withContext null
+            // Never above the source: a source no bigger than the base decode is already as sharp as it can be.
+            val edge = minOf(DETAIL_EDGE, maxOf(width, height))
+            if (edge <= DECODE_EDGE) return@withContext null
+            DecodedPages.load(path, edge) { UprightBitmap.decodeFile(path, maxEdge = edge)?.asImageBitmap() }
+        }
+    }
     val pageLabel = stringResource(R.string.os_feature_document_impl_cd_page, page.index + 1)
-    val image = bitmap
+    val image = detail ?: bitmap
     Box(
         modifier
             .fillMaxSize()
@@ -333,7 +349,9 @@ internal fun DocumentFilmstrip(
                         path = thumb,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
+                        // The whole page, as the page above shows it. Cropped to fill the upright cell, a card or any page on its
+                        // side showed only its middle: a few cut letters (round 4).
+                        contentScale = ContentScale.Fit,
                     )
                 }
                 if (ring != null) {
@@ -369,6 +387,10 @@ internal fun largePagePicture(page: Page): String? = page.renderPath
 
 private const val DECODE_EDGE = 2000
 private const val MAX_SCALE = 5f
+
+/** The longest edge a zoomed page is decoded at (a page at 4096 px is about 47 MB as ARGB), and the scale past which it is. */
+private const val DETAIL_EDGE = 4096
+private const val DETAIL_ZOOM_AT = 2f
 private val FILMSTRIP_HEIGHT = 84.dp
 private val FILMSTRIP_THUMB_WIDTH = 52.dp
 private val FILMSTRIP_THUMB_HEIGHT = 72.dp

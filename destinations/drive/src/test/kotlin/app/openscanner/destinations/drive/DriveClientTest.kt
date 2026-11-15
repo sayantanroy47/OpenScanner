@@ -469,6 +469,13 @@ class DriveClientTest {
     }
 
     @Test
+    fun `a 403 for one file the account may not change refuses that file and does not ask for a sign-in`() = runTest {
+        server.fault(matches = ::isMultipart) { Response.Http(403, body = rateError("insufficientFilePermissions")) }
+
+        assertThat(client().upload(request(source(100)))).isEqualTo(UploadResult.Failed(DriveReasons.REFUSED))
+    }
+
+    @Test
     fun `a 429 asks for a retry after the seconds Drive gave`() = runTest {
         server.fault(matches = ::isMultipart) { Response.Http(429, mapOf("Retry-After" to "7")) }
 

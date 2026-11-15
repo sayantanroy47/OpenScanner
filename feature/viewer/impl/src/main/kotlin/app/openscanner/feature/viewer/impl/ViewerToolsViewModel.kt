@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -90,6 +91,8 @@ data class ViewerToolsUi(
     val tablePage: Int = -1,
     val tableRect: PdfRect? = null,
     val tableReading: Boolean = false,
+    /** True when the selection could not be read into a table (the reading itself failed); the screen says so in its own words. */
+    val tableFailed: Boolean = false,
 )
 
 /** A file to add to a document's embedded files: its name, its MIME type and its bytes. */
@@ -102,6 +105,10 @@ class NewAttachment(val name: String, val mimeType: String, val bytes: ByteArray
  * It opens its own copy of the document through the engine, because every tool here only reads, except embedded files, which are
  * edited on a working copy and then replace the file (see [editAttachments]). The viewer's copy is the one that is drawn; its
  * layers, safe mode and trim margins are the viewer's to change (see [PdfViewerViewModel]).
+ *
+ * The copy is not opened for the viewer alone: it is opened when a tool sheet opens ([toolOpened]) and let go when the sheet closes
+ * ([toolClosed]), so a second parse of a large file is not kept for a document nobody is using a tool on. The banner's facts (the
+ * active content, the embedded files) are read once through [loadBannerFacts], and the copy is closed again straight after.
  */
 @AssistedInject
 class ViewerToolsViewModel(
@@ -151,6 +158,10 @@ class ViewerToolsViewModel(
     private val mutable = MutableStateFlow(ViewerToolsUi())
     val state: StateFlow<ViewerToolsUi> = mutable.asStateFlow()
 
+    /**
+     * The copy the tools read, or null while none is open. It is open while a tool sheet is open, or for the moment the banner's
+     * facts are read; it is closed exactly once, by whichever of those ends first.
+     */
     private var document: PdfDocument? = null
 
     /**
@@ -162,19 +173,36 @@ class ViewerToolsViewModel(
     private var tableJob: Job? = null
     private var reflowJob: Job? = null
     private var pageUsageJob: Job? = null
-    private var factsJob: Job? = null
+
+    /** A table selection made while the copy is still opening: it is read as soon as the copy is open. */
+    private var pendingTable: Pair<Int, PdfRect>? = null
+
+    /** True while a tool sheet is open: the copy is kept for it, and the reads the tools ask for run. */
+    private var toolsOpen = false
 
     /** Set when the reflow or the page usage is asked for: they are read only for a tool that shows them, and not for every open. */
     private var reflowWanted = false
     private var pageUsageWanted = false
 
-    /** Held by the first open and by each reopen, so a change to the file that arrives during the open does not open the document twice. */
+    /** Held while the copy is opened, closed or reopened, so a change to the file that arrives meanwhile does not open the document twice. */
     private val opening = Mutex()
 
+    private val noticeClosed = MutableStateFlow(false)
+
+    /**
+     * Whether the person closed the active-content notice for this document. Kept here, not in the screen, so it stays closed while the
+     * viewer's layers leave and come back (annotate mode, search); the screen's own memory brought it back over a search hit (D3-010).
+     */
+    val activeContentNoticeClosed: StateFlow<Boolean> = noticeClosed.asStateFlow()
+
+    /** The person closed the active-content notice: it stays closed for this document. */
+    fun closeActiveContentNotice() {
+        noticeClosed.value = true
+    }
+
     init {
-        viewModelScope.launch { opening.withLock { open() } }
         // The file is replaced under this copy when the viewer or a tool writes it (a signature, a form, a content edit). The copy is
-        // opened again then, as the viewer's is, so the search, the reflow and the inspector read the file as it is now.
+        // read again then, so the search, the reflow and the inspector read the file as it is now.
         viewModelScope.launch { library.fileChanges(documentId).collect { reopen() } }
     }
 
@@ -190,13 +218,40 @@ class ViewerToolsViewModel(
     }
 
     /**
-     * Gives the tools the password the viewer opened the file with. A file that opened without one needs nothing; a protected file is
-     * opened again here with it, once, when the tools have not opened it yet.
+     * Gives the tools the password the viewer opened the file with. A protected file is opened again here with it, when the copy is not
+     * open. Also reads the banner's facts, as [loadBannerFacts] does: the screen calls this once for each viewer.
      */
     fun useOpenPassword(password: String?) {
-        if (password == null || password == openPassword) return
-        openPassword = password
-        if (document == null) viewModelScope.launch { opening.withLock { reopenWhileLocked() } }
+        if (password != null) openPassword = password
+        loadBannerFacts()
+    }
+
+    /**
+     * Reads the banner's facts (the active content and the embedded files) once. The copy is opened for the read and closed again at
+     * once, unless a tool sheet is open meanwhile. Nothing is read again while the copy is open.
+     */
+    fun loadBannerFacts() {
+        viewModelScope.launch { opening.withLock { if (document == null) settleWhileLocked() } }
+    }
+
+    /** A tool sheet is open: the copy is opened for it, and kept until [toolClosed]. Calling it again for another tool is harmless. */
+    fun toolOpened() {
+        toolsOpen = true
+        viewModelScope.launch { opening.withLock { settleWhileLocked() } }
+    }
+
+    /** The tool sheet is closed: the reads of the tools stop and the copy is closed, once. Nothing is closed if a sheet was opened again. */
+    fun toolClosed() {
+        toolsOpen = false
+        viewModelScope.launch {
+            opening.withLock {
+                if (!toolsOpen) {
+                    reflowWanted = false
+                    pageUsageWanted = false
+                    closeWhileLocked()
+                }
+            }
+        }
     }
 
     /** Ends a failed open: the tools say so, and a search that was waiting for the document is not left running. */
@@ -206,61 +261,92 @@ class ViewerToolsViewModel(
         }
     }
 
-    private suspend fun open() {
+    /**
+     * Makes sure the copy is open, then keeps it while a tool sheet is open and closes it otherwise. The reads a tool asked for start
+     * when it is kept. Caller holds [opening].
+     */
+    private suspend fun settleWhileLocked() {
+        val current = document ?: openFileWhileLocked() ?: return
+        if (toolsOpen) startWantedReads(current) else closeWhileLocked()
+    }
+
+    /** Opens the copy and reads the facts of the file as it is now. Null when it could not be opened, with the failure said. Caller holds [opening]. */
+    private suspend fun openFileWhileLocked(): PdfDocument? {
         val file = library.pdfFile(documentId)
         if (file == null) {
             openFailed(ViewerFailure.NOT_FOUND)
-            return
+            return null
         }
         val opened = try {
             engine.open(PdfSource.FilePath(file), openPassword)
         } catch (refused: PdfOpenException) {
-            val failure = when (refused.reason) {
-                PdfOpenFailure.PASSWORD_REQUIRED -> ViewerFailure.PASSWORD
-                PdfOpenFailure.UNREADABLE -> ViewerFailure.UNREADABLE
-                PdfOpenFailure.NO_PAGES -> ViewerFailure.NO_PAGES
-                PdfOpenFailure.WRONG_PASSWORD -> ViewerFailure.PASSWORD
-                PdfOpenFailure.UNSAFE -> ViewerFailure.UNSAFE
-            }
-            openFailed(failure)
-            return
+            openFailed(refused.failureFor())
+            return null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failed: Exception) {
             openFailed(ViewerFailure.UNREADABLE)
-            return
+            return null
+        }
+        if (!viewModelScope.isActive) {
+            // The tools were left while the file was opening. Nothing would close it now, so it is closed here, once.
+            withContext(NonCancellable) { opened.close() }
+            return null
         }
         document = opened
         mutable.update { it.copy(loading = false, failure = null) }
-        // A pattern typed before the document opened was not searched; it is searched now, with the options it was typed with.
-        mutable.value.regex.takeIf { it.running }?.let { search(it.pattern, it.caseSensitive, it.ignoreDiacritics) }
-        readFileFacts(opened)
-        startWantedReads(opened)
+        readFacts(opened)
+        return opened
     }
 
     /** The inspector and the embedded files, from the file as it is now. */
-    private fun readFileFacts(opened: PdfDocument) {
+    private suspend fun readFacts(opened: PdfDocument) {
         val advanced = opened as? PdfAdvancedDocument ?: return
-        // One job for both reads, so a reopen cancels them together: a read of the old file must not land on the new one.
-        factsJob?.cancel()
-        factsJob = viewModelScope.launch {
-            val inspection = try {
-                advanced.inspection()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failed: Exception) {
-                null
-            }
-            val files = try {
-                advanced.attachments()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failed: Exception) {
-                emptyList()
-            }
-            ensureActive()
-            mutable.update { it.copy(inspection = inspection, attachments = files) }
+        val inspection = try {
+            advanced.inspection()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            null
         }
+        val files = try {
+            advanced.attachments()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            emptyList()
+        }
+        mutable.update { it.copy(inspection = inspection, attachments = files) }
+    }
+
+    /**
+     * Stops the reads of the tools and closes the copy, if one is open. The results the reads had of that copy are let go with it; the
+     * facts stay, since they are read again when the file is. Caller holds [opening].
+     */
+    private suspend fun closeWhileLocked() {
+        reflowJob?.cancel()
+        reflowJob = null
+        pageUsageJob?.cancel()
+        pageUsageJob = null
+        tableJob?.cancel()
+        tableJob = null
+        searchJob?.cancel()
+        searchJob = null
+        pendingTable = null
+        mutable.update {
+            it.copy(
+                reflow = emptyList(),
+                reflowHeadings = emptyList(),
+                reflowReady = false,
+                pageUsage = emptyList(),
+                tableReading = false,
+                regex = it.regex.copy(running = false),
+            )
+        }
+        val closing = document ?: return
+        document = null
+        // Not cancelled with the job that asked for it: the document is closed whatever ends that job.
+        withContext(NonCancellable) { closing.close() }
     }
 
     /**
@@ -278,10 +364,21 @@ class ViewerToolsViewModel(
         document?.let { startWantedReads(it) }
     }
 
-    /** Starts the reads that were asked for and are not running yet, on [opened]. */
+    /**
+     * Starts the reads that were asked for and are not running yet, on [opened]: the reflow, the page usage, a table selection made
+     * while the copy was opening, and a search typed before it was open. Only called while a tool sheet is open.
+     */
     private fun startWantedReads(opened: PdfDocument) {
-        if (reflowWanted && reflowJob == null) reflowJob = viewModelScope.launch { readReflow(opened) }
-        if (pageUsageWanted && pageUsageJob == null) pageUsageJob = viewModelScope.launch { readPageUsage(opened) }
+        if (reflowWanted && !mutable.value.reflowReady && reflowJob == null) reflowJob = viewModelScope.launch { readReflow(opened) }
+        if (pageUsageWanted && mutable.value.pageUsage.isEmpty() && pageUsageJob == null) {
+            pageUsageJob = viewModelScope.launch { readPageUsage(opened) }
+        }
+        pendingTable?.let { (page, selection) ->
+            pendingTable = null
+            startTable(opened, page, selection)
+        }
+        val regex = mutable.value.regex
+        if (regex.pattern.isNotBlank() && searchJob == null) search(regex.pattern, regex.caseSensitive, regex.ignoreDiacritics)
     }
 
     /** Reads each page's images and fonts, in document order, as the inspector lists them. */
@@ -289,7 +386,7 @@ class ViewerToolsViewModel(
         val advanced = opened as? PdfAdvancedDocument ?: return
         val usage = ArrayList<PdfPageUsage>()
         for (page in 0 until opened.pageCount) {
-            // A read that a reopen cancelled stops here, rather than publishing what the closed document left behind.
+            // A read that a close cancelled stops here, rather than publishing what the closed document left behind.
             currentCoroutineContext().ensureActive()
             val one = try {
                 advanced.pageUsage(page)
@@ -318,7 +415,15 @@ class ViewerToolsViewModel(
                 PdfPageText.EMPTY
             }
             // Building the blocks is work over the whole page's text, so it runs off the main thread; the screen keeps drawing.
-            blocks += withContext(Dispatchers.Default) { PdfReflow.build(page, text) }
+            // A page whose text cannot be turned into blocks is empty here: one bad page must not end the reading of the rest.
+            val built = try {
+                withContext(Dispatchers.Default) { PdfReflow.build(page, text) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                emptyList<ReflowBlock>()
+            }
+            blocks += built
             val last = page == opened.pageCount - 1
             if ((page + 1) % REFLOW_BATCH == 0 || last) {
                 val snapshot = blocks.toList()
@@ -339,7 +444,8 @@ class ViewerToolsViewModel(
 
     /**
      * Searches the pages for a regular expression (FR-VWR-016). A pattern that does not compile says why and finds nothing; a new
-     * search cancels the one running, so a pattern still being typed never finishes after the one that replaced it.
+     * search cancels the one running, so a pattern still being typed never finishes after the one that replaced it. A search typed
+     * before the copy is open is run once it opens.
      */
     fun search(pattern: String, caseSensitive: Boolean, ignoreDiacritics: Boolean) {
         searchJob?.cancel()
@@ -395,11 +501,19 @@ class ViewerToolsViewModel(
     /** How long a search of a document of [pages] pages may run before it is stopped. */
     private fun searchTimeoutMs(pages: Int): Long = maxOf(SEARCH_MIN_TIMEOUT_MS, pages * SEARCH_TIMEOUT_PER_PAGE_MS)
 
-    /** Reads the table in [selection] of [page] (FR-VWR-015). The selection is what the person drew; the table is read from it. */
+    /**
+     * Reads the table in [selection] of [page] (FR-VWR-015). The selection is what the person drew; the table is read from it. While the
+     * copy is still opening the selection waits for it.
+     */
     fun selectTable(page: Int, selection: PdfRect) {
-        val doc = document ?: return
         tableJob?.cancel()
-        mutable.update { it.copy(tableReading = true, tablePage = page, tableRect = selection) }
+        mutable.update { it.copy(tableReading = true, tablePage = page, tableRect = selection, tableFailed = false) }
+        val doc = document
+        if (doc == null) pendingTable = page to selection else startTable(doc, page, selection)
+    }
+
+    /** Reads the table in [selection] of [page] from [doc], off the main thread. */
+    private fun startTable(doc: PdfDocument, page: Int, selection: PdfRect) {
         tableJob = viewModelScope.launch {
             val text = try {
                 doc.pageText(page)
@@ -408,27 +522,24 @@ class ViewerToolsViewModel(
             } catch (failed: Exception) {
                 PdfPageText.EMPTY
             }
-            // Finding the table is work over every character of the page, so it runs off the main thread.
-            val table = withContext(dispatchers.default) { PdfTables.detect(text, selection) }
-            mutable.update { it.copy(table = table, tableReading = false) }
+            // Finding the table is work over every character of the page, so it runs off the main thread. A failure to find it is
+            // said as a failure: an empty table would read as "no text in the selection", which is not what happened.
+            val table = try {
+                withContext(dispatchers.default) { PdfTables.detect(text, selection) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                OsLog.w("ViewerTools", "table read failed: ${failed.javaClass.simpleName}")
+                null
+            }
+            mutable.update { it.copy(table = table ?: PdfTable(emptyList()), tableReading = false, tableFailed = table == null) }
         }
-    }
-
-    private val noticeClosed = MutableStateFlow(false)
-
-    /**
-     * Whether the person closed the active-content notice for this document. Kept here, not in the screen, so it stays closed while the
-     * viewer's layers leave and come back (annotate mode, search); the screen's own memory brought it back over a search hit (D3-010).
-     */
-    val activeContentNoticeClosed: StateFlow<Boolean> = noticeClosed.asStateFlow()
-
-    fun closeActiveContentNotice() {
-        noticeClosed.value = true
     }
 
     fun clearTable() {
         tableJob?.cancel()
-        mutable.update { it.copy(table = null, tablePage = -1, tableRect = null, tableReading = false) }
+        pendingTable = null
+        mutable.update { it.copy(table = null, tablePage = -1, tableRect = null, tableReading = false, tableFailed = false) }
     }
 
     /** The bytes of embedded file [index], for saving it (FR-VWR-014). Null when they cannot be read. */
@@ -445,41 +556,52 @@ class ViewerToolsViewModel(
     suspend fun editAttachments(additions: List<NewAttachment>, deletions: Set<Int>): Boolean {
         if (additions.isEmpty() && deletions.isEmpty()) return true
         mutable.update { it.copy(editing = true, editFailed = false) }
-        val removedNames = deletions.mapNotNull { state.value.attachments.getOrNull(it)?.name }
-        val saved = saveEdits(additions, removedNames)
-        mutable.update { it.copy(editing = false, editFailed = !saved) }
+        // Highest first: removing a file shifts the files after it, so the indices still to remove are the ones the list showed.
+        val removedIndices = deletions.sortedDescending()
+        var saved = false
+        try {
+            saved = saveEdits(additions, removedIndices)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            // A failure of the engine or the library is a save that did not happen: the original stays, and the screen says so.
+            OsLog.w("ViewerTools", "attachment edit failed: ${failed.javaClass.simpleName}")
+        } finally {
+            // However the edit ends, the screen stops saying it is saving; an unfinished edit must not leave the file tools locked.
+            mutable.update { it.copy(editing = false, editFailed = !saved) }
+        }
         if (saved) reopen()
         return saved
     }
 
-    private suspend fun saveEdits(additions: List<NewAttachment>, removedNames: List<String>): Boolean {
+    private suspend fun saveEdits(additions: List<NewAttachment>, removedIndices: List<Int>): Boolean {
         if (!library.snapshotPdf(documentId, SNAPSHOT_REASON_ATTACHMENTS)) return false
         val copy = library.editCopy(documentId) ?: return false
-        val replaced = try {
-            val opened = engine.open(PdfSource.FilePath(copy), openPassword)
-            try {
-                val editor = opened as? PdfAdvancedDocument
-                editor != null && applyEdits(editor, additions, removedNames) && editor.saveEditsInPlace()
-            } finally {
-                opened.close()
+        var kept = false
+        try {
+            val replaced = try {
+                val opened = engine.open(PdfSource.FilePath(copy), openPassword)
+                try {
+                    val editor = opened as? PdfAdvancedDocument
+                    editor != null && applyEdits(editor, additions, removedIndices) && editor.saveEditsInPlace()
+                } finally {
+                    opened.close()
+                }
+            } catch (refused: PdfOpenException) {
+                false
             }
-        } catch (refused: PdfOpenException) {
-            false
+            if (!replaced) return false
+            // The library keeps the original when the replacement fails. The working copy is ours to remove unless it became the file.
+            kept = library.replacePdf(documentId, copy, document?.pageCount ?: 0)
+            return kept
+        } finally {
+            if (!kept) withContext(NonCancellable) { library.discardEditCopy(copy) }
         }
-        if (!replaced) {
-            library.discardEditCopy(copy)
-            return false
-        }
-        if (library.replacePdf(documentId, copy, document?.pageCount ?: 0)) return true
-        // The library keeps the original when the replacement fails; the working copy is ours to remove.
-        library.discardEditCopy(copy)
-        return false
     }
 
-    /** Removes each named file (found again by name, since the order changes as the tree is rewritten), then adds the new ones. */
-    private suspend fun applyEdits(editor: PdfAdvancedDocument, additions: List<NewAttachment>, removedNames: List<String>): Boolean {
-        for (name in removedNames) {
-            val index = editor.attachments().firstOrNull { it.name == name }?.index ?: continue
+    /** Removes each file at the given index, highest first, then adds the new ones. */
+    private suspend fun applyEdits(editor: PdfAdvancedDocument, additions: List<NewAttachment>, removedIndices: List<Int>): Boolean {
+        for (index in removedIndices) {
             if (!editor.deleteAttachment(index)) return false
         }
         for (added in additions) {
@@ -488,49 +610,10 @@ class ViewerToolsViewModel(
         return true
     }
 
-    /** Opens the document again from its file, after the file was replaced, and reads its facts again. */
-    private suspend fun reopen() = opening.withLock { reopenWhileLocked() }
-
-    private suspend fun reopenWhileLocked() {
-        // The reads of the old file stop before its document closes: a read that finished on the closed document would be taken for the
-        // file as it is now. Each is read again for the new file when it is next asked for, or at once if it was already being shown.
-        pageUsageJob?.cancel()
-        pageUsageJob = null
-        reflowJob?.cancel()
-        reflowJob = null
-        factsJob?.cancel()
-        factsJob = null
-        tableJob?.cancel()
-        tableJob = null
-        searchJob?.cancel()
-        searchJob = null
-        // What those reads found is of the old file, so it goes; the search that was running is not running any more.
-        mutable.update {
-            it.copy(reflow = emptyList(), reflowHeadings = emptyList(), reflowReady = false, regex = it.regex.copy(running = false))
-        }
-        val old = document
-        document = null
-        if (old != null) old.close()
-        val file = library.pdfFile(documentId) ?: return
-        val opened = try {
-            engine.open(PdfSource.FilePath(file), openPassword)
-        } catch (refused: PdfOpenException) {
-            openFailed(refused.failureFor())
-            return
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failed: Exception) {
-            openFailed(ViewerFailure.UNREADABLE)
-            return
-        }
-        document = opened
-        // A file the tools could not open before (a protected one, opened now with the viewer's password) is open now.
-        mutable.update { it.copy(failure = null) }
-        readFileFacts(opened)
-        startWantedReads(opened)
-        // A pattern searched over the old file is searched again over this one, with the options it was typed with.
-        val regex = mutable.value.regex
-        if (regex.pattern.isNotBlank()) search(regex.pattern, regex.caseSensitive, regex.ignoreDiacritics)
+    /** The copy is read again after the file was replaced: closed, then opened again if a tool sheet is open, else read for the banner. */
+    private suspend fun reopen() = opening.withLock {
+        closeWhileLocked()
+        settleWhileLocked()
     }
 }
 

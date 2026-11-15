@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.folder
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -14,8 +15,11 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Ids
+import app.openscanner.core.model.NameSortKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -103,14 +107,14 @@ class FolderRepository(
 
     /** Creates a folder in [parent] (null for the top level). A name already used by a sibling is refused. */
     suspend fun create(name: String, parent: FolderId?, color: DocumentColor? = null): OsResult<Folder> =
-        withContext(dispatchers.io) {
+        withContext(dispatchers.io) { nameWrites.withLock {
             val clean = name.trim()
             if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_folder_name_empty"))
             if (parent != null && folders.byId(parent.value) == null) return@withContext OsResult.failure(OsError.NotFound)
             if (siblingNamed(parent, clean, except = null)) {
                 return@withContext OsResult.failure(OsError.Failed("error_folder_exists"))
             }
-            runCatching {
+            catchingUnlessCancelled {
                 val stamp = now()
                 val row = FolderEntity(
                     id = Ids.folder().value,
@@ -123,30 +127,36 @@ class FolderRepository(
                 folders.insert(row)
                 row.toDomain()
             }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_folder_create", it)) })
-        }
+        } }
 
-    suspend fun rename(id: FolderId, name: String): OsResult<Unit> = withContext(dispatchers.io) {
+    suspend fun rename(id: FolderId, name: String): OsResult<Unit> = withContext(dispatchers.io) { nameWrites.withLock {
         val row = folders.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         val clean = name.trim()
         if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_folder_name_empty"))
         if (siblingNamed(row.parentId?.let(::FolderId), clean, except = id)) {
             return@withContext OsResult.failure(OsError.Failed("error_folder_exists"))
         }
-        runCatching { folders.update(row.copy(name = clean, updatedAt = now())) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_folder_rename", it)) })
-    }
+        // Name, sort key and time only (R14a-016): a whole-row write would put back a parent or colour changed since the read.
+        catchingUnlessCancelled { folders.rename(id.value, clean, NameSortKey.of(clean), now()) }
+            .fold(
+                { changed -> if (changed == 0) OsResult.failure(OsError.NotFound) else OsResult.success(Unit) },
+                { OsResult.failure(OsError.Failed("error_folder_rename", it)) },
+            )
+    } }
 
     suspend fun setColor(id: FolderId, color: DocumentColor?): OsResult<Unit> = withContext(dispatchers.io) {
-        val row = folders.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
-        runCatching { folders.update(row.copy(color = color?.name, updatedAt = now())) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_folder_color", it)) })
+        catchingUnlessCancelled { folders.setColor(id.value, color?.name, now()) }
+            .fold(
+                { changed -> if (changed == 0) OsResult.failure(OsError.NotFound) else OsResult.success(Unit) },
+                { OsResult.failure(OsError.Failed("error_folder_color", it)) },
+            )
     }
 
     /**
      * Moves [id] into [parent] (null for the top level). Refused when [parent] is [id] itself or one of its descendants,
      * because that would make the folder its own ancestor, and when a sibling already has the name.
      */
-    suspend fun move(id: FolderId, parent: FolderId?): OsResult<Unit> = withContext(dispatchers.io) {
+    suspend fun move(id: FolderId, parent: FolderId?): OsResult<Unit> = withContext(dispatchers.io) { nameWrites.withLock {
         val row = folders.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         if (parent != null) {
             if (folders.byId(parent.value) == null) return@withContext OsResult.failure(OsError.NotFound)
@@ -157,9 +167,15 @@ class FolderRepository(
         if (siblingNamed(parent, row.name, except = id)) {
             return@withContext OsResult.failure(OsError.Failed("error_folder_exists"))
         }
-        runCatching { folders.setParent(id.value, parent?.value) }
+        catchingUnlessCancelled { folders.setParent(id.value, parent?.value) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_folder_move", it)) })
-    }
+    } }
+
+    /**
+     * Serialises the sibling-name check with the write that follows it (R14a-016), so two creates, renames or moves in one process
+     * cannot both pass the check and leave two siblings with one name.
+     */
+    private val nameWrites = Mutex()
 
     /**
      * Removes [id] and deals with what is in it as [contents] says. The returned [FolderRemoval] is what [restore] needs.
@@ -173,7 +189,7 @@ class FolderRepository(
             val clash = folders.children(root.id).any { child -> siblingNamed(parent, child.name, except = id) }
             if (clash) return@withContext OsResult.failure(OsError.Failed("error_folder_exists"))
         }
-        runCatching {
+        catchingUnlessCancelled {
             when (contents) {
                 FolderContents.KEEP -> removeKeeping(root)
                 FolderContents.TRASH -> removeTrashing(root)
@@ -183,7 +199,7 @@ class FolderRepository(
 
     /** Puts back what [remove] took: the folders, their subfolders' places, each document's folder, and anything that was trashed. */
     suspend fun restore(removal: FolderRemoval): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { restoreRows(removal) }
+        catchingUnlessCancelled { restoreRows(removal) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_folder_restore", it)) })
     }
 
@@ -264,7 +280,7 @@ class FolderRepository(
                 DocumentLabels(
                     id = DocumentId(row.id),
                     folder = row.folderId?.let(::FolderId),
-                    color = row.color?.let { name -> runCatching { DocumentColor.valueOf(name) }.getOrNull() },
+                    color = row.color?.let { name -> catchingUnlessCancelled { DocumentColor.valueOf(name) }.getOrNull() },
                     pinned = row.pinned,
                 )
             }
@@ -300,7 +316,7 @@ private fun FolderRow.toDomain(): Folder = Folder(
     id = FolderId(id),
     parentId = parentId?.let(::FolderId),
     name = name,
-    color = color?.let { runCatching { DocumentColor.valueOf(it) }.getOrNull() },
+    color = color?.let { catchingUnlessCancelled { DocumentColor.valueOf(it) }.getOrNull() },
     documentCount = documentCount,
     createdAt = Instant.fromEpochMilliseconds(createdAt),
     updatedAt = Instant.fromEpochMilliseconds(updatedAt),
@@ -310,7 +326,7 @@ private fun FolderEntity.toDomain(): Folder = Folder(
     id = FolderId(id),
     parentId = parentId?.let(::FolderId),
     name = name,
-    color = color?.let { runCatching { DocumentColor.valueOf(it) }.getOrNull() },
+    color = color?.let { catchingUnlessCancelled { DocumentColor.valueOf(it) }.getOrNull() },
     createdAt = Instant.fromEpochMilliseconds(createdAt),
     updatedAt = Instant.fromEpochMilliseconds(updatedAt),
 )

@@ -118,8 +118,8 @@ object SafeFileNames {
     /** [raw] as a name of at most [max] characters, or [fallback] when nothing is left of it. */
     fun clean(raw: String, fallback: String = "Untitled", max: Int = MAX): String {
         val replaced = raw.replace(forbidden, "_").trim().trim('.', ' ')
-        val name = replaced.take(max).trim().trimEnd('.', ' ')
-        return name.ifEmpty { fallback.take(max) }
+        val name = replaced.takeWhole(max).trim().trimEnd('.', ' ')
+        return name.ifEmpty { fallback.takeWhole(max) }
     }
 
     /** `stem.extension`, the stem cleaned so that the whole name is at most [MAX] characters. */
@@ -129,6 +129,16 @@ object SafeFileNames {
     /** [name] with a counter, as `name (n)`, for a name already taken in its folder. The counter is kept whatever the length. */
     fun withCounter(name: String, counter: Int): String {
         val suffix = " ($counter)"
-        return name.take(MAX - suffix.length).trimEnd() + suffix
+        return name.takeWhole(MAX - suffix.length).trimEnd() + suffix
+    }
+
+    /**
+     * The first [max] characters, never ending on half of a surrogate pair: an emoji cut across its two halves is not a name a
+     * provider can store, so the export would leave that document out.
+     */
+    private fun String.takeWhole(max: Int): String {
+        if (length <= max) return this
+        val end = if (max > 0 && Character.isHighSurrogate(this[max - 1])) max - 1 else max
+        return substring(0, end)
     }
 }

@@ -203,9 +203,10 @@ class CompressViewModel(
         }
         screen.update { it.copy(busy = true, errorKey = null, progressDone = 0, progressTotal = 0) }
         searching = viewModelScope.launchSafely("CompressViewModel.applyTarget") {
-            val fit = tools.fitToTarget(documentId, document.password, document.info, targetBytes) { done, total ->
+            val outcome = tools.fitToTarget(documentId, document.password, document.info, targetBytes) { done, total ->
                 screen.update { it.copy(progressDone = done, progressTotal = total) }
-            }.getOrNull()
+            }
+            val fit = outcome.getOrNull()
             searching = null
             screen.update { it.copy(busy = false, progressDone = 0, progressTotal = 0) }
             // An answer for a target the person has since left is dropped, so the quality chips and the copy agree.
@@ -219,7 +220,8 @@ class CompressViewModel(
                     it.copy(chosen = fit.setting, predictedBytes = fit.predictedBytes, targetReached = false, errorKey = null)
                 }
 
-                null -> screen.update { it.copy(errorKey = REASON_PREDICTION) }
+                // The reason the search gave (a missing file, a scan that needs its copy), not a prediction failure it did not have.
+                null -> screen.update { it.copy(errorKey = outcome.errorOrNull()?.messageKey ?: REASON_PREDICTION) }
             }
         }
     }

@@ -132,18 +132,23 @@ internal class VoiceCommentRecorder(private val context: Context) {
  * released. One comment plays at a time.
  */
 internal class VoiceCommentPlayer(private val context: Context) {
+    /** Guards [player], [file] and [stops]: a start runs on the IO thread while a stop can come from the main thread. */
+    private val lock = Any()
     private var player: MediaPlayer? = null
     private var file: File? = null
+
+    /** Counts the stops. A start that a stop overtook while its copy was prepared does not play, so a clip stopped at once stays silent. */
+    private var stops = 0
 
     /** Starts [audio]. [onFinished] runs when it ends or cannot be played. False when it could not start. */
     fun play(audio: ByteArray, onFinished: () -> Unit): Boolean {
         stop()
+        val generation = synchronized(lock) { stops }
         val folder = File(context.cacheDir, FOLDER).apply { mkdirs() }
         val target = File(folder, "${UUID.randomUUID()}.m4a")
         val next = MediaPlayer()
-        return try {
+        val ready = try {
             target.writeBytes(audio)
-            file = target
             next.setDataSource(target.absolutePath)
             next.setOnCompletionListener {
                 stop()
@@ -155,34 +160,54 @@ internal class VoiceCommentPlayer(private val context: Context) {
                 true
             }
             next.prepare()
-            next.start()
-            player = next
             true
         } catch (refused: IOException) {
-            abandon(next, target)
             false
         } catch (refused: RuntimeException) {
+            false
+        }
+        val kept = ready && synchronized(lock) {
+            if (stops != generation) {
+                false
+            } else {
+                player = next
+                file = target
+                true
+            }
+        }
+        if (!kept) {
             abandon(next, target)
+            // A stop that came while the copy was prepared ended this start on purpose: that is not a failure to play.
+            return synchronized(lock) { stops != generation }
+        }
+        return try {
+            next.start()
+            true
+        } catch (refused: RuntimeException) {
+            stop()
             false
         }
     }
 
-    /** Stops whatever is playing, and removes its copy. */
+    /** Stops whatever is playing or starting, and removes its copy. */
     fun stop() {
-        val current = player
-        player = null
+        val (current, copy) = synchronized(lock) {
+            stops++
+            val taken = player to file
+            player = null
+            file = null
+            taken
+        }
         if (current != null) {
             runCatching { current.stop() }
             current.release()
         }
-        file?.delete()
-        file = null
+        copy?.delete()
     }
 
     private fun abandon(next: MediaPlayer, target: File) {
         next.release()
         target.delete()
-        file = null
     }
 }
 

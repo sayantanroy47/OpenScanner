@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,7 +17,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -56,6 +60,9 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.WorkbenchJob
 import app.openscanner.core.ui.osAssistedViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.sign
 
 /**
@@ -71,7 +78,7 @@ fun PageOrganizeScreen(
 ) {
     val viewModel = osAssistedViewModel<PageOrganizeViewModel>(
         key = "pdf-organize-${documentId.value}",
-        extras = documentId.asPdfExtras(),
+        extras = rememberToolExtras(documentId),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     OrganizeContent(
@@ -145,15 +152,17 @@ private fun OrganizeContent(
         else -> WorkbenchJob.Ready
     }
 
+    // A save or an extraction that is writing is not left: leaving would cancel it part way (Stop ends an extraction).
+    val writing = state.status == OrganizeStatus.SAVING || state.extracting
     // Leaving with unsaved changes asks first, as Discard does: the changes are only in this screen, so leaving drops them.
     val leave: () -> Unit = {
-        if (state.dirty) {
-            confirmLeave = true
-        } else {
-            onBack()
+        when {
+            writing -> Unit
+            state.dirty -> confirmLeave = true
+            else -> onBack()
         }
     }
-    BackHandler(enabled = state.dirty) { confirmLeave = true }
+    BackHandler(enabled = state.dirty || writing) { leave() }
 
     OsWorkbench(
         title = stringResource(R.string.os_feature_pagetools_impl_organize_title),
@@ -211,6 +220,12 @@ private fun OrganizeContent(
                         onAction(PageOrganizeAction.Move(from, delta))
                         // The page moved is the one in front, so the desk follows it.
                         focus = (from + delta).coerceIn(0, (count - 1).coerceAtLeast(0))
+                    },
+                    onDragStart = { onAction(PageOrganizeAction.BeginDrag) },
+                    onDragEnd = { position ->
+                        onAction(PageOrganizeAction.EndDrag)
+                        // A long press that moved no page leaves that page picked up; dropping it where it is puts it back.
+                        onAction(PageOrganizeAction.DropAt(position))
                     },
                 )
             })
@@ -435,13 +450,19 @@ private fun OrganizeStrip(
     onPickUp: (Int) -> Unit,
     onDropAt: (Int) -> Unit,
     onDragMove: (Int, Int) -> Unit,
+    onDragStart: () -> Unit,
+    onDragEnd: (Int) -> Unit,
 ) {
     val keys = remember(state.pages) { tileKeysOf(state.pages) }
     // One tile and its gap: the distance a drag must cross for the page to move one place.
     val step = with(LocalDensity.current) { (TILE_WIDTH + STRIP_GAP).toPx() }
     val pickLabel = stringResource(R.string.os_feature_pagetools_impl_organize_pick_up)
+    // The strip scrolls while a dragged page is held within one tile of either end, so a long drag reaches the pages off screen (R10b-010).
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     LazyRow(
         Modifier.fillMaxWidth().height(STRIP_HEIGHT),
+        state = listState,
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(STRIP_GAP),
         verticalAlignment = Alignment.CenterVertically,
@@ -465,6 +486,8 @@ private fun OrganizeStrip(
             val latestPosition by rememberUpdatedState(position)
             val latestPick by rememberUpdatedState(onPickUp)
             val latestMove by rememberUpdatedState(onDragMove)
+            val latestBegin by rememberUpdatedState(onDragStart)
+            val latestEnd by rememberUpdatedState(onDragEnd)
             PageTile(
                 picture = picture,
                 quarterTurns = turns(page),
@@ -476,13 +499,26 @@ private fun OrganizeStrip(
                     .then(if (picked) Modifier.border(2.dp, OsTheme.colors.accent, RoundedCornerShape(10.dp)) else Modifier)
                     .pointerInput(Unit) {
                         var carried = 0f
+                        // The finger's x in the strip's viewport, kept by each drag event. The strip scrolls while it is at an edge.
+                        var fingerX = 0f
+                        var autoScroll: Job? = null
                         detectDragGesturesAfterLongPress(
-                            onDragStart = {
+                            onDragStart = { offset ->
                                 carried = 0f
+                                latestBegin()
                                 latestPick(latestPosition)
+                                viewportXOf(listState, latestPosition, offset.x)?.let { fingerX = it }
+                                autoScroll?.cancel()
+                                autoScroll = scope.launch {
+                                    while (true) {
+                                        delay(AUTO_SCROLL_FRAME_MS)
+                                        autoScrollAtEdge(listState, fingerX, step)
+                                    }
+                                }
                             },
                             onDrag = { change, amount ->
                                 change.consume()
+                                viewportXOf(listState, latestPosition, change.position.x)?.let { fingerX = it }
                                 carried += amount.x
                                 val rows = DragReorder.steps(carried, step)
                                 // One place per event: the page's new place is read back before the next move is made.
@@ -492,8 +528,16 @@ private fun OrganizeStrip(
                                     carried = DragReorder.remainder(carried, step, direction)
                                 }
                             },
-                            onDragEnd = { carried = 0f },
-                            onDragCancel = { carried = 0f },
+                            onDragEnd = {
+                                carried = 0f
+                                autoScroll?.cancel()
+                                latestEnd(latestPosition)
+                            },
+                            onDragCancel = {
+                                carried = 0f
+                                autoScroll?.cancel()
+                                latestEnd(latestPosition)
+                            },
                         )
                     }
                     .clickable { if (state.picked != null) onDropAt(position) else onFocus(position) }
@@ -575,6 +619,24 @@ private val STRIP_HEIGHT = 72.dp
 private val TILE_WIDTH = 48.dp
 private val TILE_HEIGHT = 60.dp
 private val STRIP_GAP = 8.dp
+
+/** The x of a point on the tile at [position], in the strip's viewport; null while that tile is not on screen. */
+private fun viewportXOf(listState: LazyListState, position: Int, pointerX: Float): Float? {
+    val tile = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == position } ?: return null
+    return tile.offset + pointerX
+}
+
+/** Scrolls the strip one step toward the end the finger is held within [edge] px of; does nothing elsewhere. */
+private suspend fun autoScrollAtEdge(listState: LazyListState, fingerX: Float, edge: Float) {
+    val layout = listState.layoutInfo
+    when {
+        fingerX < layout.viewportStartOffset + edge -> listState.scrollBy(-AUTO_SCROLL_PX)
+        fingerX > layout.viewportEndOffset - edge -> listState.scrollBy(AUTO_SCROLL_PX)
+    }
+}
+
+private const val AUTO_SCROLL_PX = 16f
+private const val AUTO_SCROLL_FRAME_MS = 16L
 
 /**
  * Turns an accumulated vertical drag into whole-row steps for the page organizer's drag reorder. Pure, so the arithmetic is

@@ -10,6 +10,7 @@ import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
+import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.SendingLaunch
 import app.openscanner.core.navigation.SendingRoute
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +79,22 @@ object LaunchRoutes {
 
             else -> null
         }
+    }
+
+    /**
+     * The route as it can be opened now (R15a-004). A shortcut, a widget or a pinned launcher icon can name a document that has since
+     * gone to Trash or been deleted. The camera must not resume such a document, so it opens as a new scan in the same mode; a document
+     * screen for one goes to the library instead. [isLive] answers whether the document named by an id is live.
+     */
+    suspend fun openableRoute(route: NavKey, isLive: suspend (String) -> Boolean): NavKey = when (route) {
+        is CameraRoute -> {
+            val document = route.documentId
+            if (document == null || isLive(document)) route else route.copy(documentId = null)
+        }
+
+        is DocumentRoute -> if (isLive(route.documentId)) route else LibraryRoute
+
+        else -> route
     }
 
     /**

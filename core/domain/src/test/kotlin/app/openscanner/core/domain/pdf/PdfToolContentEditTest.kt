@@ -19,6 +19,7 @@ import app.openscanner.engine.pdf.PdfReadResult
 import app.openscanner.engine.pdf.PdfRgb
 import app.openscanner.engine.pdf.PdfTextLine
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -202,5 +203,37 @@ class PdfToolContentEditTest {
         assertThat(assembly.compression).isEqualTo(setting)
         assertThat(assembly.destination).endsWith("original.pdf.work")
         assertThat(assembly.sources.single().pages.single().index).isEqualTo(0)
+    }
+
+    @Test
+    fun compressing_in_place_reports_each_page_as_it_is_written() = runTest {
+        seedPdf()
+        editor.onAssemble = { assembly -> assembly.onPage?.invoke(1, 1) }
+        val seen = mutableListOf<Pair<Int, Int>>()
+
+        tools.compressInPlace(id, null, info, PdfCompression(maxDpi = 150, jpegQuality = 70)) { done, total -> seen += done to total }
+
+        assertThat(seen).containsExactly(0 to 1, 1 to 1).inOrder()
+    }
+
+    @Test
+    fun a_compression_in_place_stopped_while_the_copy_is_written_leaves_the_file_as_it_was() = runTest {
+        seedPdf()
+        val original = temp.store.pdfOriginal(id)
+        val before = original.readBytes()
+        editor.onAssemble = { assembly ->
+            // A partial copy is on disk when the Stop arrives.
+            File(assembly.destination).writeBytes(ByteArray(10))
+            throw CancellationException("stopped")
+        }
+
+        try {
+            tools.compressInPlace(id, null, info, PdfCompression(maxDpi = 150, jpegQuality = 70))
+        } catch (stopped: CancellationException) {
+            // The Stop reaches the caller.
+        }
+
+        assertThat(original.readBytes()).isEqualTo(before)
+        assertThat(File(editor.assemblies.single().destination).exists()).isFalse()
     }
 }

@@ -7,6 +7,7 @@ import app.openscanner.core.domain.money.ReportLabels
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.WarrantyId
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.testing.TestDispatchers
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
@@ -41,11 +42,12 @@ class WarrantyEditorViewModelTest {
         tax = "Tax", currency = "Currency", note = "Note",
     )
 
-    private fun editor(id: String? = null) = WarrantyEditorViewModel(
+    private fun editor(id: String? = null, handle: SavedStateHandle = SavedStateHandle()) = WarrantyEditorViewModel(
         warrantyId = id,
         warranties = warranties,
         documentList = flowOf(emptyList()),
         actions = fake,
+        handle = handle,
         today = { fixture.today },
         locale = Locale.US,
     )
@@ -208,6 +210,7 @@ class WarrantyEditorViewModelTest {
             documentList = flowOf(listOf(receipt)),
             actions = fake,
             prefillDocumentId = "receipt-1",
+            handle = SavedStateHandle(),
             today = { fixture.today },
         )
 
@@ -226,6 +229,7 @@ class WarrantyEditorViewModelTest {
             documentList = flowOf(emptyList()),
             actions = fake,
             prefillDocumentId = "gone",
+            handle = SavedStateHandle(),
             today = { fixture.today },
         )
 
@@ -233,6 +237,62 @@ class WarrantyEditorViewModelTest {
 
         assertThat(state.receiptDocumentId).isNull()
         assertThat(state.product).isEmpty()
+    }
+
+    /** R11c-011: a form built from a handle that holds what was typed starts with it, after a process death. */
+    @Test
+    fun a_form_built_from_a_saved_handle_starts_with_what_was_typed() = runTest {
+        val handle = SavedStateHandle(
+            mapOf(
+                WarrantyEditorViewModel.KEY_CHANGED to true,
+                WarrantyEditorViewModel.KEY_PRODUCT to "Kettle",
+                WarrantyEditorViewModel.KEY_MONTHS to "24",
+                WarrantyEditorViewModel.KEY_PICKING to DocumentSlot.PHOTO.name,
+            ),
+        )
+
+        val state = editor(handle = handle).state.first { it.loaded }
+
+        assertThat(state.product).isEqualTo("Kettle")
+        assertThat(state.months).isEqualTo("24")
+        assertThat(state.picking).isEqualTo(DocumentSlot.PHOTO)
+        assertThat(state.changed).isTrue()
+    }
+
+    /** R11c-011: the typed fields in a handle replace the stored warranty's values, and the stored row is kept as it is. */
+    @Test
+    fun the_typed_fields_in_a_handle_replace_the_stored_values_they_were_typed_over() = runTest {
+        val saved = warranties.save(WarrantyDraft("Heater", "H-1", "SN-2", LocalDate.of(2025, 3, 1), 12)).getOrNull()!!
+        val handle = SavedStateHandle(
+            mapOf(
+                WarrantyEditorViewModel.KEY_CHANGED to true,
+                WarrantyEditorViewModel.KEY_PRODUCT to "Heater v2",
+            ),
+        )
+
+        val state = editor(id = saved.id.value, handle = handle).state.first { it.loaded }
+
+        assertThat(state.product).isEqualTo("Heater v2")
+        assertThat(state.model).isEqualTo("H-1")
+        assertThat(state.saved?.product).isEqualTo("Heater")
+    }
+
+    /** R11c-011: what is typed, linked and the open picker are written to the handle as they change, so a process death keeps them. */
+    @Test
+    fun typed_fields_and_links_are_written_to_the_handle_as_they_change() = runTest {
+        val handle = SavedStateHandle()
+        val vm = editor(handle = handle)
+        vm.state.first { it.loaded }
+
+        vm.onField(WarrantyField.PRODUCT, "Kettle")
+        vm.openPicker(DocumentSlot.RECEIPT)
+        assertThat(handle.get<String>(WarrantyEditorViewModel.KEY_PICKING)).isEqualTo("RECEIPT")
+        vm.linkDocument(DocumentSlot.RECEIPT, DocumentId("receipt-1"))
+
+        assertThat(handle.get<String>(WarrantyEditorViewModel.KEY_PRODUCT)).isEqualTo("Kettle")
+        assertThat(handle.get<String>(WarrantyEditorViewModel.KEY_RECEIPT)).isEqualTo("receipt-1")
+        assertThat(handle.get<String>(WarrantyEditorViewModel.KEY_PICKING)).isNull()
+        assertThat(handle.get<Boolean>(WarrantyEditorViewModel.KEY_CHANGED)).isTrue()
     }
 
     @Test

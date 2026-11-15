@@ -107,51 +107,87 @@ class DocumentSendSource(
             // guess could check. The name carries a keyed digest of the password, so a changed password is a different file.
             val key = ProtectionKey.load(File(context.filesDir, ProtectionKey.FILE))
             val digest = ProtectionKey.digest(key, password).take(PROTECTED_KEY_CHARS)
+            if (source.isDirectory) return@withContext protectParts(artifact, source, digest, password, key)
             val target = File("${source.path}.$digest$PROTECTED_SUFFIX")
             if (target.isFile && target.length() > 0) {
                 return@withContext OsResult.success(artifact.copy(path = target.absolutePath, sizeBytes = target.length()))
             }
-            val info = when (val opened = editor.inspect(source.absolutePath, null)) {
-                is PdfOpenResult.Opened -> opened.info
-                else -> return@withContext OsResult.failure(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
+            if (!protectFile(source, target, artifact.displayName, password, key)) {
+                return@withContext OsResult.failure(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
             }
-            // Written under a partial name and renamed only when whole, so an interrupted write is never reused.
-            val partial = File("${target.path}.partial")
-            val assembly = PdfAssembly(
-                destination = partial.absolutePath,
-                title = artifact.displayName,
-                sources = listOf(
-                    PdfSource(
-                        path = source.absolutePath,
-                        password = null,
-                        pages = info.pages.mapIndexed { index, page -> PdfSourcePage(index, page.rotation) },
-                    ),
-                ),
-                bookmarks = info.bookmarks.filter { it.pageIndex in 0 until info.pageCount },
-                protection = PdfProtection(
-                    userPassword = password,
-                    // The owner password unlocks the permissions above, so it must not be the password the recipient is given: with the same
-                    // one, anyone who can open the file can also lift the no-modify and no-annotate restriction. It is derived from the install's
-                    // key, so a retry writes the same owner password and the person never has to know it.
-                    ownerPassword = PdfPasswords.keyedOwner(key, password),
-                    permissions = PdfPermissions(print = true, copy = true, modify = false, annotate = false),
-                ),
-            )
-            when (editor.assemble(assembly)) {
-                is PdfWriteResult.Written -> {
-                    if (!partial.renameTo(target)) {
-                        partial.delete()
-                        return@withContext OsResult.failure(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
-                    }
-                    OsResult.success(artifact.copy(path = target.absolutePath, sizeBytes = target.length()))
-                }
+            OsResult.success(artifact.copy(path = target.absolutePath, sizeBytes = target.length()))
+        }
 
-                is PdfWriteResult.Failed -> {
-                    partial.delete()
-                    OsResult.failure(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
-                }
+    /**
+     * A folder of parts (a PDF cut to fit a size cap) protected part by part, under the same password, into a folder of its own with each
+     * part's name. The folder appears whole or not at all: any part that cannot be protected fails the whole, so nothing is sent part-way.
+     */
+    private suspend fun protectParts(artifact: ExportArtifact, source: File, digest: String, password: String, key: ByteArray): OsResult<ExportArtifact> {
+        val failed = OsResult.failure<ExportArtifact>(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
+        val target = File("${source.path}.$digest$PROTECTED_FOLDER_SUFFIX")
+        val existing = ShareIntents.partFilesOf(target)
+        if (target.isDirectory && existing.isNotEmpty()) {
+            return OsResult.success(artifact.copy(path = target.absolutePath, sizeBytes = existing.sumOf { it.length() }))
+        }
+        val parts = ShareIntents.partFilesOf(source)
+        if (parts.isEmpty()) return failed
+        val partial = File("${target.path}.partial").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        for (part in parts) {
+            if (!protectFile(part, File(partial, part.name), part.name, password, key)) {
+                partial.deleteRecursively()
+                return failed
             }
         }
+        target.deleteRecursively()
+        if (!partial.renameTo(target)) {
+            partial.deleteRecursively()
+            return failed
+        }
+        val whole = ShareIntents.partFilesOf(target)
+        return OsResult.success(artifact.copy(path = target.absolutePath, sizeBytes = whole.sumOf { it.length() }))
+    }
+
+    /**
+     * Writes [source] as a copy that opens with [password] to [target]. The copy is written under a partial name and renamed only when whole,
+     * so an interrupted write is never reused. False when it cannot be written.
+     */
+    private suspend fun protectFile(source: File, target: File, title: String, password: String, key: ByteArray): Boolean {
+        val info = when (val opened = editor.inspect(source.absolutePath, null)) {
+            is PdfOpenResult.Opened -> opened.info
+            else -> return false
+        }
+        val partial = File("${target.path}.partial")
+        val assembly = PdfAssembly(
+            destination = partial.absolutePath,
+            title = title,
+            sources = listOf(
+                PdfSource(
+                    path = source.absolutePath,
+                    password = null,
+                    pages = info.pages.mapIndexed { index, page -> PdfSourcePage(index, page.rotation) },
+                ),
+            ),
+            bookmarks = info.bookmarks.filter { it.pageIndex in 0 until info.pageCount },
+            protection = PdfProtection(
+                userPassword = password,
+                // The owner password unlocks the permissions above, so it must not be the password the recipient is given: with the same
+                // one, anyone who can open the file can also lift the no-modify and no-annotate restriction. It is derived from the install's
+                // key, so a retry writes the same owner password and the person never has to know it.
+                ownerPassword = PdfPasswords.keyedOwner(key, password),
+                permissions = PdfPermissions(print = true, copy = true, modify = false, annotate = false),
+            ),
+        )
+        return when (editor.assemble(assembly)) {
+            is PdfWriteResult.Written -> partial.renameTo(target).also { if (!it) partial.delete() }
+            is PdfWriteResult.Failed -> {
+                partial.delete()
+                false
+            }
+        }
+    }
 
     override suspend fun moveAfterSending(id: DocumentId, folderId: String?): OsResult<Unit> {
         val chosen = folderId?.let { folders.folder(FolderId(it)) }?.id
@@ -170,6 +206,9 @@ class DocumentSendSource(
         /** How many hex characters of the password's digest name the protected copy. */
         const val PROTECTED_KEY_CHARS = 16
         const val PROTECTED_SUFFIX = ".protected.pdf"
+
+        /** The folder a protected copy of a folder of parts is kept in, beside the export it was made from. */
+        const val PROTECTED_FOLDER_SUFFIX = ".protected"
     }
 }
 
@@ -258,8 +297,17 @@ class SendQueue(
      *
      * Nothing is exported here. The revision is computed from the document's state and the send's options, so the same request
      * twice is recognised without building the file again.
+     *
+     * [askedByPerson] is true for a send the person asked for on the share sheet. Save to phone is then done again even when the same
+     * pages were saved there before: the file may have been deleted or moved since, which the app cannot see, and "already sent" for
+     * a save the person has just asked for read as a button that does nothing (DT7-C7a). A send to a server keeps the no-duplicate rule.
      */
-    suspend fun request(documentId: DocumentId, destinationId: String, inboxRemove: Boolean = false): SendRequest {
+    suspend fun request(
+        documentId: DocumentId,
+        destinationId: String,
+        inboxRemove: Boolean = false,
+        askedByPerson: Boolean = false,
+    ): SendRequest {
         val profileId = DestinationIds.profileIdOf(destinationId)
         val profile = if (profileId != null) profiles.get(profileId) ?: return SendRequest.NoDestination else null
         val destination = usableDestination(profile?.destinationId ?: destinationId) ?: return SendRequest.NoDestination
@@ -271,7 +319,8 @@ class SendQueue(
         val options = optionsFor(profile, current, destinationId)
         val pages = source.pageCount(documentId)
         val location = locationOf(destination, current, options.subfolder)
-        val revision = revisionOf(document, pages, options.format, options.template, options.presetId, location)
+        val again = if (askedByPerson && destination.id == DestinationIds.FOLDER) "|asked=${System.currentTimeMillis()}" else ""
+        val revision = revisionOf(document, pages, options.format, options.template, options.presetId, location + again)
         val name = displayNameOf(document, pages, options.format, options.template)
         val enqueued = queue.enqueue(
             documentId = documentId.value,
@@ -428,6 +477,7 @@ class SendQueue(
             .getOrNull() ?: return fail(claimed, REASON_EXPORT_FAILED)
         val artifact = if (profile != null && profile.hasPassword && options.format == ExportFormat.PDF) {
             val password = profiles.password(profile) ?: return fail(claimed, REASON_PASSWORD_MISSING)
+            // A PDF cut to fit a size cap is a folder of parts: each part is protected, and a part that fails fails the send before anything is sent.
             source.protect(exported, password).getOrNull() ?: return fail(claimed, REASON_PROTECT_FAILED)
         } else {
             exported
@@ -521,10 +571,24 @@ class SendQueue(
         }
         if (claimed.inboxRemove && destination.id == DestinationIds.FOLDER && verified) {
             // "Move to a folder after sending": the copy is verified in the device folder, so the document moves to the chosen library
-            // folder. Nothing goes to Trash after sending (Milestone R).
-            source.moveAfterSending(document.id, settings.get().inboxFolderId)
+            // folder. Nothing goes to Trash after sending (Milestone R). A move that fails stays on the row, which says so and offers Try again.
+            if (!source.moveAfterSending(document.id, settings.get().inboxFolderId).isSuccess) {
+                queue.update(claimed.id, claimed.contentHash) { it.copy(reasonKey = REASON_MOVE_FAILED) }
+            }
         }
         return SendStep.DONE
+    }
+
+    /**
+     * Tries the "Move to a folder after sending" move again for a send that is SENT but whose move failed (see [attempt]). The row's
+     * reason is cleared when the move works. False when the row has no failed move, or the move fails again.
+     */
+    suspend fun retryMove(jobId: Long): Boolean {
+        val job = queue.byId(jobId) ?: return false
+        if (job.state != UploadJobState.SENT || job.reasonKey != REASON_MOVE_FAILED) return false
+        val moved = source.moveAfterSending(DocumentId(job.documentId), settings.get().inboxFolderId).isSuccess
+        if (moved) queue.update(job.id, job.contentHash) { it.copy(reasonKey = null) }
+        return moved
     }
 
     /**

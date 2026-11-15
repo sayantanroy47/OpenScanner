@@ -31,9 +31,9 @@ internal object NativeBarcodes {
 
     /**
      * Every barcode in the grey picture, as a flat array of groups of four: the format name (a String), the text (UTF-8
-     * bytes), the raw bytes and eight corner fractions (a float array). Empty when there is none. Only callable after
-     * [load] said true.
+     * bytes), the raw bytes and eight corner fractions (a float array). Empty when there is none; null when the native side could
+     * not allocate its answer (out of Java memory), which a caller must read as "nothing found". Only callable after [load] said true.
      */
     @JvmStatic
-    external fun nativeRead(luma: ByteArray, width: Int, height: Int, tryHarder: Boolean): Array<Any?>
+    external fun nativeRead(luma: ByteArray, width: Int, height: Int, tryHarder: Boolean): Array<Any?>?
 }

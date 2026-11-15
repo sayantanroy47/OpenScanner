@@ -715,6 +715,49 @@ internal fun FillProfileSheet(
     }
 }
 
+/**
+ * The question a refused Fill & Sign save leaves (R07b-012): save again, leave without saving the values, or stay. Leaving without saving
+ * is an explicit choice, so the person is never held on the screen with no way out.
+ */
+@Composable
+internal fun FillLeaveSheet(
+    glass: GlassState,
+    onSaveAgain: () -> Unit,
+    onLeaveWithoutSaving: () -> Unit,
+    onStay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GlassSurface(state = glass, modifier = modifier.fillMaxWidth().padding(FILL_BAR_INSET), shape = FILL_SHEET_SHAPE) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_leave_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = OsTheme.colors.ink,
+            )
+            Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_leave_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OsTheme.colors.ink,
+            )
+            OsPrimaryButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_leave_save),
+                onClick = onSaveAgain,
+            )
+            OsSecondaryButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_leave_discard),
+                onClick = onLeaveWithoutSaving,
+            )
+            OsTextButton(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_leave_stay),
+                onClick = onStay,
+            )
+        }
+    }
+}
+
 /** The apply-to-pages sheet (FR-SIG-005): initials, a signature or a stamp, placed at the same spot on the pages the person names. */
 @Composable
 internal fun FillApplySheet(

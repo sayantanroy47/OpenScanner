@@ -5,6 +5,7 @@ import app.openscanner.engine.pdf.viewer.PdfRect
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.StringReader
+import java.util.Base64
 import javax.xml.parsers.DocumentBuilderFactory
 import org.xml.sax.InputSource
 
@@ -18,8 +19,9 @@ import org.xml.sax.InputSource
  * convert. The name of an annotation is its object number, and a reply names its parent by that number, which is how XFDF links
  * replies. Reading gives back the numbers the file names; the caller maps them to the document's objects.
  *
- * Not carried: the bytes of a file attachment (a voice comment's audio), since XFDF has no place for them. The annotation's place,
- * its text and its reply come back; the audio stays in the document it came from.
+ * A stamp's picture and a file attachment's bytes are carried as base64 child elements, `<image aspect="...">` and
+ * `<embedded-file>`, so a recovery copy restores them. A file without them reads as before: the annotation comes back without its
+ * picture or audio, and nothing else is lost.
  */
 object XfdfCodec {
     private const val NAMESPACE = "http://ns.adobe.com/xfdf/"
@@ -105,7 +107,9 @@ object XfdfCodec {
         }
         val hasInk = a.kind == AnnotationKind.INK && a.strokes.isNotEmpty()
         val hasContents = a.contents.isNotEmpty()
-        if (!hasInk && !hasContents) {
+        val picture = a.image
+        val file = a.attachment
+        if (!hasInk && !hasContents && picture == null && file == null) {
             out.append("/>\n")
             return
         }
@@ -119,6 +123,13 @@ object XfdfCodec {
                 out.append("<gesture>").append(pointsText(stroke, height)).append("</gesture>\n")
             }
             out.append("</inklist>\n")
+        }
+        if (picture != null) {
+            out.append("<image aspect=\"").append(exchangeNumber(picture.aspect)).append("\">")
+                .append(Base64.getEncoder().encodeToString(picture.jpeg)).append("</image>\n")
+        }
+        if (file != null) {
+            out.append("<embedded-file>").append(Base64.getEncoder().encodeToString(file.bytes)).append("</embedded-file>\n")
         }
         out.append("</").append(tag).append(">\n")
     }
@@ -146,6 +157,8 @@ object XfdfCodec {
         val boundsRect = if (rawRect.size == 4) rect else boundsOf(
             quads.flatMap { listOf(it.upperLeft, it.upperRight, it.lowerLeft, it.lowerRight) } + strokes.flatten() + vertices,
         )
+        val picture = childElements(element).firstOrNull { it.nodeName == "image" }?.let { pictureOf(it, boundsRect) }
+        val attachment = childElements(element).firstOrNull { it.nodeName == "embedded-file" }?.let { fileOf(element, it) }
         return PdfAnnotation(
             id = element.getAttribute("name").toIntOrNull()?.takeIf { it > 0 } ?: 0,
             page = page,
@@ -175,7 +188,39 @@ object XfdfCodec {
             linkUri = element.getAttribute("href"),
             linkPage = dest,
             stampName = element.getAttribute("icon"),
+            image = picture,
+            attachment = attachment,
         )
+    }
+
+    /** A stamp's picture from its `<image>` element; null when the bytes are missing or not base64. */
+    private fun pictureOf(element: Element, box: PdfRect): PdfImage? {
+        val jpeg = base64Of(element) ?: return null
+        val aspect = element.getAttribute("aspect").toFloatOrNull()?.takeIf { it > 0f && it.isFinite() }
+            ?: (box.width / box.height).takeIf { it > 0f && it.isFinite() }
+            ?: 1f
+        return PdfImage(jpeg, aspect)
+    }
+
+    /**
+     * A file attachment's bytes from its `<embedded-file>` element, named by the annotation's `filename` and `mimetype`; null when
+     * the bytes are missing or not base64.
+     */
+    private fun fileOf(annotation: Element, element: Element): PdfAttachment? {
+        val bytes = base64Of(element) ?: return null
+        val name = annotation.getAttribute("filename").takeIf { it.isNotBlank() } ?: "attachment"
+        val mimeType = annotation.getAttribute("mimetype").takeIf { it.isNotBlank() } ?: "application/octet-stream"
+        return PdfAttachment(name, mimeType, bytes)
+    }
+
+    /** The bytes of an element's base64 text. The MIME decoder skips line breaks and other stray characters; null when nothing is left. */
+    private fun base64Of(element: Element): ByteArray? {
+        val bytes = try {
+            Base64.getMimeDecoder().decode(element.textContent)
+        } catch (malformed: IllegalArgumentException) {
+            return null
+        }
+        return bytes.takeIf { it.isNotEmpty() }
     }
 
     private fun readStrokes(element: Element, height: Float): List<List<PdfPoint>> {
@@ -254,17 +299,42 @@ object XfdfCodec {
             factory.isNamespaceAware = false
             // An imported file is untrusted: a DOCTYPE, and with it any external entity, is refused where the parser allows it.
             runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            return factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
+            // A file saved as UTF-8 with a byte-order mark (Notepad does this) starts with U+FEFF, which the parser refuses before the root.
+            return factory.newDocumentBuilder().parse(InputSource(StringReader(xml.removePrefix("\uFEFF"))))
         } catch (error: Exception) {
             throw AnnotationExchangeException("The XFDF is not well formed: ${error.message}")
         }
     }
 
-    private fun escapeAttribute(value: String): String = escapeText(value).replace("\"", "&quot;")
+    /**
+     * An attribute value. Tab and line feed are written as references, because a parser turns the raw characters into spaces and a
+     * name or link would come back changed.
+     */
+    private fun escapeAttribute(value: String): String = escapeText(value)
+        .replace("\"", "&quot;")
+        .replace("\t", "&#9;")
+        .replace("\n", "&#10;")
 
-    private fun escapeText(value: String): String = value
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\r", "&#13;")
+    /**
+     * Element text and attribute values as XML. Characters XML 1.0 does not allow (control characters other than tab, line feed and
+     * carriage return, and U+FFFE, U+FFFF) are dropped: a document holding one cannot be read back at all, and pasted text can carry them.
+     */
+    private fun escapeText(value: String): String {
+        val out = StringBuilder(value.length)
+        for (ch in value) {
+            when {
+                ch == '&' -> out.append("&amp;")
+                ch == '<' -> out.append("&lt;")
+                ch == '>' -> out.append("&gt;")
+                ch == '\r' -> out.append("&#13;")
+                ch == '\t' || ch == '\n' -> out.append(ch)
+                ch.code < CONTROL_LIMIT || ch == '\uFFFE' || ch == '\uFFFF' -> Unit
+                else -> out.append(ch)
+            }
+        }
+        return out.toString()
+    }
+
+    /** The first character code that is not a control character. */
+    private const val CONTROL_LIMIT = 0x20
 }

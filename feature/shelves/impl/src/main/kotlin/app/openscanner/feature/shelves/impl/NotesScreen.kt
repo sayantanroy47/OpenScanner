@@ -86,7 +86,8 @@ fun NotesScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            recorder.cancel()
+            // Leaving while a recording runs keeps it as a note, through the view model: only the Cancel button discards a recording (R09c-008).
+            recorder.stop()?.let { viewModel.keepLeftRecording(it.file, it.durationMs) }
             player.stop()
         }
     }
@@ -98,8 +99,10 @@ fun NotesScreen(
     LaunchedEffect(state.lastChange) {
         val change = state.lastChange ?: return@LaunchedEffect
         val message = if (change is NotesChange.Deleted) deletedMessage else editedMessage
-        undoHost?.showUndo(message, undoLabel) { viewModel.onAction(NotesAction.UndoLastChange) }
+        // Cleared from the state at once, so a rotation does not offer the same Undo again. The Undo keeps the change it was offered for:
+        // reading it back from the state at the tap would find nothing, because the state was cleared here.
         viewModel.onAction(NotesAction.DismissChange)
+        undoHost?.showUndo(message, undoLabel) { viewModel.undoChange(change) }
     }
 
     // A microphone that would not open (another app or a call has it) is said, so a tap on Record does not look as if nothing happened.
@@ -148,6 +151,10 @@ fun NotesScreen(
             state = state,
             onDismissError = { viewModel.onAction(NotesAction.DismissError) },
             recording = recording,
+            onCancelRecording = {
+                recording = false
+                recorder.cancel()
+            },
             micDenied = micDenied,
             recordFailed = recordFailed,
             recordLost = recordLost,
@@ -207,6 +214,8 @@ internal fun NotesContent(
     onOpenDocument: (DocumentId) -> Unit,
     modifier: Modifier = Modifier,
     onDismissError: (() -> Unit)? = null,
+    /** Throws the recording in progress away. Only this discards a recording: leaving the screen keeps it (R09c-008). */
+    onCancelRecording: () -> Unit = {},
 ) {
     // Saved, not remembered: a note being typed survives the process being killed in the background (library-organise #26).
     var draft by rememberSaveable { mutableStateOf("") }
@@ -229,6 +238,8 @@ internal fun NotesContent(
         pendingEdit = null
     }
 
+    // Filtered once per change of the library or of the words typed to find a document, not on every keystroke in the draft above it.
+    val linkCandidates = remember(state.linkable, linkQuery) { pickerDocuments(state.linkable, linkQuery) }
     LazyColumn(modifier) {
         item {
             OsBanner(visible = state.failed, onDismiss = onDismissError) {
@@ -287,6 +298,12 @@ internal fun NotesContent(
                             if (recording) R.string.os_feature_shelves_impl_notes_stop else R.string.os_feature_shelves_impl_notes_record,
                         ),
                         onClick = onToggleRecording,
+                    )
+                }
+                if (recording) {
+                    OsTextButton(
+                        text = stringResource(R.string.os_feature_shelves_impl_notes_cancel_recording),
+                        onClick = onCancelRecording,
                     )
                 }
             }
@@ -348,7 +365,7 @@ internal fun NotesContent(
         }
         item { OsSectionHeader(text = stringResource(R.string.os_feature_shelves_impl_notes_link_more)) }
         item { PickerSearchField(query = linkQuery, onQuery = { linkQuery = it }) }
-        items(pickerDocuments(state.linkable, linkQuery), key = { it.id.value }) { candidate ->
+        items(linkCandidates, key = { it.id.value }) { candidate ->
             OsListRow(
                 title = candidate.title,
                 leading = OsIcons.Add,

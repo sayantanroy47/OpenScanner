@@ -152,6 +152,25 @@ class FormDesignerModelTest {
         assertThat(draft.format).startsWith("AFDate_FormatEx(")
     }
 
+    /** R11a-008: a day-first locale gets day-first date scripts; the default keeps the month-first scripts. */
+    @Test
+    fun `a day first date field is written day first and the default stays month first`() {
+        val dayFirst = FieldDraft.new(DesignTool.DATE, 0, PdfRect(0f, 0f, 100f, 20f), name = "dob", dayFirst = true)
+        assertThat(dayFirst.format).isEqualTo(FormDesignerModel.DAY_FIRST_FORMAT_SCRIPT)
+        assertThat(dayFirst.keystroke).isEqualTo(FormDesignerModel.DAY_FIRST_KEYSTROKE_SCRIPT)
+        assertThat(dayFirst.format).contains("\"dd/mm/yyyy\"")
+
+        val default = FieldDraft.new(DesignTool.DATE, 0, PdfRect(0f, 0f, 100f, 20f), name = "dob")
+        assertThat(default.format).isEqualTo(FormDesignerModel.DATE_FORMAT_SCRIPT)
+    }
+
+    @Test
+    fun `the locale decides whether a numeric date is written day first`() {
+        assertThat(FormDesignerModel.dayFirst(java.util.Locale.UK)).isTrue()
+        assertThat(FormDesignerModel.dayFirst(java.util.Locale.GERMANY)).isTrue()
+        assertThat(FormDesignerModel.dayFirst(java.util.Locale.US)).isFalse()
+    }
+
     @Test
     fun `a draft of an existing field carries its tooltip, options and scripts`() {
         val field = PdfFormField(

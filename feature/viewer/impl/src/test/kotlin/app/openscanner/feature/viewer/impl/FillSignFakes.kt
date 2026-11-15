@@ -27,7 +27,13 @@ class FakeFillSignLibrary(
     val pictures: Map<String, ByteArray> = emptyMap(),
     var scanned: Map<String, ScannedValue> = emptyMap(),
 ) : FillSignLibrary {
-    override suspend fun scannedValues(): Map<String, ScannedValue> = scanned
+    /** When set, the scanned values are read only once this is completed: a read that is still running. */
+    var scanGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    override suspend fun scannedValues(): Map<String, ScannedValue> {
+        scanGate?.await()
+        return scanned
+    }
 
     /** Every batch of overlays a write was asked to draw on the file. */
     val drawn = ArrayList<List<PdfOverlay>>()
@@ -106,6 +112,9 @@ class FakeFormPdf(
     var saves: Int = 0
     var refuseWrites: Boolean = false
     var refuseAnnotations: Boolean = false
+
+    /** True makes a save fail in a way that is not a MuPDF refusal, such as a document that has closed. */
+    var failSaves: Boolean = false
     /** Lets this many annotation writes succeed, then fails the next one in a way that is not a MuPDF refusal, such as a document that has closed. */
     var failAnnotationsUnexpectedlyAfter: Int? = null
 
@@ -129,7 +138,12 @@ class FakeFormPdf(
 
     override suspend fun pageText(index: Int): PdfPageText = PdfPageText(IntArray(0), FloatArray(0))
 
-    override suspend fun close() = Unit
+    /** How many times the document was closed: a document is closed once, when the viewer lets go of it. */
+    var closes: Int = 0
+
+    override suspend fun close() {
+        closes++
+    }
 
     override suspend fun fields(page: Int): List<PdfFormField> {
         if (failReads) throw IllegalStateException("the form cannot be read")
@@ -207,6 +221,7 @@ class FakeFormPdf(
     override suspend fun hasUnsavedChanges(): Boolean = dirty
 
     override suspend fun save(): Boolean {
+        if (failSaves) throw IllegalStateException("the document is closed")
         if (!dirty) return false
         dirty = false
         saves++

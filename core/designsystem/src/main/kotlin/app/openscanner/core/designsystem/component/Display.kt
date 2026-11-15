@@ -312,9 +312,21 @@ fun StatusBadge(
         style = MaterialTheme.typography.labelSmall,
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
-            .background(color.copy(alpha = 0.14f))
+            .background(color.copy(alpha = statusBadgeWashAlpha(tone)))
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )
+}
+
+/**
+ * The wash behind a status badge: the tone's colour at this alpha, with the tone's colour as the text.
+ *
+ * ACTIVE is the accent. In the light theme the accent is the dark ochre, and at 0.14 its text fell to 4.24:1 on paper and 4.48:1
+ * on a raised card (labelSmall is small text, so the floor is 4.5:1). It takes the lighter wash, 0.08, which clears 4.5:1 on every
+ * host in every family. The other tones keep 0.14: their text already clears 4.5:1 there.
+ */
+internal fun statusBadgeWashAlpha(tone: BadgeTone): Float = when (tone) {
+    BadgeTone.ACTIVE -> 0.08f
+    BadgeTone.NEUTRAL, BadgeTone.SUCCESS, BadgeTone.ERROR -> 0.14f
 }
 
 enum class BadgeTone { NEUTRAL, ACTIVE, SUCCESS, ERROR }

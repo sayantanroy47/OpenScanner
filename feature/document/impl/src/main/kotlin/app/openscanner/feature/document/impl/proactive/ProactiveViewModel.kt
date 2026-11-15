@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.AppDispatchers
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.extract.MetadataField
@@ -41,6 +42,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -63,8 +65,13 @@ enum class ProactiveNotice {
     REMINDER_TAKEN_BACK,
     REMINDER_TOO_LATE,
     LINKED,
-    UNLINKED,
 }
+
+/**
+ * The links an Unlink took out, with the kinds they had, so the Undo the section offers puts back exactly these. [serial] tells one
+ * unlink from the next, so the Undo is offered once per unlink.
+ */
+data class UnlinkUndo(val serial: Long, val links: List<DocumentLink>)
 
 /**
  * What the document's proactive section shows (M6 6.3).
@@ -98,6 +105,8 @@ data class ProactiveUiState(
     /** True while the list of documents to link to is open. */
     val linking: Boolean = false,
     val notice: ProactiveNotice? = null,
+    /** The links the last Unlink took out, for the section's Undo; null when there is none to undo. */
+    val unlinked: UnlinkUndo? = null,
 )
 
 /** What the section's controls ask for. Each one is a tap the person made. */
@@ -130,6 +139,12 @@ sealed interface ProactiveAction {
     /** The person said a line is not a request. It is not offered again. */
     data class DismissAction(val action: ActionRecord) : ProactiveAction
 
+    /** Puts back a date the person waved away, from the undo that follows the dismissal. */
+    data class RestoreDue(val due: DueRecord) : ProactiveAction
+
+    /** Puts back a request the person said was not one, from the undo that follows the dismissal. */
+    data class RestoreAction(val action: ActionRecord) : ProactiveAction
+
     data object StartLinking : ProactiveAction
 
     data object StopLinking : ProactiveAction
@@ -139,6 +154,9 @@ sealed interface ProactiveAction {
 
     /** Removes every link between this document and [target], in either direction. */
     data class Unlink(val target: DocumentId) : ProactiveAction
+
+    /** Puts back the links an unlink took out, with their kinds (the Undo of that unlink). */
+    data class RestoreLinks(val links: List<DocumentLink>) : ProactiveAction
 
     data object NoticeShown : ProactiveAction
 }
@@ -181,6 +199,7 @@ class ProactiveViewModel(
         val pendingAction: ActionRecord? = null,
         val linking: Boolean = false,
         val notice: ProactiveNotice? = null,
+        val unlinked: UnlinkUndo? = null,
     )
 
     /** What the text says and what the document is related to, worked out whenever the pages or the links change. */
@@ -204,6 +223,9 @@ class ProactiveViewModel(
     /** Counts the link changes, so the analysis is worked out again after one (the chain depends on the links). */
     private val linkChanges = MutableStateFlow(0)
 
+    /** The number of unlinks made on this screen, so each one has its own serial for [UnlinkUndo]. */
+    private var unlinkSerial = 0L
+
     /**
      * What the text says, worked out when the pages change or a link does. It is a `stateIn` flow, so it runs only while the section
      * is on screen and collecting [state]; a document that is never opened in its details costs nothing here.
@@ -217,7 +239,15 @@ class ProactiveViewModel(
             .debounce(ANALYSIS_SETTLE_MS),
         linkChanges,
     ) { _, _ ->
-        analyse()
+        // This flow has no catcher above it: a failure here would end the app. The section then shows without the text's findings.
+        try {
+            analyse()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            OsLog.w(TAG, "analysis failed (${failure::class.simpleName})")
+            Analysis()
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -249,6 +279,7 @@ class ProactiveViewModel(
             linkChoices = if (local.linking) live.filter { it.id !in inChain && it.id != documentId } else emptyList(),
             linking = local.linking,
             notice = local.notice,
+            unlinked = local.unlinked,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -308,6 +339,19 @@ class ProactiveViewModel(
                 }
             }
 
+            // The undo of a dismissal puts the line back in the state it had before it was waved away.
+            is ProactiveAction.RestoreDue -> {
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") {
+                    store.setDueState(action.due.id, action.due.state, reminderAt = action.due.reminderAt, now = now())
+                }
+            }
+
+            is ProactiveAction.RestoreAction -> {
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") {
+                    store.setActionState(action.action.id, action.action.state, reminderAt = action.action.reminderAt, now = now())
+                }
+            }
+
             ProactiveAction.StartLinking -> {
                 screen.update { it.copy(linking = true) }
             }
@@ -327,9 +371,24 @@ class ProactiveViewModel(
 
             is ProactiveAction.Unlink -> {
                 viewModelScope.launchSafely("ProactiveViewModel.onAction") {
+                    // Read before they go, with their kinds, so the Undo puts back exactly these links.
+                    val between = store.linksOf(documentId).filter { link ->
+                        (link.from == documentId && link.to == action.target) || (link.from == action.target && link.to == documentId)
+                    }
                     store.removeLink(documentId, action.target)
                     store.removeLink(action.target, documentId)
-                    screen.update { it.copy(notice = ProactiveNotice.UNLINKED) }
+                    if (between.isNotEmpty()) {
+                        val undo = UnlinkUndo(++unlinkSerial, between)
+                        screen.update { it.copy(unlinked = undo) }
+                    }
+                    linkChanges.update { it + 1 }
+                }
+            }
+
+            is ProactiveAction.RestoreLinks -> {
+                viewModelScope.launchSafely("ProactiveViewModel.onAction") {
+                    action.links.forEach { store.addLink(it, now()) }
+                    screen.update { it.copy(unlinked = null) }
                     linkChanges.update { it + 1 }
                 }
             }
@@ -431,6 +490,7 @@ class ProactiveViewModel(
     private fun now(): Long = System.currentTimeMillis()
 
     private companion object {
+        const val TAG = "ProactiveViewModel"
         const val STOP_TIMEOUT_MS = 5_000L
         const val ANALYSIS_SETTLE_MS = 500L
     }

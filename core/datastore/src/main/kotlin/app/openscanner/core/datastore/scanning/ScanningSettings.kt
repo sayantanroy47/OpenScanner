@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.datastore.scanning
 
+import app.openscanner.core.datastore.ValidatedSettings
 import kotlinx.serialization.Serializable
 
 /**
@@ -105,7 +106,17 @@ data class ScanningSettings(
      * The level in the viewfinder, remembered between sessions (A1-011). On, as it was before the choice was kept.
      */
     val levelVisible: Boolean = true,
-) {
+) : ValidatedSettings<ScanningSettings> {
+    /**
+     * The window, the hands-free interval and the ASN number pulled into the range the screens offer (R12a-003). The settings screen
+     * clamps what the person enters, but a value read from a restored or edited file never went through that, so it is clamped here.
+     */
+    override fun validated(): ScanningSettings = copy(
+        autoCaptureMillis = autoCaptureMillis.coerceIn(AUTO_CAPTURE_RANGE),
+        handsFreeIntervalMillis = handsFreeIntervalMillis.coerceIn(HANDS_FREE_RANGE),
+        nextAsnLabel = nextAsnLabel.coerceAtLeast(1L),
+    )
+
     /**
      * These settings with the auto-capture window moved off the old 3.2 s default (A1-011): a stored 3.2 s from before the
      * change is taken to be that default and becomes the new one; any other window is the person's and is kept.

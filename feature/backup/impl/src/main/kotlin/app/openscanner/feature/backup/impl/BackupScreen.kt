@@ -2,6 +2,7 @@
 package app.openscanner.feature.backup.impl
 
 import android.content.Intent
+import android.provider.DocumentsContract
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,12 +44,15 @@ import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
+import app.openscanner.core.designsystem.component.OsProgressBar
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.osViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Back up now, Restore, and Settings → Backup's schedule (FR-SND-013): one screen, two modes and the schedule beside them.
@@ -325,21 +330,40 @@ private fun RestoreNotice(outcome: RestoreOutcome, at: Long) {
 
 @Composable
 private fun BackUpForm(onSave: (android.net.Uri, String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var passphrase by remember { mutableStateOf<String?>(null) }
+    // Set when the save dialog comes back after the passphrase was lost: the app was sent away while the dialog was open, and the form
+    // started again empty. Saved, so the message is still there after a recreation.
+    var lost by rememberSaveable { mutableStateOf(false) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(SafBackupFolder.MIME)) { uri ->
         val chosen = passphrase
-        if (uri != null && chosen != null) onSave(uri, chosen)
+        when {
+            uri == null -> Unit
+            chosen != null -> onSave(uri, chosen)
+            else -> {
+                // Nothing would be written, so the empty file the dialog made is removed, not left in the folder.
+                lost = true
+                scope.launch(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }
+            }
+        }
     }
     Paragraph(stringResource(R.string.os_feature_backup_impl_backup_intro))
     Spacer(Modifier.height(16.dp))
     NewPassphrase(onValid = { passphrase = it })
     Spacer(Modifier.height(8.dp))
     Paragraph(stringResource(R.string.os_feature_backup_impl_backup_keep_passphrase))
+    if (lost) {
+        Paragraph(stringResource(R.string.os_feature_backup_impl_passphrase_lost))
+    }
     Spacer(Modifier.height(20.dp))
     OsPrimaryButton(
         text = stringResource(R.string.os_feature_backup_impl_backup_choose),
         enabled = passphrase != null,
-        onClick = { saver.launch(BackupRetention.fileName(System.currentTimeMillis())) },
+        onClick = {
+            lost = false
+            saver.launch(BackupRetention.fileName(System.currentTimeMillis()))
+        },
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -396,18 +420,21 @@ private fun Working(stage: BackupStage.Working, onStop: () -> Unit) {
     if (percent == null) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     } else {
-        LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+        OsProgressBar(fraction = percent / 100f)
     }
-    // A long backup can be stopped here. The half-written file is deleted, so nothing that does not open is left in the folder.
-    if (!stage.restoring) {
-        Spacer(Modifier.height(20.dp))
-        OsSecondaryButton(
-            text = stringResource(R.string.os_feature_backup_impl_stop),
-            onClick = onStop,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Paragraph(stringResource(R.string.os_feature_backup_impl_stop_hint))
-    }
+    // A long backup or restore can be stopped here. A backup's half-written file is deleted, so nothing that does not open is left in
+    // the folder; a restore's staged copy is deleted, and the library is not touched.
+    Spacer(Modifier.height(20.dp))
+    OsSecondaryButton(
+        text = stringResource(R.string.os_feature_backup_impl_stop),
+        onClick = onStop,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Paragraph(
+        stringResource(
+            if (stage.restoring) R.string.os_feature_backup_impl_stop_restore_hint else R.string.os_feature_backup_impl_stop_hint,
+        ),
+    )
 }
 
 @Composable
@@ -469,7 +496,16 @@ private fun Preview(
         color = OsTheme.colors.error,
     )
     Spacer(Modifier.height(8.dp))
-    Paragraph(stringResource(R.string.os_feature_backup_impl_preview_secrets))
+    // What comes back depends on the backup's format and on what the phone that made it could open (R12b-010).
+    Paragraph(
+        stringResource(
+            when {
+                manifest.format < 2 -> R.string.os_feature_backup_impl_preview_secrets
+                BackupArchive.PART_SIGNATURES in manifest.parts -> R.string.os_feature_backup_impl_preview_secrets_v2
+                else -> R.string.os_feature_backup_impl_preview_secrets_v2_partial
+            },
+        ),
+    )
     if (removedHere != null && removedHere > 0) {
         // The documents made since the backup, which the restore would lose: counted by id, not guessed from dates (A11a-010).
         Spacer(Modifier.height(8.dp))

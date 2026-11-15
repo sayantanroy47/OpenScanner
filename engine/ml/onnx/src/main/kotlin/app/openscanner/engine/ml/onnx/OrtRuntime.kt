@@ -56,8 +56,12 @@ class OrtRuntime(
      */
     private val state = Any()
 
-    /** Serialises loads, so one model is opened once and two loads never race. Only [session] takes it; the trim path never does. */
-    private val opening = Any()
+    /**
+     * One lock per model id, held by [session] while that model is read and opened. Two loads of the same model never race
+     * (the second finds the first's session in the cache), and a load of one model never waits for another model's file.
+     * Guarded by [state]; the trim path never takes these.
+     */
+    private val openingLocks = HashMap<String, Any>()
 
     /** Held for reading by [withSession] while a session runs and for writing while sessions are closed. */
     @PublishedApi
@@ -91,7 +95,8 @@ class OrtRuntime(
      */
     fun session(spec: ModelSpec, readBytes: () -> ByteArray, variableShapes: Boolean = false): OrtSession {
         val hash = spec.sha256.lowercase()
-        synchronized(opening) {
+        val lock = synchronized(state) { openingLocks.getOrPut(spec.id) { Any() } }
+        synchronized(lock) {
             val cached = synchronized(state) { sessions[spec.id] }
             if (cached != null && cached.sha256 == hash) return cached.session
             if (cached != null) {

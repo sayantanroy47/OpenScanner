@@ -137,6 +137,13 @@ class LibraryFormatsTest {
     }
 
     @Test
+    fun safeNameDoesNotCutAnEmojiInHalfAtTheLimit() {
+        // 119 letters, then an emoji (a surrogate pair), then one more letter: a cut at 120 units would leave a lone high surrogate.
+        val name = SafeFileNames.clean("a".repeat(119) + "😀" + "b")
+        assertThat(name).isEqualTo("a".repeat(119))
+    }
+
+    @Test
     fun safeNameWithExtensionCountsTheExtension() {
         val name = SafeFileNames.withExtension("a".repeat(300), "pdf")
         assertThat(name).hasLength(120)

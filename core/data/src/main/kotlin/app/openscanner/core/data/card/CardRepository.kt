@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.card
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -32,7 +33,11 @@ class CardRepository(
 
     /** Marks a live card sensitive or not. */
     suspend fun setSensitive(id: DocumentId, sensitive: Boolean): OsResult<Unit> = withContext(dispatchers.io) {
-        runCatching { cards.setSensitive(id.value, sensitive, now()) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_card_sensitive", it)) })
+        catchingUnlessCancelled { cards.setSensitive(id.value, sensitive, now()) }
+            .fold(
+                // No live card matched (trashed or purged meanwhile): nothing was saved, so it is not reported as saved (R14a-015).
+                { changed -> if (changed == 0) OsResult.failure(OsError.NotFound) else OsResult.success(Unit) },
+                { OsResult.failure(OsError.Failed("error_card_sensitive", it)) },
+            )
     }
 }

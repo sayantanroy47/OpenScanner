@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.kit
 
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
@@ -17,6 +18,7 @@ import app.openscanner.core.model.KitId
 import app.openscanner.core.model.KitItem
 import app.openscanner.core.model.KitItemId
 import app.openscanner.core.model.KitTemplate
+import app.openscanner.core.model.NameSortKey
 import app.openscanner.core.model.TrashItem
 import app.openscanner.core.model.TrashKinds
 import kotlinx.coroutines.flow.Flow
@@ -64,7 +66,7 @@ class KitRepository(
         withContext(dispatchers.io) {
             val clean = KitText.name(name) ?: return@withContext OsResult.failure(OsError.Failed("error_kit_name"))
             if (sizeCapBytes != null && sizeCapBytes <= 0L) return@withContext OsResult.failure(OsError.Failed("error_kit_cap"))
-            runCatching {
+            catchingUnlessCancelled {
                 val stamp = now()
                 val id = Ids.kit()
                 val keys = template?.itemKeys.orEmpty()
@@ -105,24 +107,29 @@ class KitRepository(
 
     /** Renames a kit. */
     suspend fun rename(id: KitId, name: String): OsResult<Unit> = withContext(dispatchers.io) {
-        val row = kits.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         val clean = KitText.name(name) ?: return@withContext OsResult.failure(OsError.Failed("error_kit_name"))
-        runCatching { kits.update(row.copy(name = clean, updatedAt = now())) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_kit_save", it)) })
+        // Name, sort key and time only (R14a-016): a whole-row write would put back a size cap or template changed since the read.
+        catchingUnlessCancelled { kits.rename(id.value, clean, NameSortKey.of(clean), now()) }
+            .fold(
+                { changed -> if (changed == 0) OsResult.failure(OsError.NotFound) else OsResult.success(Unit) },
+                { OsResult.failure(OsError.Failed("error_kit_save", it)) },
+            )
     }
 
     /** Sets or clears the default size cap of a kit. */
     suspend fun setSizeCap(id: KitId, sizeCapBytes: Long?): OsResult<Unit> = withContext(dispatchers.io) {
-        val row = kits.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         if (sizeCapBytes != null && sizeCapBytes <= 0L) return@withContext OsResult.failure(OsError.Failed("error_kit_cap"))
-        runCatching { kits.update(row.copy(sizeCapBytes = sizeCapBytes, updatedAt = now())) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_kit_save", it)) })
+        catchingUnlessCancelled { kits.setSizeCap(id.value, sizeCapBytes, now()) }
+            .fold(
+                { changed -> if (changed == 0) OsResult.failure(OsError.NotFound) else OsResult.success(Unit) },
+                { OsResult.failure(OsError.Failed("error_kit_save", it)) },
+            )
     }
 
     /** Deletes a kit and its checklist. The documents themselves are not touched. */
     suspend fun delete(id: KitId): OsResult<Unit> = withContext(dispatchers.io) {
         if (kits.byId(id.value) == null) return@withContext OsResult.failure(OsError.NotFound)
-        runCatching { kits.delete(id.value) }
+        catchingUnlessCancelled { kits.delete(id.value) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_kit_delete", it)) })
     }
 
@@ -156,7 +163,7 @@ class KitRepository(
      * comes back empty, as it would have if the kit had stayed. True when it is back, or was already.
      */
     suspend fun putBack(item: TrashItem): Boolean = withContext(dispatchers.io) {
-        val trashed = runCatching { kitTrashJson.decodeFromString(TrashedKit.serializer(), item.payload) }.getOrNull()
+        val trashed = catchingUnlessCancelled { kitTrashJson.decodeFromString(TrashedKit.serializer(), item.payload) }.getOrNull()
             ?: return@withContext false
         if (kits.byId(trashed.id) != null) return@withContext true
         // One transaction: a kit that came back without its lines would read as "already back" next time, and its Trash row,
@@ -182,7 +189,7 @@ class KitRepository(
     suspend fun addItem(kit: KitId, label: String): OsResult<KitItem> = withContext(dispatchers.io) {
         if (kits.byId(kit.value) == null) return@withContext OsResult.failure(OsError.NotFound)
         val clean = KitText.name(label) ?: return@withContext OsResult.failure(OsError.Failed("error_kit_item_label"))
-        runCatching {
+        catchingUnlessCancelled {
             val position = kits.items(kit.value).size
             val row = KitItemEntity(
                 id = Ids.kitItem().value,
@@ -205,7 +212,7 @@ class KitRepository(
             val row = documents.byId(document.value)
             if (row == null || row.trashedAt != null) return@withContext OsResult.failure(OsError.NotFound)
         }
-        runCatching { kits.setItemDocument(item.value, document?.value) }
+        catchingUnlessCancelled { kits.setItemDocument(item.value, document?.value) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_kit_save", it)) })
     }
 
@@ -213,14 +220,14 @@ class KitRepository(
     suspend fun setItemCap(item: KitItemId, capBytes: Long?): OsResult<Unit> = withContext(dispatchers.io) {
         val row = kits.item(item.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         if (capBytes != null && capBytes <= 0L) return@withContext OsResult.failure(OsError.Failed("error_kit_cap"))
-        runCatching { kits.updateItem(row.copy(capBytes = capBytes)) }
+        catchingUnlessCancelled { kits.updateItem(row.copy(capBytes = capBytes)) }
             .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_kit_save", it)) })
     }
 
     /** Removes one line from a kit's checklist. */
     suspend fun removeItem(item: KitItemId): OsResult<Unit> = withContext(dispatchers.io) {
         val row = kits.item(item.value) ?: return@withContext OsResult.failure(OsError.NotFound)
-        runCatching {
+        catchingUnlessCancelled {
             kits.deleteItem(row.id)
             renumber(row.kitId)
         }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_kit_delete", it)) })
@@ -231,7 +238,7 @@ class KitRepository(
         val row = kits.item(item.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         val ordered = kits.items(row.kitId).map { it.id }
         val moved = KitOrder.moved(ordered, row.id, delta) ?: return@withContext OsResult.success(Unit)
-        runCatching {
+        catchingUnlessCancelled {
             val byId = kits.items(row.kitId).associateBy { it.id }
             moved.forEachIndexed { index, id ->
                 val current = byId.getValue(id)
@@ -281,7 +288,7 @@ object KitOrder {
 private fun KitRow.toDomain(): Kit = Kit(
     id = KitId(id),
     name = name,
-    template = template?.let { runCatching { KitTemplate.valueOf(it) }.getOrNull() },
+    template = template?.let { catchingUnlessCancelled { KitTemplate.valueOf(it) }.getOrNull() },
     sizeCapBytes = sizeCapBytes,
     itemCount = itemCount,
     filledCount = filledCount,

@@ -10,11 +10,14 @@ import app.openscanner.engine.pdf.PdfBookmark
 import app.openscanner.engine.pdf.PdfColorMode
 import app.openscanner.engine.pdf.PdfCompression
 import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.PdfImageInfo
+import app.openscanner.engine.pdf.PdfImageTarget
 import app.openscanner.engine.pdf.PdfInPlaceResult
 import app.openscanner.engine.pdf.PdfOpenResult
 import app.openscanner.engine.pdf.PdfPageImage
 import app.openscanner.engine.pdf.PdfPermissions
 import app.openscanner.engine.pdf.PdfProtection
+import app.openscanner.engine.pdf.PdfReadResult
 import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfWriteResult
@@ -32,7 +35,7 @@ import kotlin.test.assertTrue
  * The PDF editor on the device (M3 phase 3.5). **Written, not run**: these need the native `os_pdf` library and an emulator or
  * a phone, and none of them was executed in the build pass that wrote this phase. They are the acceptance checks for the
  * phase's exit criteria: a 10 x 100-page merge within 10 seconds, an encrypted output that opens with its password and keeps its
- * permissions, and an in-place edit that only appends to the file.
+ * permissions, and an in-place edit that leaves no removed page recoverable in the file.
  *
  * Every read-back goes through [MuPdfEditor.inspect], which is MuPDF's own parser, so the checks do not trust the writer's word.
  */
@@ -52,7 +55,7 @@ class MuPdfEditorDeviceTest {
     }
 
     /** A source PDF of [pages] scan pages, written by the same writer the app uses for scans. */
-    private fun sourcePdf(name: String, pages: Int): File {
+    private suspend fun sourcePdf(name: String, pages: Int): File {
         val target = File(folder, name)
         val page = PdfPageImage.Jpeg(
             bytes = grey,
@@ -164,9 +167,11 @@ class MuPdfEditorDeviceTest {
     }
 
     @Test
-    fun an_in_place_edit_keeps_every_original_byte_and_only_appends() = runTest {
+    fun an_in_place_edit_rewrites_the_file_so_a_removed_page_is_not_kept_in_an_earlier_revision() = runTest {
+        // Round 3 changed the in-place edit on purpose from an appended (incremental) save to a full, garbage-collected
+        // rewrite: an appended save kept the removed pages in the file's earlier revision, readable by any tool that opens it
+        // (MuPdfEditor.editInPlace).
         val original = sourcePdf("edit-me.pdf", pages = 3)
-        val before = original.readBytes()
 
         val result = editor.editInPlace(
             path = original.absolutePath,
@@ -175,10 +180,12 @@ class MuPdfEditorDeviceTest {
         )
 
         val saved = assertIs<PdfInPlaceResult.Saved>(result)
-        val after = original.readBytes()
-        assertEquals(saved.sizeBytes, after.size.toLong())
-        assertTrue(after.size > before.size, "an incremental save appends the changes")
-        assertTrue(after.copyOfRange(0, before.size).contentEquals(before), "the bytes already in the file must not change")
+        assertEquals(saved.sizeBytes, original.length())
+        val text = textOf(original)
+        assertEquals(1, Regex("%%EOF").findAll(text).count(), "the file is one revision, not the original with an update appended")
+        assertFalse(text.contains("/Prev"), "no earlier revision is chained to the saved one")
+        assertEquals(2, Regex("/Type\\s*/Page(?![A-Za-z])").findAll(text).count(), "the removed page's object is gone from the file")
+        assertFalse(folder.listFiles().orEmpty().any { it.name.endsWith(".tmp") }, "the edit leaves no scratch copy behind")
         val opened = assertIs<PdfOpenResult.Opened>(editor.inspect(original.absolutePath, password = null))
         assertEquals(2, opened.info.pageCount)
         assertEquals(90, opened.info.pages[1].rotation)
@@ -267,6 +274,71 @@ class MuPdfEditorDeviceTest {
             val opened = assertIs<PdfOpenResult.Opened>(editor.inspect(destination.absolutePath, password = null))
             assertEquals(2, opened.info.pageCount)
         }
+    }
+
+    @Test
+    fun grayscale_black_and_white_and_per_image_settings_change_the_pictures_of_a_colour_file() = runTest {
+        // DU1: the image conversions handed MuPDF an image's resolved dictionary, from which it cannot find the stream, so each
+        // load threw: grayscale and black-and-white kept every colour picture while the write reported success, a per-image
+        // setting failed the whole write, and the image inventory these checks read was unreadable.
+        val source = File(folder, "colour.pdf").apply {
+            writeBytes(InstrumentationRegistry.getInstrumentation().context.assets.open("import/two-pages.pdf").use { it.readBytes() })
+        }
+        val before = imagesOf(source)
+        assertEquals(2, before.size, "the source draws one picture a page: $before")
+        assertTrue(before.all { it.components == 3 }, "the source pictures are in colour: $before")
+
+        for (mode in listOf(PdfColorMode.GRAYSCALE, PdfColorMode.BLACK_AND_WHITE)) {
+            val destination = File(folder, "colour-${mode.name.lowercase()}.pdf")
+            val result = editor.assemble(
+                PdfAssembly(
+                    destination = destination.absolutePath,
+                    title = mode.name,
+                    sources = listOf(PdfSource(source.absolutePath, null, pagesOf(2))),
+                    compression = PdfCompression(maxDpi = 300, jpegQuality = 80, colorMode = mode),
+                ),
+            )
+            assertIs<PdfWriteResult.Written>(result)
+            val after = imagesOf(destination)
+            assertEquals(2, after.size)
+            assertTrue(after.all { it.components == 1 }, "$mode leaves no colour picture: $after")
+            if (mode == PdfColorMode.BLACK_AND_WHITE) {
+                assertTrue(after.all { it.bitsPerComponent == 1 }, "black and white is one bit a pixel: $after")
+            }
+        }
+
+        // Page 0 draws a 300 x 400 picture over 216 x 288 points (100 dpi); held to 72 dpi it is 216 x 288 pixels.
+        val first = before.single { it.pageIndex == 0 }
+        val limited = File(folder, "colour-limited.pdf")
+        val result = editor.assemble(
+            PdfAssembly(
+                destination = limited.absolutePath,
+                title = "Limited",
+                sources = listOf(PdfSource(source.absolutePath, null, pagesOf(2))),
+                compression = PdfCompression(
+                    maxDpi = 300,
+                    jpegQuality = 80,
+                    imageTargets = listOf(
+                        PdfImageTarget(0, first.resourceName, 72, 30, first.displayWidthPt, first.displayHeightPt),
+                    ),
+                ),
+            ),
+        )
+        assertIs<PdfWriteResult.Written>(result)
+        val limitedFirst = imagesOf(limited).single { it.pageIndex == 0 }
+        // The rewrite is kept only when it is smaller than the stored JPEG, so the picture is either the source's or the 72 dpi one.
+        assertTrue(
+            (limitedFirst.pixelWidth == 216 && limitedFirst.pixelHeight == 288) ||
+                (limitedFirst.pixelWidth == first.pixelWidth && limitedFirst.storedBytes <= first.storedBytes),
+            "the per-image limit is applied or the smaller original kept: $first -> $limitedFirst",
+        )
+    }
+
+    private suspend fun imagesOf(file: File): List<PdfImageInfo> {
+        val read = editor.images(file.absolutePath, null)
+        assertTrue(read is PdfReadResult.Read<*>, "the image inventory of ${file.name} reads: $read")
+        @Suppress("UNCHECKED_CAST")
+        return (read as PdfReadResult.Read<List<PdfImageInfo>>).value
     }
 
     @Test

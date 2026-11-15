@@ -53,7 +53,8 @@ private const val UNKNOWN_ASPECT = 0.75f
  * batch can be checked at a glance rather than page by page. A tap on a page opens it for adjusting. "Auto-crop again" finds the
  * edges again for every page the person has not set by hand; a page set by hand keeps its crop.
  *
- * [found] is how many pages the last "Auto-crop again" set, or null before it has run.
+ * [found] is how many pages the last "Auto-crop again" set, or null before it has run. While [running], its button says it is finding the
+ * edges and cannot be pressed again, and the count of a run before it is not shown (R02-013).
  */
 @Composable
 internal fun CropCheckScreen(
@@ -63,6 +64,7 @@ internal fun CropCheckScreen(
     onAutoCrop: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    running: Boolean = false,
 ) {
     Column(modifier.fillMaxSize().background(OsTheme.colors.paper).statusBarsPadding()) {
         Row(
@@ -103,7 +105,7 @@ internal fun CropCheckScreen(
         }
 
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
-            found?.let {
+            found?.takeUnless { running }?.let {
                 Text(
                     text = if (it == 0) {
                         stringResource(R.string.os_feature_editor_impl_check_crops_none)
@@ -116,8 +118,11 @@ internal fun CropCheckScreen(
                 )
             }
             OsPrimaryButton(
-                text = stringResource(R.string.os_feature_editor_impl_check_crops_auto_all),
+                text = stringResource(
+                    if (running) R.string.os_feature_editor_impl_check_crops_running else R.string.os_feature_editor_impl_check_crops_auto_all,
+                ),
                 onClick = onAutoCrop,
+                enabled = !running,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(

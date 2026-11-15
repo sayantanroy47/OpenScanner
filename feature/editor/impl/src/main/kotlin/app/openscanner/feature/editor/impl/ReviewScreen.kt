@@ -213,11 +213,14 @@ fun ReviewScreen(
     val leave: () -> Unit = { viewModel.commitAndExit(onBack) }
     // The brush whose marks would be dropped by leaving, while the person is asked whether to throw them away (A8-020).
     var discardStrokesOf by remember { mutableStateOf<ReviewMode?>(null) }
+    // A crop whose corners were moved is not dropped by Back without a word, as the brushes' marks are not (R02-004).
+    var askKeepCrop by remember { mutableStateOf(false) }
     // Back first leaves the tool in hand (crop, erase, blur) and returns to the page; only from the page does it leave the Review.
     // Back in Crop used to leave the whole Review (critique 2026-10-26).
     val back: () -> Unit = {
         when {
             state.cropCheckOpen -> viewModel.onAction(ReviewAction.ShowCropCheck(false))
+            state.cropChanged -> askKeepCrop = true
             state.isCropping -> viewModel.onAction(ReviewAction.CancelCrop)
             // Marks not yet applied are said to be lost before they are, because they would go without a word (A8-020).
             state.isErasing && state.eraserStrokes.isNotEmpty() -> discardStrokesOf = ReviewMode.ERASE
@@ -237,7 +240,8 @@ fun ReviewScreen(
         val wanted = restoredPageId ?: return@LaunchedEffect
         if (state.loading) return@LaunchedEffect
         val index = state.pages.indexOfFirst { it.id.value == wanted }
-        if (index > 0 && index != state.currentIndex) viewModel.onAction(ReviewAction.SelectPage(index))
+        // The first page counts too: a Review opened on page 3 and left on page 1 comes back on page 1 (R02-006).
+        if (index >= 0 && index != state.currentIndex) viewModel.onAction(ReviewAction.SelectPage(index))
     }
     LaunchedEffect(state.currentPage?.id) { keptPageId = state.currentPage?.id?.value }
 
@@ -282,10 +286,9 @@ fun ReviewScreen(
         CropCheckScreen(
             pages = state.pages,
             found = state.cropCheckFound,
-            onPick = { index ->
-                viewModel.onAction(ReviewAction.ShowCropCheck(false))
-                viewModel.onAction(ReviewAction.SelectPage(index))
-            },
+            running = state.cropCheckRunning,
+            // A tap opens the page straight in the crop editor, which is what the screen's hint promises (R02-013).
+            onPick = { index -> viewModel.onAction(ReviewAction.CropPage(index)) },
             onAutoCrop = { viewModel.onAction(ReviewAction.AutoCropUntouched) },
             onClose = { viewModel.onAction(ReviewAction.ShowCropCheck(false)) },
             modifier = modifier,
@@ -390,7 +393,9 @@ fun ReviewScreen(
                         quad = state.quad,
                         detectedQuad = state.detectedQuad,
                         onQuadChange = { viewModel.onAction(ReviewAction.SetQuad(it)) },
-                        modifier = Modifier.fillMaxSize(),
+                        // Inset from the screen's sides, as the camera's and the import's crop checks are: a page that filled the
+                        // photograph put its corners on the very edge of the glass, half their grab area off the screen (R02-001).
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
 
@@ -498,6 +503,24 @@ fun ReviewScreen(
                     viewModel.onAction(if (mode == ReviewMode.ERASE) ReviewAction.CancelErase else ReviewAction.CancelBlur)
                 },
                 onDismiss = { discardStrokesOf = null },
+            )
+        }
+
+        if (askKeepCrop && state.isCropping) {
+            // The safe answer, and the sheet's own dismissal, keep what was drawn; only the red button puts the old crop back.
+            ConfirmSheet(
+                title = stringResource(R.string.os_feature_editor_impl_discard_crop_title),
+                consequence = stringResource(R.string.os_feature_editor_impl_discard_crop_body),
+                confirmLabel = stringResource(R.string.os_feature_editor_impl_discard_crop_confirm),
+                keepLabel = stringResource(R.string.os_feature_editor_impl_discard_crop_keep),
+                onConfirm = {
+                    askKeepCrop = false
+                    viewModel.onAction(ReviewAction.CancelCrop)
+                },
+                onDismiss = {
+                    askKeepCrop = false
+                    viewModel.onAction(ReviewAction.CommitCrop)
+                },
             )
         }
 

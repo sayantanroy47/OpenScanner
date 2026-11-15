@@ -31,8 +31,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -139,7 +140,7 @@ private fun LineList(lines: List<String>, actions: TextGrabActions) {
                     .clickable { picked[index] = !picked[index] }
                     .semantics {
                         role = Role.Checkbox
-                        selected = picked[index]
+                        toggleableState = ToggleableState(picked[index])
                     }
                     // A one-line row is 48 dp tall, the smallest touch target the app allows.
                     .padding(vertical = 12.dp),
@@ -153,7 +154,7 @@ private fun LineList(lines: List<String>, actions: TextGrabActions) {
         )
         OsChip(
             text = stringResource(R.string.os_feature_camera_impl_textgrab_copy),
-            onClick = { done = if (actions.copy(chosen())) TextGrabDone.COPIED else TextGrabDone.FAILED },
+            onClick = { done = if (actions.copy(chosen())) TextGrabDone.COPIED else TextGrabDone.COPY_FAILED },
         )
         OsChip(
             text = stringResource(R.string.os_feature_camera_impl_textgrab_share),
@@ -166,6 +167,7 @@ private fun LineList(lines: List<String>, actions: TextGrabActions) {
                 when (outcome) {
                     TextGrabDone.COPIED -> R.string.os_feature_camera_impl_textgrab_copied
                     TextGrabDone.SHARED -> R.string.os_feature_camera_impl_textgrab_shared
+                    TextGrabDone.COPY_FAILED -> R.string.os_feature_camera_impl_textgrab_copy_failed
                     TextGrabDone.FAILED -> R.string.os_feature_camera_impl_textgrab_no_app
                 },
             ),
@@ -173,7 +175,7 @@ private fun LineList(lines: List<String>, actions: TextGrabActions) {
     }
 }
 
-private enum class TextGrabDone { COPIED, SHARED, FAILED }
+private enum class TextGrabDone { COPIED, SHARED, FAILED, COPY_FAILED }
 
 /** Puts text on the clipboard or hands it to the share sheet. */
 internal class TextGrabActions(private val context: Context) {

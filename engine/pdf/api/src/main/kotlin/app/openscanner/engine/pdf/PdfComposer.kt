@@ -85,6 +85,8 @@ data class PdfPlacement(val piece: Int, val a: Float, val b: Float, val c: Float
  * A whole composition: where it goes, the files it draws from, its pieces and its pages in order.
  *
  * @property title the document's title, as [PdfAssembly.title] has it.
+ * @property bookmarks the outline of the output, as [PdfAssembly.bookmarks] has it: each [PdfBookmark.pageIndex] is a page of the
+ *   composition's output, not of a source. Empty when the output has no outline. Declared last so that existing callers still compile.
  */
 data class PdfComposition(
     val destination: String,
@@ -94,6 +96,7 @@ data class PdfComposition(
     val pages: List<ComposedPage>,
     /** Called after each page is composed, with how many are done of how many, for real progress (Milestone R, R.14). */
     val onPage: ((done: Int, total: Int) -> Unit)? = null,
+    val bookmarks: List<PdfBookmark> = emptyList(),
 )
 
 /** One image read by [PdfComposer.extractImages]: where it was, what it is, and its bytes. */
@@ -107,14 +110,22 @@ class ExtractedImage(
     val widthPx: Int,
     val heightPx: Int,
     val bitsPerComponent: Int,
-    /** The stream's bytes as the file stores them. A `DCTDecode` image is a JPEG file. */
+    /**
+     * The image's file bytes. A `DCTDecode` image is its stream as the file stores it (a JPEG file), and so is a `JPXDecode` one (a JPEG
+     * 2000 file). Any other stream is decoded and written as a PNG file, and [png] is true.
+     */
     val bytes: ByteArray,
+    /** Whether [bytes] is a PNG the engine made from the decoded image, rather than the stream as stored. */
+    val png: Boolean = false,
 )
 
 /** The outcome of [PdfComposer.extractImages]. */
 sealed interface PdfImageExtraction {
-    /** Every requested page was read; [count] images were handed to the sink. */
-    data class Extracted(val count: Int) : PdfImageExtraction
+    /**
+     * Every requested page was read; [count] images were handed to the sink. [skipped] images could not be handed on: a stencil mask,
+     * a picture too large to decode, or one whose data cannot be decoded.
+     */
+    data class Extracted(val count: Int, val skipped: Int = 0) : PdfImageExtraction
 
     /** The file needs a password that was not given, or the given one does not open it. */
     data object PasswordRequired : PdfImageExtraction

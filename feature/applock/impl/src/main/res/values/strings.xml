@@ -33,6 +33,7 @@
     <string name="os_feature_applock_impl_pin_unavailable">This PIN cannot be read on this phone.</string>
     <string name="os_feature_applock_impl_pin_mismatch">The two PINs did not match. Start again.</string>
     <string name="os_feature_applock_impl_reset_failed">The lock could not be turned off. Try again.</string>
+    <string name="os_feature_applock_impl_check_expired">That check ran out before the new PIN was saved. Enter your current PIN again.</string>
 
     <!-- Turning the lock off when its PIN cannot be read. Documents stay. -->
     <string name="os_feature_applock_impl_reset_action">Reset lock</string>
@@ -60,7 +61,7 @@
     <string name="os_feature_applock_impl_screenshots_title">Block screenshots</string>
     <string name="os_feature_applock_impl_screenshots_subtitle">Blanks the screen in screenshots, recordings and recent apps.</string>
     <string name="os_feature_applock_impl_recents_note">With the lock on, recent apps shows a blank page instead of your documents.</string>
-    <string name="os_feature_applock_impl_screenshots_on_note">Screenshots are blocked while the lock is on. Switch this off to allow them.</string>
+    <string name="os_feature_applock_impl_screenshots_on_note">Screenshots are blocked. On Android 13 and newer, switch this off to allow them. On Android 12 and older they stay blocked while the lock is on.</string>
 
     <!-- Confirming a change. -->
     <string name="os_feature_applock_impl_verify_title">Confirm it\'s you</string>

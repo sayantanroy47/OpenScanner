@@ -19,7 +19,7 @@
     <string name="os_feature_pdfstructure_impl_missing_title">This document\'s file is missing</string>
     <string name="os_feature_pdfstructure_impl_missing_message">It is no longer where the library keeps it. Nothing was changed.</string>
     <string name="os_feature_pdfstructure_impl_unreadable_title">This PDF cannot be read</string>
-    <string name="os_feature_pdfstructure_impl_unreadable_message">It may be password-protected or damaged. Nothing has been changed.</string>
+    <string name="os_feature_pdfstructure_impl_unreadable_message">It may be damaged. Nothing has been changed.</string>
 
     <string name="os_feature_pdfstructure_impl_tool_searchable_title">Make searchable</string>
     <string name="os_feature_pdfstructure_impl_tool_searchable_subtitle">Add a text layer to a PDF that has none or has unusable text</string>
@@ -93,6 +93,15 @@
     <string name="os_feature_pdfstructure_impl_message_failed">That could not be done. The file has not changed.</string>
     <string name="os_feature_pdfstructure_impl_message_not_eligible">Bookmarks are built from headings for documents of ten pages or more.</string>
     <string name="os_feature_pdfstructure_impl_message_no_page">That page is not in this document.</string>
+    <string name="os_feature_pdfstructure_impl_message_changed_since">The file changed after that edit, so it was not undone. Versions keeps the earlier copies.</string>
+    <string name="os_feature_pdfstructure_impl_message_encrypted_rewrite">This PDF is password-protected. Reading every page again would remove its password, so nothing was changed. Choose another mode, or remove the password first.</string>
+    <string name="os_feature_pdfstructure_impl_password_title">This PDF needs its password</string>
+    <string name="os_feature_pdfstructure_impl_password_label">Password</string>
+    <string name="os_feature_pdfstructure_impl_password_wrong">That password does not open this PDF. Try again.</string>
+    <string name="os_feature_pdfstructure_impl_password_open">Open</string>
+    <string name="os_feature_pdfstructure_impl_message_stopped">Stopped. The file is unchanged.</string>
+    <string name="os_feature_pdfstructure_impl_message_no_ocr">No text recogniser is installed on this device, so the text layer cannot be made. The file is unchanged.</string>
+    <string name="os_feature_pdfstructure_impl_message_bad_number">The first number must be 1 or more.</string>
 
     <string name="os_feature_pdfstructure_impl_action_searchable">Make searchable</string>
     <string name="os_feature_pdfstructure_impl_action_outline">Bookmarks</string>

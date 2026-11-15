@@ -141,7 +141,7 @@ class SendTargetsViewModel(
                 message.value = MESSAGE_NO_FOLDER
                 return@launchSafely
             }
-            message.value = when (val request = queue.request(documentId, destinationId)) {
+            message.value = when (val request = queue.request(documentId, destinationId, askedByPerson = true)) {
                 is SendRequest.Queued -> {
                     if (request.started) {
                         onQueued(QueuedSend(jobId = request.job.id, waits = waitsInSending(destinationId)))
@@ -220,5 +220,8 @@ class SendTargetsViewModel(
 
         /** A send to the folder when no folder is chosen: the sheet says where to choose one. */
         const val MESSAGE_NO_FOLDER = "send_no_folder"
+
+        /** A move to a folder after sending that was tried again and failed again (the Sending list says so). */
+        const val MESSAGE_MOVE_FAILED = "send_move_failed"
     }
 }

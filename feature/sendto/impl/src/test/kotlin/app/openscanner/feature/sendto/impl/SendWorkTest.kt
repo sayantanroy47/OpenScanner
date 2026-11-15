@@ -118,6 +118,37 @@ class SendWorkTest {
     }
 
     @Test
+    fun `a phone that is full, and a folder that is gone, are reported as those and not as a refusal`() {
+        assertEquals(FailReason.NO_SPACE, SendWork.failReasonOf(ReasonKeys.FOLDER_STORAGE_FULL))
+        assertEquals(FailReason.NO_FOLDER, SendWork.failReasonOf(ReasonKeys.FOLDER_GONE))
+        assertEquals(FailReason.REFUSED, SendWork.failReasonOf("box_file_too_large"))
+    }
+
+    @Test
+    fun `a waiting send in the Sending list names the wait it is in, and a retry timer is not called a Wi-Fi hold`() {
+        assertEquals(R.string.os_feature_sendto_impl_state_waiting_wifi, waitingLabelRes(WaitReason.WIFI))
+        assertEquals(R.string.os_feature_sendto_impl_state_waiting_charging, waitingLabelRes(WaitReason.CHARGING))
+        assertEquals(R.string.os_feature_sendto_impl_state_waiting_network, waitingLabelRes(WaitReason.NETWORK))
+        assertEquals(R.string.os_feature_sendto_impl_state_waiting, waitingLabelRes(WaitReason.RETRY))
+        assertEquals(
+            R.string.os_feature_sendto_impl_state_waiting_wifi,
+            waitingLabelRes(SendWork.waitReason(job(UploadJobState.WAITING), wifiOnly = true, chargingOnly = false)),
+        )
+        assertEquals(
+            R.string.os_feature_sendto_impl_state_waiting,
+            waitingLabelRes(SendWork.waitReason(job(UploadJobState.WAITING, nextAttemptAt = 500L), wifiOnly = true, chargingOnly = false)),
+        )
+    }
+
+    @Test
+    fun `a send the queue gave up on, or could not protect, is not reported as the destination refusing it`() {
+        assertEquals(FailReason.UNKNOWN, SendWork.failReasonOf(SendQueue.REASON_GAVE_UP))
+        assertEquals(FailReason.UNKNOWN, SendWork.failReasonOf(SendQueue.REASON_PROTECT_FAILED))
+        assertEquals(FailReason.UNKNOWN, SendWork.failReasonOf(SendQueue.REASON_MOVE_FAILED))
+        assertEquals(FailReason.UNKNOWN, SendWork.failReasonOf(SendQueue.REASON_PROFILE_GONE))
+    }
+
+    @Test
     fun `a running send shows its share of the bytes sent, out of a hundred`() {
         val running = job(UploadJobState.RUNNING, bytesDone = 250, bytesTotal = 1_000)
 

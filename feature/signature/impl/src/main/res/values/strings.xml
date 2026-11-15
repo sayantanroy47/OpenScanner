@@ -64,6 +64,7 @@
     <string name="os_feature_signature_impl_draw_hint">Draw with your finger or a stylus. Lift to finish a stroke.</string>
     <string name="os_feature_signature_impl_draw_pad_description">A pad to draw your signature on</string>
     <string name="os_feature_signature_impl_clear">Clear</string>
+    <string name="os_feature_signature_impl_undo">Undo</string>
     <string name="os_feature_signature_impl_type_label">Type your name</string>
     <string name="os_feature_signature_impl_type_preview_description">A preview of the typed signature</string>
     <string name="os_feature_signature_impl_camera_message">Photograph your signature on plain paper, in good light. The paper and any lines are removed.</string>

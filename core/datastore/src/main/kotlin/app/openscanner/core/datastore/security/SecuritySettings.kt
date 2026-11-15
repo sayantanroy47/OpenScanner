@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.datastore.security
 
+import app.openscanner.core.datastore.ValidatedSettings
 import kotlinx.serialization.Serializable
 
 /**
@@ -29,7 +30,16 @@ data class SecuritySettings(
     val failedAttempts: Int = 0,
     /** Wall-clock time (epoch milliseconds) before which PIN attempts are refused; zero when they are not. */
     val lockedUntilEpochMillis: Long = 0L,
-) {
+) : ValidatedSettings<SecuritySettings> {
+    /**
+     * A negative counter or deadline never comes from this app. Read from a restored or edited file, a negative [failedAttempts]
+     * makes the backoff start far below zero, so that many wrong PINs go by with no delay (R12a-006). Both are kept at zero or above.
+     */
+    override fun validated(): SecuritySettings = copy(
+        failedAttempts = failedAttempts.coerceAtLeast(0),
+        lockedUntilEpochMillis = lockedUntilEpochMillis.coerceAtLeast(0L),
+    )
+
     companion object {
         val Default = SecuritySettings()
 

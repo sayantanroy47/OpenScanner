@@ -5,6 +5,7 @@ import androidx.room3.testing.MigrationTestHelper
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
@@ -37,12 +38,12 @@ class MigrationProactiveTest {
     }
 
     @Test
-    fun migrate16To17KeepsEveryDocumentAndAddsTheProactiveTablesEmpty() {
+    fun migrate16To17KeepsEveryDocumentAndAddsTheProactiveTablesEmpty() = runTest {
         val before = helper.createDatabase(16)
         insertDocument(before, "d1")
         before.close()
 
-        val after = helper.runMigrationsAndValidate(17, true, MIGRATION_16_17)
+        val after = helper.runMigrationsAndValidate(17, listOf(MIGRATION_16_17))
 
         after.prepare("SELECT title FROM document WHERE id = 'd1'").use { row ->
             assertEquals(true, row.step())
@@ -57,13 +58,13 @@ class MigrationProactiveTest {
     }
 
     @Test
-    fun deleting_a_document_takes_its_due_dates_references_and_links_with_it() {
+    fun deleting_a_document_takes_its_due_dates_references_and_links_with_it() = runTest {
         val before = helper.createDatabase(16)
         insertDocument(before, "d1")
         insertDocument(before, "d2")
         before.close()
 
-        val after = helper.runMigrationsAndValidate(17, true, MIGRATION_16_17)
+        val after = helper.runMigrationsAndValidate(17, listOf(MIGRATION_16_17))
         after.execSQL(
             "INSERT INTO document_due (documentId, kind, dueDate, literal, pageIndex, confidence, state, reminderAt, " +
                 "createdAt, updatedAt) VALUES ('d1', 'DUE', '2026-11-01', '1 Nov 2026', 0, 0.8, 'SUGGESTED', NULL, 1, 1)",
@@ -83,11 +84,11 @@ class MigrationProactiveTest {
     }
 
     @Test
-    fun a_due_date_with_the_same_kind_and_date_twice_is_refused() {
+    fun a_due_date_with_the_same_kind_and_date_twice_is_refused() = runTest {
         val before = helper.createDatabase(16)
         insertDocument(before, "d1")
         before.close()
-        val after = helper.runMigrationsAndValidate(17, true, MIGRATION_16_17)
+        val after = helper.runMigrationsAndValidate(17, listOf(MIGRATION_16_17))
 
         val insert = "INSERT INTO document_due (documentId, kind, dueDate, literal, pageIndex, confidence, state, reminderAt, " +
             "createdAt, updatedAt) VALUES ('d1', 'DUE', '2026-11-01', '1 Nov 2026', 0, 0.8, 'SUGGESTED', NULL, 1, 1)"

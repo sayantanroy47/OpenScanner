@@ -29,8 +29,18 @@ class FlowPdfWriter(
     /**
      * Writes [text] to [out] as a PDF, and returns how many pages it has and the page each of [marks] starts on. The stream is not closed.
      * The marks are placed by the same layout that draws the pages, so an entry is on the page its first line is drawn on.
+     *
+     * [onPage] is told (pages drawn, pages in all) after each page, so a long book can show real progress. [checkCancelled] runs before each
+     * page is drawn and may throw (a coroutine's ensureActive), which stops the drawing; nothing is written to [out] then, because the
+     * document is only written once every page is drawn.
      */
-    fun writeWithMarks(text: CharSequence, out: OutputStream, marks: List<FlowMark>): FlowWritten {
+    fun writeWithMarks(
+        text: CharSequence,
+        out: OutputStream,
+        marks: List<FlowMark>,
+        onPage: (done: Int, total: Int) -> Unit = { _, _ -> },
+        checkCancelled: () -> Unit = {},
+    ): FlowWritten {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = typefaces.regular
             textSize = layout.fontSizePt
@@ -45,10 +55,12 @@ class FlowPdfWriter(
         val document = PdfDocument()
         try {
             pages.forEachIndexed { index, lines ->
+                checkCancelled()
                 val info = PdfDocument.PageInfo.Builder(layout.paper.widthPt, layout.paper.heightPt, index + 1).create()
                 val page = document.startPage(info)
                 drawPage(page.canvas, body, lines)
                 document.finishPage(page)
+                onPage(index + 1, pages.size)
             }
             document.writeTo(out)
         } finally {

@@ -92,6 +92,18 @@ class AutoExportCoordinatorTest {
     }
 
     @Test
+    fun `a document marked sensitive is never sent to the folder by itself`() = runTest {
+        library.documents.value = listOf(finished("a"))
+        coordinator().start(backgroundScope)
+        runCurrent()
+
+        library.documents.value = listOf(finished("a"), finished("s").copy(sensitive = true))
+        runCurrent()
+
+        assertTrue(scheduler.scheduled.isEmpty())
+    }
+
+    @Test
     fun `a document is sent once it is finished, not while it is still processing`() = runTest {
         library.documents.value = listOf(finished("a"))
         coordinator().start(backgroundScope)

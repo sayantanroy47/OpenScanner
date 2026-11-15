@@ -11,11 +11,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,10 +56,13 @@ sealed interface PinMessage {
 
     /** Reset lock was asked for and did not work (the PIN could be read, or the change could not be saved). */
     data object ResetFailed : PinMessage
+
+    /** A PIN change was checked, but the check ran out before the new PIN was saved: the old PIN is asked for again. */
+    data object CheckExpired : PinMessage
 }
 
 /**
- * Counts a wrong-PIN wait down on the wall clock, reporting the message as it goes.
+ * Counts a wrong-PIN wait down on the monotonic clock, reporting the message as it goes.
  *
  * The wait is stored as a deadline, not as a count, so leaving the screen and coming back shows the right time, and a
  * restart does not reset it.
@@ -122,6 +129,9 @@ internal fun PinDots(entered: Int, modifier: Modifier = Modifier) {
  *
  * Each key is 72 dp, well above the 48 dp target floor, and reads its digit to TalkBack as "Digit 4" rather than as a bare
  * numeral.
+ *
+ * [below] is the button that takes the PIN (Next, Save, Confirm). It is part of what is brought into view with the pad: under the
+ * pad as a separate row it sat below the navigation bar, and was found only by scrolling (DT6-A7).
  */
 @Composable
 internal fun PinPad(
@@ -129,8 +139,22 @@ internal fun PinPad(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    below: (@Composable () -> Unit)? = null,
 ) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // The pad is brought into view when it appears. A PIN panel can open at the foot of a long page (App Lock sits last on Privacy and
+    // security), where the pad's last row was under the navigation bar until the page was scrolled by hand (DT5-B7-02).
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) {
+        // Two frames: the pad has been laid out, so the scroll knows where it is.
+        withFrameNanos { }
+        withFrameNanos { }
+        requester.bringIntoView()
+    }
+    Column(
+        modifier.bringIntoViewRequester(requester),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         listOf(listOf('1', '2', '3'), listOf('4', '5', '6'), listOf('7', '8', '9')).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 row.forEach { digit ->
@@ -159,6 +183,7 @@ internal fun PinPad(
                 textStyleLabel = true,
             )
         }
+        below?.invoke()
     }
 }
 
@@ -218,6 +243,7 @@ internal fun PinMessageText(message: PinMessage?, modifier: Modifier = Modifier)
         PinMessage.Unavailable -> stringResource(R.string.os_feature_applock_impl_pin_unavailable)
         PinMessage.Mismatch -> stringResource(R.string.os_feature_applock_impl_pin_mismatch)
         PinMessage.ResetFailed -> stringResource(R.string.os_feature_applock_impl_reset_failed)
+        PinMessage.CheckExpired -> stringResource(R.string.os_feature_applock_impl_check_expired)
     }
     val announce = message !is PinMessage.Waiting
     Text(

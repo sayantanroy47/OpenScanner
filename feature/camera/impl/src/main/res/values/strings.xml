@@ -49,6 +49,11 @@
       PluralsCandidate objects to.
     -->
     <string name="os_feature_camera_impl_cd_tray_thumbnail">Thumbnail for page %1$d</string>
+    <!-- A page kept at the shutter whose crop is still being found behind it; read by TalkBack on the tray's thumbnail. -->
+    <string name="os_feature_camera_impl_page_working">Finishing this page</string>
+    <string name="os_feature_camera_impl_page_unreadable">This picture could not be read. Take it again.</string>
+    <string name="os_feature_camera_impl_page_not_saved">The page\'s crop could not be saved. It keeps the first crop, or take it again.</string>
+    <string name="os_feature_camera_impl_page_not_finished">This page could not be finished. It keeps the first crop, or take it again.</string>
     <string name="os_feature_camera_impl_unavailable">This device has no usable back camera.</string>
     <string name="os_feature_camera_impl_failed">The camera could not start. Close other apps using it and try again.</string>
     <string name="os_feature_camera_impl_permission_title">Camera access</string>
@@ -150,8 +155,9 @@
     <string name="os_feature_camera_impl_textgrab_copy">Copy</string>
     <string name="os_feature_camera_impl_textgrab_share">Share</string>
     <string name="os_feature_camera_impl_textgrab_copied">Copied. Nothing was saved to your library.</string>
-    <string name="os_feature_camera_impl_textgrab_shared">Shared. Nothing was saved to your library.</string>
+    <string name="os_feature_camera_impl_textgrab_shared">Share sheet opened. Nothing was saved to your library.</string>
     <string name="os_feature_camera_impl_textgrab_no_app">Nothing could take the text.</string>
+    <string name="os_feature_camera_impl_textgrab_copy_failed">Could not copy to the clipboard. Select the lines and copy them yourself.</string>
     <string name="os_feature_camera_impl_prompt_businesscard">Fit the whole card in the frame</string>
     <string name="os_feature_camera_impl_prompt_passport">Open to the photo page - keep the two lines of code at the bottom in view</string>
     <string name="os_feature_camera_impl_page_captured">Captured page %1$d</string>
@@ -203,6 +209,7 @@
     <string name="os_feature_camera_impl_history_empty_title">Nothing scanned yet</string>
     <string name="os_feature_camera_impl_history_empty_message">Codes you read in the QR and barcode mode appear here.</string>
     <string name="os_feature_camera_impl_history_row_detail">%1$s - %2$s</string>
+    <string name="os_feature_camera_impl_history_copy_no_password">Password not kept, so this is not copied. Scan the code again to copy it.</string>
     <!-- History entries go to Trash with Undo (Milestone R, R.2). A Trash row is named by when it was read, never by its text. -->
     <string name="os_feature_camera_impl_history_trash_one">Code read %1$s</string>
     <plurals name="os_feature_camera_impl_history_trash_all">
@@ -225,6 +232,11 @@
     <string name="os_feature_camera_impl_two_sides_each">Sheet by sheet</string>
     <string name="os_feature_camera_impl_hands_free">Hands-free</string>
     <string name="os_feature_camera_impl_several">Several documents</string>
+    <string name="os_feature_camera_impl_several_subtitle">Each page you take becomes a document of its own</string>
+    <plurals name="os_feature_camera_impl_several_done">
+        <item quantity="one">%1$d document made</item>
+        <item quantity="other">%1$d documents made, one for each page</item>
+    </plurals>
     <string name="os_feature_camera_impl_prompt_handsfree">Turn the page - it is taken when the picture settles</string>
     <string name="os_feature_camera_impl_now_the_backs">Now the backs</string>
     <string name="os_feature_camera_impl_prompt_duplicate">Same page - skipped. Show the next one.</string>
@@ -299,6 +311,7 @@
     <!-- A1b-016 and A1b-014: what an unexpected failure, or a document that cannot be reopened, says. -->
     <string name="os_feature_camera_impl_save_failed">The scan could not be saved. Try again.</string>
     <string name="os_feature_camera_impl_action_failed">That did not work. Try again.</string>
+    <string name="os_feature_camera_impl_two_sides_not_kept">The two-sided pass was not kept when the app closed, so the rest of the pages are taken as ordinary pages.</string>
     <string name="os_feature_camera_impl_resume_failed">That document could not be opened to add pages. Nothing was changed.</string>
     <!-- A1-018: the chip the viewfinder shows when the picture is too dark and the torch is off. -->
     <string name="os_feature_camera_impl_turn_on_light">Turn on light</string>

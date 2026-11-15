@@ -77,6 +77,25 @@ class ExpertCompressViewModelTest {
     }
 
     @Test
+    fun `an in-place write shows its progress and Stop leaves the file as it was`() {
+        tools.inPlaceGate = kotlinx.coroutines.CompletableDeferred()
+        val model = model()
+
+        model.onAction(ExpertCompressAction.Apply)
+        assertThat(model.state.value.busy).isTrue()
+        assertThat(model.state.value.progressDone).isEqualTo(1)
+        assertThat(model.state.value.progressTotal).isEqualTo(4)
+
+        model.onAction(ExpertCompressAction.Stop)
+
+        assertThat(model.state.value.busy).isFalse()
+        assertThat(model.state.value.applied).isFalse()
+        assertThat(model.state.value.progressTotal).isEqualTo(0)
+        assertThat(model.state.value.errorKey).isEqualTo(REASON_STOPPED)
+        assertThat(tools.inPlaceCalls).isEmpty()
+    }
+
+    @Test
     fun `the title and the original size come from the document`() {
         val model = model()
 

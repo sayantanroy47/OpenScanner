@@ -45,9 +45,39 @@ internal object LineDirection {
         return Pt(dx, dy)
     }
 
-    /** Each of [rects] turned, where needed, to run the way [direction] does rather than against it. */
-    fun aligned(rects: List<OrientedRect>, direction: Pt): List<OrientedRect> =
-        rects.map { if (it.u.x * direction.x + it.u.y * direction.y < 0f) it.reversed() else it }
+    /**
+     * Each of [rects] turned, where needed, to run the way [direction] does rather than against it.
+     *
+     * A box that lies across the page's text (more than 45 degrees from [direction]) is not a line of the page read along its long
+     * side by default (round 4, O1). [Hulls.minAreaRect] makes the longer side the text's direction, so a box only a little taller
+     * than wide - a lone "2", "27", an "x" in a check box, a table cell's single figure - was read sideways and lost. PaddleOCR
+     * reads such a box upright unless it is at least [TALL] times taller than wide, and so does this: a box shorter than that along
+     * its long side is turned to run with the page. A box at least that tall is vertical text (a form's number printed up the
+     * margin, a turned table heading), read from the page's top towards its bottom, as PaddleOCR's anticlockwise turn of a tall
+     * crop reads it.
+     */
+    fun aligned(rects: List<OrientedRect>, direction: Pt): List<OrientedRect> = rects.map { rect ->
+        val along = rect.u.x * direction.x + rect.u.y * direction.y
+        when {
+            kotlin.math.abs(along) >= ACROSS_COS -> if (along < 0f) rect.reversed() else rect
+            rect.length < TALL * rect.height -> {
+                // u becomes the old v (across the long side) and v the old u reversed, so the frame stays right-handed.
+                val turned = OrientedRect(rect.center, rect.v, Pt(-rect.u.x, -rect.u.y), rect.halfHeight, rect.halfLength)
+                if (turned.u.x * direction.x + turned.u.y * direction.y < 0f) turned.reversed() else turned
+            }
+            else -> {
+                // Down the page is the direction turned a quarter clockwise on the screen.
+                val down = rect.u.x * -direction.y + rect.u.y * direction.x
+                if (down < 0f) rect.reversed() else rect
+            }
+        }
+    }
+
+    /** A box whose long side is at least this many times its short side, lying across the page, is vertical text. */
+    const val TALL = 1.5f
+
+    /** cos 45 degrees: a box closer than this to the page's direction runs with it. */
+    private const val ACROSS_COS = 0.70710677f
 
     /**
      * The quarter turn, clockwise on the screen, that the text of a page whose lines run along [direction] sits at: 0 for text

@@ -7,6 +7,7 @@ import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrRegion
 import app.openscanner.engine.ocr.OcrWord
 import app.openscanner.engine.ocr.ReadingOrder
+import app.openscanner.engine.ocr.UnreadScript
 
 /**
  * Detection, recognition and reading order, end to end, on a decoded picture (M1 1.8-02, 1.8-03).
@@ -28,6 +29,11 @@ internal class PaddlePipeline(
     private val recogniser: CtcRecogniser,
     /** Lines whose mean character probability is below this are noise (a texture, a stain) and are dropped. */
     private val minLineConfidence: Float = MIN_LINE_CONFIDENCE,
+    /**
+     * Whether the page is judged for a script the recogniser cannot read ([ScriptCheck], round 4, O2). Measured for the bundled
+     * Latin model only, so a language pack's pipeline keeps what it reads.
+     */
+    private val judgesScript: Boolean = false,
 ) {
     fun recognise(
         image: PixelImage,
@@ -38,21 +44,39 @@ internal class PaddlePipeline(
         // [checkCancelled] throws once the caller has been cancelled; it is asked between the stages, where the work can stop.
         checkCancelled: () -> Unit = {},
     ): OcrPageResult {
-        val found = detector.detect(image)
-        checkCancelled()
-        if (found.isEmpty()) return OcrPageResult.empty(pageId, languageTag, engine, engineVersion)
-
-        // Every line of the page is made to run the same way first; whether that way or its opposite is the right one is then
-        // the recogniser's call (A3-001, round 3).
-        var direction = LineDirection.dominant(found)
-        var rects = LineDirection.aligned(found, direction)
-        var read = recogniser.recognise(image, rects, checkCancelled)
-        turnedRound(image, rects, read, checkCancelled)?.let { (turnedRects, turnedRead) ->
-            direction = Pt(-direction.x, -direction.y)
-            rects = turnedRects
-            read = turnedRead
+        var page = readLines(image, checkCancelled)
+            ?: return OcrPageResult.empty(pageId, languageTag, engine, engineVersion)
+        var evidence = evidenceOf(page)
+        if (judgesScript && ScriptCheck.unreadScript(evidence) != null) {
+            // A Latin page whose turn the sampled lines did not give away reads as nonsense the way it was read; every line is read
+            // the other way round before the page is called unread, and kept that way when it then reads well (FUNSD 83996357 turned
+            // 90 degrees: 0.04 as read, 0.88 turned).
+            checkCancelled()
+            val turned = page.rects.map { it.reversed() }
+            val againRead = recogniser.recognise(image, turned, checkCancelled)
+            val again = PageLines(turned, againRead, Pt(-page.direction.x, -page.direction.y))
+            val againEvidence = evidenceOf(again)
+            // Turned, the lines must read well, not only well enough, and as words: a page of another script read backwards is
+            // still nonsense, and some of it passes for letters (a Cyrillic photo turned round read "od o Gdo eod o od ood").
+            val readsTurned = ScriptCheck.readShare(againEvidence) >= ScriptCheck.TURNED_MIN_READ_SHARE &&
+                ScriptCheck.meanWordLength(againEvidence) >= ScriptCheck.TURNED_MIN_WORD_LENGTH
+            if (readsTurned && ScriptCheck.unreadScript(againEvidence) == null) {
+                page = again
+                evidence = againEvidence
+            }
         }
-        val kept = rects.indices.filter { i -> isText(read[i]) }
+        val rects = page.rects
+        val read = page.read
+        val direction = page.direction
+        if (judgesScript) {
+            // A page in a script the recogniser does not read keeps nothing: what it made of the lines is nonsense, and a page that
+            // says so is better than one whose search, text layer and Text tab hold the nonsense (DT3-S2-05).
+            ScriptCheck.unreadScript(evidence)?.let { script ->
+                return OcrPageResult.empty(pageId, languageTag, engine, engineVersion).copy(unreadScript = UnreadScript(script))
+            }
+        }
+        // On a page that is read, a few lines of another script read as symbols are dropped as well, and the page's own lines stay.
+        val kept = rects.indices.filter { i -> isText(read[i]) && !(judgesScript && ScriptCheck.isJunk(evidence[i])) }
         if (kept.isEmpty()) return OcrPageResult.empty(pageId, languageTag, engine, engineVersion)
 
         // Reading order is decided in one unit on both axes (the page height), so a gutter and a line height are comparable
@@ -82,6 +106,32 @@ internal class PaddlePipeline(
             sharpness = pageSharpness(kept.map { read[it] }),
             textTurn = LineDirection.quarterTurn(direction),
         )
+    }
+
+    private fun evidenceOf(page: PageLines): List<ScriptCheck.Line> = page.rects.indices.map { i ->
+        ScriptCheck.Line(page.read[i].text, page.read[i].confidence, page.rects[i].length, page.rects[i].height)
+    }
+
+    /** Every line the detector found on a page, read, and the way the page's text runs. */
+    internal class PageLines(val rects: List<OrientedRect>, val read: List<RecognisedLine>, val direction: Pt)
+
+    /** Finds and reads every line of [image], turned round when the page's text runs the other way; null when it has no lines. */
+    internal fun readLines(image: PixelImage, checkCancelled: () -> Unit = {}): PageLines? {
+        val found = detector.detect(image)
+        checkCancelled()
+        if (found.isEmpty()) return null
+
+        // Every line of the page is made to run the same way first; whether that way or its opposite is the right one is then
+        // the recogniser's call (A3-001, round 3).
+        var direction = LineDirection.dominant(found)
+        var rects = LineDirection.aligned(found, direction)
+        var read = recogniser.recognise(image, rects, checkCancelled)
+        turnedRound(image, rects, read, checkCancelled)?.let { (turnedRects, turnedRead) ->
+            direction = Pt(-direction.x, -direction.y)
+            rects = turnedRects
+            read = turnedRead
+        }
+        return PageLines(rects, read, direction)
     }
 
     /**
@@ -147,7 +197,8 @@ internal class PaddlePipeline(
         val bottom = (region.bottom * image.height).toInt().coerceIn(top + 1, image.height)
         val crop = image.crop(left, top, right - left, bottom - top)
         val local = recognise(crop, pageId, languageTag, engine, engineVersion, checkCancelled)
-        val result = if (local.isEmpty) {
+        // A part in a script the recogniser does not read stays unread: read as one line, it would be the same nonsense.
+        val result = if (local.isEmpty && local.unreadScript == null) {
             readAsOneLine(crop, pageId, languageTag, engine, engineVersion, checkCancelled)
         } else {
             local
@@ -213,19 +264,30 @@ internal class PaddlePipeline(
         blockIndex: Int,
     ): List<OcrWord> {
         val steps = line.contentSteps.coerceAtLeast(1)
-        val words = ArrayList<OcrWord>()
-        var chars = ArrayList<RecognisedChar>()
+        val groups = ArrayList<List<RecognisedChar>>()
+        var open = ArrayList<RecognisedChar>()
+        for (char in line.chars) {
+            if (char.text == " ") {
+                if (open.isNotEmpty()) groups.add(open)
+                open = ArrayList()
+            } else {
+                open.add(char)
+            }
+        }
+        if (open.isNotEmpty()) groups.add(open)
 
-        fun finish() {
-            if (chars.isEmpty()) return
-            val x0 = (chars.first().firstStep.toFloat() / steps).coerceIn(0f, 1f)
-            val x1 = ((chars.last().lastStep + 1).toFloat() / steps).coerceIn(x0, 1f)
+        // Where each word starts and ends along the line: from the strip's own pixels where they show the spaces, else from the steps.
+        val spans = WordSpan.along(groups.map { it.first().firstStep..it.last().lastStep }, steps, line.ink, line.stepPx)
+        val words = ArrayList<OcrWord>()
+        groups.forEachIndexed { index, chars ->
+            val (x0, x1) = spans[index]
             val corners = listOf(
                 rect.corner(x0 * 2f - 1f, -1f),
                 rect.corner(x1 * 2f - 1f, -1f),
                 rect.corner(x1 * 2f - 1f, 1f),
                 rect.corner(x0 * 2f - 1f, 1f),
-            ).map { Point(it.x / image.width, it.y / image.height) }
+                // A word at the page's edge reaches no further than the page.
+            ).map { Point((it.x / image.width).coerceIn(0f, 1f), (it.y / image.height).coerceIn(0f, 1f)) }
             words.add(
                 OcrWord(
                     text = chars.joinToString("") { it.text },
@@ -236,13 +298,7 @@ internal class PaddlePipeline(
                     alternatives = alternativesOf(chars, line),
                 ),
             )
-            chars = ArrayList()
         }
-
-        for (char in line.chars) {
-            if (char.text == " ") finish() else chars.add(char)
-        }
-        finish()
         return words
     }
 

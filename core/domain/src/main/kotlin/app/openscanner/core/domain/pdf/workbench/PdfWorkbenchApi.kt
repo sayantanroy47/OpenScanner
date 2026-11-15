@@ -28,6 +28,9 @@ sealed interface WorkbenchDestination {
     data class Replace(val documentId: DocumentId) : WorkbenchDestination
 }
 
+/** What Extract images wrote: [saved] images in the ZIP, and [skipped] that could not be decoded (a stencil mask, a picture too large). */
+data class ImagesExtracted(val saved: Int, val skipped: Int = 0)
+
 /** The result of a write: the document it made or replaced, and how many pages it has. */
 data class WorkbenchOutcome(val document: Document, val pageCount: Int)
 
@@ -69,8 +72,11 @@ interface PdfWorkbenchApi {
     /** Writes a new document from [source] with the images of [pages] taken out, every other object kept (FR-PDF-017: remove images). */
     suspend fun removeImages(source: WorkbenchSource, pages: List<Int>, withoutImagesLabel: String): OsResult<WorkbenchOutcome>
 
-    /** Writes the images of [pages] of [source] into a ZIP on [output], each untouched (FR-PDF-017). Returns how many were written. */
-    suspend fun extractImagesZip(source: WorkbenchSource, pages: List<Int>, output: java.io.OutputStream): OsResult<Int>
+    /**
+     * Writes the images of [pages] of [source] into a ZIP on [output] (FR-PDF-017): a JPEG or JPEG 2000 untouched, any other image as a
+     * PNG. Returns how many were written and how many could not be.
+     */
+    suspend fun extractImagesZip(source: WorkbenchSource, pages: List<Int>, output: java.io.OutputStream): OsResult<ImagesExtracted>
 
     /**
      * The newest version kept of [documentId]: after "Replace this document" it is the original the replacement snapshotted, which

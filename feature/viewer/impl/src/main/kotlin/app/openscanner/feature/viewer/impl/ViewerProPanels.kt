@@ -97,6 +97,7 @@ import app.openscanner.feature.viewer.impl.R as ViewerR
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -147,6 +148,9 @@ internal fun ViewerProHost(
     val content = ui.inspection?.activeContent
     // The reflow text and the page usage are read when the tool that shows them opens, not every time a document is opened.
     LaunchedEffect(open) {
+        // The tools' copy of the file is opened while a tool sheet is open, and let go when it closes: nothing keeps a second parse of
+        // the document for a viewer that no tool is used on.
+        if (open == null) tools.toolClosed() else tools.toolOpened()
         when (open) {
             ViewerProTool.REFLOW -> tools.loadReflow()
             ViewerProTool.INSPECTOR -> tools.loadPageUsage()
@@ -338,8 +342,10 @@ private fun ToolSheet(
                         ui = ui,
                         tools = tools,
                         onReadPage = {
-                            state.layoutSize(state.currentPage)?.let { size ->
-                                tools.selectTable(state.currentPage, PdfRect(0f, 0f, size.width, size.height))
+                            val page = state.currentPage
+                            // The whole page, or its content box while trim margins are on: the same region a drag over the drawn page covers.
+                            state.sizes[page]?.let { size ->
+                                tools.selectTable(page, state.cropOf(page) ?: PdfRect(0f, 0f, size.width, size.height))
                             }
                         },
                     )
@@ -480,26 +486,32 @@ private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi, re
             )
             return@Column
         }
+        // The controls do nothing until the text is read and the speech engine is ready, so they are off until then, not on and silent.
+        val ready = speech != null
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (speaking.status) {
                 ReadAloudStatus.SPEAKING -> OsSecondaryButton(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_pause),
                     onClick = { speech?.pause() },
+                    enabled = ready,
                 )
                 ReadAloudStatus.PAUSED -> OsSecondaryButton(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_resume),
                     onClick = { speech?.resume() },
+                    enabled = ready,
                 )
                 else -> OsSecondaryButton(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_play),
                     // The reflow items are one per block, in the same order, so the first visible item is the block the
                     // person is reading. Starting there, not at the top, keeps read aloud where the eye is.
                     onClick = { speech?.play(fromBlock = reflowList.firstVisibleItemIndex) },
+                    enabled = ready,
                 )
             }
             OsSecondaryButton(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_stop),
                 onClick = { speech?.stop() },
+                enabled = ready,
             )
         }
         Row(
@@ -511,6 +523,7 @@ private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi, re
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_speed_value, rate.toString()),
                     selected = speaking.rate == rate,
                     onClick = { speech?.setRate(rate) },
+                    enabled = ready,
                 )
             }
         }
@@ -523,9 +536,15 @@ private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi, re
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_default_voice),
                     selected = speaking.voice == null,
                     onClick = { speech?.setVoice(null) },
+                    enabled = ready,
                 )
                 for (voice in speaking.voices.take(VOICE_CHOICES)) {
-                    OsChip(text = voice, selected = speaking.voice == voice, onClick = { speech?.setVoice(voice) })
+                    OsChip(
+                        text = voice,
+                        selected = speaking.voice == voice,
+                        onClick = { speech?.setVoice(voice) },
+                        enabled = ready,
+                    )
                 }
             }
         }
@@ -571,6 +590,11 @@ private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onReadPag
         when {
             ui.tableReading -> Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_reading),
+                style = BODY_STYLE,
+                color = OsTheme.colors.inkMuted,
+            )
+            ui.tableFailed -> Text(
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_failed),
                 style = BODY_STYLE,
                 color = OsTheme.colors.inkMuted,
             )
@@ -711,8 +735,9 @@ private fun AttachmentsTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onCh
             )
         }
         if (addFailed) {
+            // The picked file could not be read: nothing was changed, so the text does not say that a change failed to save.
             Text(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_failed_edit),
+                text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_attachments_failed),
                 style = BODY_STYLE,
                 color = OsTheme.colors.inkMuted,
             )
@@ -789,10 +814,11 @@ private suspend fun writeTo(resolver: android.content.ContentResolver, uri: Uri,
             val out = resolver.openOutputStream(uri) ?: return@withContext false
             out.use { it.write(make()) }
             true
-        } catch (failed: IOException) {
-            false
-        } catch (refused: SecurityException) {
-            // A provider that refuses the file is a save that did not happen, not a crash of the screen.
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            // A provider that refuses the file, or a writer that fails on the content, is a save that did not happen: the screen says so,
+            // rather than the failure ending the screen (the writer's own errors are not all IOExceptions).
             false
         }
     }
@@ -825,8 +851,8 @@ private fun readAttachment(resolver: android.content.ContentResolver, uri: Uri):
     } catch (refused: SecurityException) {
         PickedFile.Failed
     } catch (memory: OutOfMemoryError) {
-        // The file is too big for the heap to hold beside the rest of the app: the same answer as a file over the limit.
-        PickedFile.TooLarge
+        // The heap could not hold the file beside the rest of the app. That is not a file over the limit, so it is said as a read failure.
+        PickedFile.Failed
     }
 }
 
@@ -1191,11 +1217,16 @@ internal fun selectionOf(state: PdfViewerState, a: Offset, b: Offset): Pair<Int,
     val y1 = ay.coerceIn(top, bottom)
     val x2 = (b.x + state.scroll.x).coerceIn(left, right)
     val y2 = (b.y + state.scroll.y).coerceIn(top, bottom)
+    // A trimmed page is laid out from its content box, so the crop's corner is added back: the table is read from the text of the whole
+    // page, in the page's own points (as the annotations are, A7b-003), not from the corner of the box that is drawn.
+    val crop = state.cropOf(frame.page)
+    val originX = crop?.left ?: 0f
+    val originY = crop?.top ?: 0f
     val rect = PdfRect(
-        left = (min(x1, x2) - left) / scale,
-        top = (min(y1, y2) - top) / scale,
-        right = (maxOf(x1, x2) - left) / scale,
-        bottom = (maxOf(y1, y2) - top) / scale,
+        left = (min(x1, x2) - left) / scale + originX,
+        top = (min(y1, y2) - top) / scale + originY,
+        right = (maxOf(x1, x2) - left) / scale + originX,
+        bottom = (maxOf(y1, y2) - top) / scale + originY,
     )
     return if (rect.isEmpty) null else frame.page to rect
 }

@@ -19,6 +19,7 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
+#include "incremental_save.h"
 #include "jni_text.h"
 #include "text_font.h"
 
@@ -134,6 +135,61 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
         remember_edit_error(e);
     }
     return count;
+}
+
+// True when the document cannot be read until a password is given (R10c-011). An editor of such a file is refused until authenticate
+// accepts one: its strings and streams would otherwise be read and written with the wrong key.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_needsPassword(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    PdfEdit *e = edit_of(handle);
+    if (e == NULL || e->doc == NULL) return JNI_FALSE;
+    int needs = 0;
+    fz_try(e->ctx) {
+        needs = pdf_needs_password(e->ctx, e->doc);
+    }
+    fz_catch(e->ctx) {
+        remember_edit_error(e);
+    }
+    return needs ? JNI_TRUE : JNI_FALSE;
+}
+
+// Tries [password] on the document; true when it opens it. The password is not kept here.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_authenticate(
+    JNIEnv *env, jclass clazz, jlong handle, jstring password) {
+    (void)clazz;
+    PdfEdit *e = edit_of(handle);
+    if (e == NULL || e->doc == NULL) return JNI_FALSE;
+    // Standard UTF-8, as the reader checks it: an AES-256 password is UTF-8.
+    char *text = os_utf8_of(env, password);
+    if (text == NULL) return JNI_FALSE;
+    int accepted = 0;
+    fz_try(e->ctx) {
+        accepted = pdf_authenticate_password(e->ctx, e->doc, text);
+    }
+    fz_catch(e->ctx) {
+        remember_edit_error(e);
+        accepted = 0;
+    }
+    free(text);
+    return accepted ? JNI_TRUE : JNI_FALSE;
+}
+
+// True when the file is encrypted (it has an /Encrypt dictionary), with or without a password to open it. The incremental save keeps
+// the encryption; a caller that writes the file anew must not, so it asks here first.
+JNIEXPORT jboolean JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_encrypted(JNIEnv *env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    PdfEdit *e = edit_of(handle);
+    if (e == NULL || e->doc == NULL) return JNI_FALSE;
+    int encrypted = 0;
+    fz_try(e->ctx) {
+        encrypted = pdf_dict_get(e->ctx, pdf_trailer(e->ctx, e->doc), PDF_NAME(Encrypt)) != NULL;
+    }
+    fz_catch(e->ctx) {
+        remember_edit_error(e);
+    }
+    return encrypted ? JNI_TRUE : JNI_FALSE;
 }
 
 // Makes the shared text font inside the document, once. Pages added with addTextLayer draw their text with it.
@@ -554,6 +610,7 @@ JNIEXPORT jint JNICALL Java_app_openscanner_engine_pdf_mupdf_NativePdfStructure_
     opts.dont_regenerate_id = 1;
     fz_try(e->ctx) {
         pdf_save_document(e->ctx, e->doc, e->path, &opts);
+        os_after_incremental_save(e->ctx, e->doc);
     }
     fz_catch(e->ctx) {
         remember_edit_error(e);
