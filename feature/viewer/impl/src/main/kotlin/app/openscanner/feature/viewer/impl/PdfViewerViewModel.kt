@@ -1589,13 +1589,16 @@ class PdfViewerViewModel(
      */
     private suspend fun themed(request: TileRequest, tile: RenderedTile): Bitmap {
         val theme = mutable.value.theme
-        if (theme == PdfReadingTheme.PAPER) return withContext(dispatchers.default) { bitmapOf(tile) }
+        // Not on the shared CPU dispatcher: on a two-core or Lite phone it runs one job at a time, and the text reader holds it
+        // for a whole page. A tile the engine had already drawn then waited there for seconds before it could be shown, and the
+        // page stayed blank (round 4, FR1). Making the picture is a copy, so it goes on the I/O threads, which are never all taken.
+        if (theme == PdfReadingTheme.PAPER) return withContext(dispatchers.io) { bitmapOf(tile) }
         // The picture boxes and the tile's place are in the whole page's points, so the page is the whole page, not its crop:
         // measured against the crop, a scan could be missed and a picture at the edge clipped.
         val size = mutable.value.sizes[request.page] ?: FALLBACK_SIZE
         val pictures = textOf(request.page)?.images.orEmpty()
         // The tile is drawn once, so its own bytes are recoloured: a copy of a full tile is not made for every one.
-        return withContext(dispatchers.default) {
+        return withContext(dispatchers.io) {
             bitmapOf(ReadingPixels.render(theme, tile, request, size.width, size.height, pictures, inPlace = true))
         }
     }

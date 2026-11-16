@@ -876,6 +876,54 @@ class ContentEditViewModelTest {
             .isEqualTo(R.string.os_feature_viewer_impl_content_edit_error_restore)
     }
 
+    // ------------------------------------------------------------------ zoom
+
+    @Test
+    fun `a zoomed page is drawn again at the pixels the zoom needs`() {
+        val model = model()
+
+        // 200 pt wide: 6 pixels a point is 1200 pixels, well under the cap.
+        model.onAction(ContentEditAction.Sharpen(6f))
+
+        assertThat(model.state.value.page!!.width).isEqualTo(1200)
+        assertThat(model.state.value.page!!.height).isEqualTo(1800)
+    }
+
+    @Test
+    fun `the longest side of a zoomed page is capped, so its memory stays bounded`() {
+        val model = model()
+
+        // 300 pt tall: 20 pixels a point would be 6000 pixels; the cap is 3000, so 10 pixels a point.
+        model.onAction(ContentEditAction.Sharpen(20f))
+
+        assertThat(model.state.value.page!!.height).isEqualTo(3000)
+        assertThat(model.state.value.page!!.width).isEqualTo(2000)
+    }
+
+    @Test
+    fun `a zoom that needs about the pixels the picture has is not drawn again`() {
+        val model = model()
+        val before = model.state.value.page
+
+        // The picture is 2 pixels a point; 2.3 is under the 1.2 step, so the page is kept as it is.
+        model.onAction(ContentEditAction.Sharpen(2.3f))
+
+        assertThat(model.state.value.page).isSameInstanceAs(before)
+    }
+
+    @Test
+    fun `a zoomed page that cannot be drawn keeps the picture that is on the screen`() {
+        val model = model()
+        val before = model.state.value.page
+        // The open document, not the engine: the engine's switch is read when a document is opened.
+        engine.documents.last().drawable = false
+
+        model.onAction(ContentEditAction.Sharpen(8f))
+
+        assertThat(model.state.value.page).isSameInstanceAs(before)
+        assertThat(model.state.value.lines.map { it.text }).containsExactly("Hello", "World", "Empty").inOrder()
+    }
+
     /** A scan whose PDF copy has not been made: it has no file yet, and it is still a scan. */
     private class UncopiedScan : FakeViewerLibrary() {
         override suspend fun document(id: DocumentId): Document = Document(

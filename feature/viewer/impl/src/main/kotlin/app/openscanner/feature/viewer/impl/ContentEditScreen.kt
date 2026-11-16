@@ -41,16 +41,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -58,12 +61,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -76,16 +82,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.R as DesignSystemR
 import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsChip
+import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.OsTextField
+import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsScreen
@@ -93,6 +102,7 @@ import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -248,6 +258,17 @@ private const val BAR_CONTROLS_SHARE = 0.4f
 /** The share of its scrolling part the page may take at most, so the part can always be scrolled from outside the page. */
 private const val PAGE_VIEWPORT_SHARE = 0.85f
 
+/** How long the zoom must stay put before the page is asked for again, sharper: a pinch asks once it has settled, not at each step. */
+private const val SHARPEN_SETTLE_MS = 250L
+
+/** The zoom and pan of the page are kept across a rotation, with the page they are for. */
+private val ContentEditViewSaver: Saver<ContentEditView, Any> = listSaver<ContentEditView, Any>(
+    save = { listOf(it.pageIndex, it.zoom, it.panX, it.panY) },
+    restore = {
+        ContentEditView(pageIndex = it[0] as Int, zoom = it[1] as Float, panX = it[2] as Float, panY = it[3] as Float)
+    },
+)
+
 /**
  * The bar under the page: the kinds of change, the hint and controls of the chosen kind, the messages, Save (which asks first when a
  * redaction is waiting) and Undo of the last save. The upper part scrolls inside [controlsMaxHeight]; Save stays shown under it.
@@ -279,8 +300,10 @@ private fun ContentEditBar(
             ModeChips(mode = state.mode, enabled = !locked, onMode = { onAction(ContentEditAction.SetMode(it)) })
             ContentIntro(stringResource(modeHintRes(state.mode)))
             ModePanel(state = state, enabled = !locked, onAction = onAction, onPickPicture = onPickPicture)
+            // The messages are in the part that scrolls, so only Save and Undo are fixed under it. Outside it, a saved redaction's
+            // hint, count, message and two buttons together left the page a window a few lines tall (round 4).
+            ContentEditMessages(state)
         }
-        ContentEditMessages(state)
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 8.dp)) {
             if (confirming) {
                 // The question takes the place of Save and Undo, so the bar stays short enough for a small screen and large text.
@@ -342,6 +365,7 @@ private fun ContentEditBody(
         maxHeight = pageMaxHeight,
         onTap = { x, y -> onAction(ContentEditAction.Tap(x, y)) },
         onRedact = { left, top, right, bottom -> onAction(ContentEditAction.DrawRedaction(left, top, right, bottom)) },
+        onSharpen = { pixelsPerPoint -> onAction(ContentEditAction.Sharpen(pixelsPerPoint)) },
     )
     AccessibleTargets(state = state, enabled = !locked, onAction = onAction)
     QueueList(state = state, enabled = !locked, onAction = onAction)
@@ -435,13 +459,29 @@ private fun AccessibleTargets(state: ContentEditUiState, enabled: Boolean, onAct
     }
 }
 
-/** The page as drawn, with its text lines and pictures outlined and the chosen ones filled. A tap is reported in page points. */
+/** A page's picture as drawn, with the page it is of: the picture is shown only for the page the overlay is for. */
+private class DrawnPage(val pageIndex: Int, val bitmap: ImageBitmap)
+
+/**
+ * What the page's gestures share: whether two fingers are on the page. A box being drawn or a tap in progress is dropped once a second
+ * finger comes down, so a pinch never leaves a redaction box behind or places a marker.
+ */
+private class ContentEditGesture {
+    var pinching: Boolean = false
+}
+
+/**
+ * The page as drawn, with its text lines and pictures outlined and the chosen ones filled. A tap is reported in page points. Two fingers
+ * zoom the page about their middle and pan it, within its bounds; one finger is left to the mode, a tap places and a drag draws a box,
+ * so one finger never pans. Zoom buttons sit above the page, where they cover nothing.
+ */
 @Composable
 private fun PageCanvas(
     state: ContentEditUiState,
     maxHeight: Dp,
     onTap: (Float, Float) -> Unit,
     onRedact: (Float, Float, Float, Float) -> Unit,
+    onSharpen: (Float) -> Unit,
 ) {
     val pageWidth = state.pageWidthPt
     val pageHeight = state.pageHeightPt
@@ -449,18 +489,27 @@ private fun PageCanvas(
     val tile: RenderedTile? = state.page
     // The page is made off the composition: a full page is a large bitmap, and making it while composing stalls the screen.
     // The value is read once per composition, not through a delegate: the dispose below must recycle the bitmap it was made for.
-    val drawn: Pair<RenderedTile, ImageBitmap>? = produceState<Pair<RenderedTile, ImageBitmap>?>(initialValue = null, tile) {
-        value = tile?.let { it to withContext(Dispatchers.Default) { it.toImageBitmap() } }
+    val drawn: DrawnPage? = produceState<DrawnPage?>(initialValue = null, tile) {
+        value = tile?.let { DrawnPage(state.pageIndex, withContext(Dispatchers.Default) { it.toImageBitmap() }) }
     }.value
     // The picture is shown only for the page the overlay is for. While the next page is made, the old picture would otherwise sit under
-    // the new page's lines and pictures.
-    val bitmap: ImageBitmap? = drawn?.takeIf { it.first === tile }?.second
+    // the new page's lines and pictures. A sharper picture of the same page replaces the old one only once it is made, so the page does
+    // not go blank while the zoom waits for it.
+    val bitmap: ImageBitmap? = drawn?.takeIf { it.pageIndex == state.pageIndex }?.bitmap
     // The pixels of a page that is left are held by its bitmap, so that bitmap is recycled rather than left to the collector.
     DisposableEffect(drawn) {
-        onDispose { drawn?.second?.asAndroidBitmap()?.recycle() }
+        onDispose { drawn?.bitmap?.asAndroidBitmap()?.recycle() }
     }
-    var widthPx by remember { mutableIntStateOf(0) }
-    // The box being dragged in redact mode, in pixels of the page picture; null when no drag is under way (A4b-014).
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    // The zoom and pan of the page, kept across a rotation; a view kept for another page is the fitted one. The box is clamped to the page.
+    var saved by rememberSaveable(stateSaver = ContentEditViewSaver) { mutableStateOf(ContentEditView()) }
+    val boxWidth = boxSize.width.toFloat()
+    val boxHeight = boxSize.height.toFloat()
+    val view = saved.forPage(state.pageIndex).clampedTo(boxWidth, boxHeight)
+    // The gestures are started once per page size, so they read the view as it is now through this, not as it was then.
+    val latestView by rememberUpdatedState(view)
+    val gesture = remember { ContentEditGesture() }
+    // The box being dragged in redact mode, in screen pixels of the box; null when no drag is under way (A4b-014).
     var dragStart by remember { mutableStateOf<Offset?>(null) }
     var dragNow by remember { mutableStateOf<Offset?>(null) }
     val accent = OsTheme.colors.accent
@@ -473,89 +522,209 @@ private fun PageCanvas(
     LaunchedEffect(state.placeX, state.placeY, state.selectedLine, state.selectedImage, maxHeight) {
         if (chosen) inSight.bringIntoView()
     }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
-            .heightIn(max = maxHeight)
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .aspectRatio(pageWidth / pageHeight)
-            .bringIntoViewRequester(inSight)
-            .onSizeChanged { widthPx = it.width }
-            .pointerInput(pageWidth, pageHeight) {
-                detectTapGestures { offset ->
-                    val scale = widthPx.toFloat() / pageWidth
-                    if (scale > 0f) onTap(offset.x / scale, offset.y / scale)
-                }
-            }
-            .then(
-                if (state.mode == ContentEditMode.REDACT) {
-                    Modifier.pointerInput(pageWidth, pageHeight) {
-                        awaitEachGesture {
-                            // The box starts where the finger went down, not where the drag was recognised past the touch slop: the
-                            // box used to begin a few points late, and the letters the finger started on stayed (DT5-A5-02).
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var started: PointerInputChange?
-                            do {
-                                started = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                            } while (started != null && !started.isConsumed)
-                            if (started == null) return@awaitEachGesture
-                            dragStart = down.position
-                            dragNow = started.position
-                            // The box being drawn is cleared however the drag ends, also when a change of mode cancels it.
-                            try {
-                                val ended = drag(started.id) { change ->
-                                    change.consume()
-                                    dragNow = change.position
+    // A zoomed page drawn at the fitted size is a blur, so once the zoom passes CONTENT_EDIT_SHARP_ZOOM the page is asked for again at the
+    // pixels the zoom needs. The wait lets a pinch settle, so a pinch asks once rather than at each of its steps.
+    val fitted = contentEditFitScale(boxWidth, pageWidth)
+    LaunchedEffect(state.pageIndex, tile, view.zoom, boxWidth) {
+        if (view.zoom >= CONTENT_EDIT_SHARP_ZOOM && fitted > 0f) {
+            delay(SHARPEN_SETTLE_MS)
+            onSharpen(fitted * view.zoom)
+        }
+    }
+    val zoomBy: (Float) -> Unit = { factor ->
+        saved = latestView.zoomedAboutCentre(factor, boxWidth, boxHeight, contentEditFitScale(boxWidth, pageWidth))
+    }
+    Column(Modifier.fillMaxWidth()) {
+        ZoomRow(
+            zoom = view.zoom,
+            onZoomOut = { zoomBy(1f / CONTENT_EDIT_ZOOM_STEP) },
+            onZoomIn = { zoomBy(CONTENT_EDIT_ZOOM_STEP) },
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp)
+                .heightIn(max = maxHeight)
+                .wrapContentWidth(Alignment.CenterHorizontally)
+                .aspectRatio(pageWidth / pageHeight)
+                .bringIntoViewRequester(inSight)
+                .onSizeChanged { boxSize = it }
+                // The page is cut at its box, so a zoomed page does not spill over the screen beside it.
+                .clipToBounds()
+                // Two fingers zoom about their middle and pan. A single finger is not read here, so a tap or a drawn box is left to the
+                // mode, and a single finger still scrolls the page's part in the modes that do not draw.
+                .pointerInput(pageWidth, pageHeight) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        gesture.pinching = false
+                        var current = latestView
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.size >= 2) {
+                                if (!gesture.pinching) {
+                                    gesture.pinching = true
+                                    dragStart = null
+                                    dragNow = null
                                 }
-                                val start = dragStart
-                                val end = dragNow
-                                val scale = widthPx.toFloat() / pageWidth
-                                if (ended && start != null && end != null && scale > 0f) {
-                                    onRedact(
-                                        minOf(start.x, end.x) / scale,
-                                        minOf(start.y, end.y) / scale,
-                                        maxOf(start.x, end.x) / scale,
-                                        maxOf(start.y, end.y) / scale,
+                                val fit = contentEditFitScale(boxSize.width.toFloat(), pageWidth)
+                                if (fit > 0f) {
+                                    val first = pressed[0]
+                                    val second = pressed[1]
+                                    val step = contentEditPinchStep(
+                                        previousA = first.previousPosition,
+                                        previousB = second.previousPosition,
+                                        nowA = first.position,
+                                        nowB = second.position,
                                     )
+                                    current = current.pinched(
+                                        factor = step.factor,
+                                        from = step.from,
+                                        to = step.to,
+                                        boxWidthPx = boxSize.width.toFloat(),
+                                        boxHeightPx = boxSize.height.toFloat(),
+                                        fitScale = fit,
+                                    )
+                                    saved = current
                                 }
-                            } finally {
-                                dragStart = null
-                                dragNow = null
+                                pressed.forEach { if (it.positionChanged()) it.consume() }
                             }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
+                .pointerInput(pageWidth, pageHeight) {
+                    detectTapGestures { offset ->
+                        val fit = contentEditFitScale(boxSize.width.toFloat(), pageWidth)
+                        // The tap that ends a pinch is no tap: a second finger was down.
+                        if (fit > 0f && !gesture.pinching) {
+                            val page = latestView.toPage(offset.x, offset.y, fit)
+                            onTap(page.x, page.y)
                         }
                     }
-                } else {
-                    Modifier
-                },
-            ),
-    ) {
-        if (bitmap != null) {
-            Image(bitmap = bitmap, contentDescription = description, modifier = Modifier.fillMaxSize())
-        }
-        Canvas(Modifier.fillMaxSize()) {
-            drawPageOverlay(state = state, accent = accent, ink = ink, pageWidthPt = pageWidth, dragStart = dragStart, dragNow = dragNow)
+                }
+                .then(
+                    if (state.mode == ContentEditMode.REDACT) {
+                        Modifier.pointerInput(pageWidth, pageHeight) {
+                            awaitEachGesture {
+                                // The box starts where the finger went down, not where the drag was recognised past the touch slop: the
+                                // box used to begin a few points late, and the letters the finger started on stayed (DT5-A5-02).
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var started: PointerInputChange?
+                                do {
+                                    started = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                                } while (started != null && !started.isConsumed)
+                                if (started == null || gesture.pinching) return@awaitEachGesture
+                                dragStart = down.position
+                                dragNow = started.position
+                                // The box being drawn is cleared however the drag ends, also when a change of mode cancels it.
+                                try {
+                                    val ended = drag(started.id) { change ->
+                                        change.consume()
+                                        if (!gesture.pinching) dragNow = change.position
+                                    }
+                                    val start = dragStart
+                                    val end = dragNow
+                                    val fit = contentEditFitScale(boxSize.width.toFloat(), pageWidth)
+                                    if (ended && !gesture.pinching && start != null && end != null && fit > 0f) {
+                                        // The corners are mapped through the zoom and pan the page is shown at, so the box is over the
+                                        // words the person sees under the finger.
+                                        val a = latestView.toPage(start.x, start.y, fit)
+                                        val b = latestView.toPage(end.x, end.y, fit)
+                                        onRedact(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y))
+                                    }
+                                } finally {
+                                    dragStart = null
+                                    dragNow = null
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = description,
+                    // The picture is drawn at the zoom and pan the page is shown at; drawPageOverlay puts the outlines at the same places.
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = view.zoom
+                        scaleY = view.zoom
+                        translationX = view.panX
+                        translationY = view.panY
+                        transformOrigin = TransformOrigin(0f, 0f)
+                    },
+                )
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                drawPageOverlay(
+                    state = state,
+                    accent = accent,
+                    ink = ink,
+                    pageWidthPt = pageWidth,
+                    view = view,
+                    dragStart = dragStart,
+                    dragNow = dragNow,
+                )
+            }
         }
     }
 }
 
+/**
+ * The zoom buttons, above the page where they cover no marker and no control. The percentage tells the person how far the page is zoomed;
+ * the minus button returns it to fitted at 100 %. Each button is 48 dp; a button at its limit is disabled.
+ */
+@Composable
+private fun ZoomRow(zoom: Float, onZoomOut: () -> Unit, onZoomIn: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.os_feature_viewer_impl_zoom, (zoom * 100f).roundToInt()),
+            style = MaterialTheme.typography.bodySmall,
+            color = OsTheme.colors.inkMuted,
+        )
+        OsIconButton(
+            icon = OsIcons.Remove,
+            contentDescription = stringResource(R.string.os_feature_viewer_impl_content_edit_zoom_out),
+            onClick = onZoomOut,
+            enabled = zoom > CONTENT_EDIT_MIN_ZOOM,
+        )
+        OsIconButton(
+            icon = OsIcons.Add,
+            contentDescription = stringResource(R.string.os_feature_viewer_impl_content_edit_zoom_in),
+            onClick = onZoomIn,
+            enabled = zoom < CONTENT_EDIT_MAX_ZOOM,
+        )
+    }
+}
+
+/**
+ * The overlay in page points, put on the page at its zoom and pan: a redaction is the black box it will leave, the lines and pictures
+ * are outlined, and the chosen ones and the marker are filled or drawn. Strokes keep their width at every zoom.
+ */
 private fun DrawScope.drawPageOverlay(
     state: ContentEditUiState,
     accent: Color,
     ink: Color,
     pageWidthPt: Float,
+    view: ContentEditView,
     dragStart: Offset?,
     dragNow: Offset?,
 ) {
-    val scale = size.width / pageWidthPt
+    val fit = contentEditFitScale(size.width, pageWidthPt)
     val strokeWidth = 1.dp.toPx()
     // A redaction is drawn as the black box it will leave, so the person sees what goes before they save (A4b-014).
     state.queued.forEach { edit ->
         if (edit is PendingEdit.Redact && edit.pageIndex == state.pageIndex) {
             drawRect(
                 color = Color.Black,
-                topLeft = Offset(edit.left * scale, edit.top * scale),
-                size = Size((edit.right - edit.left) * scale, (edit.bottom - edit.top) * scale),
+                topLeft = view.toScreen(edit.left, edit.top, fit),
+                size = Size(view.length(edit.right - edit.left, fit), view.length(edit.bottom - edit.top, fit)),
             )
         }
     }
@@ -569,8 +738,8 @@ private fun DrawScope.drawPageOverlay(
         )
     }
     state.lines.forEachIndexed { index, line ->
-        val topLeft = Offset(line.left * scale, line.top * scale)
-        val box = Size((line.right - line.left) * scale, (line.bottom - line.top) * scale)
+        val topLeft = view.toScreen(line.left, line.top, fit)
+        val box = Size(view.length(line.right - line.left, fit), view.length(line.bottom - line.top, fit))
         if (index == state.selectedLine) {
             drawRect(color = accent.copy(alpha = 0.22f), topLeft = topLeft, size = box)
             drawRect(color = accent, topLeft = topLeft, size = box, style = Stroke(width = 2.dp.toPx()))
@@ -579,8 +748,8 @@ private fun DrawScope.drawPageOverlay(
         }
     }
     state.images.forEach { image ->
-        val topLeft = Offset(image.leftPt * scale, image.topPt * scale)
-        val box = Size(image.displayWidthPt * scale, image.displayHeightPt * scale)
+        val topLeft = view.toScreen(image.leftPt, image.topPt, fit)
+        val box = Size(view.length(image.displayWidthPt, fit), view.length(image.displayHeightPt, fit))
         if (image.resourceName == state.selectedImage) {
             drawRect(color = accent.copy(alpha = 0.22f), topLeft = topLeft, size = box)
             drawRect(color = accent, topLeft = topLeft, size = box, style = Stroke(width = 2.dp.toPx()))
@@ -591,7 +760,7 @@ private fun DrawScope.drawPageOverlay(
     val x = state.placeX
     val y = state.placeY
     if (x != null && y != null) {
-        drawCircle(color = accent, radius = 6.dp.toPx(), center = Offset(x * scale, y * scale))
+        drawCircle(color = accent, radius = 6.dp.toPx(), center = view.toScreen(x, y, fit))
     }
 }
 

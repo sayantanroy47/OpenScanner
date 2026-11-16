@@ -44,6 +44,11 @@ data class AnnotateUi(
     val listOpen: Boolean = false,
     /** Every annotation in the document, while the list is open. */
     val listed: List<PdfAnnotation> = emptyList(),
+    /**
+     * The link annotations on the pages in view and one page either side, outlined while annotate mode is on, so a link can be seen and
+     * found again (FR-ANN-013). Reading mode draws none: a link is tapped there.
+     */
+    val links: List<LinkArea> = emptyList(),
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     /** True when there are changes the file does not have yet. */
@@ -88,6 +93,9 @@ data class AnnotateWork(val kind: AnnotateWorkKind, val done: Int, val total: In
 
 /** Where a voice comment will be pinned: the page and the point the person tapped (FR-ANN-010). */
 data class VoicePlacement(val page: Int, val point: PdfPoint)
+
+/** A link annotation as the annotate layer outlines it: its object number [id], on [page], with its box in page points (FR-ANN-013). */
+data class LinkArea(val page: Int, val id: Int, val rect: PdfRect)
 
 /** A gesture in progress, on [page], in page points. */
 sealed interface AnnotateDraft {
@@ -193,6 +201,12 @@ sealed interface AnnotateAction {
 
     /** Links the plain web addresses written on [page] (FR-ANN-013). */
     data class AutoLink(val page: Int) : AnnotateAction
+
+    /**
+     * The pages the viewer lays out now, from [first] to [last]. The session reads the links of these pages and of one page either side,
+     * so the annotate layer can outline them without reading every page of a long document (FR-ANN-013).
+     */
+    data class PagesInView(val first: Int, val last: Int) : AnnotateAction
 
     /** Removes every annotation in the document, as one undoable step (FR-ANN-012). Stamps whose picture is not in memory stay. */
     data object RemoveAll : AnnotateAction

@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Annotate mode for one open PDF (M3 3.3, FR-ANN-001 to FR-ANN-006).
@@ -89,6 +90,12 @@ internal class AnnotateSession(
      * document's own. The pages read stay until then, so a keep or an export of the document reads memory, not the file, for them.
      */
     private val pages = HashMap<Int, List<PdfAnnotation>>()
+
+    /**
+     * The pages whose links the state lists: the pages in view and one page either side, as the viewer last reported them. Until it
+     * reports, the first pages are read. Only the queue touches it.
+     */
+    private var linkPages: IntRange = 0 until min(pageCount, LINK_PAGES_AT_START)
 
     /** The characters of each page, read once for text markup. Only the queue touches it; bounded as [pages] is. */
     private val characters = boundedCache<Int, PdfTextQuads>(PAGE_CACHE)
@@ -176,6 +183,7 @@ internal class AnnotateSession(
             }
             is AnnotateAction.SetCommentSort -> mutable.update { it.copy(commentSort = action.sort) }
             is AnnotateAction.AutoLink -> send { autoLink(action.page) }
+            is AnnotateAction.PagesInView -> send { pagesInView(action.first, action.last) }
             AnnotateAction.RemoveAll -> send { removeAll() }
             AnnotateAction.FlattenAll -> send { flattenAll() }
             is AnnotateAction.Import -> send { importAll(action.annotations) }
@@ -275,6 +283,8 @@ internal class AnnotateSession(
     private suspend fun activate(on: Boolean) {
         if (on) {
             mutable.update { it.copy(active = true, message = null) }
+            // The links are outlined from the start, so they are read now; the viewer then reports the pages in view (FR-ANN-013).
+            publishLinks()
             return
         }
         // A save that failed keeps the person in annotate mode, so the changes are not left unsaved behind the closed toolbar.
@@ -288,6 +298,7 @@ internal class AnnotateSession(
                 selection = null,
                 listOpen = false,
                 listed = emptyList(),
+                links = emptyList(),
             )
         }
         stroke = null
@@ -762,7 +773,7 @@ internal class AnnotateSession(
             return
         }
         history.record(AnnotateEdit(raw.page, before = raw, after = added, live = newSlot(added.id), rawEdit = rawEdit))
-        afterWrite(raw.page, selection = null)
+        afterWrite(raw.page, selection = null, touchesLinks = false)
     }
 
     /**
@@ -921,7 +932,7 @@ internal class AnnotateSession(
     private suspend fun addAnnotation(annotation: PdfAnnotation): PdfAnnotation? {
         val written = writeNew(annotation) ?: return null
         history.record(AnnotateEdit(annotation.page, before = null, after = written, live = newSlot(written.id)))
-        afterWrite(annotation.page, selection = null, keepSettling = true)
+        afterWrite(annotation.page, selection = null, keepSettling = true, touchesLinks = annotation.kind == AnnotationKind.LINK)
         return written
     }
 
@@ -941,6 +952,13 @@ internal class AnnotateSession(
     private fun pagesOf(edit: AnnotateEdit): List<Int> =
         if (edit.members.isEmpty()) listOf(edit.page) else edit.members.map { it.page }.distinct()
 
+    /**
+     * Whether a step changed a link: the annotation it was before or after it is a link, or a change of its batch is (FR-ANN-013). A
+     * step that changes no link does not read the links again, so a pen stroke reads nothing for them.
+     */
+    private fun linkChanged(edit: AnnotateEdit): Boolean =
+        edit.before?.kind == AnnotationKind.LINK || edit.after?.kind == AnnotationKind.LINK || edit.members.any { linkChanged(it) }
+
     /** Replaces the stored state of an annotation, and records the change so it can be undone. */
     private suspend fun replace(before: PdfAnnotation, after: PdfAnnotation) {
         val applied = try {
@@ -954,7 +972,7 @@ internal class AnnotateSession(
             return
         }
         history.record(AnnotateEdit(before.page, before = before, after = after, live = slotOf(before)))
-        afterWrite(before.page, selection = after)
+        afterWrite(before.page, selection = after, touchesLinks = before.kind == AnnotationKind.LINK || after.kind == AnnotationKind.LINK)
     }
 
     /** Applies [transform] to the selected annotation, as one recorded change. */
@@ -976,7 +994,7 @@ internal class AnnotateSession(
         setNumber(slot, 0)
         erased += AnnotateEdit(page, before = hit, after = null, live = slot)
         val selection = mutable.value.selection
-        afterWrite(page, selection = if (selection?.id == hit.id) null else selection)
+        afterWrite(page, selection = if (selection?.id == hit.id) null else selection, touchesLinks = hit.kind == AnnotationKind.LINK)
     }
 
     /**
@@ -1014,7 +1032,7 @@ internal class AnnotateSession(
         }
         setNumber(slot, 0)
         history.record(AnnotateEdit(selected.page, before = selected, after = null, live = slot))
-        afterWrite(selected.page, selection = null)
+        afterWrite(selected.page, selection = null, touchesLinks = selected.kind == AnnotationKind.LINK)
     }
 
     private suspend fun confirmText() {
@@ -1271,6 +1289,8 @@ internal class AnnotateSession(
             )
         }
         if (mutable.value.listOpen) refreshList()
+        // Flatten leaves the links in the file (they are not baked into the page), so they are read again from the document.
+        publishLinks()
     }
 
     /**
@@ -1411,7 +1431,7 @@ internal class AnnotateSession(
         }
         history.undone()
         mutable.update { it.copy(settling = null) }
-        for (page in pagesOf(edit)) afterWrite(page, selection = null)
+        for (page in pagesOf(edit)) afterWrite(page, selection = null, touchesLinks = linkChanged(edit))
     }
 
     private suspend fun redo() {
@@ -1427,7 +1447,7 @@ internal class AnnotateSession(
         }
         history.redone()
         mutable.update { it.copy(settling = null) }
-        for (page in pagesOf(edit)) afterWrite(page, selection = null)
+        for (page in pagesOf(edit)) afterWrite(page, selection = null, touchesLinks = linkChanged(edit))
     }
 
     /** Undoes one step: a batch undoes its changes last first; a single change is written back. False when the document refused one. */
@@ -1458,7 +1478,8 @@ internal class AnnotateSession(
     private suspend fun recordBatch(members: List<AnnotateEdit>) {
         if (members.isEmpty()) return
         history.record(AnnotateEdit(members.first().page, before = null, after = null, live = LiveNumber(0), members = members))
-        for (page in members.map { it.page }.distinct()) afterWrite(page, selection = null)
+        val linked = members.any { linkChanged(it) }
+        for (page in members.map { it.page }.distinct()) afterWrite(page, selection = null, touchesLinks = linked)
     }
 
     /**
@@ -1528,8 +1549,11 @@ internal class AnnotateSession(
         }
     }
 
-    /** After a write to [page]: the page is read again, and the undo state and the unsaved flag follow the change. */
-    private suspend fun afterWrite(page: Int, selection: PdfAnnotation?, keepSettling: Boolean = false) {
+    /**
+     * After a write to [page]: the page is read again, and the undo state and the unsaved flag follow the change. [touchesLinks] says
+     * whether the write changed a link, so the links are listed again; a write that changed none reads none of them.
+     */
+    private suspend fun afterWrite(page: Int, selection: PdfAnnotation?, keepSettling: Boolean = false, touchesLinks: Boolean) {
         pages.remove(page)
         onPageWritten(page)
         mutable.update {
@@ -1544,6 +1568,31 @@ internal class AnnotateSession(
             )
         }
         if (mutable.value.listOpen) refreshPage(page)
+        if (touchesLinks) publishLinks()
+    }
+
+    /**
+     * Puts the links of the pages in [linkPages] into the state (FR-ANN-013). The pages come from the page cache, so only a page a change
+     * dropped from it is read again; a page not changed is taken from memory.
+     */
+    private suspend fun publishLinks() {
+        val areas = ArrayList<LinkArea>()
+        for (page in linkPages) {
+            for (annotation in annotationsOf(page)) {
+                if (annotation.kind == AnnotationKind.LINK) areas += LinkArea(page, annotation.id, annotation.rect)
+            }
+        }
+        mutable.update { it.copy(links = areas) }
+    }
+
+    /**
+     * The viewer reports the pages it lays out, from [first] to [last]: their links are listed, with one page either side, so an outline
+     * is there when a page scrolls in (FR-ANN-013). The links are read now when annotate mode is on.
+     */
+    private suspend fun pagesInView(first: Int, last: Int) {
+        if (first > last) return
+        linkPages = max(0, first - LINK_MARGIN_PAGES)..min(pageCount - 1, last + LINK_MARGIN_PAGES)
+        if (mutable.value.active) publishLinks()
     }
 
     private fun refuse() {
@@ -1595,6 +1644,12 @@ internal class AnnotateSession(
 
         /** How many pages' annotations and text are kept for the page being worked on and the ones next to it. */
         private const val PAGE_CACHE = 64
+
+        /** How many pages from the start have their links read until the viewer reports the pages in view (FR-ANN-013). */
+        private const val LINK_PAGES_AT_START = 8
+
+        /** How many pages either side of the pages in view have their links read, so an outline is there as a page scrolls in. */
+        private const val LINK_MARGIN_PAGES = 1
 
         /** How long the person must pause after a change before the unsaved annotations are kept (A7b-014). */
         private const val KEEP_DELAY_MS = 1_500L

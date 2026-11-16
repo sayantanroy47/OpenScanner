@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +80,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.osSkeleton
 import app.openscanner.core.designsystem.glass.GlassState
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
@@ -563,6 +567,7 @@ fun PdfViewerContent(
                 glass = glass,
                 modifier = Modifier.fillMaxSize(),
             )
+            PageWaitingSigns(state = state, images = images, modifier = Modifier.fillMaxSize())
             PageTextNodes(state = state, modifier = Modifier.fillMaxSize())
             // The signature layers sit over the pages and under the chrome. They are suspended while annotate mode owns the pages, so
             // the two never draw or take touches at the same time (placement and annotation are exclusive).
@@ -862,6 +867,64 @@ private fun PagesCanvas(
             }
         }
     }
+}
+
+/**
+ * A quiet sign on each page on screen that has no picture yet (R4 FR1): the design system's skeleton over the part of the page that is
+ * in view, so a page still being drawn does not look like an empty one. It comes [PageWaiting.SIGN_DELAY_MILLIS] after the page is
+ * first seen without a picture, so a page that draws at once never flashes it, and it goes as soon as any picture of the page arrives.
+ * The skeleton's sweep is off under reduce motion and the wash stays. It says nothing to TalkBack: the page's own node says which page
+ * it is, and a sign per page would be announced on every scroll.
+ */
+@Composable
+private fun PageWaitingSigns(state: PdfViewerState, images: Map<TileKey, Bitmap>, modifier: Modifier = Modifier) {
+    val layout = state.layout ?: return
+    val scroll = state.scroll
+    val density = LocalDensity.current
+    val drawn = remember(images) { PageWaiting.pagesWithPicture(images.keys) }
+    val frames = layout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
+    Box(modifier = modifier) {
+        for (frame in frames) {
+            if (frame.page in drawn) continue
+            // Keyed by page, so a page keeps its own delay while it scrolls and starts a new one only when it comes back into view.
+            key(frame.page) {
+                var due by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    delay(PageWaiting.SIGN_DELAY_MILLIS)
+                    due = true
+                }
+                if (due) {
+                    // Only the part of the page in view: a page zoomed far in is many screens across.
+                    val left = maxOf(frame.left - scroll.x, 0f)
+                    val top = maxOf(frame.top - scroll.y, 0f)
+                    val right = minOf(frame.left + frame.width - scroll.x, state.viewportWidth)
+                    val bottom = minOf(frame.top + frame.height - scroll.y, state.viewportHeight)
+                    if (right > left && bottom > top) {
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                                .size(with(density) { DpSize((right - left).toDp(), (bottom - top).toDp()) })
+                                .testTag(PageWaiting.SIGN_TAG),
+                        ) {
+                            Box(Modifier.matchParentSize().osSkeleton(RectangleShape))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The rule for the waiting sign on a page (R4 FR1). */
+internal object PageWaiting {
+    /** How long a page is shown without a picture before the sign comes: a page drawn sooner never shows it. */
+    const val SIGN_DELAY_MILLIS: Long = 300L
+
+    /** The test tag of a page's waiting sign. */
+    const val SIGN_TAG: String = "viewer_page_waiting"
+
+    /** The pages that have a picture of any sharpness: a page with even its coarse preview is drawn, not waiting. */
+    fun pagesWithPicture(keys: Collection<TileKey>): Set<Int> = keys.mapTo(HashSet()) { it.page }
 }
 
 /** The words for an outside file that did not join the library (A7b-018). */

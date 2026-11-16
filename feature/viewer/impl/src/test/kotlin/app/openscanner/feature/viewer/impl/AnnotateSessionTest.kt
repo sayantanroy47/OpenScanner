@@ -39,6 +39,9 @@ class AnnotateSessionTest {
         var saves = 0
         var failSave = false
 
+        /** Every page read with [annotations], in the order the reads were made: a read is what a change must not repeat needlessly. */
+        val readPages = mutableListOf<Int>()
+
         /** The add call (counted from zero) that is refused once, and the calls made so far. */
         var refuseAddAt: Int? = null
 
@@ -50,7 +53,10 @@ class AnnotateSessionTest {
 
         fun on(page: Int): List<PdfAnnotation> = pages[page].orEmpty()
 
-        override suspend fun annotations(page: Int): List<PdfAnnotation> = on(page).toList()
+        override suspend fun annotations(page: Int): List<PdfAnnotation> {
+            readPages += page
+            return on(page).toList()
+        }
 
         override suspend fun add(annotation: PdfAnnotation): PdfAnnotation {
             val call = addCalls++
@@ -1828,5 +1834,116 @@ class AnnotateSessionTest {
         assertThat(becomesScroll(androidx.compose.ui.input.pointer.PointerType.Stylus, 2)).isFalse()
         assertThat(isPen(androidx.compose.ui.input.pointer.PointerType.Stylus)).isTrue()
         assertThat(isPen(androidx.compose.ui.input.pointer.PointerType.Mouse)).isFalse()
+    }
+
+    /** A link as the document holds it: [id] on [page], over the box from (10, 10) to (90, 40) unless another box is given. */
+    private fun link(page: Int, id: Int, rect: PdfRect = PdfRect(10f, 10f, 90f, 40f)): PdfAnnotation =
+        PdfAnnotation(id = id, page = page, kind = AnnotationKind.LINK, rect = rect, linkUri = "https://example.org")
+
+    @Test
+    fun a_link_added_in_annotate_mode_is_listed_with_its_box_until_it_is_deleted() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.LINK)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(90f, 40f))
+        // The box is drawn on the queue, so it must be there before the address is typed into it.
+        runCurrent()
+        h.session.onAction(AnnotateAction.TextChanged("https://example.org"))
+        h.session.onAction(AnnotateAction.ConfirmText)
+        runCurrent()
+        val added = h.document.on(0).single()
+        assertThat(h.session.state.value.links).containsExactly(LinkArea(0, added.id, PdfRect(10f, 10f, 90f, 40f)))
+        h.session.onAction(AnnotateAction.Select(0, added.id))
+        h.session.onAction(AnnotateAction.DeleteSelection)
+        runCurrent()
+        assertThat(h.session.state.value.links).isEmpty()
+    }
+
+    @Test
+    fun undoing_the_added_link_takes_its_outline_away_and_redo_brings_it_back() = runTest {
+        val h = harness()
+        h.session.on()
+        h.session.tool(AnnotateTool.LINK)
+        h.session.stroke(0, PdfPoint(10f, 10f), PdfPoint(90f, 40f))
+        // The box is drawn on the queue, so it must be there before the address is typed into it.
+        runCurrent()
+        h.session.onAction(AnnotateAction.TextChanged("https://example.org"))
+        h.session.onAction(AnnotateAction.ConfirmText)
+        runCurrent()
+        h.session.onAction(AnnotateAction.Undo)
+        runCurrent()
+        assertThat(h.session.state.value.links).isEmpty()
+        h.session.onAction(AnnotateAction.Redo)
+        runCurrent()
+        val redone = h.document.on(0).single()
+        assertThat(h.session.state.value.links).containsExactly(LinkArea(0, redone.id, PdfRect(10f, 10f, 90f, 40f)))
+    }
+
+    @Test
+    fun a_link_moved_with_the_select_tool_is_outlined_where_it_now_is() = runTest {
+        val document = FakeAnnotations(pages = mutableMapOf(0 to mutableListOf(link(0, id = 40))))
+        val h = harness(document)
+        h.session.on()
+        runCurrent()
+        h.session.tool(AnnotateTool.SELECT)
+        h.session.onAction(AnnotateAction.Press(0, PdfPoint(50f, 25f), 1f, stylus = false))
+        h.session.onAction(AnnotateAction.Drag(0, PdfPoint(60f, 25f), 1f))
+        h.session.onAction(AnnotateAction.Release(0, PdfPoint(60f, 25f)))
+        runCurrent()
+        val moved = document.on(0).single()
+        assertThat(moved.rect.left).isEqualTo(20f)
+        assertThat(h.session.state.value.links).containsExactly(LinkArea(0, moved.id, moved.rect))
+    }
+
+    @Test
+    fun a_link_already_in_the_file_is_listed_when_annotate_mode_starts_and_cleared_when_it_ends() = runTest {
+        val h = harness(FakeAnnotations(pages = mutableMapOf(0 to mutableListOf(link(0, id = 40)))))
+        runCurrent()
+        assertThat(h.session.state.value.links).isEmpty()
+        h.session.on()
+        runCurrent()
+        assertThat(h.session.state.value.links).containsExactly(LinkArea(0, 40, PdfRect(10f, 10f, 90f, 40f)))
+        h.session.onAction(AnnotateAction.Activate(false))
+        runCurrent()
+        assertThat(h.session.state.value.links).isEmpty()
+    }
+
+    @Test
+    fun a_long_document_reads_only_the_pages_in_view_and_one_page_either_side() = runTest {
+        val document = FakeAnnotations(
+            pages = mutableMapOf(
+                12 to mutableListOf(link(12, id = 40)),
+                20 to mutableListOf(link(20, id = 41)),
+            ),
+        )
+        val session = AnnotateSession(
+            document = document,
+            scope = backgroundScope,
+            pageCount = 30,
+            styles = RecentStyles(),
+            onStylesChanged = {},
+            onPageWritten = {},
+            snapshot = { true },
+        )
+        session.on()
+        session.onAction(AnnotateAction.PagesInView(11, 11))
+        runCurrent()
+        assertThat(session.state.value.links.map { it.id }).containsExactly(40)
+        assertThat(document.readPages).doesNotContain(20)
+    }
+
+    @Test
+    fun a_pen_stroke_reads_no_page_again_for_the_links() = runTest {
+        val document = FakeAnnotations(pages = mutableMapOf(0 to mutableListOf(link(0, id = 40))))
+        val h = harness(document)
+        h.session.on()
+        h.session.tool(AnnotateTool.INK)
+        runCurrent()
+        document.readPages.clear()
+        h.session.stroke(0, PdfPoint(10f, 60f), PdfPoint(60f, 80f))
+        runCurrent()
+        assertThat(h.document.on(0)).hasSize(2)
+        assertThat(document.readPages).isEmpty()
+        assertThat(h.session.state.value.links.map { it.id }).containsExactly(40)
     }
 }

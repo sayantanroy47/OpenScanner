@@ -162,6 +162,9 @@ sealed interface ContentEditAction {
     /** A box dragged over the page in redact mode, in page points from the top-left corner (A4b-014). */
     data class DrawRedaction(val left: Float, val top: Float, val right: Float, val bottom: Float) : ContentEditAction
 
+    /** The page is asked for again at [pixelsPerPoint] when a zoomed page needs more pixels than its picture has (see [sharpen]). */
+    data class Sharpen(val pixelsPerPoint: Float) : ContentEditAction
+
     /** Saves every queued change, with [fontBytes] as the font the new text is drawn in. */
     class Save(val fontBytes: ByteArray) : ContentEditAction
 
@@ -209,6 +212,15 @@ class ContentEditViewModel(
          * and its byte count does not fit an Int; past this edge the page is drawn at a smaller scale, which still reads on a screen.
          */
         const val MAX_PAGE_EDGE_PX: Float = 2048f
+
+        /**
+         * The longest side of a page drawn again for a zoom. Larger than [MAX_PAGE_EDGE_PX] so a zoomed page is sharp, and still bounded:
+         * a page drawn at 5x without this cap would take far more memory than the phone has to spare.
+         */
+        const val MAX_ZOOM_EDGE_PX: Float = 3000f
+
+        /** A page is drawn again for a zoom only when the picture has less than this many times the pixels the zoom needs. */
+        const val SHARPEN_STEP: Float = 1.2f
 
         /** The text size a new text starts at, and the range the size control allows, in points. */
         const val DEFAULT_TEXT_PT: Float = 12f
@@ -312,6 +324,7 @@ class ContentEditViewModel(
             }
 
             is ContentEditAction.DrawRedaction -> drawRedaction(action)
+            is ContentEditAction.Sharpen -> sharpen(action.pixelsPerPoint)
 
             is ContentEditAction.Save -> save(action.fontBytes)
             ContentEditAction.Undo -> undo()
@@ -382,6 +395,35 @@ class ContentEditViewModel(
     private suspend fun pictureList(): List<PdfImageInfo> = when (val read = tools.images(documentId, password)) {
         is PdfReadResult.Read -> read.value
         else -> emptyList()
+    }
+
+    /**
+     * Draws the shown page again at [pixelsPerPoint] when a zoomed page needs more pixels than its picture has, so the zoom is not a blur.
+     * The longest side is capped at [MAX_ZOOM_EDGE_PX]. The picture on the screen stays until the sharper one is made, and a picture that
+     * fails to draw, or a page that changed in the meantime, leaves the screen as it was.
+     */
+    private fun sharpen(pixelsPerPoint: Float) {
+        val shown = screen.value
+        val reader = document ?: return
+        val tile = shown.page ?: return
+        val index = shown.pageIndex
+        val longEdgePt = max(shown.pageWidthPt, shown.pageHeightPt)
+        if (shown.pageWidthPt <= 0f || longEdgePt <= 0f) return
+        val scale = min(pixelsPerPoint, MAX_ZOOM_EDGE_PX / longEdgePt)
+        // A picture only a little smaller than the zoom needs is not drawn again: that costs a render for no visible change.
+        if (scale < (tile.width / shown.pageWidthPt) * SHARPEN_STEP) return
+        viewModelScope.launch {
+            val width = (shown.pageWidthPt * scale).roundToInt().coerceAtLeast(1)
+            val height = (shown.pageHeightPt * scale).roundToInt().coerceAtLeast(1)
+            val sharper = try {
+                reader.renderTile(TileRequest(page = index, scale = scale, left = 0, top = 0, width = width, height = height))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                null
+            } ?: return@launch
+            screen.update { now -> if (now.pageIndex == index && now.page === tile) now.copy(page = sharper) else now }
+        }
     }
 
     private suspend fun loadPage(index: Int) {

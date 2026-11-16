@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import app.openscanner.core.common.EngineMemory
+import app.openscanner.core.domain.ocr.ForegroundRenders
 import app.openscanner.engine.pdf.cache.BudgetCache
 import app.openscanner.engine.pdf.tiles.RenderLevels
 import app.openscanner.engine.pdf.tiles.TileGrid
@@ -48,9 +49,17 @@ internal class TileRenderer<T : Any>(
     private val originOf: (Int) -> PdfRect? = { null },
     /** Frees an image the renderer has let go of, for a bitmap that holds native memory. Called only once the owner has the new set. */
     private val recycle: (T) -> Unit = {},
+    /**
+     * Told while a tile is being drawn, so the background reading of text waits between its pages instead of holding the CPU the
+     * tile's picture is made on (R4 FR1). The app's shared signal unless a test gives its own.
+     */
+    private val foreground: ForegroundRenders = ForegroundRenders.Shared,
 ) : EngineMemory.Releasable {
     private val scheduler = TileScheduler(maxInFlight = MAX_IN_FLIGHT)
     private val jobs = HashMap<TileKey, Job>()
+
+    /** Held while [jobs] has a render in flight, and released when it has none (or the renderer closes). */
+    private var claim: ForegroundRenders.Claim? = null
 
     /** Images the cache let go of since the owner was last told the set. They are recycled after it is told, never before. */
     private val dropped = ArrayList<T>()
@@ -95,6 +104,7 @@ internal class TileRenderer<T : Any>(
             jobs[key] = job
             job.start()
         }
+        holdWhileDrawing()
     }
 
     /**
@@ -109,6 +119,7 @@ internal class TileRenderer<T : Any>(
         images.keys().filter { it.page == page }.forEach { key -> images.remove(key)?.let { dropped += it } }
         unrenderable.removeAll { it.page == page }
         failures.keys.removeAll { it.page == page }
+        holdWhileDrawing()
         publish()
     }
 
@@ -123,6 +134,7 @@ internal class TileRenderer<T : Any>(
         images.clear()
         unrenderable.clear()
         failures.clear()
+        holdWhileDrawing()
         publish()
     }
 
@@ -134,6 +146,7 @@ internal class TileRenderer<T : Any>(
         registration.unregister()
         jobs.values.forEach { it.cancel() }
         jobs.clear()
+        holdWhileDrawing()
         scheduler.clear()
         images.clear()
         dropped.clear()
@@ -192,9 +205,27 @@ internal class TileRenderer<T : Any>(
                 jobs.remove(key)
                 scheduler.finished(key)
                 onFinished()
+                // After the owner has asked for its next tiles, so the claim is not let go between one tile and the next.
+                holdWhileDrawing()
             }
         }
     }
+
+    /**
+     * Holds the foreground claim while a render is in flight and lets it go when none is, so the background reading waits only while
+     * the viewer is actually drawing (R4 FR1).
+     */
+    private fun holdWhileDrawing() {
+        if (jobs.isNotEmpty()) {
+            if (claim == null) claim = foreground.claim()
+        } else {
+            claim?.release()
+            claim = null
+        }
+    }
+
+    /** True while this renderer holds the foreground claim; for tests. */
+    internal val isClaiming: Boolean get() = claim != null
 
     /** Counts a failed render of [key]; the tile is given up for good only after [MAX_RENDER_ATTEMPTS] failures in a row. */
     private fun countFailure(key: TileKey) {

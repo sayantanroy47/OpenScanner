@@ -310,6 +310,8 @@
     <string name="os_feature_viewer_impl_content_edit_next">Next</string>
     <string name="os_feature_viewer_impl_content_edit_page_of">Page %1$d of %2$d</string>
     <string name="os_feature_viewer_impl_content_edit_page_cd">Page %1$d</string>
+    <string name="os_feature_viewer_impl_content_edit_zoom_in">Zoom in on the page</string>
+    <string name="os_feature_viewer_impl_content_edit_zoom_out">Zoom out of the page</string>
     <string name="os_feature_viewer_impl_content_edit_mode_add_text">Add text</string>
     <string name="os_feature_viewer_impl_content_edit_mode_edit_text">Edit text</string>
     <string name="os_feature_viewer_impl_content_edit_mode_add_image">Add picture</string>
@@ -321,7 +323,7 @@
     <string name="os_feature_viewer_impl_content_edit_hint_replace_image">Tap a picture on the page, then choose its replacement.</string>
     <string name="os_feature_viewer_impl_content_edit_hint_redact">Drag a box over what must go. Boxes show black until you save, and saving removes what is under them for good.</string>
     <string name="os_feature_viewer_impl_content_edit_redact_count">Boxes to remove: %1$d</string>
-    <string name="os_feature_viewer_impl_content_edit_redact_confirm">Remove what is under these boxes for good? A version is kept, so Undo can bring it back.</string>
+    <string name="os_feature_viewer_impl_content_edit_redact_confirm">Remove what is under these boxes for good? A version is kept, so Undo can bring it back. Only the page changes: the same words in the file\'s title, bookmarks or notes stay.</string>
     <string name="os_feature_viewer_impl_content_edit_redact_remove">Remove for good</string>
     <string name="os_feature_viewer_impl_content_edit_redact_keep">Keep editing</string>
     <string name="os_feature_viewer_impl_content_edit_text_label">Text</string>

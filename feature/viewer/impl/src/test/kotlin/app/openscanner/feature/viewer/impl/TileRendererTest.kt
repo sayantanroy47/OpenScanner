@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import app.openscanner.core.common.EngineMemory
+import app.openscanner.core.domain.ocr.ForegroundRenders
 import app.openscanner.engine.pdf.tiles.RenderLevels
 import app.openscanner.engine.pdf.tiles.TileGrid
 import app.openscanner.engine.pdf.tiles.TileKey
@@ -55,6 +56,7 @@ class TileRendererTest {
     private fun renderer(
         document: PdfDocument,
         scope: kotlinx.coroutines.CoroutineScope,
+        foreground: ForegroundRenders = ForegroundRenders(),
         finished: () -> Unit = {},
     ) = TileRenderer(
         document = document,
@@ -65,6 +67,7 @@ class TileRendererTest {
         toImage = { _, _ -> "image" },
         onImagesChanged = {},
         onFinished = finished,
+        foreground = foreground,
     )
 
     @Test
@@ -394,5 +397,48 @@ class TileRendererTest {
         renderer.reset()
 
         assertThat(events).containsExactly("told 0", "recycled", "recycled", "recycled", "recycled").inOrder()
+    }
+
+    @Test
+    fun the_background_reading_is_told_to_wait_while_a_tile_is_drawn_and_told_when_none_is() = runTest {
+        val document = HeldDocument()
+        val foreground = ForegroundRenders()
+        val renderer = renderer(document, this, foreground = foreground)
+        assertThat(foreground.isWaiting).isFalse()
+
+        renderer.update(listOf(TileKey.preview(0, 3), TileKey.preview(1, 3)))
+        runCurrent()
+        assertThat(foreground.isWaiting).isTrue()
+
+        // One of two tiles drawn: the page is still waiting for the other.
+        document.gates.values.first().complete(Unit)
+        runCurrent()
+        assertThat(foreground.isWaiting).isTrue()
+
+        document.gates.values.forEach { it.complete(Unit) }
+        advanceUntilIdle()
+        assertThat(foreground.isWaiting).isFalse()
+        assertThat(renderer.isClaiming).isFalse()
+    }
+
+    @Test
+    fun a_render_that_is_abandoned_or_closed_lets_the_background_reading_go_on() = runTest {
+        val document = HeldDocument()
+        val foreground = ForegroundRenders()
+        val renderer = renderer(document, this, foreground = foreground)
+
+        renderer.update(listOf(TileKey(0, 5, 0, 0)))
+        runCurrent()
+        assertThat(foreground.isWaiting).isTrue()
+        renderer.update(emptyList())
+        advanceUntilIdle()
+        assertThat(foreground.isWaiting).isFalse()
+
+        renderer.update(listOf(TileKey(0, 5, 1, 0)))
+        runCurrent()
+        assertThat(foreground.isWaiting).isTrue()
+        renderer.close()
+        advanceUntilIdle()
+        assertThat(foreground.isWaiting).isFalse()
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -123,6 +124,15 @@ private fun frameOf(state: PdfViewerState, page: Int): PageFrame? {
         .firstOrNull { it.page == page }
 }
 
+/** The pages in view as a range from the first to the last one laid out on screen, or null when none is (FR-ANN-013). */
+private fun pagesInView(state: PdfViewerState): IntRange? {
+    val layout = state.layout ?: return null
+    val scroll = state.scroll
+    val frames = layout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
+    if (frames.isEmpty()) return null
+    return frames.minOf { it.page }..frames.maxOf { it.page }
+}
+
 /**
  * A page point on the screen, for the frame [frame]. A trimmed page is laid out from its crop's corner, so that corner is taken off the
  * point first: the inverse of [pageHit], which adds it back. Without it the overlay drew each stroke, handle and outline the crop's
@@ -186,6 +196,12 @@ internal fun AnnotateOverlay(
     val accent = OsTheme.colors.accent
     val flingScope = rememberCoroutineScope()
     val fling = remember { FlingState() }
+    // The pages in view are reported to the session, which lists their links for the outlines (FR-ANN-013). It is sent when the range
+    // changes, not on every scroll.
+    val inView = pagesInView(state)
+    LaunchedEffect(inView) {
+        inView?.let { onAction(PdfViewerAction.Annotate(AnnotateAction.PagesInView(it.first, it.last))) }
+    }
     Box(modifier = modifier.fillMaxSize()) {
         WetInkSurface(layer = wet, modifier = Modifier.fillMaxSize())
         Canvas(
@@ -282,6 +298,14 @@ internal fun AnnotateOverlay(
         val draft = annotate.draft ?: annotate.settling
         val selection = annotate.selection
         val inkOnWet = wet.active && annotate.draft is AnnotateDraft.Ink
+
+        // Every link on the pages in view is outlined, so a link added in annotate mode can be seen and found again (FR-ANN-013).
+        // The selected link keeps the selection's own outline and handle, drawn below.
+        for (link in annotate.links) {
+            if (selection != null && link.page == selection.page && link.id == selection.id) continue
+            val frame = frameOf(latest, link.page) ?: continue
+            drawLinkArea(latest, frame, link.rect, accent)
+        }
 
         if (draft != null && !inkOnWet) drawDraft(latest, draft, scale)
 
@@ -511,6 +535,24 @@ private fun DrawScope.drawOutline(
         size = Size(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y),
         style = Stroke(width = SELECTION_STROKE_PX),
     )
+}
+
+/**
+ * A link's box, as a faint fill with a thin dashed outline in the accent colour. The selection's outline is solid and wider, so the two
+ * read apart (FR-ANN-013).
+ */
+private fun DrawScope.drawLinkArea(
+    state: PdfViewerState,
+    frame: PageFrame,
+    box: PdfRect,
+    accent: Color,
+) {
+    val topLeft = screenOf(state, frame, PdfPoint(box.left, box.top))
+    val bottomRight = screenOf(state, frame, PdfPoint(box.right, box.bottom))
+    val size = Size(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y)
+    drawRect(color = accent.copy(alpha = LINK_FILL_ALPHA), topLeft = topLeft, size = size)
+    val dash = PathEffect.dashPathEffect(floatArrayOf(LINK_DASH_PX, LINK_DASH_PX))
+    drawRect(color = accent, topLeft = topLeft, size = size, style = Stroke(width = LINK_STROKE_PX, pathEffect = dash))
 }
 
 private fun DrawScope.drawHandle(
@@ -963,6 +1005,9 @@ private val SWATCH_SIZE = 24.dp
 private const val TEXT_BOX_ALPHA = 0.6f
 private const val DRAFT_STROKE_PX = 2f
 private const val SELECTION_STROKE_PX = 2f
+private const val LINK_STROKE_PX = 2f
+private const val LINK_DASH_PX = 8f
+private const val LINK_FILL_ALPHA = 0.12f
 private const val HANDLE_RADIUS_PX = 7f
 private const val ARROW_HEAD_PX = 14f
 private const val ARROW_HEAD_ANGLE = 0.5f
