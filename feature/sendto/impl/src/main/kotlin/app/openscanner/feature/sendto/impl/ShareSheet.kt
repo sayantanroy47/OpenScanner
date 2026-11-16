@@ -897,8 +897,8 @@ private fun AdjustStep(
                     // The row above takes the tap and is the one control TalkBack reads, so the switch itself reports no change.
                     onCheckedChange = null,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = OsTheme.colors.accent,
+                        checkedThumbColor = OsTheme.colors.onAccentFill,
+                        checkedTrackColor = OsTheme.colors.accentFill,
                         checkedBorderColor = Color.Transparent,
                         uncheckedThumbColor = Color.White,
                         uncheckedTrackColor = OsTheme.colors.outline,

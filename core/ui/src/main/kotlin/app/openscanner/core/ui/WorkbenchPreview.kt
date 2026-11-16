@@ -168,12 +168,17 @@ fun OsBeforeAfter(
             } else {
                 stringResource(R.string.os_core_ui_preview_after)
             },
+            // On a narrow page (a tall page drawn small) the two tags do not fit side by side: "After" lay on top of "Before"
+            // and hid it. There it moves to the bottom corner on its own side.
             modifier = Modifier
-                .align(Alignment.TopEnd)
+                .align(if (maxWidth < SPLIT_TAGS_SIDE_BY_SIDE) Alignment.BottomEnd else Alignment.TopEnd)
                 .padding(OsSpacing.xs),
         )
     }
 }
+
+/** Below this width the Before and After tags cannot share the top edge of the page. */
+private val SPLIT_TAGS_SIDE_BY_SIDE = 280.dp
 
 /** The same split for two painters (bitmaps a tool rendered), each drawn to fill the page. */
 @Composable

@@ -95,8 +95,10 @@ private fun ThemedContent(spec: OsThemeSpec, content: @Composable () -> Unit) {
 internal fun ColorTokens.toMaterialScheme(dark: Boolean): ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(
-        primary = accent,
-        onPrimary = onAccent,
+        // Material's widgets fill with `primary` (a slider's track, a ticked box, a spinner, the chosen day of a date picker), so it
+        // is the fill saffron. Text in the accent colour is drawn by this design system's own components with `accent`.
+        primary = accentFill,
+        onPrimary = onAccentFill,
         primaryContainer = accentSoft,
         onPrimaryContainer = ink,
         secondary = inkMuted,

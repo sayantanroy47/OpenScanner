@@ -263,7 +263,7 @@ private fun LookPreviews() {
                         .padding(bottom = 5.dp)
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(colours.accent),
+                        .background(colours.accentFill),
                 )
             }
         }

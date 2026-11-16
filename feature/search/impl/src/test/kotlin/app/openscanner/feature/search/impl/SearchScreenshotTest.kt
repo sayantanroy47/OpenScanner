@@ -91,7 +91,7 @@ class SearchScreenshotTest(
                 ),
             )
         }
-        screenshot.capture("search_prompt_smart_views")
+        screenshot.capture(named("search_prompt_smart_views"))
     }
 
     @Test
@@ -116,7 +116,7 @@ class SearchScreenshotTest(
             model.uiState.value.parsed?.hasFilters == true,
             "the query must have been read as filters, or this baseline is the plain results state under another name",
         )
-        screenshot.capture("search_answer_filters")
+        screenshot.capture(named("search_answer_filters"))
     }
 
     @Test

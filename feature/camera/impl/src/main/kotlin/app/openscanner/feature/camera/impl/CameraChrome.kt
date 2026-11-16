@@ -130,7 +130,7 @@ internal fun CameraTopBar(
                     Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (state.autoCapture) OsTheme.colors.accent else OsTheme.colors.onGlassMuted),
+                        .background(if (state.autoCapture) OsTheme.colors.accentFill else OsTheme.colors.onGlassMuted),
                 )
                 Text(
                     text = stringResource(
@@ -431,7 +431,7 @@ private fun ModeStop(
             Modifier
                 .size(4.dp)
                 .clip(CircleShape)
-                .background(if (selected) OsTheme.colors.accent else OsTheme.colors.accent.copy(alpha = 0f)),
+                .background(if (selected) OsTheme.colors.accentFill else OsTheme.colors.accentFill.copy(alpha = 0f)),
         )
     }
 }

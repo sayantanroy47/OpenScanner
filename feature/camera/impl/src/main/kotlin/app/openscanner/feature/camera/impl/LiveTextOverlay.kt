@@ -29,7 +29,7 @@ import app.openscanner.feature.camera.contract.LiveTextLine
  */
 @Composable
 internal fun LiveTextOverlay(lines: List<LiveTextLine>, onPick: (LiveTextLine) -> Unit, modifier: Modifier = Modifier) {
-    val outline = OsTheme.colors.accent
+    val outline = OsTheme.colors.accentFill
     BoxWithConstraints(modifier.fillMaxSize()) {
         for (line in lines) {
             val width = maxWidth * (line.right - line.left) + PAD * 2

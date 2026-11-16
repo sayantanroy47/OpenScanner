@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.search.impl
 
+import androidx.compose.ui.test.hasText
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.OsScreenshotRule
@@ -83,6 +84,10 @@ class TimelineScreenshotTest(
     fun timelineEmpty() {
         screenshot.setContent {
             TimelineScreen(viewModel = TimelineViewModel(flowOf(emptyList()), ZoneOffset.UTC))
+        }
+        // The screen's state arrives from a flow. Taken before it has, the baseline was a blank page in some runs.
+        screenshot.compose.waitUntil(timeoutMillis = 10_000) {
+            screenshot.compose.onAllNodes(hasText("Nothing scanned yet")).fetchSemanticsNodes().isNotEmpty()
         }
         screenshot.capture("timeline_empty")
     }

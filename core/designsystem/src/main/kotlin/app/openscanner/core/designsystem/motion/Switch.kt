@@ -55,8 +55,8 @@ fun OsSpringSwitch(
         enabled = enabled,
         modifier = modifier,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = OsTheme.colors.onAccent,
-            checkedTrackColor = OsTheme.colors.accent,
+            checkedThumbColor = OsTheme.colors.onAccentFill,
+            checkedTrackColor = OsTheme.colors.accentFill,
             uncheckedThumbColor = OsTheme.colors.inkMuted,
             uncheckedTrackColor = OsTheme.colors.surfaceRaised,
             uncheckedBorderColor = OsTheme.colors.outline,

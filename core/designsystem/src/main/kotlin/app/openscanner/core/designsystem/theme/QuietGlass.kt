@@ -80,6 +80,8 @@ internal object QuietGlassLight {
         inkFaint = Color(0xFF6B6152),
         accent = Saffron,
         onAccent = Color(0xFFFFFFFF),
+        accentFill = Color(0xFFF2B648),
+        onAccentFill = Color(0xFF2A1A00),
         accentSoft = Saffron.copy(alpha = 0.14f),
         background = Color(0xFFF7F4EE),
         surface = Color(0xFFFDFBF7),

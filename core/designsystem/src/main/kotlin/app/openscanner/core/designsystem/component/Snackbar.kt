@@ -160,7 +160,7 @@ private fun UndoSnackbar(
 @Composable
 fun UndoCountdownRing(windowMillis: Long, key: Any?, modifier: Modifier = Modifier) {
     val animate = OsTheme.motion.animationsEnabled
-    val accent = OsTheme.colors.accent
+    val accent = OsTheme.colors.accentFill
     val track = OsTheme.colors.inkFaint
     val ink = OsTheme.colors.ink
     val left = remember(key) { Animatable(1f) }

@@ -1186,7 +1186,7 @@ private fun GuidanceWords(
         else -> null
     }
     val sentence = if (gotIt || !showHint) null else hintText(hint)
-    val accent = OsTheme.colors.accent
+    val accent = OsTheme.colors.accentFill
     val ink = CameraChrome.ink
     val moving = OsTheme.motion.animationsEnabled
     val style = OsTheme.type.hero.copy(

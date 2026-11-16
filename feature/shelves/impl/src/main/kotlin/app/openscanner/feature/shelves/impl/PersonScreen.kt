@@ -31,6 +31,7 @@ import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.osDatePickerColors
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.extract.ExpirySuggester
@@ -304,7 +305,7 @@ private fun ExpiryDialog(
             )
         },
     ) {
-        DatePicker(state = picker)
+        DatePicker(state = picker, colors = osDatePickerColors())
         OsTextButton(
             text = stringResource(R.string.os_feature_shelves_impl_expiry_clear),
             onClick = { onPick(null) },

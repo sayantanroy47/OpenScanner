@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.model.DocumentId
@@ -73,6 +75,11 @@ class ContentEditScreenshotTest(
             ) {
                 ContentEditScreen(documentId = id, onBack = {})
             }
+        }
+        // The screen reads its font off the main thread, and Save is offered only once it has. Taken before that, the baseline showed
+        // Save switched off in some runs and on in others, and the check failed by chance.
+        screenshot.compose.waitUntil(timeoutMillis = 10_000) {
+            screenshot.compose.onAllNodes(hasText("Save changes") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         screenshot.capture("pdf_content_edit_queued")
     }

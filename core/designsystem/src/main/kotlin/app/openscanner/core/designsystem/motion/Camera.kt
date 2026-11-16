@@ -70,7 +70,7 @@ fun Modifier.detectionLight(
     path: List<Offset>,
 ): Modifier {
     val motion = OsTheme.motion
-    val accent = OsTheme.colors.accent
+    val accent = OsTheme.colors.accentFill
     if (phase == DetectionPhase.IDLE || path.isEmpty()) return this
 
     // The dash cycle is animated in pixels, because the dash path effect takes pixels. One full period in pixels is what

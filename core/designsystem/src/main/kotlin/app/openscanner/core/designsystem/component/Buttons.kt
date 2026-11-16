@@ -31,9 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
@@ -105,14 +109,18 @@ fun OsPrimaryButton(
     }
     val background = when {
         !enabled -> OsTheme.colors.accentSoft
-        tone == ButtonTone.ACCENT -> OsTheme.colors.accent
+        tone == ButtonTone.ACCENT -> OsTheme.colors.accentFill
         else -> OsTheme.colors.ink
     }
     val contentColor = when {
         !enabled -> OsTheme.colors.inkMuted
-        tone == ButtonTone.ACCENT -> OsTheme.colors.onAccent
+        tone == ButtonTone.ACCENT -> OsTheme.colors.onAccentFill
         else -> OsTheme.colors.paper
     }
+    // The accent button is a sibling of the Scan orb: the same saffron, lit from above, with a soft shadow of its own colour.
+    // A flat fill of the light themes' dark amber read as a brown slab beside the orb (owner, 1.0.0).
+    val lit = enabled && tone == ButtonTone.ACCENT
+    val pill = RoundedCornerShape(percent = 50)
     Row(
         modifier = modifier
             .graphicsLayer {
@@ -120,9 +128,33 @@ fun OsPrimaryButton(
                 scaleY = scale
             }
             .defaultMinSize(minHeight = 52.dp)
+            .then(
+                if (lit) {
+                    Modifier.shadow(elevation = 6.dp, shape = pill, clip = false, ambientColor = background, spotColor = background)
+                } else {
+                    Modifier
+                },
+            )
             // The board's primary action is a pill (Save, Share, Next), not a rounded rectangle.
-            .clip(RoundedCornerShape(percent = 50))
-            .background(background)
+            .clip(pill)
+            .then(
+                if (lit) {
+                    Modifier
+                        .background(Brush.verticalGradient(listOf(lerp(background, Color.White, PRIMARY_LIFT), background)))
+                        .drawBehind {
+                            // The light along the top edge, as on the glass surfaces.
+                            val inset = size.height / 2f
+                            drawLine(
+                                color = Color.White.copy(alpha = PRIMARY_RIM_ALPHA),
+                                start = Offset(inset, 1.dp.toPx()),
+                                end = Offset(size.width - inset, 1.dp.toPx()),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        }
+                } else {
+                    Modifier.background(background)
+                },
+            )
             .osHoverTint(hovered)
             .osPressTint(interaction)
             .osPointer(interaction, enabled)
@@ -541,3 +573,9 @@ fun OsGap(steps: Int = 2) {
 /** Converts an [ImageVector] to a painter, for a call site that needs one. */
 @Composable
 fun vectorPainter(icon: ImageVector) = rememberVectorPainter(icon)
+
+/** How far the top of the accent button's fill is lifted toward white. */
+private const val PRIMARY_LIFT = 0.36f
+
+/** The strength of the light along the accent button's top edge. */
+private const val PRIMARY_RIM_ALPHA = 0.55f

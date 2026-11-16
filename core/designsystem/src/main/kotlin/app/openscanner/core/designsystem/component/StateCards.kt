@@ -149,7 +149,7 @@ fun OsProgressBar(fraction: Float, modifier: Modifier = Modifier) {
                 .fillMaxWidth(shown)
                 .height(6.dp)
                 .clip(shape)
-                .background(OsTheme.colors.accent),
+                .background(OsTheme.colors.accentFill),
         )
     }
 }

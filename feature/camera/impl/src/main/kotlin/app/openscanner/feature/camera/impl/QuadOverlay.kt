@@ -57,7 +57,7 @@ fun QuadOverlay(
     /** True when the page is steady and ready to take: the edge closes and the corners bracket. */
     locked: Boolean = false,
 ) {
-    val accent = OsTheme.colors.accent
+    val accent = OsTheme.colors.accentFill
     val fill = OsTheme.colors.onGlass.copy(alpha = FILL_ALPHA)
     val ink = OsTheme.colors.onGlass
     val motion = OsTheme.motion.animationsEnabled

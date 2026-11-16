@@ -111,7 +111,7 @@ private fun ProgressSummary(run: RecipeRunView) {
                 Modifier
                     .fillMaxWidth(fraction)
                     .height(8.dp)
-                    .background(OsTheme.colors.accent),
+                    .background(OsTheme.colors.accentFill),
             )
         }
         Text(

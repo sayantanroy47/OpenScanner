@@ -116,6 +116,12 @@ class ContrastTest {
                 failures += "$name: onAccent on accent = %.2f:1 (needs 4.5:1, it is a label)"
                     .format(onFill)
             }
+            // The primary button's fill is the orb's saffron in every theme, and its label is drawn in `onAccentFill`.
+            val onButton = ratio(colors.onAccentFill, colors.accentFill)
+            if (onButton < 4.5) {
+                failures += "$name: onAccentFill on accentFill = %.2f:1 (needs 4.5:1, it is a button's label)"
+                    .format(onButton)
+            }
         }
 
         assertTrue(

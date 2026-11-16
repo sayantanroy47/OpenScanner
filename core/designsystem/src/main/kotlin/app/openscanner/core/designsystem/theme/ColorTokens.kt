@@ -61,6 +61,14 @@ data class ColorTokens(
     val success: Color,
     /** Warning: quality gate, low storage. */
     val warning: Color,
+    /**
+     * The fill of the primary button: the Scan orb's saffron, in every theme. In a dark theme that is [accent] itself. In a light
+     * theme [accent] is a dark amber, chosen so accent-coloured text reads on paper; as a button's fill it was a flat brown beside
+     * the luminous orb, so the light themes name their own saffron here (owner, 1.0.0).
+     */
+    val accentFill: Color = accent,
+    /** Content drawn on top of [accentFill]. */
+    val onAccentFill: Color = onAccent,
 ) {
     /** Text contrast helper used by the contrast test (FR-UX-009: ≥ 4.5:1). */
     fun contrastRatio(foreground: Color, background: Color): Float = contrastOf(foreground, background)

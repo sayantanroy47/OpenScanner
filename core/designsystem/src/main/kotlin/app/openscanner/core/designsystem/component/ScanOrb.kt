@@ -331,7 +331,7 @@ fun CountdownRing(progress: Float, modifier: Modifier = Modifier, size: Dp = 64.
 /** [CountdownRing] for a progress that changes every frame: [progress] is read while the ring draws, so only the draw repeats. */
 @Composable
 fun CountdownRing(progress: () -> Float, modifier: Modifier = Modifier, size: Dp = 64.dp) {
-    val accent = OsTheme.colors.accent
+    val accent = OsTheme.colors.accentFill
     val track = OsTheme.colors.onGlass
     Box(
         modifier = modifier
@@ -375,7 +375,7 @@ fun LevelBubble(offsetX: Float, offsetY: Float, levelled: Boolean, modifier: Mod
     val spec = if (OsTheme.motion.animationsEnabled) tween<Float>(durationMillis = LEVEL_BUBBLE_MILLIS) else snap<Float>()
     val x by animateFloatAsState(targetValue = offsetX, animationSpec = spec, label = "levelBubbleX")
     val y by animateFloatAsState(targetValue = offsetY, animationSpec = spec, label = "levelBubbleY")
-    val accent = OsTheme.colors.accent
+    val accent = OsTheme.colors.accentFill
     val success = OsTheme.colors.success
     Box(
         modifier = modifier.drawWithCache {

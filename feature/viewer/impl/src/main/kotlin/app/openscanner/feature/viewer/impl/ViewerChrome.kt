@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -510,7 +511,9 @@ private fun PageScrubber(
     modifier: Modifier = Modifier,
 ) {
     val ink = OsTheme.colors.inkFaint
-    val mark = OsTheme.colors.accent
+    // The knob is the orb's saffron, with a rim of the accent so it stands out on pale glass too.
+    val mark = OsTheme.colors.accentFill
+    val markRim = OsTheme.colors.accent
     val label = stringResource(ViewerR.string.os_feature_viewer_impl_scrubber)
     val lastPage = (pageCount - 1).coerceAtLeast(1).toFloat()
     fun pageAt(x: Float, width: Float): Int {
@@ -552,6 +555,7 @@ private fun PageScrubber(
         val fraction = if (pageCount <= 1) 0f else page.toFloat() / (pageCount - 1)
         val x = fraction * size.width
         drawCircle(color = mark, radius = KNOB_RADIUS.toPx(), center = Offset(x, y))
+        drawCircle(color = markRim, radius = KNOB_RADIUS.toPx(), center = Offset(x, y), style = Stroke(width = 1.dp.toPx()))
     }
 }
 
